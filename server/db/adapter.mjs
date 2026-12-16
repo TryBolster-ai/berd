@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.join(__dirname, "schema.sql");
 const AUTH_SCHEMA_PATH = path.join(__dirname, "auth-schema.sql");
+const M2_SCHEMA_PATH = path.join(__dirname, "milestone2-schema.sql");
 
 function parseJson(raw, fallback) {
   if (raw === null || raw === undefined || raw === "") return fallback;
@@ -50,12 +51,13 @@ export class UnifiedDbAdapter {
   async init() {
     const baseSql = fs.readFileSync(SCHEMA_PATH, "utf8");
     const authSql = fs.readFileSync(AUTH_SCHEMA_PATH, "utf8");
+    const m2Sql = fs.readFileSync(M2_SCHEMA_PATH, "utf8");
 
     if (this.engineKind === "postgres") {
       const pg = await import("pg");
       const Pool = pg.default?.Pool ?? pg.Pool;
       this.pgPool = new Pool({ connectionString: this.databaseUrl });
-      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}`;
+      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}`;
       await this.pgPool.query(ddl);
       return;
     }
@@ -66,6 +68,7 @@ export class UnifiedDbAdapter {
     this.sqlite.exec("PRAGMA foreign_keys = ON;");
     this.sqlite.exec(baseSql);
     this.sqlite.exec(authSql);
+    this.sqlite.exec(m2Sql);
   }
 
   async close() {
@@ -169,6 +172,10 @@ export class UnifiedDbAdapter {
         repositories: await count("repositories"),
         dashboards: await count("dashboards"),
         syncAudit: await count("sync_audit"),
+        blobs: await count("blob_objects"),
+        vaultSecrets: await count("vault_secrets"),
+        routineRuns: await count("routine_runs"),
+        ingestionEvents: await count("ingestion_events"),
       },
     };
   }

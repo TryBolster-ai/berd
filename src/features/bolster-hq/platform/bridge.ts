@@ -415,6 +415,382 @@ export async function fetchDbStats(
   );
 }
 
+// ---------- Milestone 2: Encrypted Vault, S3 Blobs, Routines, AI Gateway & Ingestion ----------
+
+export interface VaultSecretMetadata {
+  handle: string;
+  label: string;
+  provider: string;
+  scope: string;
+  injectMode: string;
+  headerName: string;
+  allowedDomains: string[];
+  rotatedAt: string;
+  createdBy?: string;
+  configured: boolean;
+}
+
+export interface VaultAuditEntry {
+  id: string;
+  handle: string;
+  actorId: string;
+  action: string;
+  targetUrl: string;
+  statusCode: number | null;
+  detail: string;
+  createdAt: string;
+}
+
+export interface BlobRecord {
+  id: string;
+  blobUri: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  storageBackend: "s3" | "local";
+  category: string;
+  retentionPolicy: string;
+  expiresAt: string | null;
+  brainRepoId: string | null;
+  channelId: string | null;
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export interface BlobStoreStatus {
+  mode: "s3" | "local";
+  s3Configured: boolean;
+  bucket: string;
+  region: string;
+  endpoint: string;
+  prefix: string;
+  localDir: string;
+  blobCount: number;
+  totalBytes: number;
+}
+
+export interface RoutineRunRecord {
+  id: string;
+  routineId: string;
+  routineName: string;
+  agentId: string;
+  channelId: string;
+  triggerSource: string;
+  status: string;
+  summary: string;
+  brainCommit: string | null;
+  durationMs: number;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export interface IngestionEventRecord {
+  id: string;
+  kind: string;
+  provider: string;
+  title: string;
+  blobId: string | null;
+  blobUri: string | null;
+  brainRepoId: string | null;
+  brainPath: string | null;
+  channelId: string | null;
+  tasksCreated: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface AiUsageSummary {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalUsd: number;
+  byProvider: Array<{ provider: string; calls: number; usd: number }>;
+}
+
+export async function fetchVaultSecrets(
+  configuredUrl?: string,
+): Promise<VaultSecretMetadata[]> {
+  const res = await fetchControlPlane<{ secrets: VaultSecretMetadata[] }>(
+    "/api/v1/vault/secrets",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.secrets ?? [];
+}
+
+export async function saveVaultSecret(
+  payload: {
+    handle: string;
+    label?: string;
+    provider: string;
+    scope?: string;
+    injectMode?: string;
+    headerName?: string;
+    allowedDomains?: string[];
+    secretValue: string;
+  },
+  configuredUrl?: string,
+): Promise<{ ok: boolean; secret?: VaultSecretMetadata; error?: string }> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    secret?: VaultSecretMetadata;
+    error?: string;
+  }>(
+    "/api/v1/vault/secrets",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res ?? { ok: false, error: "Backend server unreachable" };
+}
+
+export async function deleteVaultSecret(
+  handle: string,
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    `/api/v1/vault/secrets?handle=${encodeURIComponent(handle)}`,
+    { method: "DELETE" },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
+}
+
+export async function fetchVaultAudit(
+  configuredUrl?: string,
+): Promise<VaultAuditEntry[]> {
+  const res = await fetchControlPlane<{ entries: VaultAuditEntry[] }>(
+    "/api/v1/vault/audit?limit=30",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.entries ?? [];
+}
+
+export async function fetchBlobStatus(
+  configuredUrl?: string,
+): Promise<BlobStoreStatus | null> {
+  return fetchControlPlane<BlobStoreStatus>(
+    "/api/v1/blobs/status",
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
+export async function updateS3Config(
+  payload: {
+    bucket: string;
+    region: string;
+    endpoint: string;
+    prefix: string;
+  },
+  configuredUrl?: string,
+): Promise<BlobStoreStatus | null> {
+  return fetchControlPlane<BlobStoreStatus>(
+    "/api/v1/blobs/config",
+    { method: "PUT", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+}
+
+export async function fetchBlobs(
+  configuredUrl?: string,
+): Promise<BlobRecord[]> {
+  const res = await fetchControlPlane<{ blobs: BlobRecord[] }>(
+    "/api/v1/blobs",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.blobs ?? [];
+}
+
+export async function uploadBlob(
+  payload: {
+    filename: string;
+    contentText?: string;
+    contentBase64?: string;
+    mimeType?: string;
+    category?: string;
+    retentionPolicy?: string;
+    brainRepoId?: string;
+    channelId?: string;
+  },
+  configuredUrl?: string,
+): Promise<BlobRecord | null> {
+  const res = await fetchControlPlane<{ ok: boolean; blob?: BlobRecord }>(
+    "/api/v1/blobs",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.blob ?? null;
+}
+
+export async function deleteBlob(
+  id: string,
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    `/api/v1/blobs/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
+}
+
+export async function sweepExpiredBlobs(
+  configuredUrl?: string,
+): Promise<{ deleted: number; checkedAt: string } | null> {
+  return fetchControlPlane<{ deleted: number; checkedAt: string }>(
+    "/api/v1/blobs/sweep",
+    { method: "POST" },
+    configuredUrl,
+  );
+}
+
+export function getBlobDownloadUrl(id: string, configuredUrl?: string): string {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  const cleanId = id.replace(/^brain-blob:\/\//, "");
+  return `${base}/api/v1/blobs/${encodeURIComponent(cleanId)}`;
+}
+
+export async function fetchRoutineRuns(
+  configuredUrl?: string,
+): Promise<RoutineRunRecord[]> {
+  const res = await fetchControlPlane<{ runs: RoutineRunRecord[] }>(
+    "/api/v1/routines/runs?limit=25",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.runs ?? [];
+}
+
+export async function triggerRoutineRun(
+  routineId: string,
+  configuredUrl?: string,
+): Promise<RoutineRunRecord | null> {
+  const res = await fetchControlPlane<{ ok: boolean; run?: RoutineRunRecord }>(
+    `/api/v1/routines/${encodeURIComponent(routineId)}/run`,
+    { method: "POST" },
+    configuredUrl,
+  );
+  return res?.run ?? null;
+}
+
+export async function fetchAiUsage(
+  configuredUrl?: string,
+): Promise<AiUsageSummary | null> {
+  return fetchControlPlane<AiUsageSummary>(
+    "/api/v1/ai/usage",
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
+export async function invokeBackendAgent(
+  agentId: string,
+  prompt: string,
+  configuredUrl?: string,
+): Promise<{
+  live: boolean;
+  provider: string;
+  model: string;
+  text: string | null;
+  costUsd?: number;
+} | null> {
+  return fetchControlPlane<{
+    live: boolean;
+    provider: string;
+    model: string;
+    text: string | null;
+    costUsd?: number;
+  }>(
+    `/api/v1/agents/${encodeURIComponent(agentId)}/invoke`,
+    { method: "POST", body: JSON.stringify({ prompt }) },
+    configuredUrl,
+  );
+}
+
+export async function fetchIngestionEvents(
+  configuredUrl?: string,
+): Promise<IngestionEventRecord[]> {
+  const res = await fetchControlPlane<{ events: IngestionEventRecord[] }>(
+    "/api/v1/ingest/events?limit=30",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.events ?? [];
+}
+
+export async function ingestMeetingApi(
+  payload: {
+    provider: string;
+    title: string;
+    transcript: string;
+    channelId: string;
+    retentionPolicy?: string;
+  },
+  configuredUrl?: string,
+): Promise<{
+  ok: boolean;
+  blob?: BlobRecord;
+  brainPath?: string;
+  commit?: string;
+  tasksCreated?: Array<{ id: string; title: string }>;
+} | null> {
+  return fetchControlPlane(
+    "/api/v1/ingest/meeting",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+}
+
+export async function ingestEmailApi(
+  payload: {
+    provider: string;
+    from: string;
+    to?: string;
+    subject: string;
+    body: string;
+    channelId?: string;
+    autoCreateTasks?: boolean;
+    retentionPolicy?: string;
+  },
+  configuredUrl?: string,
+): Promise<{
+  ok: boolean;
+  blob?: BlobRecord;
+  brainPath?: string;
+  commit?: string;
+  tasksCreated?: Array<{ id: string; title: string }>;
+} | null> {
+  return fetchControlPlane(
+    "/api/v1/ingest/email",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+}
+
+export async function syncGitRepoApi(
+  payload: { repoId: string; remoteUrl?: string; vaultHandle?: string },
+  configuredUrl?: string,
+): Promise<{
+  synced: boolean;
+  branch: string;
+  commits: Array<{
+    hash: string;
+    author: string;
+    when: string;
+    message: string;
+  }>;
+  mode: string;
+} | null> {
+  return fetchControlPlane(
+    "/api/v1/git/sync",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauriRuntime()) {
     try {

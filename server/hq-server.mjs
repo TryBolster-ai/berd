@@ -16,6 +16,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  canUserAccessAgent,
   canUserAccessThread,
   extractBearerToken,
   filterWorkspaceForUser,
@@ -24,6 +25,11 @@ import {
   verifyPassword,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
+import { BlobStoreService } from "./services/blobStore.mjs";
+import { IngestionService } from "./services/ingestionService.mjs";
+import { ModelGatewayService } from "./services/modelGateway.mjs";
+import { RoutineEngine } from "./services/routineEngine.mjs";
+import { VaultService } from "./services/vaultService.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.BOLSTER_HQ_PORT || 4152);
@@ -299,8 +305,56 @@ async function resolveRequestUser(adapter, req, url, snapshot) {
   return { userId: null, authenticated: false, token: null };
 }
 
-export function createHqServer(adapter = db) {
-  return http.createServer(async (req, res) => {
+export function createHqServer(adapter = db, options = {}) {
+  const dataRoot = options.dataRoot || DATA_ROOT;
+  const vault = new VaultService(adapter, dataRoot);
+  const blobStore = new BlobStoreService(adapter, vault, dataRoot);
+  const modelGateway = new ModelGatewayService(adapter, vault, blobStore);
+
+  const brainCommitAdapter = async ({
+    repoId,
+    relativePath,
+    content,
+    commitMessage,
+    author,
+    title,
+  }) => {
+    const out = rememberToBrain({
+      repoId: repoId || "repo-brain-pub",
+      relPath: relativePath,
+      title: title || path.basename(relativePath, ".md"),
+      content,
+      author: author || "bolster-hq",
+      commitMessage,
+    });
+    return { ...out, commit: out.commitHash };
+  };
+
+  const routineEngine = new RoutineEngine({
+    db: adapter,
+    modelGateway,
+    brainCommit: brainCommitAdapter,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
+  const ingestion = new IngestionService({
+    db: adapter,
+    vault,
+    blobStore,
+    brainCommit: brainCommitAdapter,
+    broadcastEvent: broadcastScopedEvent,
+    dataRoot,
+  });
+
+  if (!options.disableScheduler) {
+    routineEngine.start();
+    const sweepTimer = setInterval(() => {
+      void blobStore.sweepExpiredBlobs().catch(() => {});
+    }, 3_600_000);
+    sweepTimer.unref?.();
+  }
+
+  const server = http.createServer(async (req, res) => {
     setCors(res);
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -675,6 +729,296 @@ export function createHqServer(adapter = db) {
         });
       }
 
+      // ---------- Milestone 2: S3 / Local Blob Store (`brain-blob://`) ----------
+      if (req.method === "GET" && pathname === "/api/v1/blobs/status") {
+        return sendJson(res, 200, await blobStore.getPublicS3Status());
+      }
+
+      if (req.method === "PUT" && pathname === "/api/v1/blobs/config") {
+        const body = await readJsonBody(req);
+        const status = await blobStore.updateS3Config(body);
+        return sendJson(res, 200, status);
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/blobs") {
+        const category = url.searchParams.get("category") || undefined;
+        const authorizedBrainRepoIds =
+          fullSnapshot && auth.userId
+            ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, auth.userId)
+            : undefined;
+        const blobs = await blobStore.listBlobs({
+          category,
+          authorizedBrainRepoIds,
+        });
+        return sendJson(res, 200, { blobs });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/blobs") {
+        const body = await readJsonBody(req);
+        const contentBuffer = body.contentBase64
+          ? Buffer.from(body.contentBase64, "base64")
+          : Buffer.from(String(body.contentText || ""), "utf8");
+        const blob = await blobStore.putBlob({
+          filename: body.filename || "artifact.txt",
+          contentBuffer,
+          mimeType: body.mimeType || "text/plain; charset=utf-8",
+          category: body.category || "artifact",
+          retentionPolicy: body.retentionPolicy || "never",
+          brainRepoId: body.brainRepoId || null,
+          channelId: body.channelId || null,
+          uploadedBy: auth.userId || "system",
+          metadata: body.metadata || {},
+        });
+        broadcastScopedEvent("blob.uploaded", { blob });
+        return sendJson(res, 200, { ok: true, blob });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/blobs/sweep") {
+        const result = await blobStore.sweepExpiredBlobs();
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (req.method === "GET" && pathname.startsWith("/api/v1/blobs/")) {
+        const blobId = decodeURIComponent(
+          pathname.slice("/api/v1/blobs/".length),
+        );
+        const found = await blobStore.getBlob(blobId);
+        if (!found) return sendJson(res, 404, { error: "Blob not found" });
+        if (
+          found.meta.brainRepoId &&
+          fullSnapshot &&
+          auth.userId &&
+          !getAuthorizedBrainRepoIdsForUser(fullSnapshot, auth.userId).includes(
+            found.meta.brainRepoId,
+          )
+        ) {
+          return sendJson(res, 403, { error: "Forbidden: restricted blob" });
+        }
+        setCors(res);
+        res.writeHead(200, {
+          "Content-Type": found.meta.mimeType || "application/octet-stream",
+          "Content-Disposition": `inline; filename="${found.meta.filename}"`,
+          "Content-Length": found.data.length,
+          ETag: `"${found.meta.sha256}"`,
+        });
+        res.end(found.data);
+        return;
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/v1/blobs/")) {
+        const blobId = decodeURIComponent(
+          pathname.slice("/api/v1/blobs/".length),
+        );
+        const deleted = await blobStore.deleteBlob(blobId);
+        return sendJson(res, deleted ? 200 : 404, { ok: deleted, id: blobId });
+      }
+
+      // ---------- Milestone 2: Zero-Context AES-256-GCM Credential Vault ----------
+      if (req.method === "GET" && pathname === "/api/v1/vault/secrets") {
+        return sendJson(res, 200, { secrets: await vault.listSecrets() });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/vault/secrets") {
+        const body = await readJsonBody(req);
+        const saved = await vault.setSecret({
+          ...body,
+          actorId: auth.userId || "system",
+        });
+        broadcastScopedEvent("vault.updated", { handle: saved.handle });
+        return sendJson(res, 200, { ok: true, secret: saved });
+      }
+
+      if (req.method === "DELETE" && pathname === "/api/v1/vault/secrets") {
+        const handle = url.searchParams.get("handle") || "";
+        await vault.deleteSecret(handle, auth.userId || "system");
+        return sendJson(res, 200, { ok: true, handle });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/vault/proxy") {
+        const body = await readJsonBody(req);
+        const proxied = await vault.proxyRequest({
+          ...body,
+          actorId: auth.userId || "system",
+        });
+        return sendJson(res, 200, proxied);
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/vault/audit") {
+        const limit = Number(url.searchParams.get("limit") || 40);
+        return sendJson(res, 200, {
+          entries: await vault.getAuditLog(limit),
+        });
+      }
+
+      // ---------- Milestone 2: Multi-Subscription AI Gateway & Agent Invocation ----------
+      if (req.method === "GET" && pathname === "/api/v1/ai/usage") {
+        return sendJson(res, 200, await modelGateway.getUsageSummary());
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/ai/complete") {
+        const body = await readJsonBody(req);
+        const result = await modelGateway.complete({
+          ...body,
+          userId: auth.userId || "system",
+        });
+        return sendJson(res, 200, result);
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/ai/speech") {
+        const body = await readJsonBody(req);
+        const blob = await modelGateway.synthesizeSpeech({
+          text: body.text,
+          voiceId: body.voiceId,
+          uploadedBy: auth.userId || "system",
+          channelId: body.channelId || null,
+        });
+        return sendJson(res, 200, { ok: true, blob });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/agents/") &&
+        pathname.endsWith("/invoke")
+      ) {
+        const agentId = decodeURIComponent(
+          pathname.slice("/api/v1/agents/".length, -"/invoke".length),
+        );
+        const body = await readJsonBody(req);
+        const agent = fullSnapshot?.agents?.find(
+          (a) => a.id === agentId || a.handle === `@${agentId}`,
+        );
+        if (
+          agent &&
+          fullSnapshot &&
+          auth.userId &&
+          !canUserAccessAgent(agent, auth.userId)
+        ) {
+          return sendJson(res, 403, {
+            error: `Forbidden: no access to agent ${agent.handle}`,
+          });
+        }
+        const allowedRepoIds =
+          fullSnapshot && auth.userId
+            ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, auth.userId)
+            : ["repo-brain-pub"];
+        const brainHits = searchBrain({
+          query: body.prompt || "",
+          allowedRepoIds,
+          limit: 5,
+        });
+        const brainContext = brainHits.length
+          ? `\n\nAuthorized Company Brain context:\n${brainHits.map((h) => `- [${h.repoId}/${h.relPath}] ${h.title}: ${h.snippet}`).join("\n")}`
+          : "";
+        const systemPrompt = [
+          `You are ${agent ? `${agent.name} (${agent.handle})` : `@${agentId}`} inside Bolster HQ.`,
+          agent
+            ? `Assigned harness: ${agent.harness}. Current focus: ${agent.task}.`
+            : "",
+          "Be concise, concrete, and action-oriented. Never claim to have secrets you were not given.",
+          brainContext,
+        ]
+          .filter(Boolean)
+          .join("\n");
+
+        const result = await modelGateway.complete({
+          provider: body.provider,
+          model: body.model,
+          systemPrompt,
+          prompt: body.prompt || "",
+          agentId,
+          userId: auth.userId || "system",
+          maxTokens: body.maxTokens || 700,
+        });
+        return sendJson(res, 200, {
+          ...result,
+          agentId,
+          brainHitsCount: brainHits.length,
+          enforcedRepoIds: allowedRepoIds,
+        });
+      }
+
+      // ---------- Milestone 2: Cron Routines Engine ----------
+      if (req.method === "GET" && pathname === "/api/v1/routines/runs") {
+        const limit = Number(url.searchParams.get("limit") || 30);
+        return sendJson(res, 200, {
+          runs: await routineEngine.listRuns(limit),
+        });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/routines/") &&
+        pathname.endsWith("/run")
+      ) {
+        const routineId = decodeURIComponent(
+          pathname.slice("/api/v1/routines/".length, -"/run".length),
+        );
+        const run = await routineEngine.runRoutine(routineId, {
+          triggerSource: "manual",
+          actorId: auth.userId || "system",
+        });
+        return sendJson(res, 200, { ok: true, run });
+      }
+
+      // ---------- Milestone 2: First-Class Ingestion (Meetings, Email, Git, Ads) ----------
+      if (req.method === "GET" && pathname === "/api/v1/ingest/events") {
+        const limit = Number(url.searchParams.get("limit") || 40);
+        return sendJson(res, 200, {
+          events: await ingestion.listEvents(limit),
+        });
+      }
+
+      if (
+        req.method === "POST" &&
+        (pathname === "/api/v1/ingest/meeting" ||
+          pathname.startsWith("/api/v1/webhooks/meetings/"))
+      ) {
+        const body = await readJsonBody(req);
+        const provider = pathname.startsWith("/api/v1/webhooks/meetings/")
+          ? decodeURIComponent(
+              pathname.slice("/api/v1/webhooks/meetings/".length),
+            )
+          : body.provider || "gmeet";
+        const result = await ingestion.ingestMeeting({
+          ...body,
+          provider,
+          brainRepoId: body.brainRepoId || "repo-brain-pub",
+          actorId: auth.userId || "webhook",
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (
+        req.method === "POST" &&
+        (pathname === "/api/v1/ingest/email" ||
+          pathname.startsWith("/api/v1/webhooks/email/"))
+      ) {
+        const body = await readJsonBody(req);
+        const provider = pathname.startsWith("/api/v1/webhooks/email/")
+          ? decodeURIComponent(pathname.slice("/api/v1/webhooks/email/".length))
+          : body.provider || "google";
+        const result = await ingestion.ingestEmail({
+          ...body,
+          provider,
+          brainRepoId: body.brainRepoId || "repo-brain-pub",
+          recipientUserId: body.recipientUserId || auth.userId || "sarah",
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/git/sync") {
+        const body = await readJsonBody(req);
+        const result = await ingestion.syncGitRepo(body);
+        return sendJson(res, 200, { ok: true, ...result });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/ads/experiments") {
+        const body = await readJsonBody(req);
+        const exp = await ingestion.recordAdExperiment(body);
+        broadcastScopedEvent("ads.updated", { experiment: exp });
+        return sendJson(res, 200, { ok: true, experiment: exp });
+      }
+
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
       return sendJson(res, 400, {
@@ -682,6 +1026,8 @@ export function createHqServer(adapter = db) {
       });
     }
   });
+  server.on("close", () => routineEngine.stop());
+  return server;
 }
 
 // Start standalone server when executed directly

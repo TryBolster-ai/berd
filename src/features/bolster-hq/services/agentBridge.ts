@@ -1,4 +1,8 @@
-import { isTauriRuntime, searchNativeBrain } from "../platform/bridge";
+import {
+  invokeBackendAgent,
+  isTauriRuntime,
+  searchNativeBrain,
+} from "../platform/bridge";
 import type { BrainDoc, HqAgent, MessageAttachmentCard } from "../types";
 
 export interface AgentDispatchInput {
@@ -13,7 +17,7 @@ export interface AgentDispatchInput {
 export interface AgentDispatchOutput {
   text: string;
   card?: MessageAttachmentCard;
-  via: "acp" | "local";
+  via: "acp" | "cloud" | "local";
 }
 
 function searchCachedBrain(
@@ -99,6 +103,19 @@ export async function dispatchAgentPrompt(
     } catch {
       // Fall through cleanly to local workspace-aware responder when Goose sidecar isn't started yet.
     }
+  }
+
+  // 2b. Try live Multi-Subscription Model Gateway (Anthropic / OpenAI / Gemini via Zero-Context Vault)
+  try {
+    const cloud = await invokeBackendAgent(input.agent.id, input.prompt);
+    if (cloud?.live && cloud.text) {
+      return {
+        text: cloud.text,
+        via: "cloud",
+      };
+    }
+  } catch {
+    // Fall through cleanly to local responder when backend or cloud keys aren't configured yet.
   }
 
   // 3. Responsive workspace-aware local response (includes real contextual cards & Brain references)

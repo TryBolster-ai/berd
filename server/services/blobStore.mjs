@@ -1,0 +1,446 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+function hmacSha256(key, data) {
+  return crypto.createHmac("sha256", key).update(data).digest();
+}
+
+function sha256Hex(data) {
+  return crypto.createHash("sha256").update(data).digest("hex");
+}
+
+function computeExpiresAt(retentionPolicy) {
+  const now = Date.now();
+  if (retentionPolicy === "30d") {
+    return new Date(now + 30 * 86400 * 1000).toISOString();
+  }
+  if (retentionPolicy === "90d") {
+    return new Date(now + 90 * 86400 * 1000).toISOString();
+  }
+  if (retentionPolicy === "365d") {
+    return new Date(now + 365 * 86400 * 1000).toISOString();
+  }
+  return null; // "never" -> permanent archive
+}
+
+/**
+ * Pure Node AWS Signature Version 4 request signer (zero external SDK bloat).
+ * Compatible with AWS S3, Cloudflare R2, MinIO, and Backblaze B2.
+ */
+function buildSignedS3Request({
+  method,
+  endpoint,
+  region,
+  bucket,
+  key,
+  accessKeyId,
+  secretAccessKey,
+  body = Buffer.alloc(0),
+  contentType = "application/octet-stream",
+}) {
+  const cleanEndpoint = (
+    endpoint || `https://s3.${region}.amazonaws.com`
+  ).replace(/\/+$/, "");
+  const encodedKey = key
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  const url = new URL(`${cleanEndpoint}/${bucket}/${encodedKey}`);
+  const now = new Date();
+  const amzDate = now
+    .toISOString()
+    .replace(/[:-]|\.\d{3}/g, "")
+    .slice(0, 15)
+    .concat("Z");
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = sha256Hex(body);
+
+  const canonicalHeaders = [
+    `content-type:${contentType}`,
+    `host:${url.host}`,
+    `x-amz-content-sha256:${payloadHash}`,
+    `x-amz-date:${amzDate}`,
+  ].join("\n");
+  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
+
+  const canonicalRequest = [
+    method,
+    url.pathname,
+    "",
+    `${canonicalHeaders}\n`,
+    signedHeaders,
+    payloadHash,
+  ].join("\n");
+
+  const credentialScope = `${dateStamp}/${region}/s3/aws4_request`;
+  const stringToSign = [
+    "AWS4-HMAC-SHA256",
+    amzDate,
+    credentialScope,
+    sha256Hex(canonicalRequest),
+  ].join("\n");
+
+  const kDate = hmacSha256(`AWS4${secretAccessKey}`, dateStamp);
+  const kRegion = hmacSha256(kDate, region);
+  const kService = hmacSha256(kRegion, "s3");
+  const kSigning = hmacSha256(kService, "aws4_request");
+  const signature = crypto
+    .createHmac("sha256", kSigning)
+    .update(stringToSign)
+    .digest("hex");
+
+  return {
+    url: url.toString(),
+    headers: {
+      "Content-Type": contentType,
+      "x-amz-date": amzDate,
+      "x-amz-content-sha256": payloadHash,
+      Authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    },
+  };
+}
+
+/**
+ * S3-Compatible + Local Disk Blob Storage Service (`brain-blob://<id>`).
+ *
+ * Automatically uses real S3/R2/MinIO when configured via env or Vault + Settings,
+ * and falls back seamlessly to local content-addressed storage on disk.
+ */
+export class BlobStoreService {
+  constructor(db, vault, dataRoot) {
+    this.db = db;
+    this.vault = vault;
+    this.localDir = path.join(dataRoot, "s3-blobs");
+    fs.mkdirSync(this.localDir, { recursive: true });
+  }
+
+  async getS3Config() {
+    const metaRow = await this.db.queryOne(
+      "SELECT value FROM workspace_meta WHERE key = ?",
+      ["s3_config"],
+    );
+    let saved = {};
+    if (metaRow?.value) {
+      try {
+        saved = JSON.parse(metaRow.value);
+      } catch {
+        saved = {};
+      }
+    }
+
+    const bucket = (process.env.S3_BUCKET || saved.bucket || "").trim();
+    const region = (
+      process.env.S3_REGION ||
+      saved.region ||
+      "us-east-1"
+    ).trim();
+    const endpoint = (process.env.S3_ENDPOINT || saved.endpoint || "").trim();
+    const prefix = (
+      process.env.S3_PREFIX ||
+      saved.prefix ||
+      "bolster-hq/"
+    ).trim();
+
+    let accessKeyId = (process.env.S3_ACCESS_KEY_ID || "").trim();
+    let secretAccessKey = (process.env.S3_SECRET_ACCESS_KEY || "").trim();
+
+    if ((!accessKeyId || !secretAccessKey) && this.vault) {
+      const ak = await this.vault.getDecryptedSecretInternal(
+        "vault://s3-access-key",
+      );
+      const sk = await this.vault.getDecryptedSecretInternal(
+        "vault://s3-secret-key",
+      );
+      if (ak?.secret) accessKeyId = ak.secret;
+      if (sk?.secret) secretAccessKey = sk.secret;
+    }
+
+    const s3Configured = Boolean(bucket && accessKeyId && secretAccessKey);
+    return {
+      mode: s3Configured ? "s3" : "local",
+      bucket,
+      region,
+      endpoint,
+      prefix,
+      s3Configured,
+      accessKeyId,
+      secretAccessKey,
+    };
+  }
+
+  async getPublicS3Status() {
+    const cfg = await this.getS3Config();
+    const stats = await this.db.queryOne(
+      "SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes FROM blob_objects",
+    );
+    return {
+      mode: cfg.mode,
+      s3Configured: cfg.s3Configured,
+      bucket: cfg.bucket || "(local object store)",
+      region: cfg.region,
+      endpoint: cfg.endpoint || "(AWS default)",
+      prefix: cfg.prefix,
+      localDir: this.localDir,
+      blobCount: Number(stats?.count ?? 0),
+      totalBytes: Number(stats?.bytes ?? 0),
+    };
+  }
+
+  async updateS3Config({ bucket, region, endpoint, prefix }) {
+    const now = new Date().toISOString();
+    const payload = JSON.stringify({
+      bucket: String(bucket || "").trim(),
+      region: String(region || "us-east-1").trim(),
+      endpoint: String(endpoint || "").trim(),
+      prefix: String(prefix || "bolster-hq/").trim(),
+    });
+    await this.db.exec(
+      `INSERT INTO workspace_meta (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ["s3_config", payload, now],
+    );
+    return this.getPublicS3Status();
+  }
+
+  async putBlob({
+    filename,
+    contentBuffer,
+    mimeType = "application/octet-stream",
+    category = "artifact",
+    retentionPolicy = "never",
+    brainRepoId = null,
+    channelId = null,
+    uploadedBy = "system",
+    metadata = {},
+  }) {
+    const buf = Buffer.isBuffer(contentBuffer)
+      ? contentBuffer
+      : Buffer.from(contentBuffer || "");
+    const sha256 = sha256Hex(buf);
+    const id = `blob_${crypto.randomBytes(8).toString("hex")}`;
+    const safeName =
+      String(filename || "file.bin").replace(/[^a-zA-Z0-9._-]/g, "_") ||
+      "file.bin";
+    const cfg = await this.getS3Config();
+    const storageKey = `${cfg.prefix.replace(/\/+$/, "")}/${category}/${id}_${safeName}`;
+
+    let storageBackend = "local";
+    if (cfg.s3Configured) {
+      const signed = buildSignedS3Request({
+        method: "PUT",
+        endpoint: cfg.endpoint,
+        region: cfg.region,
+        bucket: cfg.bucket,
+        key: storageKey,
+        accessKeyId: cfg.accessKeyId,
+        secretAccessKey: cfg.secretAccessKey,
+        body: buf,
+        contentType: mimeType,
+      });
+      const res = await fetch(signed.url, {
+        method: "PUT",
+        headers: signed.headers,
+        body: buf,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(
+          `S3 PUT failed (${res.status}): ${errText.slice(0, 200)}`,
+        );
+      }
+      storageBackend = "s3";
+    } else {
+      const diskPath = path.join(this.localDir, id);
+      fs.writeFileSync(diskPath, buf);
+    }
+
+    const now = new Date().toISOString();
+    const expiresAt = computeExpiresAt(retentionPolicy);
+
+    await this.db.exec(
+      `INSERT INTO blob_objects
+       (id, filename, mime_type, size_bytes, sha256, storage_backend, storage_key, category, retention_policy, expires_at, brain_repo_id, channel_id, uploaded_by, metadata_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        safeName,
+        mimeType,
+        buf.length,
+        sha256,
+        storageBackend,
+        storageKey,
+        category,
+        retentionPolicy,
+        expiresAt,
+        brainRepoId,
+        channelId,
+        uploadedBy,
+        JSON.stringify(metadata || {}),
+        now,
+      ],
+    );
+
+    return {
+      id,
+      blobUri: `brain-blob://${id}`,
+      filename: safeName,
+      mimeType,
+      sizeBytes: buf.length,
+      sha256,
+      storageBackend,
+      storageKey,
+      category,
+      retentionPolicy,
+      expiresAt,
+      brainRepoId,
+      channelId,
+      uploadedBy,
+      createdAt: now,
+    };
+  }
+
+  async getBlob(id) {
+    const cleanId = String(id || "")
+      .replace(/^brain-blob:\/\//, "")
+      .trim();
+    const row = await this.db.queryOne(
+      "SELECT * FROM blob_objects WHERE id = ?",
+      [cleanId],
+    );
+    if (!row) return null;
+
+    let data;
+    if (row.storage_backend === "s3") {
+      const cfg = await this.getS3Config();
+      const signed = buildSignedS3Request({
+        method: "GET",
+        endpoint: cfg.endpoint,
+        region: cfg.region,
+        bucket: cfg.bucket,
+        key: row.storage_key,
+        accessKeyId: cfg.accessKeyId,
+        secretAccessKey: cfg.secretAccessKey,
+      });
+      const res = await fetch(signed.url, {
+        method: "GET",
+        headers: signed.headers,
+      });
+      if (!res.ok) {
+        throw new Error(`S3 GET failed (${res.status})`);
+      }
+      data = Buffer.from(await res.arrayBuffer());
+    } else {
+      const diskPath = path.join(this.localDir, row.id);
+      if (!fs.existsSync(diskPath)) return null;
+      data = fs.readFileSync(diskPath);
+    }
+
+    return {
+      meta: {
+        id: row.id,
+        blobUri: `brain-blob://${row.id}`,
+        filename: row.filename,
+        mimeType: row.mime_type,
+        sizeBytes: row.size_bytes,
+        sha256: row.sha256,
+        storageBackend: row.storage_backend,
+        category: row.category,
+        retentionPolicy: row.retention_policy,
+        expiresAt: row.expires_at,
+        brainRepoId: row.brain_repo_id,
+        channelId: row.channel_id,
+        uploadedBy: row.uploaded_by,
+        createdAt: row.created_at,
+      },
+      data,
+    };
+  }
+
+  async listBlobs({ category, authorizedBrainRepoIds } = {}) {
+    const rows = category
+      ? await this.db.queryAll(
+          "SELECT * FROM blob_objects WHERE category = ? ORDER BY created_at DESC LIMIT 200",
+          [category],
+        )
+      : await this.db.queryAll(
+          "SELECT * FROM blob_objects ORDER BY created_at DESC LIMIT 200",
+        );
+
+    const allowedSet = authorizedBrainRepoIds
+      ? new Set(authorizedBrainRepoIds)
+      : null;
+
+    return rows
+      .filter(
+        (r) =>
+          !allowedSet || !r.brain_repo_id || allowedSet.has(r.brain_repo_id),
+      )
+      .map((r) => ({
+        id: r.id,
+        blobUri: `brain-blob://${r.id}`,
+        filename: r.filename,
+        mimeType: r.mime_type,
+        sizeBytes: r.size_bytes,
+        sha256: r.sha256,
+        storageBackend: r.storage_backend,
+        category: r.category,
+        retentionPolicy: r.retention_policy,
+        expiresAt: r.expires_at,
+        brainRepoId: r.brain_repo_id,
+        channelId: r.channel_id,
+        uploadedBy: r.uploaded_by,
+        createdAt: r.created_at,
+      }));
+  }
+
+  async deleteBlob(id) {
+    const cleanId = String(id || "")
+      .replace(/^brain-blob:\/\//, "")
+      .trim();
+    const row = await this.db.queryOne(
+      "SELECT * FROM blob_objects WHERE id = ?",
+      [cleanId],
+    );
+    if (!row) return false;
+
+    if (row.storage_backend === "s3") {
+      const cfg = await this.getS3Config();
+      if (cfg.s3Configured) {
+        const signed = buildSignedS3Request({
+          method: "DELETE",
+          endpoint: cfg.endpoint,
+          region: cfg.region,
+          bucket: cfg.bucket,
+          key: row.storage_key,
+          accessKeyId: cfg.accessKeyId,
+          secretAccessKey: cfg.secretAccessKey,
+        });
+        await fetch(signed.url, {
+          method: "DELETE",
+          headers: signed.headers,
+        }).catch(() => {});
+      }
+    } else {
+      const diskPath = path.join(this.localDir, row.id);
+      if (fs.existsSync(diskPath)) fs.unlinkSync(diskPath);
+    }
+
+    await this.db.exec("DELETE FROM blob_objects WHERE id = ?", [cleanId]);
+    return true;
+  }
+
+  async sweepExpiredBlobs() {
+    const nowIso = new Date().toISOString();
+    const expired = await this.db.queryAll(
+      `SELECT id FROM blob_objects
+       WHERE retention_policy != 'never' AND expires_at IS NOT NULL AND expires_at < ?`,
+      [nowIso],
+    );
+    let deleted = 0;
+    for (const row of expired) {
+      if (await this.deleteBlob(row.id)) deleted += 1;
+    }
+    return { deleted, checkedAt: nowIso };
+  }
+}

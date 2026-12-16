@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { detectRuntimePlatform } from "../platform/bridge";
+import { toast } from "sonner";
+import { detectRuntimePlatform, triggerRoutineRun } from "../platform/bridge";
 import { HARNESS_DIRECTORY, INTEGRATION_CLASSES } from "../seedData";
 import {
   getAuthorizedBrainRepoIds,
@@ -11,6 +12,13 @@ import type {
   RetentionOption,
 } from "../types";
 import { FaIcon } from "./FaIcon";
+import {
+  AiUsageLivePanel,
+  BlobStoreLivePanel,
+  IngestionLivePanel,
+  RoutinesLivePanel,
+  VaultLivePanel,
+} from "./Milestone2Panels";
 
 interface SettingsViewProps {
   onSwitchToClassicBerd?: () => void;
@@ -78,6 +86,8 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const addSubscription = useBolsterHqStore((s) => s.addSubscription);
   const toggleRoutine = useBolsterHqStore((s) => s.toggleRoutine);
   const runRoutineNow = useBolsterHqStore((s) => s.runRoutineNow);
+  const hydrate = useBolsterHqStore((s) => s.hydrate);
+  const [routineRunTick, setRoutineRunTick] = useState(0);
   const setSettingFlag = useBolsterHqStore((s) => s.setSettingFlag);
   const setActiveDashboardId = useBolsterHqStore((s) => s.setActiveDashboardId);
   const toggleCustomizingDashboard = useBolsterHqStore(
@@ -372,6 +382,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               </div>
             </div>
+            <BlobStoreLivePanel />
           </>
         )}
 
@@ -1324,6 +1335,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </label>
               </div>
             </div>
+            <BlobStoreLivePanel />
           </>
         )}
 
@@ -1494,6 +1506,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   ))}
               </div>
             </div>
+            <BlobStoreLivePanel />
           </>
         )}
 
@@ -1501,6 +1514,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "subscriptions" && (
           <>
             <h1 className="b-h text-xl">AI subscriptions</h1>
+            <AiUsageLivePanel />
             <div className="b-card p-3 flex flex-wrap items-center gap-2">
               <input
                 type="text"
@@ -1573,6 +1587,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 Raw keys and AWS tokens never enter prompts or logs.
               </p>
             </div>
+            <VaultLivePanel />
             <div
               className="b-card divide-y"
               style={{ borderColor: "var(--b-pitch-200)" }}
@@ -1640,7 +1655,21 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => runRoutineNow(r.id)}
+                      onClick={async () => {
+                        const liveRun = await triggerRoutineRun(
+                          r.id,
+                          controlPlaneUrl,
+                        );
+                        if (liveRun) {
+                          toast.success(
+                            `Executed ${liveRun.routineName} (${liveRun.durationMs}ms${liveRun.brainCommit ? ` · git ${liveRun.brainCommit}` : ""})`,
+                          );
+                          setRoutineRunTick((n) => n + 1);
+                          await hydrate();
+                        } else {
+                          runRoutineNow(r.id);
+                        }
+                      }}
                       className="b-btn b-btn-secondary"
                     >
                       Run now
@@ -1656,6 +1685,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               ))}
             </div>
+            <RoutinesLivePanel refreshToken={routineRunTick} />
           </>
         )}
 
@@ -1663,6 +1693,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "integrations" && (
           <>
             <h1 className="b-h text-xl">Integrations</h1>
+            <IngestionLivePanel />
 
             {/* First-Class Email Ingress & AI Monitor Controls */}
             <div className="b-card p-4 space-y-3 text-xs">
