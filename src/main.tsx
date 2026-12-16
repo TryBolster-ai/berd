@@ -98,6 +98,13 @@ function OptionalBerdctlBridge() {
   const [Bridge, setBridge] = React.useState<React.ComponentType | null>(null);
 
   React.useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      !("__TAURI_INTERNALS__" in window) &&
+      import.meta.env.MODE !== "test"
+    ) {
+      return;
+    }
     let mounted = true;
     import("@/features/berdctl/bridge/BerdctlBridge")
       .then(({ BerdctlBridge }) => {
@@ -214,7 +221,16 @@ if (voiceBuddy) {
       </I18nProvider>
     </React.StrictMode>,
   );
-  getInstallationCohort()
+  const isWebWithoutTauri =
+    typeof window !== "undefined" &&
+    !("__TAURI_INTERNALS__" in window) &&
+    import.meta.env.MODE !== "test";
+
+  const cohortPromise = isWebWithoutTauri
+    ? Promise.resolve("unknown" as const)
+    : getInstallationCohort();
+
+  cohortPromise
     .then((cohort) => {
       initializeOnboardingGraduation(cohort);
     })

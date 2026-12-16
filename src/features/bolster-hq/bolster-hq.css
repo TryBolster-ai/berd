@@ -1,0 +1,355 @@
+/* Scoped Bolster HQ Design System tokens — Light & Dark Modes + Mobile Safe Areas */
+
+.bolster-hq-root {
+  --b-header-bg: #1c1a1b;
+  --b-header-surface: #353133;
+  --b-header-border: #4f494b;
+  --b-header-fg: #ffffff;
+  --b-header-muted: #a8a1a4;
+  --b-fixed-black: #1c1a1b;
+  --b-fixed-white: #ffffff;
+
+  --b-pitch: #1c1a1b;
+  --b-body: #2c282a;
+  --b-pitch-900: #353133;
+  --b-pitch-800: #423d3f;
+  --b-pitch-700: #4f494b;
+  --b-pitch-600: #6b6467;
+  --b-pitch-500: #8a8285;
+  --b-pitch-400: #a8a1a4;
+  --b-pitch-300: #ccc7c4;
+  --b-pitch-200: #e5e3e0;
+  --b-pitch-100: #efedeb;
+  --b-pitch-50: #f5f4f2;
+
+  --b-yellow: #fbff00;
+  --b-yellow-50: #feffe6;
+
+  --b-white: #ffffff;
+  --b-page: #f7f6f3;
+  --b-cement-50: #fbfaf7;
+  --b-cement-100: #f5f2ed;
+  --b-cement-200: #f2efe8;
+  --b-cement-300: #eeeae0;
+  --b-cement-400: #ece7d9;
+  --b-cement-500: #e3d7bb;
+
+  --b-blueprint: #084bff;
+  --b-blueprint-600: #003fe9;
+  --b-blueprint-100: #cee4ff;
+  --b-blueprint-50: #ebf5ff;
+
+  --b-red: #de3f3f;
+  --b-red-100: #fff0f0;
+  --b-orange: #f0ad4e;
+  --b-orange-100: #fff3e2;
+  --b-orange-900: #75490a;
+
+  --b-zone-bg: rgba(245, 242, 237, 0.72);
+  --b-grid-dot: rgba(28, 26, 27, 0.14);
+  --b-hover-wash: #f2efe8;
+
+  --b-btn-bolster-bg: #1c1a1b;
+  --b-btn-bolster-fg: #fbff00;
+  --b-btn-bolster-hover: #353133;
+  --b-btn-primary-bg: #1c1a1b;
+  --b-btn-primary-fg: #ffffff;
+  --b-btn-primary-hover: #353133;
+
+  --b-ai-bg: #1c1a1b;
+  --b-ai-fg: #fbff00;
+  --b-ai-border: transparent;
+
+  --b-nav-active-bg: #1c1a1b;
+  --b-nav-active-fg: #ffffff;
+
+  --b-shadow-xs: 0px 1px 2px 0px rgba(16, 24, 40, 0.04);
+  --b-shadow-sm: 0px 2px 6px 0px rgba(16, 24, 40, 0.06);
+  --b-shadow-md: 0px 6px 15px -2px rgba(16, 24, 40, 0.09);
+  --b-shadow-yellow: 0 0 0 3px rgba(251, 255, 0, 0.65);
+
+  --b-font-header:
+    "Space Grotesk", "Inter", ui-sans-serif, system-ui, -apple-system,
+    sans-serif;
+  --b-font-body:
+    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --b-font-mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  font-family: var(--b-font-body);
+  color: var(--b-body);
+  background-color: var(--b-page);
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.bolster-hq-root.bolster-dark {
+  --b-header-bg: #0e0d0e;
+  --b-header-surface: #211e20;
+  --b-header-border: #332e31;
+  --b-header-fg: #f5f2ed;
+  --b-header-muted: #9a9396;
+
+  --b-pitch: #f5f2ed;
+  --b-body: #e4dfd9;
+  --b-pitch-900: #e5e0d8;
+  --b-pitch-800: #2f2b2d;
+  --b-pitch-700: #cbc5bf;
+  --b-pitch-600: #a8a1a4;
+  --b-pitch-500: #8a8285;
+  --b-pitch-400: #6e686b;
+  --b-pitch-300: #453f42;
+  --b-pitch-200: #2f2b2d;
+  --b-pitch-100: #262325;
+  --b-pitch-50: #201d1f;
+
+  --b-yellow-50: #2b2b14;
+
+  --b-white: #1c1a1b;
+  --b-page: #131213;
+  --b-cement-50: #211f20;
+  --b-cement-100: #181617;
+  --b-cement-200: #292527;
+  --b-cement-300: #342f32;
+  --b-cement-400: #2e2a2c;
+  --b-cement-500: #524a3c;
+
+  --b-blueprint: #6694ff;
+  --b-blueprint-600: #85abff;
+  --b-blueprint-100: rgba(8, 75, 255, 0.34);
+  --b-blueprint-50: rgba(8, 75, 255, 0.18);
+
+  --b-red: #f26464;
+  --b-red-100: rgba(242, 100, 100, 0.16);
+  --b-orange-100: rgba(240, 173, 78, 0.16);
+  --b-orange-900: #f7c57c;
+
+  --b-zone-bg: rgba(31, 28, 30, 0.72);
+  --b-grid-dot: rgba(245, 242, 237, 0.1);
+  --b-hover-wash: #292527;
+
+  --b-btn-bolster-bg: #fbff00;
+  --b-btn-bolster-fg: #1c1a1b;
+  --b-btn-bolster-hover: #e5e800;
+  --b-btn-primary-bg: #f5f2ed;
+  --b-btn-primary-fg: #1c1a1b;
+  --b-btn-primary-hover: #e4dfd9;
+
+  --b-ai-bg: #262325;
+  --b-ai-fg: #fbff00;
+  --b-ai-border: rgba(251, 255, 0, 0.32);
+
+  --b-nav-active-bg: #292527;
+  --b-nav-active-fg: #f5f2ed;
+
+  --b-shadow-xs: 0px 1px 2px 0px rgba(0, 0, 0, 0.32);
+  --b-shadow-sm: 0px 2px 8px 0px rgba(0, 0, 0, 0.42);
+  --b-shadow-md: 0px 8px 20px -2px rgba(0, 0, 0, 0.56);
+  --b-shadow-yellow: 0 0 0 2.5px rgba(251, 255, 0, 0.78);
+}
+
+.b-h {
+  font-family: var(--b-font-header);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--b-pitch);
+}
+
+.b-eyebrow {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--b-pitch-600);
+}
+
+.b-card {
+  background: var(--b-white);
+  border: 1px solid var(--b-pitch-200);
+  border-radius: 0.375rem;
+  box-shadow: var(--b-shadow-xs);
+}
+
+.b-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 0.2rem;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
+}
+
+.b-btn-bolster {
+  background: var(--b-btn-bolster-bg);
+  color: var(--b-btn-bolster-fg);
+}
+.b-btn-bolster:hover {
+  background: var(--b-btn-bolster-hover);
+}
+.b-btn-primary {
+  background: var(--b-btn-primary-bg);
+  color: var(--b-btn-primary-fg);
+}
+.b-btn-primary:hover {
+  background: var(--b-btn-primary-hover);
+}
+.b-btn-secondary {
+  background: var(--b-cement-200);
+  color: var(--b-pitch);
+}
+.b-btn-secondary:hover {
+  background: var(--b-cement-300);
+}
+.b-btn-ghost {
+  background: transparent;
+  color: var(--b-pitch-700);
+}
+.b-btn-ghost:hover {
+  background: var(--b-cement-200);
+  color: var(--b-pitch);
+}
+.b-btn-info-soft {
+  background: var(--b-blueprint-50);
+  color: var(--b-blueprint-600);
+}
+.b-btn-info-soft:hover {
+  background: var(--b-blueprint-100);
+}
+
+.b-input {
+  background: var(--b-white);
+  color: var(--b-pitch);
+  border: 1px solid var(--b-pitch-200);
+  border-radius: 0.2rem;
+  font-size: 13px;
+}
+.b-input:focus {
+  outline: none;
+  border-color: var(--b-blueprint);
+  box-shadow: 0 0 0 2px rgba(8, 75, 255, 0.16);
+}
+
+.b-canvas-grid {
+  background-color: var(--b-page);
+  background-image: radial-gradient(var(--b-grid-dot) 1.2px, transparent 1.2px);
+  background-size: 24px 24px;
+}
+
+.b-hover-btn:hover {
+  background-color: var(--b-hover-wash);
+}
+
+.b-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(138, 130, 133, 0.35) transparent;
+}
+.b-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.b-scroll::-webkit-scrollbar-thumb {
+  background: rgba(138, 130, 133, 0.35);
+  border-radius: 999px;
+}
+.b-scroll::-webkit-scrollbar-track,
+.b-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.b-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.b-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.b-resize-handle {
+  width: 6px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  position: relative;
+  z-index: 25;
+  flex-shrink: 0;
+  touch-action: none;
+}
+.b-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+.b-resize-handle:hover::after,
+.b-resize-handle[data-dragging="true"]::after {
+  background: var(--b-yellow);
+}
+
+.slack-msg-row {
+  position: relative;
+  transition: background-color 110ms ease;
+}
+.slack-msg-row:hover {
+  background-color: var(--b-page);
+}
+.slack-msg-actions {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 110ms ease;
+}
+.slack-msg-row:hover .slack-msg-actions,
+.slack-msg-row[data-menu-open="true"] .slack-msg-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@keyframes hqDollBob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+.hq-doll-working {
+  animation: hqDollBob 2.1s ease-in-out infinite;
+}
+
+@keyframes hqVoiceWave {
+  0%,
+  100% {
+    transform: scaleY(0.45);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scaleY(1.15);
+    opacity: 1;
+  }
+}
+.hq-voice-bar {
+  display: inline-block;
+  width: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: hqVoiceWave 0.9s infinite ease-in-out;
+}
+.hq-voice-bar:nth-child(1) {
+  height: 7px;
+  animation-delay: 0s;
+}
+.hq-voice-bar:nth-child(2) {
+  height: 12px;
+  animation-delay: 0.16s;
+}
+.hq-voice-bar:nth-child(3) {
+  height: 8px;
+  animation-delay: 0.32s;
+}

@@ -1,0 +1,360 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  canUserSeeAgent,
+  canUserSeeChannel,
+  getAuthorizedBrainRepoIds,
+  useBolsterHqStore,
+} from "../store/useBolsterHqStore";
+import { FaIcon } from "./FaIcon";
+
+interface PaletteItem {
+  id: string;
+  group: string;
+  label: string;
+  meta: string;
+  icon: "channel" | "person" | "agent" | "brain" | "task" | "action";
+  onSelect: () => void;
+}
+
+export function CommandPalette() {
+  const open = useBolsterHqStore((s) => s.commandPaletteOpen);
+  const setOpen = useBolsterHqStore((s) => s.setCommandPaletteOpen);
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
+  const theme = useBolsterHqStore((s) => s.theme);
+  const simulateOffline = useBolsterHqStore((s) => s.simulateOffline);
+  const channels = useBolsterHqStore((s) => s.channels);
+  const people = useBolsterHqStore((s) => s.people);
+  const agents = useBolsterHqStore((s) => s.agents);
+  const tasks = useBolsterHqStore((s) => s.tasks);
+  const brainDocs = useBolsterHqStore((s) => s.brainDocs);
+  const connectedRepos = useBolsterHqStore((s) => s.connectedRepos);
+
+  const openChannel = useBolsterHqStore((s) => s.openChannel);
+  const openDm = useBolsterHqStore((s) => s.openDm);
+  const switchView = useBolsterHqStore((s) => s.switchView);
+  const openSettings = useBolsterHqStore((s) => s.openSettings);
+  const setBrainSelected = useBolsterHqStore((s) => s.setBrainSelected);
+  const toggleTheme = useBolsterHqStore((s) => s.toggleTheme);
+  const setSimulateOffline = useBolsterHqStore((s) => s.setSimulateOffline);
+  const flushOutbox = useBolsterHqStore((s) => s.flushOutbox);
+
+  const [query, setQuery] = useState("");
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setQuery("");
+      setSelectedIdx(0);
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
+  }, [open]);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const allowedBrainRepos = new Set(
+      getAuthorizedBrainRepoIds({ connectedRepos, currentUserId }),
+    );
+    const list: PaletteItem[] = [
+      {
+        id: "nav-canvas",
+        group: "Workspace",
+        label: "HQ canvas",
+        meta: "Live spatial team & agent floor",
+        icon: "action",
+        onSelect: () => switchView("canvas"),
+      },
+      {
+        id: "nav-myday",
+        group: "Workspace",
+        label: "My day",
+        meta: "Daily notepad & synced tasks",
+        icon: "task",
+        onSelect: () => switchView("myday"),
+      },
+      {
+        id: "act-theme",
+        group: "Actions",
+        label:
+          theme === "dark" ? "Switch to light mode" : "Switch to dark mode",
+        meta: "Appearance",
+        icon: "action",
+        onSelect: toggleTheme,
+      },
+      {
+        id: "act-offline",
+        group: "Actions",
+        label: simulateOffline
+          ? "Reconnect and flush offline queue"
+          : "Simulate offline mode",
+        meta: "Local-first IndexedDB outbox",
+        icon: "action",
+        onSelect: () => {
+          setSimulateOffline(!simulateOffline);
+          if (simulateOffline) void flushOutbox();
+        },
+      },
+      {
+        id: "nav-settings",
+        group: "Workspace",
+        label: "Open settings",
+        meta: "Brain, harnesses, vault, integrations & S3",
+        icon: "action",
+        onSelect: () => openSettings("general"),
+      },
+    ];
+
+    for (const ch of channels.filter((c) =>
+      canUserSeeChannel(c, currentUserId),
+    )) {
+      list.push({
+        id: `ch-${ch.id}`,
+        group: "Channels",
+        label: `#${ch.name}`,
+        meta: ch.desc,
+        icon: "channel",
+        onSelect: () => openChannel(ch.id, "chat"),
+      });
+    }
+
+    for (const p of people) {
+      list.push({
+        id: `p-${p.id}`,
+        group: "People",
+        label: p.name,
+        meta: `${p.role} · ${p.activity}`,
+        icon: "person",
+        onSelect: () => openDm(`person:${p.id}`),
+      });
+    }
+
+    for (const a of agents.filter((x) => canUserSeeAgent(x, currentUserId))) {
+      list.push({
+        id: `a-${a.id}`,
+        group: "Agents",
+        label: `${a.handle} (${a.name})`,
+        meta: `${a.harness} · ${a.task}`,
+        icon: "agent",
+        onSelect: () => openDm(`agent:${a.id}`),
+      });
+    }
+
+    for (const doc of Object.values(brainDocs)) {
+      if (!allowedBrainRepos.has(doc.repoId)) continue;
+      list.push({
+        id: `brain-${doc.path}`,
+        group: "Company brain",
+        label: doc.title,
+        meta: `${doc.folder} · ${doc.path}`,
+        icon: "brain",
+        onSelect: () => {
+          setBrainSelected(doc.path);
+          openSettings("brain");
+        },
+      });
+    }
+
+    for (const t of tasks.slice(0, 12)) {
+      list.push({
+        id: `task-${t.id}`,
+        group: "Tasks",
+        label: t.title,
+        meta: `${t.id} · ${t.due}`,
+        icon: "task",
+        onSelect: () =>
+          t.channelId ? openChannel(t.channelId, "tasks") : switchView("myday"),
+      });
+    }
+
+    return list;
+  }, [
+    agents,
+    brainDocs,
+    channels,
+    connectedRepos,
+    currentUserId,
+    flushOutbox,
+    openChannel,
+    openDm,
+    openSettings,
+    people,
+    setBrainSelected,
+    setSimulateOffline,
+    simulateOffline,
+    switchView,
+    tasks,
+    theme,
+    toggleTheme,
+  ]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return items.slice(0, 14);
+    return items
+      .filter(
+        (i) =>
+          i.label.toLowerCase().includes(q) ||
+          i.meta.toLowerCase().includes(q) ||
+          i.group.toLowerCase().includes(q),
+      )
+      .slice(0, 16);
+  }, [items, query]);
+
+  if (!open) return null;
+
+  const renderIcon = (item: PaletteItem) => {
+    if (item.id === "act-theme")
+      return (
+        <FaIcon
+          name={theme === "dark" ? "sun" : "moon"}
+          className="w-3.5 h-3.5"
+        />
+      );
+    if (item.id === "act-offline")
+      return (
+        <FaIcon
+          name={simulateOffline ? "wifi" : "wifiOff"}
+          className="w-3.5 h-3.5"
+        />
+      );
+    if (item.id === "nav-canvas")
+      return <FaIcon name="grid" className="w-3.5 h-3.5" />;
+    if (item.id === "nav-settings")
+      return <FaIcon name="settings" className="w-3.5 h-3.5" />;
+    switch (item.icon) {
+      case "channel":
+        return <FaIcon name="hash" className="w-3.5 h-3.5" />;
+      case "person":
+        return <FaIcon name="user" className="w-3.5 h-3.5" />;
+      case "agent":
+        return <FaIcon name="sparkles" className="w-3.5 h-3.5" />;
+      case "brain":
+        return <FaIcon name="brain" className="w-3.5 h-3.5" />;
+      case "task":
+        return <FaIcon name="checkSquare" className="w-3.5 h-3.5" />;
+      default:
+        return <FaIcon name="search" className="w-3.5 h-3.5" />;
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4"
+      style={{ background: "rgba(0,0,0,0.55)" }}
+    >
+      <button
+        type="button"
+        aria-label="Close command palette"
+        onClick={() => setOpen(false)}
+        className="fixed inset-0 border-0 p-0 bg-transparent"
+      />
+      <div
+        className="relative z-10 w-full max-w-xl b-card overflow-hidden"
+        style={{ boxShadow: "var(--b-shadow-md)" }}
+      >
+        <div
+          className="flex items-center gap-2.5 px-3.5 py-3"
+          style={{ borderBottom: "1px solid var(--b-pitch-200)" }}
+        >
+          <FaIcon
+            name="search"
+            className="w-3.5 h-3.5 shrink-0"
+            style={{ color: "var(--b-pitch-500)" }}
+          />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setOpen(false);
+              } else if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setSelectedIdx((i) => Math.min(filtered.length - 1, i + 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setSelectedIdx((i) => Math.max(0, i - 1));
+              } else if (e.key === "Enter" && filtered[selectedIdx]) {
+                e.preventDefault();
+                filtered[selectedIdx].onSelect();
+                setOpen(false);
+              }
+            }}
+            placeholder="Jump to channel, person, @agent, brain doc, task, or command…"
+            className="flex-1 text-sm bg-transparent focus:outline-none"
+            style={{ color: "var(--b-pitch)" }}
+          />
+          <kbd
+            className="text-[11px] px-1.5 py-0.5 rounded-[0.2rem]"
+            style={{
+              background: "var(--b-cement-200)",
+              color: "var(--b-pitch-600)",
+              fontFamily: "var(--b-font-mono)",
+            }}
+          >
+            Esc
+          </kbd>
+        </div>
+        <div className="max-h-80 overflow-y-auto b-scroll p-1.5">
+          {filtered.length === 0 ? (
+            <div
+              className="py-8 text-center text-xs"
+              style={{ color: "var(--b-pitch-500)" }}
+            >
+              No matching channels, docs, or commands.
+            </div>
+          ) : (
+            filtered.map((item, idx) => (
+              <button
+                key={item.id}
+                type="button"
+                onMouseEnter={() => setSelectedIdx(idx)}
+                onClick={() => {
+                  item.onSelect();
+                  setOpen(false);
+                }}
+                className="w-full text-left px-3 py-2 rounded-[0.25rem] flex items-center justify-between gap-3 transition"
+                style={{
+                  background:
+                    idx === selectedIdx ? "var(--b-cement-200)" : "transparent",
+                }}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span style={{ color: "var(--b-pitch-600)" }}>
+                    {renderIcon(item)}
+                  </span>
+                  <div className="min-w-0">
+                    <div
+                      className="text-xs font-medium truncate"
+                      style={{ color: "var(--b-pitch)" }}
+                    >
+                      {item.label}
+                    </div>
+                    <div
+                      className="text-[11px] truncate"
+                      style={{ color: "var(--b-pitch-500)" }}
+                    >
+                      {item.meta}
+                    </div>
+                  </div>
+                </div>
+                <span
+                  className="text-[11px] shrink-0"
+                  style={{ color: "var(--b-pitch-500)" }}
+                >
+                  {item.group}
+                </span>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

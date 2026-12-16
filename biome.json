@@ -17,7 +17,9 @@
       "!.worktrees",
       "!.claude/worktrees",
       "!justfile",
-      "!acp-tools.lock.json"
+      "!acp-tools.lock.json",
+      "!ios",
+      "!android"
     ]
   },
   "formatter": {

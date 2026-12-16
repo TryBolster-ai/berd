@@ -9,6 +9,7 @@ pub mod auto_routing;
 #[cfg(feature = "block-automations")]
 pub mod automations;
 pub mod avatars;
+pub mod bolster_hq;
 #[cfg(feature = "block-builderbot")]
 pub mod builderbot;
 pub mod cache;

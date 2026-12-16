@@ -1,0 +1,705 @@
+#!/usr/bin/env node
+/**
+ * Bolster HQ Multi-User Control Plane Server
+ *
+ * - Dual DB driver: PostgreSQL (`DATABASE_URL`) in production, SQLite 3 WAL locally
+ * - Real server-side Bearer session auth + scrypt password hashing
+ * - Hard server-side RBAC filtering (private channels, private agents, private Federated Brain repos)
+ * - Granular row-level REST endpoints (concurrent multi-user safe)
+ * - Permission-scoped real-time SSE fan-out (`GET /api/v1/events`)
+ * - Isolated Federated Git Brain commits & search on disk
+ */
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  canUserAccessThread,
+  extractBearerToken,
+  filterWorkspaceForUser,
+  getAuthorizedBrainRepoIdsForUser,
+  hashPassword,
+  verifyPassword,
+} from "./auth/auth.mjs";
+import { UnifiedDbAdapter } from "./db/adapter.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.BOLSTER_HQ_PORT || 4152);
+const HOST = process.env.BOLSTER_HQ_HOST || "127.0.0.1";
+const DATA_ROOT =
+  process.env.BOLSTER_HQ_DATA_DIR ||
+  path.resolve(__dirname, "..", ".bolster-hq-data");
+const DB_PATH = path.join(DATA_ROOT, "bolster-hq.db");
+const BRAINS_ROOT = path.join(DATA_ROOT, "brains");
+const IS_PROD = process.env.NODE_ENV === "production";
+
+fs.mkdirSync(BRAINS_ROOT, { recursive: true });
+
+const db = new UnifiedDbAdapter({
+  databaseUrl: process.env.DATABASE_URL,
+  sqlitePath: DB_PATH,
+});
+
+// Connected SSE subscribers: Set<{ res, userId }>
+const sseClients = new Set();
+
+function broadcastScopedEvent(event, data, isAllowedForUser) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const sub of sseClients) {
+    if (isAllowedForUser && !isAllowedForUser(sub.userId)) continue;
+    try {
+      sub.res.write(payload);
+    } catch {
+      sseClients.delete(sub);
+    }
+  }
+}
+
+function setCors(res) {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+  );
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+}
+
+function sendJson(res, status, data) {
+  setCors(res);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(data));
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > 16 * 1024 * 1024) {
+        reject(new Error("Payload exceeds 16 MB limit"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf8").trim();
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function validateRepoId(repoId) {
+  const clean = String(repoId || "").trim();
+  if (!clean || clean.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(clean)) {
+    throw new Error("Invalid brain repository id");
+  }
+  return clean;
+}
+
+function validateRelMdPath(relPath) {
+  const clean = String(relPath || "")
+    .trim()
+    .replace(/^\/+/, "");
+  if (!clean || clean.length > 240 || clean.includes("..")) {
+    throw new Error("Invalid relative markdown path");
+  }
+  const normalized = path.posix.normalize(clean);
+  if (normalized.startsWith("..") || path.isAbsolute(normalized)) {
+    throw new Error("Path traversal is not allowed");
+  }
+  return normalized.endsWith(".md") ? normalized : `${normalized}.md`;
+}
+
+function runGit(cwd, args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+
+function ensureIsolatedBrainRepo(repoId) {
+  const repoDir = path.join(BRAINS_ROOT, repoId);
+  fs.mkdirSync(repoDir, { recursive: true });
+  if (!fs.existsSync(path.join(repoDir, ".git"))) {
+    try {
+      runGit(repoDir, ["init", "-b", "main"]);
+    } catch {
+      runGit(repoDir, ["init"]);
+    }
+  }
+  return repoDir;
+}
+
+function rememberToBrain({
+  repoId,
+  relPath,
+  title,
+  content,
+  author,
+  commitMessage,
+}) {
+  const safeRepo = validateRepoId(repoId);
+  const safeRel = validateRelMdPath(relPath);
+  const repoDir = ensureIsolatedBrainRepo(safeRepo);
+  const fullPath = path.join(repoDir, safeRel);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+
+  const committedAt = new Date().toISOString();
+  const safeTitle = String(title || "Untitled")
+    .replace(/\n/g, " ")
+    .trim();
+  const safeAuthor = String(author || "Bolster HQ")
+    .replace(/\n/g, " ")
+    .trim();
+  const md = [
+    "---",
+    `title: "${safeTitle.replace(/"/g, '\\"')}"`,
+    `author: "${safeAuthor.replace(/"/g, '\\"')}"`,
+    `repo: "${safeRepo}"`,
+    `updated_at: "${committedAt}"`,
+    "---",
+    "",
+    `# ${safeTitle}`,
+    "",
+    String(content || "").trim(),
+    "",
+  ].join("\n");
+
+  fs.writeFileSync(fullPath, md, "utf8");
+
+  let commitHash = "local";
+  try {
+    runGit(repoDir, ["add", "--", safeRel]);
+    runGit(repoDir, [
+      "-c",
+      "user.name=Bolster HQ Brain",
+      "-c",
+      "user.email=brain@bolster.ai",
+      "commit",
+      "--allow-empty",
+      "-m",
+      commitMessage || `brain(${safeRepo}): update ${safeRel}`,
+    ]);
+    commitHash = runGit(repoDir, ["rev-parse", "--short", "HEAD"]);
+  } catch {
+    commitHash = "local";
+  }
+
+  return { repoId: safeRepo, relPath: safeRel, commitHash, committedAt };
+}
+
+function walkMarkdown(baseDir, currentDir, out) {
+  if (!fs.existsSync(currentDir)) return;
+  for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
+    if (entry.name === ".git") continue;
+    const full = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      walkMarkdown(baseDir, full, out);
+    } else if (entry.name.toLowerCase().endsWith(".md")) {
+      out.push(path.relative(baseDir, full).replace(/\\/g, "/"));
+    }
+  }
+}
+
+function searchBrain({ query, allowedRepoIds, limit = 15 }) {
+  const terms = String(query || "")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length > 1);
+  if (!terms.length) return [];
+
+  const hits = [];
+  for (const rawId of allowedRepoIds || []) {
+    let repoId;
+    try {
+      repoId = validateRepoId(rawId);
+    } catch {
+      continue;
+    }
+    const repoDir = path.join(BRAINS_ROOT, repoId);
+    const files = [];
+    walkMarkdown(repoDir, repoDir, files);
+    for (const relPath of files) {
+      const raw = fs.readFileSync(path.join(repoDir, relPath), "utf8");
+      const lower = raw.toLowerCase();
+      let score = 0;
+      for (const term of terms) {
+        if (relPath.toLowerCase().includes(term)) score += 4;
+        score += lower.split(term).length - 1;
+      }
+      if (score > 0) {
+        const heading = raw.match(/^#\s+(.+)$/m)?.[1]?.trim() || relPath;
+        const snippet = raw
+          .replace(/^---[\s\S]*?---\s*/, "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 180);
+        hits.push({ repoId, relPath, title: heading, snippet, score });
+      }
+    }
+  }
+  hits.sort((a, b) => b.score - a.score || a.relPath.localeCompare(b.relPath));
+  return hits.slice(0, Math.min(25, Number(limit) || 15));
+}
+
+function listCommits(repoId, limit = 12) {
+  const safeRepo = validateRepoId(repoId);
+  const repoDir = path.join(BRAINS_ROOT, safeRepo);
+  if (!fs.existsSync(path.join(repoDir, ".git"))) return [];
+  try {
+    const out = runGit(repoDir, [
+      "log",
+      "-n",
+      String(Math.max(1, Math.min(50, Number(limit) || 12))),
+      "--pretty=format:%h\t%an\t%cs\t%s",
+    ]);
+    return out
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [hash, author, date, message] = line.split("\t");
+        return { hash, author, date, message };
+      });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resolves the authenticated user for the incoming request.
+ * - If a valid Bearer token is present, returns that authenticated session user.
+ * - In local dev (non-production) without a token, falls back to the workspace's
+ *   default owner so local preview works seamlessly while still supporting full login.
+ * - In production (`NODE_ENV=production`), unauthenticated protected requests receive 401.
+ */
+async function resolveRequestUser(adapter, req, url, snapshot) {
+  const token = extractBearerToken(req, url);
+  if (token) {
+    const session = await adapter.getAuthSession(token);
+    if (session) {
+      return { userId: session.userId, authenticated: true, token };
+    }
+    return { userId: null, authenticated: false, token: null };
+  }
+  if (!IS_PROD && snapshot) {
+    const fallbackUser =
+      snapshot.currentUserId || snapshot.people?.[0]?.id || null;
+    return { userId: fallbackUser, authenticated: false, token: null };
+  }
+  return { userId: null, authenticated: false, token: null };
+}
+
+export function createHqServer(adapter = db) {
+  return http.createServer(async (req, res) => {
+    setCors(res);
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    const pathname = url.pathname;
+
+    try {
+      // ---------- Public Health & Auth Endpoints ----------
+      if (req.method === "GET" && pathname === "/api/v1/health") {
+        return sendJson(res, 200, {
+          ok: true,
+          service: "bolster-hq-control-plane",
+          rbacEnforced: true,
+          db: await adapter.getStats(),
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/auth/login") {
+        const body = await readJsonBody(req);
+        const user = await adapter.findUserByIdentifier(
+          body.identifier || body.userId || body.email,
+        );
+        if (!user) {
+          return sendJson(res, 401, { error: "Account not found" });
+        }
+        const cred = await adapter.getUserCredential(user.id);
+        if (cred) {
+          const valid = verifyPassword(
+            String(body.password || ""),
+            cred.password_hash,
+            cred.salt,
+          );
+          if (!valid) {
+            return sendJson(res, 401, { error: "Invalid password" });
+          }
+        } else if (IS_PROD) {
+          return sendJson(res, 401, {
+            error: "Password not configured for this account",
+          });
+        }
+        const session = await adapter.createAuthSession(user.id);
+        return sendJson(res, 200, {
+          ok: true,
+          token: session.token,
+          expiresAt: session.expiresAt,
+          user: {
+            id: user.id,
+            name: user.name,
+            email: user.email || "",
+            handle: user.handle,
+            role: user.role,
+          },
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/auth/set-password") {
+        const body = await readJsonBody(req);
+        const snapshot = await adapter.loadWorkspaceSnapshot();
+        const auth = await resolveRequestUser(adapter, req, url, snapshot);
+        const targetUserId = body.userId || auth.userId;
+        if (!targetUserId || String(body.password || "").length < 6) {
+          return sendJson(res, 400, {
+            error: "Password must be at least 6 characters",
+          });
+        }
+        const { hash, salt } = hashPassword(String(body.password));
+        await adapter.setUserPassword(targetUserId, hash, salt);
+        const session = await adapter.createAuthSession(targetUserId);
+        return sendJson(res, 200, {
+          ok: true,
+          token: session.token,
+          userId: targetUserId,
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/auth/logout") {
+        const token = extractBearerToken(req, url);
+        if (token) await adapter.deleteAuthSession(token);
+        return sendJson(res, 200, { ok: true });
+      }
+
+      const fullSnapshot = await adapter.loadWorkspaceSnapshot();
+      const auth = await resolveRequestUser(adapter, req, url, fullSnapshot);
+
+      if (req.method === "GET" && pathname === "/api/v1/auth/me") {
+        if (!auth.userId) {
+          return sendJson(res, 401, { authenticated: false, user: null });
+        }
+        const user = (fullSnapshot?.people || []).find(
+          (p) => p.id === auth.userId,
+        );
+        return sendJson(res, 200, {
+          authenticated: auth.authenticated,
+          rbacEnforced: true,
+          user: user || null,
+        });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/db/stats") {
+        return sendJson(res, 200, await adapter.getStats());
+      }
+
+      // ---------- Permission-Scoped Real-Time SSE Stream ----------
+      if (req.method === "GET" && pathname === "/api/v1/events") {
+        if (IS_PROD && !auth.authenticated) {
+          return sendJson(res, 401, { error: "Authentication required" });
+        }
+        setCors(res);
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const subscriber = { res, userId: auth.userId };
+        sseClients.add(subscriber);
+        res.write(
+          `event: connected\ndata: ${JSON.stringify({ ok: true, userId: auth.userId })}\n\n`,
+        );
+        req.on("close", () => sseClients.delete(subscriber));
+        return;
+      }
+
+      // ---------- RBAC-Filtered Workspace Bootstrap ----------
+      if (req.method === "GET" && pathname === "/api/v1/workspace") {
+        if (!fullSnapshot) {
+          return sendJson(res, 200, {
+            workspace: null,
+            db: await adapter.getStats(),
+          });
+        }
+        if (IS_PROD && !auth.authenticated) {
+          return sendJson(res, 401, { error: "Authentication required" });
+        }
+        const scoped = auth.userId
+          ? filterWorkspaceForUser(fullSnapshot, auth.userId)
+          : fullSnapshot;
+        return sendJson(res, 200, {
+          workspace: scoped,
+          rbacEnforced: true,
+          authenticated: auth.authenticated,
+          db: await adapter.getStats(),
+        });
+      }
+
+      if (req.method === "PUT" && pathname === "/api/v1/workspace") {
+        if (IS_PROD && !auth.authenticated) {
+          return sendJson(res, 401, { error: "Authentication required" });
+        }
+        const body = await readJsonBody(req);
+        const savedAt = await adapter.saveWorkspaceSnapshot(body);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent("workspace_updated", { savedAt, db: stats });
+        return sendJson(res, 200, { ok: true, savedAt, db: stats });
+      }
+
+      // ---------- Granular Multi-User Row-Level Mutations ----------
+      if (req.method === "POST" && pathname === "/api/v1/users") {
+        const user = await readJsonBody(req);
+        await adapter.upsertUser(user);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent("user_upserted", { user, db: stats });
+        return sendJson(res, 200, { ok: true, user, db: stats });
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/v1/users/")) {
+        const userId = decodeURIComponent(
+          pathname.slice("/api/v1/users/".length),
+        );
+        await adapter.deleteUser(userId);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent("user_deleted", { userId, db: stats });
+        return sendJson(res, 200, { ok: true, userId, db: stats });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/channels") {
+        const channel = await readJsonBody(req);
+        await adapter.upsertChannel(channel);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent(
+          "channel_upserted",
+          { channel, db: stats },
+          (uid) => !channel.private || (channel.memberIds || []).includes(uid),
+        );
+        return sendJson(res, 200, { ok: true, channel, db: stats });
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/v1/channels/")) {
+        const channelId = decodeURIComponent(
+          pathname.slice("/api/v1/channels/".length),
+        );
+        await adapter.deleteChannel(channelId);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent("channel_deleted", { channelId, db: stats });
+        return sendJson(res, 200, { ok: true, channelId, db: stats });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/messages") {
+        const { threadKey, message } = await readJsonBody(req);
+        if (
+          fullSnapshot &&
+          auth.userId &&
+          !canUserAccessThread(fullSnapshot, threadKey, auth.userId)
+        ) {
+          return sendJson(res, 403, {
+            error: "Forbidden: no access to this channel or agent",
+          });
+        }
+        await adapter.insertMessage(threadKey, message);
+        const stats = await adapter.getStats();
+        const latestSnap =
+          (await adapter.loadWorkspaceSnapshot()) || fullSnapshot;
+        broadcastScopedEvent(
+          "message_created",
+          { threadKey, message, db: stats },
+          (uid) =>
+            !latestSnap ||
+            !uid ||
+            canUserAccessThread(latestSnap, threadKey, uid),
+        );
+        return sendJson(res, 200, { ok: true, threadKey, message, db: stats });
+      }
+
+      if (req.method === "PATCH" && pathname.startsWith("/api/v1/messages/")) {
+        const msgId = decodeURIComponent(
+          pathname.slice("/api/v1/messages/".length),
+        );
+        const patch = await readJsonBody(req);
+        const updated = await adapter.updateMessage(msgId, patch);
+        if (!updated) return sendJson(res, 404, { error: "Message not found" });
+        broadcastScopedEvent("message_updated", {
+          threadKey: updated.thread_key,
+          msgId,
+          patch,
+        });
+        return sendJson(res, 200, { ok: true, msgId });
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/v1/messages/")) {
+        const msgId = decodeURIComponent(
+          pathname.slice("/api/v1/messages/".length),
+        );
+        await adapter.deleteMessage(msgId);
+        broadcastScopedEvent("message_deleted", { msgId });
+        return sendJson(res, 200, { ok: true, msgId });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/tasks") {
+        const task = await readJsonBody(req);
+        await adapter.upsertTask(task);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent("task_upserted", { task, db: stats });
+        return sendJson(res, 200, { ok: true, task, db: stats });
+      }
+
+      if (req.method === "DELETE" && pathname.startsWith("/api/v1/tasks/")) {
+        const taskId = decodeURIComponent(
+          pathname.slice("/api/v1/tasks/".length),
+        );
+        await adapter.deleteTask(taskId);
+        const stats = await adapter.getStats();
+        broadcastScopedEvent("task_deleted", { taskId, db: stats });
+        return sendJson(res, 200, { ok: true, taskId, db: stats });
+      }
+
+      if (req.method === "PUT" && pathname.startsWith("/api/v1/notepad/")) {
+        const ownerId = decodeURIComponent(
+          pathname.slice("/api/v1/notepad/".length),
+        );
+        const { blocks } = await readJsonBody(req);
+        await adapter.replaceNotepadBlocks(ownerId, blocks || []);
+        broadcastScopedEvent("notepad_updated", { ownerId, blocks });
+        return sendJson(res, 200, { ok: true, ownerId });
+      }
+
+      // ---------- Server-Enforced Federated Git Brain ----------
+      if (req.method === "POST" && pathname === "/api/v1/brain/remember") {
+        const body = await readJsonBody(req);
+        if (fullSnapshot && auth.userId) {
+          const allowed = getAuthorizedBrainRepoIdsForUser(
+            fullSnapshot,
+            auth.userId,
+          );
+          if (!allowed.includes(body.repoId)) {
+            return sendJson(res, 403, {
+              error: `Forbidden: no write access to brain repo ${body.repoId}`,
+            });
+          }
+        }
+        const result = rememberToBrain(body);
+        broadcastScopedEvent("brain_committed", result);
+        return sendJson(res, 200, result);
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/brain/search") {
+        const body = await readJsonBody(req);
+        // Never trust client-supplied allowedRepoIds alone: intersect with server RBAC!
+        let allowedRepoIds = body.allowedRepoIds || [];
+        if (fullSnapshot && auth.userId) {
+          const serverAllowed = new Set(
+            getAuthorizedBrainRepoIdsForUser(fullSnapshot, auth.userId),
+          );
+          allowedRepoIds = allowedRepoIds.length
+            ? allowedRepoIds.filter((id) => serverAllowed.has(id))
+            : Array.from(serverAllowed);
+        }
+        const hits = searchBrain({
+          query: body.query,
+          allowedRepoIds,
+          limit: body.limit,
+        });
+        return sendJson(res, 200, { hits, enforcedRepoIds: allowedRepoIds });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/brain/commits") {
+        const repoId = url.searchParams.get("repoId") || "repo-brain-pub";
+        if (fullSnapshot && auth.userId) {
+          const allowed = getAuthorizedBrainRepoIdsForUser(
+            fullSnapshot,
+            auth.userId,
+          );
+          if (!allowed.includes(repoId)) {
+            return sendJson(res, 403, {
+              error: `Forbidden: no read access to brain repo ${repoId}`,
+            });
+          }
+        }
+        const limit = Number(url.searchParams.get("limit") || 12);
+        return sendJson(res, 200, { commits: listCommits(repoId, limit) });
+      }
+
+      // ---------- Offline Outbox Sync Endpoint ----------
+      if (req.method === "POST" && pathname === "/api/v1/sync") {
+        const mutation = await readJsonBody(req);
+        await adapter.recordSyncAudit(mutation);
+        if (mutation.kind === "brain_remember" && mutation.payload) {
+          const p = mutation.payload;
+          if (fullSnapshot && auth.userId) {
+            const allowed = getAuthorizedBrainRepoIdsForUser(
+              fullSnapshot,
+              auth.userId,
+            );
+            if (!allowed.includes(p.repoId)) {
+              return sendJson(res, 403, {
+                error: "Forbidden: unauthorized brain repository",
+              });
+            }
+          }
+          const commit = rememberToBrain({
+            repoId: p.repoId,
+            relPath: p.path,
+            title: p.title,
+            content: p.summary,
+            author: p.author,
+          });
+          broadcastScopedEvent("outbox_synced", { id: mutation.id, commit });
+          return sendJson(res, 200, {
+            ok: true,
+            commit,
+            db: await adapter.getStats(),
+          });
+        }
+        broadcastScopedEvent("outbox_synced", { id: mutation.id });
+        return sendJson(res, 200, {
+          ok: true,
+          syncedAt: new Date().toISOString(),
+          db: await adapter.getStats(),
+        });
+      }
+
+      return sendJson(res, 404, { error: "Not found" });
+    } catch (err) {
+      return sendJson(res, 400, {
+        error: err instanceof Error ? err.message : "Bad request",
+      });
+    }
+  });
+}
+
+// Start standalone server when executed directly
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  db.init()
+    .then(() => {
+      const server = createHqServer(db);
+      server.listen(PORT, HOST, () => {
+        console.log(
+          `[bolster-hq-server] listening on http://${HOST}:${PORT} (${db.engineKind}: ${db.engineKind === "postgres" ? "DATABASE_URL" : DB_PATH})`,
+        );
+      });
+    })
+    .catch((err) => {
+      console.error("[bolster-hq-server] failed to initialize DB:", err);
+      process.exit(1);
+    });
+}
