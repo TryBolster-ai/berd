@@ -19,6 +19,10 @@ import {
   RoutinesLivePanel,
   VaultLivePanel,
 } from "./Milestone2Panels";
+import {
+  ArtifactReposLivePanel,
+  GitWorktreesLivePanel,
+} from "./Milestone3Panels";
 
 interface SettingsViewProps {
   onSwitchToClassicBerd?: () => void;
@@ -1271,6 +1275,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               ))}
             </div>
+            <ArtifactReposLivePanel />
           </>
         )}
 
@@ -1343,6 +1348,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "repos" && (
           <>
             <h1 className="b-h text-xl">Repositories</h1>
+            <GitWorktreesLivePanel />
             <div className="b-card p-4 space-y-3">
               <div className="b-h text-sm">Connected Git accounts & orgs</div>
               <div className="flex flex-wrap gap-2">

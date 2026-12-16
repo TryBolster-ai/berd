@@ -25,7 +25,10 @@ import {
   verifyPassword,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
+import { ArtifactService } from "./services/artifactService.mjs";
 import { BlobStoreService } from "./services/blobStore.mjs";
+import { BrowserQaService } from "./services/browserQaService.mjs";
+import { DesignCanvasService } from "./services/designCanvasService.mjs";
 import { IngestionService } from "./services/ingestionService.mjs";
 import { ModelGatewayService } from "./services/modelGateway.mjs";
 import { RoutineEngine } from "./services/routineEngine.mjs";
@@ -344,6 +347,24 @@ export function createHqServer(adapter = db, options = {}) {
     brainCommit: brainCommitAdapter,
     broadcastEvent: broadcastScopedEvent,
     dataRoot,
+  });
+
+  const artifactService = new ArtifactService({
+    db: adapter,
+    dataRoot,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
+  const browserQa = new BrowserQaService({
+    db: adapter,
+    blobStore,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
+  const designCanvas = new DesignCanvasService({
+    db: adapter,
+    brainCommit: brainCommitAdapter,
+    broadcastEvent: broadcastScopedEvent,
   });
 
   if (!options.disableScheduler) {
@@ -1017,6 +1038,159 @@ export function createHqServer(adapter = db, options = {}) {
         const exp = await ingestion.recordAdExperiment(body);
         broadcastScopedEvent("ads.updated", { experiment: exp });
         return sendJson(res, 200, { ok: true, experiment: exp });
+      }
+
+      // ---------- Milestone 3: Git-Backed Ad-Hoc Artifact Repos & Comments ----------
+      if (req.method === "GET" && pathname === "/api/v1/artifacts") {
+        return sendJson(res, 200, {
+          artifacts: await artifactService.listArtifacts(),
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/artifacts") {
+        const body = await readJsonBody(req);
+        const artifact = await artifactService.createArtifact({
+          ...body,
+          actorId: auth.userId || "system",
+        });
+        return sendJson(res, 200, { ok: true, artifact });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/artifacts/") &&
+        pathname.endsWith("/comments")
+      ) {
+        const artifactId = decodeURIComponent(
+          pathname.slice("/api/v1/artifacts/".length, -"/comments".length),
+        );
+        const body = await readJsonBody(req);
+        const author = fullSnapshot?.people?.find((p) => p.id === auth.userId);
+        const comment = await artifactService.addComment({
+          artifactId,
+          authorId: auth.userId || "system",
+          authorName: author?.name || body.authorName || "Teammate",
+          body: body.body,
+          xPct: body.xPct ?? null,
+          yPct: body.yPct ?? null,
+        });
+        return sendJson(res, 200, { ok: true, comment });
+      }
+
+      if (
+        req.method === "PATCH" &&
+        pathname.startsWith("/api/v1/artifacts/comments/")
+      ) {
+        const commentId = decodeURIComponent(
+          pathname.slice("/api/v1/artifacts/comments/".length),
+        );
+        const body = await readJsonBody(req);
+        const updated = await artifactService.toggleCommentResolved(
+          commentId,
+          Boolean(body.resolved),
+        );
+        return sendJson(res, 200, { ok: true, comment: updated });
+      }
+
+      if (req.method === "GET" && pathname.startsWith("/api/v1/artifacts/")) {
+        const id = decodeURIComponent(
+          pathname.slice("/api/v1/artifacts/".length),
+        );
+        const artifact = await artifactService.getArtifact(id);
+        if (!artifact)
+          return sendJson(res, 404, { error: "Artifact not found" });
+        return sendJson(res, 200, { artifact });
+      }
+
+      if (req.method === "PUT" && pathname.startsWith("/api/v1/artifacts/")) {
+        const id = decodeURIComponent(
+          pathname.slice("/api/v1/artifacts/".length),
+        );
+        const body = await readJsonBody(req);
+        const artifact = await artifactService.updateArtifactCode({
+          id,
+          ...body,
+          actorId: auth.userId || "system",
+        });
+        return sendJson(res, 200, { ok: true, artifact });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/git/worktrees") {
+        return sendJson(res, 200, {
+          worktrees: artifactService.listWorkspaceWorktrees(),
+        });
+      }
+
+      // ---------- Milestone 3: Live Server-Side Browser QA Runner ----------
+      if (req.method === "GET" && pathname === "/api/v1/browser/runs") {
+        const limit = Number(url.searchParams.get("limit") || 20);
+        return sendJson(res, 200, { runs: await browserQa.listRuns(limit) });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/browser/qa") {
+        const body = await readJsonBody(req);
+        const run = await browserQa.runQaAudit({
+          ...body,
+          actorId: auth.userId || "system",
+        });
+        return sendJson(res, 200, { ok: true, run });
+      }
+
+      // ---------- Milestone 3: Persistent Dual-Mode Design Canvas ----------
+      if (req.method === "GET" && pathname === "/api/v1/design/frames") {
+        const mode = url.searchParams.get("mode") || undefined;
+        return sendJson(res, 200, {
+          frames: await designCanvas.listFrames(mode),
+        });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/design/frames") {
+        const body = await readJsonBody(req);
+        const frame = await designCanvas.createFrame(body);
+        return sendJson(res, 200, { ok: true, frame });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/design/frames/") &&
+        pathname.endsWith("/approve")
+      ) {
+        const id = decodeURIComponent(
+          pathname.slice("/api/v1/design/frames/".length, -"/approve".length),
+        );
+        const frame = await designCanvas.approveFrame(
+          id,
+          auth.userId || "sarah",
+        );
+        return sendJson(res, 200, { ok: true, frame });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/design/frames/") &&
+        pathname.endsWith("/handoff")
+      ) {
+        const id = decodeURIComponent(
+          pathname.slice("/api/v1/design/frames/".length, -"/handoff".length),
+        );
+        const body = await readJsonBody(req);
+        const result = await designCanvas.handoffFrame(id, {
+          actorId: auth.userId || "sarah",
+          targetChannelId: body.channelId,
+        });
+        return sendJson(res, 200, result);
+      }
+
+      if (
+        req.method === "PUT" &&
+        pathname.startsWith("/api/v1/design/frames/")
+      ) {
+        const id = decodeURIComponent(
+          pathname.slice("/api/v1/design/frames/".length),
+        );
+        const body = await readJsonBody(req);
+        const frame = await designCanvas.updateFrame(id, body);
+        return sendJson(res, 200, { ok: true, frame });
       }
 
       return sendJson(res, 404, { error: "Not found" });

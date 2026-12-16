@@ -1,31 +1,20 @@
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import {
+  approveDesignFrameApi,
+  type BrowserQaRunRecord,
+  createDesignFrameApi,
+  type DesignFrameRecord,
+  fetchBrowserQaRuns,
+  fetchDesignFrames,
+  handoffDesignFrameApi,
+  runBrowserQaAuditApi,
+  updateDesignFrameApi,
+} from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { SidePanelTab } from "../types";
 import { FaIcon } from "./FaIcon";
 import { ResizeHandle } from "./ResizeHandle";
-
-const ACCENT_PRESETS = {
-  "bolster-yellow": {
-    name: "Level Yellow",
-    bg: "#fbff00",
-    fg: "#1c1a1b",
-  },
-  "blue-print": {
-    name: "Blue Print",
-    bg: "#084bff",
-    fg: "#ffffff",
-  },
-  "pitch-black": {
-    name: "Pitch Black",
-    bg: "#1c1a1b",
-    fg: "#ffffff",
-  },
-  "cement-warm": {
-    name: "Warm Cement",
-    bg: "#e3d7bb",
-    fg: "#1c1a1b",
-  },
-} as const;
 
 export function DualSidePanel() {
   const sidePanelOpen = useBolsterHqStore((s) => s.sidePanelOpen);
@@ -34,6 +23,8 @@ export function DualSidePanel() {
   const activeSideTabId = useBolsterHqStore((s) => s.activeSideTabId);
   const browserMode = useBolsterHqStore((s) => s.browserMode);
   const browserUrl = useBolsterHqStore((s) => s.browserUrl);
+  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
+  const activeChannelId = useBolsterHqStore((s) => s.activeChannelId);
 
   const selectSideTab = useBolsterHqStore((s) => s.selectSideTab);
   const closeSideTab = useBolsterHqStore((s) => s.closeSideTab);
@@ -48,15 +39,55 @@ export function DualSidePanel() {
   );
   const setBrowserMode = useBolsterHqStore((s) => s.setBrowserMode);
   const setBrowserUrl = useBolsterHqStore((s) => s.setBrowserUrl);
+  const hydrate = useBolsterHqStore((s) => s.hydrate);
 
-  if (!sidePanelOpen || sidePanelTabs.length === 0) return null;
+  // Live Design Canvas DB state
+  const [frames, setFrames] = useState<DesignFrameRecord[]>([]);
+  const [selectedFrameId, setSelectedFrameId] = useState<string>("");
+  const [editingFrameCode, setEditingFrameCode] = useState(false);
+  const [frameCodeDraft, setFrameCodeDraft] = useState("");
+  const [newFrameName, setNewFrameName] = useState("");
+  const [designBusy, setDesignBusy] = useState(false);
 
-  const activeTab: SidePanelTab =
+  // Live Browser QA Runner state
+  const [qaRuns, setQaRuns] = useState<BrowserQaRunRecord[]>([]);
+  const [qaBusy, setQaBusy] = useState(false);
+
+  const activeTab: SidePanelTab | undefined =
     sidePanelTabs.find((t) => t.id === activeSideTabId) ?? sidePanelTabs[0];
+  const designMode: "product" | "marketing" =
+    activeTab?.mode === "marketing" ? "marketing" : "product";
 
-  const accent =
-    ACCENT_PRESETS[activeTab.accentKey ?? "bolster-yellow"] ??
-    ACCENT_PRESETS["bolster-yellow"];
+  const refreshFrames = useCallback(async () => {
+    const list = await fetchDesignFrames(undefined, controlPlaneUrl);
+    setFrames(list);
+  }, [controlPlaneUrl]);
+
+  const refreshQaRuns = useCallback(async () => {
+    const list = await fetchBrowserQaRuns(controlPlaneUrl);
+    setQaRuns(list);
+  }, [controlPlaneUrl]);
+
+  useEffect(() => {
+    if (!sidePanelOpen) return;
+    if (activeTab?.kind === "design") {
+      void refreshFrames();
+    } else if (activeTab?.kind === "browser") {
+      void refreshQaRuns();
+    }
+  }, [sidePanelOpen, activeTab?.kind, refreshFrames, refreshQaRuns]);
+
+  const modeFrames = frames.filter((f) => f.mode === designMode);
+  const activeFrame =
+    modeFrames.find((f) => f.id === selectedFrameId) ?? modeFrames[0] ?? null;
+
+  useEffect(() => {
+    if (activeFrame) {
+      setFrameCodeDraft(activeFrame.codeHtml);
+    }
+  }, [activeFrame]);
+
+  if (!sidePanelOpen || !activeTab) return null;
 
   const renderTabIcon = (kind: SidePanelTab["kind"]) => {
     if (kind === "design")
@@ -65,6 +96,33 @@ export function DualSidePanel() {
       return <FaIcon name="palette" className="w-3 h-3 shrink-0" />;
     return <FaIcon name="globe" className="w-3 h-3 shrink-0" />;
   };
+
+  const handleRunBrowserQa = async (postToChannel: boolean) => {
+    const target = browserUrl.trim() || "http://localhost:1520/";
+    setQaBusy(true);
+    const run = await runBrowserQaAuditApi(
+      {
+        targetUrl: target,
+        channelId: activeChannelId || "q1-checkout-launch",
+        agentId: "security",
+        postToChannel,
+      },
+      controlPlaneUrl,
+    );
+    setQaBusy(false);
+    if (run) {
+      const passed = run.checks.filter((c) => c.passed).length;
+      toast.success(
+        `QA ${run.status.toUpperCase()}: ${passed}/${run.checks.length} checks passed (${run.durationMs}ms)`,
+      );
+      await refreshQaRuns();
+      if (postToChannel) await hydrate();
+    } else {
+      toast.error("Browser QA audit failed — check target URL");
+    }
+  };
+
+  const latestQa = qaRuns[0] ?? null;
 
   return (
     <>
@@ -168,7 +226,8 @@ export function DualSidePanel() {
         {/* Active Tab Body */}
         <div className="flex-1 overflow-y-auto b-scroll p-4 space-y-4">
           {activeTab.kind === "design" && (
-            <>
+            <div className="space-y-3 text-xs">
+              {/* Dual Mode Toggle + Real Handoff */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   {(
@@ -180,167 +239,171 @@ export function DualSidePanel() {
                     <button
                       key={m}
                       type="button"
-                      onClick={() => updateActiveDesignTab({ mode: m })}
-                      className={`b-btn ${(activeTab.mode ?? "product") === m ? "b-btn-primary" : "b-btn-secondary"}`}
+                      onClick={() => {
+                        updateActiveDesignTab({ mode: m });
+                        setEditingFrameCode(false);
+                      }}
+                      className={`b-btn ${designMode === m ? "b-btn-primary" : "b-btn-secondary"}`}
                     >
                       {lbl}
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    toast.success(
-                      "Approved design & sent handoff spec to @coder",
-                    )
-                  }
-                  className="b-btn b-btn-bolster"
-                >
-                  Approve & send to @coder
-                </button>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {(
-                  Object.entries(ACCENT_PRESETS) as [
-                    keyof typeof ACCENT_PRESETS,
-                    (typeof ACCENT_PRESETS)[keyof typeof ACCENT_PRESETS],
-                  ][]
-                ).map(([key, p]) => (
+                {activeFrame && (
                   <button
-                    key={key}
                     type="button"
-                    onClick={() => updateActiveDesignTab({ accentKey: key })}
-                    className="b-btn b-btn-secondary py-1 px-2"
-                    style={
-                      (activeTab.accentKey ?? "bolster-yellow") === key
-                        ? { boxShadow: "var(--b-shadow-yellow)" }
-                        : undefined
-                    }
+                    disabled={designBusy}
+                    onClick={async () => {
+                      setDesignBusy(true);
+                      await approveDesignFrameApi(
+                        activeFrame.id,
+                        controlPlaneUrl,
+                      );
+                      const handoff = await handoffDesignFrameApi(
+                        activeFrame.id,
+                        activeChannelId || activeFrame.channelId,
+                        controlPlaneUrl,
+                      );
+                      setDesignBusy(false);
+                      if (handoff?.ok) {
+                        toast.success(
+                          `Approved & handed off (${handoff.brainPath}, git ${handoff.commit}, task ${handoff.task?.id})`,
+                        );
+                        await refreshFrames();
+                        await hydrate();
+                      } else {
+                        toast.error("Handoff failed");
+                      }
+                    }}
+                    className="b-btn b-btn-bolster"
                   >
-                    <span
-                      className="w-3 h-3 rounded-full"
-                      style={{
-                        background: p.bg,
-                        border: "1px solid var(--b-pitch-300)",
-                      }}
-                    />
-                    <span>{p.name}</span>
+                    {designMode === "marketing"
+                      ? "Approve & send to @ads-optimizer"
+                      : "Approve & send to @coder"}
                   </button>
-                ))}
+                )}
               </div>
 
-              {(activeTab.mode ?? "product") === "product" ? (
-                <div className="b-card p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <div className="b-h text-sm">
-                        {activeTab.subject ?? "Checkout v3"}
-                      </div>
-                      <div
-                        className="text-xs"
-                        style={{ color: "var(--b-pitch-500)" }}
-                      >
-                        Live component frame · Synced to Brand tokens
-                      </div>
-                    </div>
-                    <span
-                      className="text-[11px] px-2 py-0.5 rounded-[0.2rem]"
-                      style={{ background: accent.bg, color: accent.fg }}
+              {/* Frame Selector + New Frame */}
+              <div className="b-card p-3 space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {modeFrames.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedFrameId(f.id);
+                        setEditingFrameCode(false);
+                      }}
+                      className={`b-btn ${activeFrame?.id === f.id ? "b-btn-primary" : "b-btn-secondary"}`}
                     >
-                      Annual · save 20%
-                    </span>
-                  </div>
-                  <div
-                    className="rounded-[0.375rem] p-4 space-y-3"
-                    style={{
-                      background: "var(--b-page)",
-                      border: "1px solid var(--b-pitch-200)",
+                      {f.name}
+                      {f.approved ? " · Approved" : ""}
+                    </button>
+                  ))}
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={newFrameName}
+                    onChange={(e) => setNewFrameName(e.target.value)}
+                    placeholder={`New ${designMode === "marketing" ? "ad creative" : "UI"} frame name…`}
+                    className="b-input flex-1 px-2.5 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={designBusy || !newFrameName.trim()}
+                    onClick={async () => {
+                      setDesignBusy(true);
+                      const created = await createDesignFrameApi(
+                        {
+                          name: newFrameName.trim(),
+                          mode: designMode,
+                          channelId: activeChannelId || "q1-checkout-launch",
+                        },
+                        controlPlaneUrl,
+                      );
+                      setDesignBusy(false);
+                      if (created) {
+                        setNewFrameName("");
+                        setSelectedFrameId(created.id);
+                        toast.success(`Created frame "${created.name}"`);
+                        await refreshFrames();
+                      }
                     }}
+                    className="b-btn b-btn-secondary"
                   >
-                    <div className="flex items-baseline justify-between">
-                      <span className="b-h text-base">Bolster HQ Team</span>
-                      <span className="b-h text-lg">$39 / seat</span>
+                    Add frame
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Persistent Frame Preview / Live Code Editor */}
+              {activeFrame && (
+                <div className="b-card p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="b-h text-sm">{activeFrame.name}</div>
+                      <div style={{ color: "var(--b-pitch-500)" }}>
+                        {activeFrame.width}×{activeFrame.height}px ·{" "}
+                        {activeFrame.approved
+                          ? `Approved by ${activeFrame.approvedBy || "team"}`
+                          : "Draft · synced to SQL"}
+                      </div>
                     </div>
-                    <p
-                      className="text-xs leading-relaxed"
-                      style={{ color: "var(--b-pitch-600)" }}
-                    >
-                      Includes Federated Git Brain, unlimited channel agents,
-                      zero-context AWS STS vault, and Ad Studio.
-                    </p>
                     <button
                       type="button"
-                      className="w-full py-2 rounded-[0.2rem] text-xs font-medium"
-                      style={{ background: accent.bg, color: accent.fg }}
+                      onClick={() => setEditingFrameCode((v) => !v)}
+                      className="b-btn b-btn-secondary"
                     >
-                      {activeTab.adCta ?? "Start workspace"}
+                      {editingFrameCode ? "Preview" : "Edit code"}
                     </button>
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="b-card p-3 space-y-2">
-                    <input
-                      type="text"
-                      value={activeTab.adHeadline ?? ""}
-                      onChange={(e) =>
-                        updateActiveDesignTab({ adHeadline: e.target.value })
-                      }
-                      placeholder="Ad headline…"
-                      className="b-input w-full px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={activeTab.adCta ?? ""}
-                      onChange={(e) =>
-                        updateActiveDesignTab({ adCta: e.target.value })
-                      }
-                      placeholder="CTA button…"
-                      className="b-input w-full px-2.5 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      "Meta 1:1",
-                      "LinkedIn 1.91:1",
-                      "Reels 9:16",
-                      "Search Display",
-                    ].map((fmt) => (
-                      <div
-                        key={fmt}
-                        className="rounded-[0.375rem] p-4 flex flex-col justify-between gap-4 min-h-[150px]"
-                        style={{
-                          background: "#1c1a1b",
-                          color: "#f5f2ed",
-                          border: "1px solid var(--b-pitch-300)",
+
+                  {editingFrameCode ? (
+                    <div className="space-y-2">
+                      <textarea
+                        rows={12}
+                        value={frameCodeDraft}
+                        onChange={(e) => setFrameCodeDraft(e.target.value)}
+                        className="b-input w-full p-2 text-xs"
+                        style={{ fontFamily: "var(--b-font-mono)" }}
+                      />
+                      <button
+                        type="button"
+                        disabled={designBusy}
+                        onClick={async () => {
+                          setDesignBusy(true);
+                          await updateDesignFrameApi(
+                            activeFrame.id,
+                            { codeHtml: frameCodeDraft },
+                            controlPlaneUrl,
+                          );
+                          setDesignBusy(false);
+                          setEditingFrameCode(false);
+                          toast.success("Saved frame to database");
+                          await refreshFrames();
                         }}
+                        className="b-btn b-btn-bolster"
                       >
-                        <span
-                          className="text-[11px]"
-                          style={{ color: "#a8a1a4" }}
-                        >
-                          {fmt}
-                        </span>
-                        <div
-                          className="b-h text-sm"
-                          style={{ color: "#ffffff" }}
-                        >
-                          {activeTab.adHeadline ||
-                            "Run your entire software company from one harness."}
-                        </div>
-                        <span
-                          className="self-start px-2.5 py-1 rounded-[0.2rem] text-xs font-medium"
-                          style={{ background: accent.bg, color: accent.fg }}
-                        >
-                          {activeTab.adCta || "Start workspace"}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                        Save frame
+                      </button>
+                    </div>
+                  ) : (
+                    <iframe
+                      title={activeFrame.name}
+                      srcDoc={activeFrame.codeHtml}
+                      sandbox="allow-scripts"
+                      className="w-full rounded-[0.3rem]"
+                      style={{
+                        height: "360px",
+                        border: "1px solid var(--b-pitch-200)",
+                      }}
+                    />
+                  )}
                 </div>
               )}
-            </>
+            </div>
           )}
 
           {activeTab.kind === "brand" && (
@@ -391,7 +454,7 @@ export function DualSidePanel() {
                 </div>
               </div>
               <div className="b-card p-4 space-y-2">
-                <div className="b-h text-sm">Voice & typography rules</div>
+                <div className="b-h text-sm">Voice &amp; typography rules</div>
                 <p
                   className="text-xs leading-relaxed"
                   style={{ color: "var(--b-body)" }}
@@ -406,12 +469,13 @@ export function DualSidePanel() {
           )}
 
           {activeTab.kind === "browser" && (
-            <div className="space-y-3">
+            <div className="space-y-3 text-xs">
               <div className="flex items-center gap-2">
                 <input
                   type="text"
                   value={browserUrl}
                   onChange={(e) => setBrowserUrl(e.target.value)}
+                  placeholder="http://localhost:1520/ or https://staging.example.com"
                   className="b-input flex-1 px-2.5 py-1.5 text-xs"
                   style={{ fontFamily: "var(--b-font-mono)" }}
                 />
@@ -425,43 +489,98 @@ export function DualSidePanel() {
                   {browserMode === "agent" ? "Agent control" : "Manual control"}
                 </button>
               </div>
-              <div className="b-card p-4 space-y-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="b-h text-sm">Staging checkout session</span>
-                  <span style={{ color: "var(--b-blueprint)" }}>
-                    Playwright + Stagehand ready
-                  </span>
-                </div>
-                <div
-                  className="rounded-[0.3rem] p-4 space-y-2 text-xs"
-                  style={{
-                    background: "var(--b-page)",
-                    border: "1px solid var(--b-pitch-200)",
-                  }}
-                >
-                  <div style={{ color: "var(--b-pitch)" }}>
-                    Verified 4/4 staging checkout flows:
-                  </div>
-                  <ul
-                    className="space-y-1 list-disc pl-4"
-                    style={{ color: "var(--b-pitch-600)" }}
-                  >
-                    <li>Annual toggle defaults to 20% savings</li>
-                    <li>Stripe webhook retry idempotency passed</li>
-                    <li>Zero console errors or uncaught network failures</li>
-                    <li>Trace & screenshot archived to S3</li>
-                  </ul>
-                </div>
+
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    toast.success("Re-ran staging verification suite")
-                  }
+                  disabled={qaBusy}
+                  onClick={() => void handleRunBrowserQa(false)}
+                  className="b-btn b-btn-bolster"
+                >
+                  {qaBusy ? "Running QA…" : "Run live QA audit"}
+                </button>
+                <button
+                  type="button"
+                  disabled={qaBusy}
+                  onClick={() => void handleRunBrowserQa(true)}
                   className="b-btn b-btn-secondary"
                 >
-                  Run staging pass
+                  Run &amp; post to channel
                 </button>
               </div>
+
+              {latestQa && (
+                <div className="b-card p-4 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="b-h text-sm truncate">
+                      {latestQa.title || latestQa.targetUrl}
+                    </div>
+                    <span
+                      className="px-2 py-0.5 rounded-[0.2rem] font-medium uppercase"
+                      style={{
+                        background:
+                          latestQa.status === "pass"
+                            ? "var(--b-yellow)"
+                            : "var(--b-cement-200)",
+                        color: "#1c1a1b",
+                      }}
+                    >
+                      {latestQa.status} · HTTP {latestQa.httpStatus ?? "ERR"} ·{" "}
+                      {latestQa.durationMs}ms
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {latestQa.checks.map((chk) => (
+                      <div
+                        key={chk.name}
+                        className="p-2 rounded-[0.25rem] flex items-center justify-between gap-2"
+                        style={{
+                          background: "var(--b-page)",
+                          border: "1px solid var(--b-pitch-200)",
+                        }}
+                      >
+                        <span
+                          className="font-medium"
+                          style={{ color: "var(--b-pitch)" }}
+                        >
+                          {chk.passed ? "PASS" : "WARN"} · {chk.name}
+                        </span>
+                        <span
+                          className="truncate"
+                          style={{ color: "var(--b-pitch-500)" }}
+                        >
+                          {chk.detail}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {qaRuns.length > 1 && (
+                <div
+                  className="b-card divide-y"
+                  style={{ borderColor: "var(--b-pitch-200)" }}
+                >
+                  <div className="px-3 py-2 b-eyebrow">Recent QA runs</div>
+                  {qaRuns.slice(1, 6).map((r) => (
+                    <div
+                      key={r.id}
+                      className="px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <span
+                        className="truncate"
+                        style={{ fontFamily: "var(--b-font-mono)" }}
+                      >
+                        {r.targetUrl}
+                      </span>
+                      <span style={{ color: "var(--b-pitch-500)" }}>
+                        {r.status.toUpperCase()} · {r.durationMs}ms
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

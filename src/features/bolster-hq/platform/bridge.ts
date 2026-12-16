@@ -791,6 +791,284 @@ export async function syncGitRepoApi(
   );
 }
 
+// ---------- Milestone 3: Git-Backed Artifact Repos, Worktrees, Browser QA & Design Canvas ----------
+
+export interface ArtifactCommentRecord {
+  id: string;
+  artifactId: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+  xPct: number | null;
+  yPct: number | null;
+  resolved: boolean;
+  createdAt: string;
+}
+
+export interface ArtifactRepoRecord {
+  id: string;
+  slug: string;
+  name: string;
+  kind: string;
+  channelId: string;
+  repoDir: string;
+  entryFile: string;
+  codeHtml: string;
+  description: string;
+  createdBy: string;
+  commits: Array<{
+    hash: string;
+    author: string;
+    date: string;
+    message: string;
+  }>;
+  comments: ArtifactCommentRecord[];
+  updatedAt: string;
+  createdAt: string;
+}
+
+export interface GitWorktreeEntry {
+  path: string;
+  head?: string;
+  branch?: string;
+}
+
+export interface BrowserQaCheck {
+  name: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface BrowserQaRunRecord {
+  id: string;
+  targetUrl: string;
+  channelId: string | null;
+  agentId: string;
+  status: "pass" | "warn" | "fail";
+  httpStatus: number | null;
+  title: string;
+  consoleErrors: string[];
+  checks: BrowserQaCheck[];
+  screenshotBlobId: string | null;
+  durationMs: number;
+  createdAt: string;
+}
+
+export interface DesignFrameRecord {
+  id: string;
+  channelId: string;
+  mode: "product" | "marketing";
+  name: string;
+  width: number;
+  height: number;
+  codeHtml: string;
+  approved: boolean;
+  approvedBy: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+
+export async function fetchArtifactRepos(
+  configuredUrl?: string,
+): Promise<ArtifactRepoRecord[]> {
+  const res = await fetchControlPlane<{ artifacts: ArtifactRepoRecord[] }>(
+    "/api/v1/artifacts",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.artifacts ?? [];
+}
+
+export async function createArtifactRepoApi(
+  payload: {
+    name: string;
+    kind?: string;
+    channelId?: string;
+    description?: string;
+    codeHtml?: string;
+  },
+  configuredUrl?: string,
+): Promise<ArtifactRepoRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    artifact?: ArtifactRepoRecord;
+  }>(
+    "/api/v1/artifacts",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.artifact ?? null;
+}
+
+export async function updateArtifactRepoApi(
+  id: string,
+  payload: { codeHtml: string; commitMessage?: string },
+  configuredUrl?: string,
+): Promise<ArtifactRepoRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    artifact?: ArtifactRepoRecord;
+  }>(
+    `/api/v1/artifacts/${encodeURIComponent(id)}`,
+    { method: "PUT", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.artifact ?? null;
+}
+
+export async function addArtifactCommentApi(
+  artifactId: string,
+  body: string,
+  configuredUrl?: string,
+): Promise<ArtifactCommentRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    comment?: ArtifactCommentRecord;
+  }>(
+    `/api/v1/artifacts/${encodeURIComponent(artifactId)}/comments`,
+    { method: "POST", body: JSON.stringify({ body }) },
+    configuredUrl,
+  );
+  return res?.comment ?? null;
+}
+
+export async function toggleArtifactCommentResolvedApi(
+  commentId: string,
+  resolved: boolean,
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    `/api/v1/artifacts/comments/${encodeURIComponent(commentId)}`,
+    { method: "PATCH", body: JSON.stringify({ resolved }) },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
+}
+
+export async function fetchGitWorktrees(
+  configuredUrl?: string,
+): Promise<GitWorktreeEntry[]> {
+  const res = await fetchControlPlane<{ worktrees: GitWorktreeEntry[] }>(
+    "/api/v1/git/worktrees",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.worktrees ?? [];
+}
+
+export async function fetchBrowserQaRuns(
+  configuredUrl?: string,
+): Promise<BrowserQaRunRecord[]> {
+  const res = await fetchControlPlane<{ runs: BrowserQaRunRecord[] }>(
+    "/api/v1/browser/runs?limit=15",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.runs ?? [];
+}
+
+export async function runBrowserQaAuditApi(
+  payload: {
+    targetUrl: string;
+    channelId?: string | null;
+    agentId?: string;
+    postToChannel?: boolean;
+  },
+  configuredUrl?: string,
+): Promise<BrowserQaRunRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    run?: BrowserQaRunRecord;
+  }>(
+    "/api/v1/browser/qa",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.run ?? null;
+}
+
+export async function fetchDesignFrames(
+  mode?: "product" | "marketing",
+  configuredUrl?: string,
+): Promise<DesignFrameRecord[]> {
+  const query = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+  const res = await fetchControlPlane<{ frames: DesignFrameRecord[] }>(
+    `/api/v1/design/frames${query}`,
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.frames ?? [];
+}
+
+export async function createDesignFrameApi(
+  payload: {
+    name: string;
+    mode: "product" | "marketing";
+    channelId?: string;
+    width?: number;
+    height?: number;
+  },
+  configuredUrl?: string,
+): Promise<DesignFrameRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    frame?: DesignFrameRecord;
+  }>(
+    "/api/v1/design/frames",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.frame ?? null;
+}
+
+export async function updateDesignFrameApi(
+  id: string,
+  payload: { codeHtml?: string; name?: string },
+  configuredUrl?: string,
+): Promise<DesignFrameRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    frame?: DesignFrameRecord;
+  }>(
+    `/api/v1/design/frames/${encodeURIComponent(id)}`,
+    { method: "PUT", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.frame ?? null;
+}
+
+export async function approveDesignFrameApi(
+  id: string,
+  configuredUrl?: string,
+): Promise<DesignFrameRecord | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    frame?: DesignFrameRecord;
+  }>(
+    `/api/v1/design/frames/${encodeURIComponent(id)}/approve`,
+    { method: "POST" },
+    configuredUrl,
+  );
+  return res?.frame ?? null;
+}
+
+export async function handoffDesignFrameApi(
+  id: string,
+  channelId?: string,
+  configuredUrl?: string,
+): Promise<{
+  ok: boolean;
+  commit?: string;
+  brainPath?: string;
+  task?: { id: string; title: string };
+} | null> {
+  return fetchControlPlane(
+    `/api/v1/design/frames/${encodeURIComponent(id)}/handoff`,
+    { method: "POST", body: JSON.stringify({ channelId }) },
+    configuredUrl,
+  );
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauriRuntime()) {
     try {

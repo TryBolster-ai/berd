@@ -470,7 +470,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   activeDashboardId: warmSnapshot.dashboards[0]?.id ?? "dash-ads",
   customizingDashboard: false,
   browserMode: "agent",
-  browserUrl: "https://staging.bolster.app/checkout",
+  browserUrl: "http://localhost:1520/",
   projectLayout: "list",
   notepadCursorBlockId: "nb-1",
   taskRailFilter: "all",
