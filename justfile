@@ -413,7 +413,7 @@ _bundle-unix:
       "${TAURI_BUILD_ARGS[@]}"
 
     if [[ "$(uname -s)" = "Darwin" ]]; then
-      APP_PATH="$TAURI_CARGO_TARGET_DIR/release/bundle/macos/Berd.app"
+      APP_PATH="$TAURI_CARGO_TARGET_DIR/release/bundle/macos/Bolster HQ.app"
       # Local Tauri builds are ad-hoc signed before resources are sealed. Re-sign
       # after app bundling so the local DMG contains a verifiable app bundle.
       codesign --force --deep --sign - "$APP_PATH"
@@ -423,7 +423,7 @@ _bundle-unix:
         arm64) DMG_ARCH="aarch64" ;;
         *) DMG_ARCH="$(uname -m)" ;;
       esac
-      ./scripts/package-macos-dmg.sh "$APP_PATH" "$DMG_DIR/berd_${BERD_APP_VERSION}_${DMG_ARCH}.dmg"
+      VOL_NAME="Bolster HQ" ./scripts/package-macos-dmg.sh "$APP_PATH" "$DMG_DIR/bolster-hq_${BERD_APP_VERSION}_${DMG_ARCH}.dmg"
     fi
 
 # Build macOS app and DMG bundles.

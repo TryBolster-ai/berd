@@ -44,11 +44,13 @@ export function SlackChatView({
   const sidePanelOpen = useBolsterHqStore((s) => s.sidePanelOpen);
   const unreadFrom = useBolsterHqStore((s) => s.unreadFrom);
   const projectLayout = useBolsterHqStore((s) => s.projectLayout);
+  const typingUsers = useBolsterHqStore((s) => s.typingUsers);
 
   const setActiveChannelTab = useBolsterHqStore((s) => s.setActiveChannelTab);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
   const openSidePanel = useBolsterHqStore((s) => s.openSidePanel);
   const setChatDraft = useBolsterHqStore((s) => s.setChatDraft);
+  const setTypingInThread = useBolsterHqStore((s) => s.setTypingInThread);
   const setThreadDraft = useBolsterHqStore((s) => s.setThreadDraft);
   const sendMessage = useBolsterHqStore((s) => s.sendMessage);
   const sendThreadReply = useBolsterHqStore((s) => s.sendThreadReply);
@@ -97,6 +99,8 @@ export function SlackChatView({
 
   const chatInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const typingIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const typingActiveRef = useRef(false);
 
   const visibleChannels = channels.filter((c) =>
     canUserSeeChannel(c, currentUserId),
@@ -143,6 +147,54 @@ export function SlackChatView({
 
   const threadMessages = messages[threadKey] ?? [];
   const draft = chatDrafts[threadKey] ?? "";
+  const activeTypers = (typingUsers[threadKey] ?? []).filter(
+    (u) => u.userId !== currentUserId,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (typingIdleTimerRef.current) {
+        clearTimeout(typingIdleTimerRef.current);
+      }
+      if (typingActiveRef.current) {
+        typingActiveRef.current = false;
+        setTypingInThread(threadKey, false);
+      }
+    };
+  }, [threadKey, setTypingInThread]);
+
+  const notifyTyping = (val: string) => {
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    if (!val.trim()) {
+      if (typingActiveRef.current) {
+        typingActiveRef.current = false;
+        setTypingInThread(threadKey, false);
+      }
+      return;
+    }
+    if (!typingActiveRef.current) {
+      typingActiveRef.current = true;
+      setTypingInThread(threadKey, true);
+    }
+    typingIdleTimerRef.current = setTimeout(() => {
+      typingActiveRef.current = false;
+      setTypingInThread(threadKey, false);
+    }, 2500);
+  };
+
+  const clearTypingNow = () => {
+    if (typingIdleTimerRef.current) {
+      clearTimeout(typingIdleTimerRef.current);
+      typingIdleTimerRef.current = null;
+    }
+    if (typingActiveRef.current) {
+      typingActiveRef.current = false;
+      setTypingInThread(threadKey, false);
+    }
+  };
 
   const activeThreadMessage =
     activeThread && activeThread.key === threadKey
@@ -1417,6 +1469,22 @@ export function SlackChatView({
 
             {/* Slack-Style Message Composer with Universal @ Mentions & Voice Transcription */}
             <div className="px-5 pb-4 pt-2 relative shrink-0">
+              {activeTypers.length > 0 && (
+                <div
+                  className="mb-1.5 px-1 text-[11px] flex items-center gap-1.5"
+                  style={{ color: "var(--b-pitch-500)" }}
+                >
+                  <span
+                    className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
+                    style={{ background: "var(--b-yellow)" }}
+                  />
+                  <span>
+                    {activeTypers.length === 1
+                      ? `${activeTypers[0].userName} is typing…`
+                      : `${activeTypers.map((t) => t.userName).join(" and ")} are typing…`}
+                  </span>
+                </div>
+              )}
               {mentionOpen && mentionCandidates.length > 0 && (
                 <div
                   className="absolute bottom-full left-5 right-5 mb-2 max-w-md b-card p-2 z-20 max-h-56 overflow-y-auto b-scroll"
@@ -1512,10 +1580,12 @@ export function SlackChatView({
                       const val = e.target.value;
                       setChatDraft(threadKey, val);
                       setMentionOpen(/(?:^|\s)(@[^\s]*)$/.test(val));
+                      notifyTyping(val);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {
                         setMentionOpen(false);
+                        clearTypingNow();
                         void sendMessage(threadKey);
                       } else if (e.key === "Escape") {
                         setMentionOpen(false);
@@ -1597,7 +1667,10 @@ export function SlackChatView({
                     />
                     <button
                       type="button"
-                      onClick={() => void sendMessage(threadKey)}
+                      onClick={() => {
+                        clearTypingNow();
+                        void sendMessage(threadKey);
+                      }}
                       className="b-btn b-btn-bolster px-3 py-1.5"
                     >
                       <FaIcon name="send" className="w-3 h-3" />
@@ -1621,7 +1694,7 @@ export function SlackChatView({
                 title="Drag to resize thread (double-click to reset)"
               />
               <div
-                className="fixed inset-0 sm:static z-30 sm:z-auto shrink-0 flex flex-col min-h-0"
+                className="fixed inset-0 sm:static z-50 sm:z-auto shrink-0 flex flex-col min-h-0"
                 style={{
                   width:
                     typeof window !== "undefined" && window.innerWidth >= 640

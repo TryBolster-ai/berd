@@ -2,13 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   approveDesignFrameApi,
+  type BrandTokens,
   type BrowserQaRunRecord,
   createDesignFrameApi,
   type DesignFrameRecord,
+  fetchBrandTokensApi,
   fetchBrowserQaRuns,
   fetchDesignFrames,
   handoffDesignFrameApi,
   runBrowserQaAuditApi,
+  saveBrandTokensApi,
   updateDesignFrameApi,
 } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
@@ -25,6 +28,7 @@ export function DualSidePanel() {
   const browserUrl = useBolsterHqStore((s) => s.browserUrl);
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
   const activeChannelId = useBolsterHqStore((s) => s.activeChannelId);
+  const brandTokensVersion = useBolsterHqStore((s) => s.brandTokensVersion);
 
   const selectSideTab = useBolsterHqStore((s) => s.selectSideTab);
   const closeSideTab = useBolsterHqStore((s) => s.closeSideTab);
@@ -53,6 +57,31 @@ export function DualSidePanel() {
   const [qaRuns, setQaRuns] = useState<BrowserQaRunRecord[]>([]);
   const [qaBusy, setQaBusy] = useState(false);
 
+  // Live Git-Backed Brand System Token Editor state
+  const [brandTokens, setBrandTokens] = useState<BrandTokens>({
+    brandName: "Bolster HQ",
+    tagline: "One AI-native operating canvas for the entire company.",
+    palette: [
+      { name: "Pitch Black", role: "surface-dark", hex: "#1c1a1b" },
+      { name: "Level Yellow", role: "accent-primary", hex: "#fbff00" },
+      { name: "Warm Cement", role: "surface-warm", hex: "#e3d7bb" },
+      { name: "Blue Print", role: "accent-info", hex: "#084bff" },
+    ],
+    typography: {
+      headingFont: "Geist / Inter",
+      bodyFont: "Inter / System UI",
+      monoFont: "JetBrains Mono",
+    },
+    voiceRules:
+      "Sentence case everywhere. High-contrast monochrome surfaces on warm cement tones with a single Level Yellow accent and Blue Print links.",
+    logoBlobUri: "",
+    updatedAt: "",
+    lastCommit: "",
+  });
+  const [brandBusy, setBrandBusy] = useState(false);
+  const [newSwatchName, setNewSwatchName] = useState("");
+  const [newSwatchHex, setNewSwatchHex] = useState("#084bff");
+
   const activeTab: SidePanelTab | undefined =
     sidePanelTabs.find((t) => t.id === activeSideTabId) ?? sidePanelTabs[0];
   const designMode: "product" | "marketing" =
@@ -68,14 +97,31 @@ export function DualSidePanel() {
     setQaRuns(list);
   }, [controlPlaneUrl]);
 
+  const refreshBrandTokens = useCallback(async () => {
+    const tokens = await fetchBrandTokensApi(controlPlaneUrl);
+    if (tokens) {
+      setBrandTokens(tokens);
+    }
+  }, [controlPlaneUrl]);
+
   useEffect(() => {
     if (!sidePanelOpen) return;
     if (activeTab?.kind === "design") {
       void refreshFrames();
     } else if (activeTab?.kind === "browser") {
       void refreshQaRuns();
+    } else if (activeTab?.kind === "brand") {
+      void brandTokensVersion;
+      void refreshBrandTokens();
     }
-  }, [sidePanelOpen, activeTab?.kind, refreshFrames, refreshQaRuns]);
+  }, [
+    sidePanelOpen,
+    activeTab?.kind,
+    brandTokensVersion,
+    refreshFrames,
+    refreshQaRuns,
+    refreshBrandTokens,
+  ]);
 
   const modeFrames = frames.filter((f) => f.mode === designMode);
   const activeFrame =
@@ -135,7 +181,7 @@ export function DualSidePanel() {
         title="Drag to resize side panel (double-click to reset)"
       />
       <aside
-        className="fixed inset-0 lg:static z-30 lg:z-auto shrink-0 flex flex-col min-h-0 overflow-hidden"
+        className="fixed inset-0 lg:static z-50 lg:z-auto shrink-0 flex flex-col min-h-0 overflow-hidden"
         style={{
           width:
             typeof window !== "undefined" && window.innerWidth >= 1024
@@ -407,63 +453,245 @@ export function DualSidePanel() {
           )}
 
           {activeTab.kind === "brand" && (
-            <div className="space-y-4">
+            <div className="space-y-4 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="b-h text-sm">Brand system</div>
+                  <div style={{ color: "var(--b-pitch-500)" }}>
+                    {brandTokens.lastCommit
+                      ? `Synced · git ${brandTokens.lastCommit}`
+                      : "brand/BRAND.md · Company Brain"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={brandBusy}
+                  onClick={async () => {
+                    setBrandBusy(true);
+                    const saved = await saveBrandTokensApi(
+                      brandTokens,
+                      controlPlaneUrl,
+                    );
+                    setBrandBusy(false);
+                    if (saved) {
+                      setBrandTokens(saved);
+                      toast.success(
+                        saved.lastCommit
+                          ? `Brand saved & committed (${saved.lastCommit})`
+                          : "Brand tokens saved to database",
+                      );
+                    } else {
+                      toast.error("Could not save brand tokens");
+                    }
+                  }}
+                  className="b-btn b-btn-bolster"
+                >
+                  {brandBusy ? "Committing…" : "Save & commit to Brain"}
+                </button>
+              </div>
+
+              <div className="b-card p-4 space-y-2.5">
+                <div className="b-h text-sm">Identity</div>
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    value={brandTokens.brandName}
+                    onChange={(e) =>
+                      setBrandTokens((prev) => ({
+                        ...prev,
+                        brandName: e.target.value,
+                      }))
+                    }
+                    placeholder="Brand name"
+                    className="b-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                  <input
+                    type="text"
+                    value={brandTokens.tagline}
+                    onChange={(e) =>
+                      setBrandTokens((prev) => ({
+                        ...prev,
+                        tagline: e.target.value,
+                      }))
+                    }
+                    placeholder="One-line brand positioning"
+                    className="b-input w-full px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+              </div>
+
               <div className="b-card p-4 space-y-3">
                 <div className="b-h text-sm">Canonical brand palette</div>
-                <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  {[
-                    ["Pitch Black", "#1c1a1b"],
-                    ["Level Yellow", "#fbff00"],
-                    ["Warm Cement", "#e3d7bb"],
-                    ["Blue Print", "#084bff"],
-                  ].map(([name, hex]) => (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {brandTokens.palette.map((token, idx) => (
                     <div
-                      key={name}
-                      className="p-2.5 rounded-lg flex items-center gap-2.5"
+                      key={token.role}
+                      className="p-2.5 rounded-xl flex items-center gap-2.5"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
                       }}
                     >
-                      <span
-                        className="w-6 h-6 rounded-lg shrink-0"
-                        style={{
-                          background: hex,
-                          border: "1px solid var(--b-pitch-300)",
-                        }}
+                      <input
+                        type="color"
+                        value={
+                          /^#[0-9a-fA-F]{6}$/.test(token.hex)
+                            ? token.hex
+                            : "#1c1a1b"
+                        }
+                        onChange={(e) =>
+                          setBrandTokens((prev) => ({
+                            ...prev,
+                            palette: prev.palette.map((c, i) =>
+                              i === idx ? { ...c, hex: e.target.value } : c,
+                            ),
+                          }))
+                        }
+                        aria-label={`${token.name} color picker`}
+                        className="w-7 h-7 rounded-lg shrink-0 cursor-pointer bg-transparent border-0 p-0"
                       />
-                      <div>
-                        <div
-                          className="font-medium"
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <input
+                          type="text"
+                          value={token.name}
+                          onChange={(e) =>
+                            setBrandTokens((prev) => ({
+                              ...prev,
+                              palette: prev.palette.map((c, i) =>
+                                i === idx ? { ...c, name: e.target.value } : c,
+                              ),
+                            }))
+                          }
+                          className="w-full bg-transparent text-xs font-medium focus:outline-none"
                           style={{ color: "var(--b-pitch)" }}
-                        >
-                          {name}
-                        </div>
-                        <div
-                          className="text-[11px]"
+                        />
+                        <input
+                          type="text"
+                          value={token.hex}
+                          onChange={(e) =>
+                            setBrandTokens((prev) => ({
+                              ...prev,
+                              palette: prev.palette.map((c, i) =>
+                                i === idx ? { ...c, hex: e.target.value } : c,
+                              ),
+                            }))
+                          }
+                          className="w-full bg-transparent text-[11px] focus:outline-none"
                           style={{
                             color: "var(--b-pitch-500)",
                             fontFamily: "var(--b-font-mono)",
                           }}
-                        >
-                          {hex}
-                        </div>
+                        />
                       </div>
+                      {brandTokens.palette.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBrandTokens((prev) => ({
+                              ...prev,
+                              palette: prev.palette.filter((_, i) => i !== idx),
+                            }))
+                          }
+                          className="p-1 rounded-full b-hover-btn"
+                          style={{ color: "var(--b-pitch-500)" }}
+                          aria-label={`Remove ${token.name}`}
+                        >
+                          <FaIcon name="x" className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 pt-1">
+                  <input
+                    type="color"
+                    value={newSwatchHex}
+                    onChange={(e) => setNewSwatchHex(e.target.value)}
+                    aria-label="New swatch color"
+                    className="w-7 h-7 rounded-lg shrink-0 cursor-pointer bg-transparent border-0 p-0"
+                  />
+                  <input
+                    type="text"
+                    value={newSwatchName}
+                    onChange={(e) => setNewSwatchName(e.target.value)}
+                    placeholder="Add token name (e.g. Signal Green)"
+                    className="b-input flex-1 px-2.5 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={!newSwatchName.trim()}
+                    onClick={() => {
+                      const clean = newSwatchName.trim();
+                      if (!clean) return;
+                      setBrandTokens((prev) => ({
+                        ...prev,
+                        palette: [
+                          ...prev.palette,
+                          {
+                            name: clean,
+                            role: `custom-${Date.now()}`,
+                            hex: newSwatchHex,
+                          },
+                        ],
+                      }));
+                      setNewSwatchName("");
+                    }}
+                    className="b-btn b-btn-secondary"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+
+              <div className="b-card p-4 space-y-2.5">
+                <div className="b-h text-sm">Typography</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      ["headingFont", "Headings"],
+                      ["bodyFont", "Body"],
+                      ["monoFont", "Monospace"],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <div key={field} className="space-y-1">
+                      <div
+                        className="text-[11px]"
+                        style={{ color: "var(--b-pitch-500)" }}
+                      >
+                        {label}
+                      </div>
+                      <input
+                        type="text"
+                        value={brandTokens.typography[field]}
+                        onChange={(e) =>
+                          setBrandTokens((prev) => ({
+                            ...prev,
+                            typography: {
+                              ...prev.typography,
+                              [field]: e.target.value,
+                            },
+                          }))
+                        }
+                        className="b-input w-full px-2 py-1 text-xs"
+                      />
                     </div>
                   ))}
                 </div>
               </div>
+
               <div className="b-card p-4 space-y-2">
-                <div className="b-h text-sm">Voice &amp; typography rules</div>
-                <p
-                  className="text-xs leading-relaxed"
-                  style={{ color: "var(--b-body)" }}
-                >
-                  Sentence case everywhere. High-contrast monochrome surfaces on
-                  warm cement tones with a single Level Yellow accent and Blue
-                  Print links. Every design canvas and ad studio tab pulls
-                  automatically from brand/tokens.json.
-                </p>
+                <div className="b-h text-sm">Voice &amp; copy rules</div>
+                <textarea
+                  rows={4}
+                  value={brandTokens.voiceRules}
+                  onChange={(e) =>
+                    setBrandTokens((prev) => ({
+                      ...prev,
+                      voiceRules: e.target.value,
+                    }))
+                  }
+                  className="b-input w-full p-2.5 text-xs leading-relaxed"
+                />
               </div>
             </div>
           )}

@@ -1074,6 +1074,127 @@ export async function handoffDesignFrameApi(
   );
 }
 
+// ---------- Milestone 4: Real-Time Presence, Peer agent_call & Canonical Brand Tokens ----------
+
+export interface BrandPaletteToken {
+  name: string;
+  role: string;
+  hex: string;
+}
+
+export interface BrandTokens {
+  brandName: string;
+  tagline: string;
+  palette: BrandPaletteToken[];
+  typography: {
+    headingFont: string;
+    bodyFont: string;
+    monoFont: string;
+  };
+  voiceRules: string;
+  logoBlobUri: string;
+  updatedAt: string;
+  lastCommit: string;
+}
+
+export async function fetchBrandTokensApi(
+  configuredUrl?: string,
+): Promise<BrandTokens | null> {
+  const res = await fetchControlPlane<{ tokens: BrandTokens }>(
+    "/api/v1/brand/tokens",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.tokens ?? null;
+}
+
+export async function saveBrandTokensApi(
+  patch: Partial<BrandTokens>,
+  configuredUrl?: string,
+): Promise<BrandTokens | null> {
+  const res = await fetchControlPlane<{ ok: boolean; tokens?: BrandTokens }>(
+    "/api/v1/brand/tokens",
+    { method: "PUT", body: JSON.stringify(patch) },
+    configuredUrl,
+  );
+  return res?.tokens ?? null;
+}
+
+export async function syncDollPositionApi(
+  kind: "person" | "agent" | "widget",
+  id: string,
+  x: number,
+  y: number,
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    "/api/v1/presence/move",
+    { method: "POST", body: JSON.stringify({ kind, id, x, y }) },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
+}
+
+export async function sendPresenceHeartbeatApi(
+  payload: {
+    userId?: string;
+    activity?: string;
+    channelId?: string;
+    online?: boolean;
+  },
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    "/api/v1/presence/heartbeat",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
+}
+
+export async function sendTypingIndicatorApi(
+  threadKey: string,
+  isTyping: boolean,
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    "/api/v1/presence/typing",
+    { method: "POST", body: JSON.stringify({ threadKey, isTyping }) },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
+}
+
+export async function callPeerAgentApi(
+  payload: {
+    callerAgentId: string;
+    targetAgentId: string;
+    prompt: string;
+  },
+  configuredUrl?: string,
+): Promise<{
+  ok: boolean;
+  live?: boolean;
+  text?: string | null;
+  agentId?: string;
+  callerAgentId?: string;
+  toolTrace?: {
+    brainCommits?: Array<{ relPath: string; commitHash: string }>;
+    delegatedCalls?: Array<{
+      targetAgentId: string;
+      blocked?: boolean;
+      error?: string;
+      text?: string | null;
+    }>;
+  };
+} | null> {
+  return fetchControlPlane(
+    "/api/v1/agents/call",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauriRuntime()) {
     try {

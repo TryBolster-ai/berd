@@ -27,6 +27,7 @@ import {
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
 import { ArtifactService } from "./services/artifactService.mjs";
 import { BlobStoreService } from "./services/blobStore.mjs";
+import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
 import { IngestionService } from "./services/ingestionService.mjs";
@@ -428,6 +429,183 @@ export function createHqServer(adapter = db, options = {}) {
     brainCommit: brainCommitAdapter,
     broadcastEvent: broadcastScopedEvent,
   });
+
+  const brandService = new BrandService({
+    db: adapter,
+    brainCommit: brainCommitAdapter,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
+  // Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
+  async function invokeAgentWithTools({
+    agentId,
+    prompt,
+    userId,
+    fullSnapshot,
+    callerAgentId = null,
+    provider,
+    model,
+    maxTokens = 700,
+    depth = 0,
+    visitedAgents = new Set(),
+  }) {
+    const cleanId = String(agentId || "")
+      .replace(/^@/, "")
+      .trim();
+    if (!cleanId) {
+      const err = new Error("targetAgentId is required");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (depth > 2) {
+      const err = new Error("Maximum agent_call delegation depth (2) exceeded");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (visitedAgents.has(cleanId)) {
+      const err = new Error(`Circular agent_call detected for @${cleanId}`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const agent = fullSnapshot?.agents?.find(
+      (a) => a.id === cleanId || a.handle === `@${cleanId}`,
+    );
+
+    // Hard server-side RBAC check: requesting human user MUST have access to target agent!
+    // (Prevents privilege escalation where a non-admin asks @coder to call private @finance)
+    if (agent && fullSnapshot && userId && !canUserAccessAgent(agent, userId)) {
+      const err = new Error(
+        `Forbidden: no access to agent ${agent.handle}${callerAgentId ? ` (delegated from @${callerAgentId})` : ""}`,
+      );
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const allowedRepoIds =
+      fullSnapshot && userId
+        ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, userId)
+        : ["repo-brain-pub"];
+
+    const brainHits = searchBrain({
+      query: prompt || "",
+      allowedRepoIds,
+      limit: 5,
+    });
+    const brainContext = brainHits.length
+      ? `\n\nAuthorized Company Brain context:\n${brainHits.map((h) => `- [${h.repoId}/${h.relPath}] ${h.title}: ${h.snippet}`).join("\n")}`
+      : "";
+
+    const systemPrompt = [
+      `You are ${agent ? `${agent.name} (${agent.handle})` : `@${cleanId}`} inside Bolster HQ.`,
+      callerAgentId
+        ? `You were invoked via agent_call by peer agent @${callerAgentId}.`
+        : "",
+      agent
+        ? `Assigned harness: ${agent.harness}. Current focus: ${agent.task}.`
+        : "",
+      "Be concise, concrete, and action-oriented. Never claim to have secrets you were not given.",
+      "Tool directives you may emit on their own line when needed:",
+      "- [[remember: folder/file.md | Short Title | Concise memory to save in Company Brain]]",
+      "- [[call: @peer_agent | Specific sub-request for peer agent]]",
+      brainContext,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const result = await modelGateway.complete({
+      provider,
+      model,
+      systemPrompt,
+      prompt: prompt || "",
+      agentId: cleanId,
+      userId: userId || "system",
+      maxTokens,
+    });
+
+    const brainCommits = [];
+    const delegatedCalls = [];
+    let cleanText = result.text || "";
+
+    // Execute any [[remember: ...]] tool directives emitted by the agent
+    if (cleanText) {
+      const rememberRegex =
+        /\[\[remember:\s*([^|\]]+)\|\s*([^|\]]+)\|\s*([^\]]+)\]\]/gi;
+      for (const match of cleanText.matchAll(rememberRegex)) {
+        const relPath = match[1].trim();
+        const title = match[2].trim();
+        const summary = match[3].trim();
+        const targetRepo = allowedRepoIds[0] || "repo-brain-pub";
+        try {
+          const committed = rememberToBrain({
+            repoId: targetRepo,
+            relPath,
+            title,
+            content: summary,
+            author: agent?.handle || `@${cleanId}`,
+          });
+          brainCommits.push(committed);
+          broadcastScopedEvent("brain_committed", committed);
+        } catch {
+          // Ignore malformed path directive
+        }
+      }
+
+      // Execute any [[call: @peer | subprompt]] peer agent delegations (depth-limited + RBAC-checked)
+      const callRegex = /\[\[call:\s*@?([a-z0-9_-]+)\s*\|\s*([^\]]+)\]\]/gi;
+      const nextVisited = new Set(visitedAgents);
+      nextVisited.add(cleanId);
+      for (const match of cleanText.matchAll(callRegex)) {
+        const peerId = match[1].trim();
+        const peerPrompt = match[2].trim();
+        try {
+          const peerRes = await invokeAgentWithTools({
+            agentId: peerId,
+            prompt: peerPrompt,
+            userId,
+            fullSnapshot,
+            callerAgentId: cleanId,
+            provider,
+            model,
+            maxTokens: 350,
+            depth: depth + 1,
+            visitedAgents: nextVisited,
+          });
+          delegatedCalls.push({
+            targetAgentId: peerId,
+            prompt: peerPrompt,
+            live: peerRes.live,
+            text: peerRes.text,
+          });
+        } catch (err) {
+          delegatedCalls.push({
+            targetAgentId: peerId,
+            prompt: peerPrompt,
+            blocked: true,
+            error: err instanceof Error ? err.message : "Delegation denied",
+          });
+        }
+      }
+
+      cleanText = cleanText
+        .replace(rememberRegex, "")
+        .replace(callRegex, "")
+        .trim();
+    }
+
+    return {
+      ...result,
+      text: cleanText || result.text,
+      agentId: cleanId,
+      callerAgentId,
+      brainHitsCount: brainHits.length,
+      enforcedRepoIds: allowedRepoIds,
+      toolTrace: {
+        brainCommits,
+        delegatedCalls,
+      },
+    };
+  }
 
   if (!options.disableScheduler) {
     routineEngine.start();
@@ -966,6 +1144,27 @@ export function createHqServer(adapter = db, options = {}) {
         return sendJson(res, 200, { ok: true, blob });
       }
 
+      if (req.method === "POST" && pathname === "/api/v1/agents/call") {
+        const body = await readJsonBody(req);
+        try {
+          const out = await invokeAgentWithTools({
+            agentId: body.targetAgentId || body.target || body.agentId,
+            callerAgentId: body.callerAgentId || body.caller || "coder",
+            prompt: body.prompt || "",
+            userId: auth.userId,
+            fullSnapshot,
+            provider: body.provider,
+            model: body.model,
+            maxTokens: body.maxTokens || 500,
+          });
+          return sendJson(res, 200, { ok: true, ...out });
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error: err instanceof Error ? err.message : "agent_call failed",
+          });
+        }
+      }
+
       if (
         req.method === "POST" &&
         pathname.startsWith("/api/v1/agents/") &&
@@ -975,57 +1174,22 @@ export function createHqServer(adapter = db, options = {}) {
           pathname.slice("/api/v1/agents/".length, -"/invoke".length),
         );
         const body = await readJsonBody(req);
-        const agent = fullSnapshot?.agents?.find(
-          (a) => a.id === agentId || a.handle === `@${agentId}`,
-        );
-        if (
-          agent &&
-          fullSnapshot &&
-          auth.userId &&
-          !canUserAccessAgent(agent, auth.userId)
-        ) {
-          return sendJson(res, 403, {
-            error: `Forbidden: no access to agent ${agent.handle}`,
+        try {
+          const out = await invokeAgentWithTools({
+            agentId,
+            prompt: body.prompt || "",
+            userId: auth.userId,
+            fullSnapshot,
+            provider: body.provider,
+            model: body.model,
+            maxTokens: body.maxTokens || 700,
+          });
+          return sendJson(res, 200, out);
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error: err instanceof Error ? err.message : "Agent invoke failed",
           });
         }
-        const allowedRepoIds =
-          fullSnapshot && auth.userId
-            ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, auth.userId)
-            : ["repo-brain-pub"];
-        const brainHits = searchBrain({
-          query: body.prompt || "",
-          allowedRepoIds,
-          limit: 5,
-        });
-        const brainContext = brainHits.length
-          ? `\n\nAuthorized Company Brain context:\n${brainHits.map((h) => `- [${h.repoId}/${h.relPath}] ${h.title}: ${h.snippet}`).join("\n")}`
-          : "";
-        const systemPrompt = [
-          `You are ${agent ? `${agent.name} (${agent.handle})` : `@${agentId}`} inside Bolster HQ.`,
-          agent
-            ? `Assigned harness: ${agent.harness}. Current focus: ${agent.task}.`
-            : "",
-          "Be concise, concrete, and action-oriented. Never claim to have secrets you were not given.",
-          brainContext,
-        ]
-          .filter(Boolean)
-          .join("\n");
-
-        const result = await modelGateway.complete({
-          provider: body.provider,
-          model: body.model,
-          systemPrompt,
-          prompt: body.prompt || "",
-          agentId,
-          userId: auth.userId || "system",
-          maxTokens: body.maxTokens || 700,
-        });
-        return sendJson(res, 200, {
-          ...result,
-          agentId,
-          brainHitsCount: brainHits.length,
-          enforcedRepoIds: allowedRepoIds,
-        });
       }
 
       // ---------- Milestone 2: Cron Routines Engine ----------
@@ -1261,6 +1425,83 @@ export function createHqServer(adapter = db, options = {}) {
         const body = await readJsonBody(req);
         const frame = await designCanvas.updateFrame(id, body);
         return sendJson(res, 200, { ok: true, frame });
+      }
+
+      // ---------- Milestone 4: Real-Time Presence, Typing & Granular Doll Sync ----------
+      if (req.method === "POST" && pathname === "/api/v1/presence/move") {
+        const body = await readJsonBody(req);
+        const moved = await adapter.updateDollPosition(
+          body.kind,
+          body.id,
+          body.x,
+          body.y,
+        );
+        broadcastScopedEvent("doll_moved", {
+          ...moved,
+          actorId: auth.userId || "system",
+        });
+        return sendJson(res, 200, { ok: true, ...moved });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/presence/heartbeat") {
+        const body = await readJsonBody(req);
+        const targetUserId = auth.userId || body.userId;
+        if (!targetUserId) {
+          return sendJson(res, 400, { error: "userId required" });
+        }
+        const updated = await adapter.updateUserPresence(targetUserId, {
+          activity: body.activity,
+          channelId: body.channelId,
+          online: body.online ?? true,
+        });
+        if (updated) {
+          broadcastScopedEvent("presence_updated", updated);
+        }
+        return sendJson(res, 200, { ok: true, presence: updated });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/presence/typing") {
+        const body = await readJsonBody(req);
+        const threadKey = String(body.threadKey || "");
+        if (!threadKey) {
+          return sendJson(res, 400, { error: "threadKey required" });
+        }
+        if (
+          fullSnapshot &&
+          auth.userId &&
+          !canUserAccessThread(fullSnapshot, threadKey, auth.userId)
+        ) {
+          return sendJson(res, 403, { error: "Forbidden thread" });
+        }
+        const author = fullSnapshot?.people?.find((p) => p.id === auth.userId);
+        broadcastScopedEvent(
+          "typing_indicator",
+          {
+            threadKey,
+            userId: auth.userId || "unknown",
+            userName: author?.name || "Teammate",
+            isTyping: Boolean(body.isTyping),
+          },
+          (subUserId) =>
+            !fullSnapshot ||
+            !subUserId ||
+            canUserAccessThread(fullSnapshot, threadKey, subUserId),
+        );
+        return sendJson(res, 200, { ok: true });
+      }
+
+      // ---------- Milestone 4: Canonical Git-Backed Brand System Tokens ----------
+      if (req.method === "GET" && pathname === "/api/v1/brand/tokens") {
+        return sendJson(res, 200, { tokens: await brandService.getTokens() });
+      }
+
+      if (req.method === "PUT" && pathname === "/api/v1/brand/tokens") {
+        const body = await readJsonBody(req);
+        const tokens = await brandService.saveTokens(
+          body,
+          auth.userId || "system",
+        );
+        return sendJson(res, 200, { ok: true, tokens });
       }
 
       return sendJson(res, 404, { error: "Not found" });

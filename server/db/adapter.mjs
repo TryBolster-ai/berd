@@ -292,6 +292,54 @@ export class UnifiedDbAdapter {
     await this.exec("DELETE FROM users WHERE id = ?", [userId]);
   }
 
+  async updateDollPosition(kind, id, x, y) {
+    const cx = Math.max(-50000, Math.min(50000, Math.round(Number(x) || 0)));
+    const cy = Math.max(-50000, Math.min(50000, Math.round(Number(y) || 0)));
+    if (kind === "person") {
+      await this.exec("UPDATE users SET pos_x = ?, pos_y = ? WHERE id = ?", [
+        cx,
+        cy,
+        id,
+      ]);
+    } else if (kind === "agent") {
+      await this.exec("UPDATE agents SET pos_x = ?, pos_y = ? WHERE id = ?", [
+        cx,
+        cy,
+        id,
+      ]);
+    }
+    const now = new Date().toISOString();
+    await this.exec(
+      `INSERT INTO workspace_meta (key, value, updated_at) VALUES ('updatedAt', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [now, now],
+    );
+    return { kind, id, x: cx, y: cy, updatedAt: now };
+  }
+
+  async updateUserPresence(userId, { activity, channelId, online }) {
+    const existing = await this.queryOne("SELECT * FROM users WHERE id = ?", [
+      userId,
+    ]);
+    if (!existing) return null;
+    const nextActivity =
+      activity !== undefined ? String(activity) : existing.activity;
+    const nextChannel =
+      channelId !== undefined ? channelId : existing.channel_id;
+    const nextOnline =
+      online !== undefined ? (online ? 1 : 0) : existing.online;
+    await this.exec(
+      "UPDATE users SET activity = ?, channel_id = ?, online = ? WHERE id = ?",
+      [nextActivity, nextChannel, nextOnline, userId],
+    );
+    return {
+      userId,
+      activity: nextActivity,
+      channelId: nextChannel,
+      online: Boolean(nextOnline),
+    };
+  }
+
   async getChannel(channelId) {
     const r = await this.queryOne("SELECT * FROM channels WHERE id = ?", [
       channelId,

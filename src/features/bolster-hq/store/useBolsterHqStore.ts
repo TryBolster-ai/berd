@@ -18,7 +18,10 @@ import {
   openExternalUrl,
   resolveControlPlaneBaseUrl,
   saveNativeWorkspace,
+  sendPresenceHeartbeatApi,
+  sendTypingIndicatorApi,
   setBackendUserPassword,
+  syncDollPositionApi,
 } from "../platform/bridge";
 import { createCleanCompanyWorkspace, createSeedWorkspace } from "../seedData";
 import { dispatchAgentPrompt } from "../services/agentBridge";
@@ -71,6 +74,8 @@ interface BolsterHqState extends PersistedHqData {
   realtimeConnected: boolean;
   serverAuthenticated: boolean;
   outbox: OutboxMutation[];
+  typingUsers: Record<string, Array<{ userId: string; userName: string }>>;
+  brandTokensVersion: number;
 
   // UI Navigation & Panels
   view: HqViewId;
@@ -198,6 +203,7 @@ interface BolsterHqState extends PersistedHqData {
   toggleChannelMember: (channelId: string, personId: string) => void;
   toggleChannelAgent: (channelId: string, agentId: string) => void;
   setChatDraft: (key: string, value: string) => void;
+  setTypingInThread: (threadKey: string, isTyping: boolean) => void;
   setThreadDraft: (value: string) => void;
   sendMessage: (key: string) => Promise<void>;
   sendThreadReply: (key: string, msgId: string) => Promise<void>;
@@ -364,6 +370,29 @@ function extractPersistedData(s: BolsterHqState): PersistedHqData {
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+const dollMoveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function scheduleDollPositionSync(
+  kind: "person" | "agent" | "widget",
+  id: string,
+  x: number,
+  y: number,
+  getState: () => BolsterHqState,
+) {
+  const key = `${kind}:${id}`;
+  const existing = dollMoveTimers.get(key);
+  if (existing) clearTimeout(existing);
+  dollMoveTimers.set(
+    key,
+    setTimeout(() => {
+      dollMoveTimers.delete(key);
+      const s = getState();
+      if (!isEffectivelyOnline(s)) return;
+      void syncDollPositionApi(kind, id, x, y, s.controlPlaneUrl);
+    }, 90),
+  );
+}
+
 function schedulePersist(getState: () => BolsterHqState) {
   useBolsterHqStore.setState((s) => ({ mutationEpoch: s.mutationEpoch + 1 }));
   if (persistTimer) clearTimeout(persistTimer);
@@ -426,6 +455,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   realtimeConnected: false,
   serverAuthenticated: Boolean(getStoredAuthToken()),
   outbox: warmOutbox,
+  typingUsers: {},
+  brandTokensVersion: 0,
 
   view: "canvas",
   lastWorkspaceView: "canvas",
@@ -662,6 +693,154 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       } catch {
         // Ignore
       }
+    });
+
+    es.addEventListener("message_updated", (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          threadKey: string;
+          msgId: string;
+          patch: Partial<ChatMessage>;
+        };
+        set((s) => ({
+          messages: {
+            ...s.messages,
+            [data.threadKey]: (s.messages[data.threadKey] ?? []).map((m) =>
+              m.id === data.msgId ? { ...m, ...data.patch } : m,
+            ),
+          },
+        }));
+      } catch {
+        // Ignore
+      }
+    });
+
+    es.addEventListener("message_deleted", (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          msgId: string;
+        };
+        set((s) => {
+          const nextMessages: typeof s.messages = {};
+          for (const [k, list] of Object.entries(s.messages)) {
+            nextMessages[k] = list.filter((m) => m.id !== data.msgId);
+          }
+          return { messages: nextMessages };
+        });
+      } catch {
+        // Ignore
+      }
+    });
+
+    es.addEventListener("notepad_updated", (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          ownerId: string;
+          blocks: BolsterHqState["dailyNotepads"][string];
+        };
+        set((s) => ({
+          dailyNotepads: {
+            ...s.dailyNotepads,
+            [data.ownerId]: data.blocks,
+          },
+        }));
+      } catch {
+        // Ignore
+      }
+    });
+
+    es.addEventListener("doll_moved", (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          kind: "person" | "agent" | "widget";
+          id: string;
+          x: number;
+          y: number;
+        };
+        set((s) => {
+          if (data.kind === "person") {
+            return {
+              people: s.people.map((p) =>
+                p.id === data.id ? { ...p, x: data.x, y: data.y } : p,
+              ),
+            };
+          }
+          if (data.kind === "agent") {
+            return {
+              agents: s.agents.map((a) =>
+                a.id === data.id ? { ...a, x: data.x, y: data.y } : a,
+              ),
+            };
+          }
+          return {
+            canvasWidgets: s.canvasWidgets.map((w) =>
+              w.id === data.id ? { ...w, x: data.x, y: data.y } : w,
+            ),
+          };
+        });
+      } catch {
+        // Ignore
+      }
+    });
+
+    es.addEventListener("presence_updated", (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          userId: string;
+          activity?: string;
+          channelId?: string;
+          online?: boolean;
+        };
+        set((s) => ({
+          people: s.people.map((p) =>
+            p.id === data.userId
+              ? {
+                  ...p,
+                  ...(data.activity !== undefined
+                    ? { activity: data.activity }
+                    : {}),
+                  ...(data.channelId !== undefined
+                    ? { channelId: data.channelId }
+                    : {}),
+                  ...(data.online !== undefined ? { online: data.online } : {}),
+                }
+              : p,
+          ),
+        }));
+      } catch {
+        // Ignore
+      }
+    });
+
+    es.addEventListener("typing_indicator", (ev) => {
+      try {
+        const data = JSON.parse((ev as MessageEvent).data) as {
+          threadKey: string;
+          userId: string;
+          userName: string;
+          isTyping: boolean;
+        };
+        set((s) => {
+          if (data.userId === s.currentUserId) return {};
+          const prev = s.typingUsers[data.threadKey] ?? [];
+          const filtered = prev.filter((u) => u.userId !== data.userId);
+          const nextList = data.isTyping
+            ? [...filtered, { userId: data.userId, userName: data.userName }]
+            : filtered;
+          return {
+            typingUsers: {
+              ...s.typingUsers,
+              [data.threadKey]: nextList,
+            },
+          };
+        });
+      } catch {
+        // Ignore
+      }
+    });
+
+    es.addEventListener("brand_updated", () => {
+      set((s) => ({ brandTokensVersion: s.brandTokensVersion + 1 }));
     });
 
     es.onerror = () => {
@@ -1157,6 +1336,19 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         c.id === channelId ? { ...c, unread: 0 } : c,
       ),
     }));
+    const cur = get();
+    if (isEffectivelyOnline(cur)) {
+      const ch = cur.channels.find((c) => c.id === channelId);
+      void sendPresenceHeartbeatApi(
+        {
+          userId: cur.currentUserId,
+          channelId,
+          activity: ch ? `In #${ch.name}` : `In #${channelId}`,
+          online: true,
+        },
+        cur.controlPlaneUrl,
+      );
+    }
     schedulePersist(get);
   },
 
@@ -1168,6 +1360,19 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       activeThread: null,
       mobileSidebarOpen: false,
     });
+    const cur = get();
+    if (isEffectivelyOnline(cur)) {
+      void sendPresenceHeartbeatApi(
+        {
+          userId: cur.currentUserId,
+          activity: dmKey.startsWith("agent:")
+            ? `Chatting with @${dmKey.split(":")[1]}`
+            : "In direct messages",
+          online: true,
+        },
+        cur.controlPlaneUrl,
+      );
+    }
   },
 
   openSettings: (section) => {
@@ -1419,6 +1624,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
             ),
           },
     );
+    scheduleDollPositionSync(kind, id, cx, cy, get);
     schedulePersist(get);
   },
 
@@ -1430,6 +1636,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         w.id === id ? { ...w, x: cx, y: cy } : w,
       ),
     }));
+    scheduleDollPositionSync("widget", id, cx, cy, get);
     schedulePersist(get);
   },
 
@@ -1560,6 +1767,12 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
   setChatDraft: (key, value) =>
     set((s) => ({ chatDrafts: { ...s.chatDrafts, [key]: value } })),
+
+  setTypingInThread: (threadKey, isTyping) => {
+    const cur = get();
+    if (!isEffectivelyOnline(cur)) return;
+    void sendTypingIndicatorApi(threadKey, isTyping, cur.controlPlaneUrl);
+  },
 
   setThreadDraft: (value) => set({ threadDraft: value }),
 
