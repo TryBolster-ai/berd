@@ -128,3 +128,73 @@ export function AgentDollSvg({
     />
   );
 }
+
+export function MiniPersonAvatar({
+  person,
+  size = 20,
+  showOnlineDot = true,
+}: {
+  person: HqPerson;
+  size?: number;
+  showOnlineDot?: boolean;
+}) {
+  const gloopieId = resolveHumanGloopieId(person);
+  return (
+    <span
+      className="relative inline-flex items-center justify-center shrink-0"
+      style={{ width: `${size}px`, height: `${size}px` }}
+    >
+      <span
+        className="w-full h-full rounded-full overflow-hidden inline-flex items-center justify-center"
+        style={{
+          background: "var(--b-cement-200)",
+          border: "1px solid var(--b-pitch-200)",
+        }}
+      >
+        <img
+          src={`/assets/gloopies/${gloopieId}.png`}
+          alt=""
+          aria-hidden="true"
+          className="w-full h-full object-cover object-top scale-[1.85] origin-top select-none pointer-events-none"
+        />
+      </span>
+      {showOnlineDot && person.online && (
+        <span
+          className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full"
+          style={{
+            background: "var(--b-yellow)",
+            border: "1.5px solid var(--b-cement-100)",
+          }}
+        />
+      )}
+    </span>
+  );
+}
+
+export function MiniAgentAvatar({
+  agent,
+  size = 20,
+}: {
+  agent: HqAgent;
+  size?: number;
+}) {
+  const gloopieId = resolveAgentGloopieId(agent);
+  return (
+    <span
+      className="w-full h-full rounded-full overflow-hidden inline-flex items-center justify-center shrink-0"
+      style={{
+        width: `${size}px`,
+        height: `${size}px`,
+        background: "var(--b-cement-200)",
+        border: "1px solid var(--b-pitch-200)",
+      }}
+    >
+      <img
+        src={`/assets/gloopies/${gloopieId}.png`}
+        alt=""
+        aria-hidden="true"
+        className="w-full h-full object-contain scale-[1.18] select-none pointer-events-none"
+      />
+    </span>
+  );
+}

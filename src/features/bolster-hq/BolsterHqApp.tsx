@@ -8,6 +8,7 @@ import {
 } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
+import { MiniAgentAvatar, MiniPersonAvatar } from "./components/DollArtwork";
 import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
 import { HqCanvasView } from "./components/HqCanvasView";
@@ -419,25 +420,13 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
             style={{ background: "var(--b-header-surface)" }}
             title={`${people.filter((p) => p.online).length} teammates online`}
           >
-            {people.slice(0, 4).map((p, idx) => (
-              <span
+            {people.slice(0, 4).map((p) => (
+              <MiniPersonAvatar
                 key={p.id}
-                className="w-5 h-5 rounded-full text-[10px] font-medium flex items-center justify-center"
-                style={{
-                  background:
-                    idx === 0
-                      ? "var(--b-yellow)"
-                      : idx === 1
-                        ? "#e3d7bb"
-                        : idx === 2
-                          ? "#cee4ff"
-                          : "#ffffff",
-                  color: "#1c1a1b",
-                  border: "1.5px solid #1c1a1b",
-                }}
-              >
-                {p.name.slice(0, 1)}
-              </span>
+                person={p}
+                size={22}
+                showOnlineDot={false}
+              />
             ))}
             <span
               className="pl-2.5 pr-1 text-xs font-medium"
@@ -721,10 +710,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           }
                         >
                           <span className="flex items-center gap-2 min-w-0">
-                            <span
-                              className="w-2 h-2 rounded-full shrink-0"
-                              style={{ background: "var(--b-yellow)" }}
-                            />
+                            <MiniPersonAvatar person={p} size={20} />
                             <span className="truncate">{p.name}</span>
                           </span>
                         </button>
@@ -749,11 +735,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           }
                         >
                           <span className="flex items-center gap-2 min-w-0">
-                            <FaIcon
-                              name="sparkles"
-                              className="w-3 h-3 shrink-0"
-                              style={{ color: "var(--b-blueprint)" }}
-                            />
+                            <MiniAgentAvatar agent={a} size={20} />
                             <span className="truncate">{a.handle}</span>
                           </span>
                           {a.private && (
