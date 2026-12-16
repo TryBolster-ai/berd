@@ -184,7 +184,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
                 {isDemoData && (
                   <span
-                    className="text-[11px] px-2 py-0.5 rounded-[0.2rem] font-medium"
+                    className="text-[11px] px-2 py-0.5 rounded-lg font-medium"
                     style={{
                       background: "var(--b-orange-100)",
                       color: "var(--b-orange-900)",
@@ -213,7 +213,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       SQLite database path
                     </span>
                     <div
-                      className="px-2.5 py-1.5 rounded-[0.2rem] text-[11px] truncate"
+                      className="px-2.5 py-1.5 rounded-lg text-[11px] truncate"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
@@ -412,7 +412,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   Server-side authentication & RBAC session
                 </div>
                 <span
-                  className="text-[11px] px-2 py-0.5 rounded-[0.2rem]"
+                  className="text-[11px] px-2 py-0.5 rounded-lg"
                   style={{
                     background: "var(--b-blueprint-50)",
                     color: "var(--b-blueprint)",
@@ -565,7 +565,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         <button
                           type="button"
                           onClick={() => removePerson(p.id)}
-                          className="p-1.5 rounded-[0.2rem] b-hover-btn"
+                          className="p-1.5 rounded-lg b-hover-btn"
                           style={{ color: "var(--b-red)" }}
                           title={`Remove ${p.name}`}
                           aria-label={`Remove ${p.name}`}
@@ -638,7 +638,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         </span>
                         {a.private && (
                           <span
-                            className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-[0.2rem]"
+                            className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-lg"
                             style={{
                               background: "var(--b-cement-200)",
                               color: "var(--b-pitch-600)",
@@ -796,7 +796,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     key={d.path}
                     type="button"
                     onClick={() => setBrainSelected(d.path)}
-                    className="w-full text-left px-3 py-2 rounded-[0.25rem] text-xs transition"
+                    className="w-full text-left px-3 py-2 rounded-lg text-xs transition"
                     style={
                       activeBrainDoc?.path === d.path
                         ? {
@@ -840,7 +840,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   </div>
                   {brainShowHistory && (
                     <div
-                      className="p-2.5 rounded-[0.25rem] text-xs"
+                      className="p-2.5 rounded-lg text-xs"
                       style={{
                         background: "var(--b-page)",
                         fontFamily: "var(--b-font-mono)",
@@ -858,7 +858,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   </p>
                   {activeBrainDoc.blob && (
                     <div
-                      className="p-3 rounded-[0.25rem] flex items-center justify-between text-xs"
+                      className="p-3 rounded-lg flex items-center justify-between text-xs"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
@@ -1018,7 +1018,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             moveDashboardWidget(activeDashboard.id, w.id, -1)
                           }
-                          className="p-1 rounded-[0.2rem] b-hover-btn"
+                          className="p-1 rounded-lg b-hover-btn"
                           aria-label="Move widget up"
                         >
                           <FaIcon name="arrowUp" className="w-3.5 h-3.5" />
@@ -1028,7 +1028,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             moveDashboardWidget(activeDashboard.id, w.id, 1)
                           }
-                          className="p-1 rounded-[0.2rem] b-hover-btn"
+                          className="p-1 rounded-lg b-hover-btn"
                           aria-label="Move widget down"
                         >
                           <FaIcon name="arrowDown" className="w-3.5 h-3.5" />
@@ -1038,7 +1038,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             removeWidgetFromDashboard(activeDashboard.id, w.id)
                           }
-                          className="p-1 rounded-[0.2rem] b-hover-btn"
+                          className="p-1 rounded-lg b-hover-btn"
                           style={{ color: "var(--b-red)" }}
                           aria-label="Remove widget"
                         >
@@ -1058,7 +1058,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       ].map(([lbl, val]) => (
                         <div
                           key={lbl}
-                          className="p-3 rounded-[0.25rem]"
+                          className="p-3 rounded-lg"
                           style={{ background: "var(--b-page)" }}
                         >
                           <div className="b-h text-lg">{val}</div>
@@ -1078,7 +1078,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       {adTests.map((t) => (
                         <div
                           key={t.id}
-                          className="p-3 rounded-[0.25rem] flex items-center justify-between gap-2 text-xs"
+                          className="p-3 rounded-lg flex items-center justify-between gap-2 text-xs"
                           style={{
                             background: "var(--b-page)",
                             border: "1px solid var(--b-pitch-200)",
@@ -1114,7 +1114,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       {optimizerPlays.map((p) => (
                         <div
                           key={p.id}
-                          className="p-3 rounded-[0.25rem] space-y-1.5 text-xs"
+                          className="p-3 rounded-lg space-y-1.5 text-xs"
                           style={{
                             background: "var(--b-page)",
                             border: "1px solid var(--b-pitch-200)",
@@ -1209,7 +1209,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   {w.type === "runway-summary" && (
                     <div className="grid grid-cols-3 gap-3 text-xs">
                       <div
-                        className="p-3 rounded-[0.25rem]"
+                        className="p-3 rounded-lg"
                         style={{ background: "var(--b-page)" }}
                       >
                         <div className="b-h text-lg">26.4 mo</div>
@@ -1218,7 +1218,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         </div>
                       </div>
                       <div
-                        className="p-3 rounded-[0.25rem]"
+                        className="p-3 rounded-lg"
                         style={{ background: "var(--b-page)" }}
                       >
                         <div className="b-h text-lg">$3,420 / mo</div>
@@ -1227,7 +1227,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         </div>
                       </div>
                       <div
-                        className="p-3 rounded-[0.25rem]"
+                        className="p-3 rounded-lg"
                         style={{ background: "var(--b-page)" }}
                       >
                         <div className="b-h text-lg">14% under</div>
@@ -1248,7 +1248,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       ].map(([step, count, pct]) => (
                         <div
                           key={step}
-                          className="flex items-center justify-between p-2 rounded-[0.2rem]"
+                          className="flex items-center justify-between p-2 rounded-lg"
                           style={{ background: "var(--b-page)" }}
                         >
                           <span>{step}</span>
@@ -1355,7 +1355,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 {vcsConnections.map((v) => (
                   <div
                     key={v.id}
-                    className="px-3 py-2 rounded-[0.25rem] text-xs"
+                    className="px-3 py-2 rounded-lg text-xs"
                     style={{
                       background: "var(--b-page)",
                       border: "1px solid var(--b-pitch-200)",
@@ -1429,7 +1429,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                             {r.name}
                           </span>
                           <span
-                            className="text-[11px] px-1.5 py-0.5 rounded-[0.2rem]"
+                            className="text-[11px] px-1.5 py-0.5 rounded-lg"
                             style={{
                               background: "var(--b-cement-200)",
                               color: "var(--b-pitch-600)",

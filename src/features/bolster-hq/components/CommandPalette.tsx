@@ -291,7 +291,7 @@ export function CommandPalette() {
             style={{ color: "var(--b-pitch)" }}
           />
           <kbd
-            className="text-[11px] px-1.5 py-0.5 rounded-[0.2rem]"
+            className="text-[11px] px-1.5 py-0.5 rounded-lg"
             style={{
               background: "var(--b-cement-200)",
               color: "var(--b-pitch-600)",
@@ -319,7 +319,7 @@ export function CommandPalette() {
                   item.onSelect();
                   setOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 rounded-[0.25rem] flex items-center justify-between gap-3 transition"
+                className="w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 transition"
                 style={{
                   background:
                     idx === selectedIdx ? "var(--b-cement-200)" : "transparent",

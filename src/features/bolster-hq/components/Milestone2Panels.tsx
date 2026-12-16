@@ -731,7 +731,7 @@ export function IngestionLivePanel() {
           ].map(([label, url]) => (
             <div
               key={label}
-              className="p-2.5 rounded-[0.25rem] flex items-center justify-between gap-2"
+              className="p-2.5 rounded-lg flex items-center justify-between gap-2"
               style={{
                 background: "var(--b-cement-100)",
                 border: "1px solid var(--b-pitch-200)",

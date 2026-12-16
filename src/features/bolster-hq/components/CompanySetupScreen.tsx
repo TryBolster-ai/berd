@@ -58,7 +58,7 @@ export function CompanySetupScreen() {
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-7 h-7 rounded-[0.25rem] inline-flex items-center justify-center font-bold text-sm"
+              className="w-7 h-7 rounded-lg inline-flex items-center justify-center font-bold text-sm"
               style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
             >
               B
@@ -108,7 +108,7 @@ export function CompanySetupScreen() {
                       key={opt.id}
                       type="button"
                       onClick={() => setAvatarId(opt.id)}
-                      className={`px-2 py-0.5 rounded-[0.2rem] text-[11px] font-medium transition ${
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition ${
                         avatarId === opt.id
                           ? "b-btn-bolster"
                           : "b-btn-secondary"

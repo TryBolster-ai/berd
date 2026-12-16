@@ -252,7 +252,7 @@ export function ArtifactReposLivePanel() {
                   {active.comments.map((c) => (
                     <div
                       key={c.id}
-                      className="p-2.5 rounded-[0.25rem] space-y-1"
+                      className="p-2.5 rounded-lg space-y-1"
                       style={{
                         background: "var(--b-cement-100)",
                         border: "1px solid var(--b-pitch-200)",
@@ -353,7 +353,7 @@ export function GitWorktreesLivePanel() {
       {worktrees.map((w) => (
         <div
           key={w.path}
-          className="p-2.5 rounded-[0.25rem] flex flex-wrap items-center justify-between gap-2"
+          className="p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-2"
           style={{
             background: "var(--b-cement-100)",
             border: "1px solid var(--b-pitch-200)",

@@ -407,7 +407,7 @@ export function HqCanvasView({
               <button
                 type="button"
                 onClick={() => setSelectedDollId(null)}
-                className="p-1 rounded-[0.2rem] b-hover-btn"
+                className="p-1 rounded-lg b-hover-btn"
                 aria-label="Close inspector"
               >
                 <FaIcon name="x" className="w-3.5 h-3.5" />

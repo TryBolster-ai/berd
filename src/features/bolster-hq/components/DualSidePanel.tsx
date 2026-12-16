@@ -160,7 +160,7 @@ export function DualSidePanel() {
                 return (
                   <div
                     key={t.id}
-                    className="inline-flex items-center gap-1 pl-1 pr-1 py-1 rounded-[0.25rem] text-xs font-medium shrink-0 max-w-[165px] transition"
+                    className="inline-flex items-center gap-1 pl-1 pr-1 py-1 rounded-lg text-xs font-medium shrink-0 max-w-[165px] transition"
                     style={
                       active
                         ? {
@@ -182,7 +182,7 @@ export function DualSidePanel() {
                     <button
                       type="button"
                       onClick={() => closeSideTab(t.id)}
-                      className="p-0.5 rounded-[0.15rem] opacity-70 hover:opacity-100 b-hover-btn"
+                      className="p-0.5 rounded-md opacity-70 hover:opacity-100 b-hover-btn"
                       aria-label={`Close ${t.title}`}
                     >
                       <FaIcon name="x" className="w-3 h-3" />
@@ -194,7 +194,7 @@ export function DualSidePanel() {
             <button
               type="button"
               onClick={() => addDesignCanvasTab("product")}
-              className="w-6 h-6 rounded-[0.2rem] inline-flex items-center justify-center shrink-0 b-hover-btn"
+              className="w-6 h-6 rounded-lg inline-flex items-center justify-center shrink-0 b-hover-btn"
               style={{ color: "var(--b-pitch)" }}
               title="Open new Design canvas tab"
               aria-label="Open new Design canvas tab"
@@ -214,7 +214,7 @@ export function DualSidePanel() {
             <button
               type="button"
               onClick={() => toggleSidePanel(false)}
-              className="p-1.5 rounded-[0.2rem] b-hover-btn"
+              className="p-1.5 rounded-lg b-hover-btn"
               style={{ color: "var(--b-pitch-600)" }}
               aria-label="Close side panel"
             >
@@ -419,14 +419,14 @@ export function DualSidePanel() {
                   ].map(([name, hex]) => (
                     <div
                       key={name}
-                      className="p-2.5 rounded-[0.25rem] flex items-center gap-2.5"
+                      className="p-2.5 rounded-lg flex items-center gap-2.5"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
                       }}
                     >
                       <span
-                        className="w-6 h-6 rounded-[0.2rem] shrink-0"
+                        className="w-6 h-6 rounded-lg shrink-0"
                         style={{
                           background: hex,
                           border: "1px solid var(--b-pitch-300)",
@@ -516,7 +516,7 @@ export function DualSidePanel() {
                       {latestQa.title || latestQa.targetUrl}
                     </div>
                     <span
-                      className="px-2 py-0.5 rounded-[0.2rem] font-medium uppercase"
+                      className="px-2 py-0.5 rounded-lg font-medium uppercase"
                       style={{
                         background:
                           latestQa.status === "pass"
@@ -533,7 +533,7 @@ export function DualSidePanel() {
                     {latestQa.checks.map((chk) => (
                       <div
                         key={chk.name}
-                        className="p-2 rounded-[0.25rem] flex items-center justify-between gap-2"
+                        className="p-2 rounded-lg flex items-center justify-between gap-2"
                         style={{
                           background: "var(--b-page)",
                           border: "1px solid var(--b-pitch-200)",
