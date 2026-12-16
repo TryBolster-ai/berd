@@ -16,6 +16,9 @@ interface HqCanvasViewProps {
   onToggleVoice: (target: VoiceTarget) => void;
 }
 
+const MIN_ZOOM = 0.35;
+const MAX_ZOOM = 2.2;
+
 export function HqCanvasView({
   activeVoiceTarget,
   onToggleVoice,
@@ -46,10 +49,19 @@ export function HqCanvasView({
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const joinPersonView = useBolsterHqStore((s) => s.joinPersonView);
 
+  const viewportRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLInputElement>(null);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
   const [showWidgets, setShowWidgets] = useState(false);
   const [aiUsage, setAiUsage] = useState<AiUsageSummary | null>(null);
   const [latestRun, setLatestRun] = useState<RoutineRunRecord | null>(null);
+
+  // Keep refs fresh for smooth native wheel zoom/pan handler
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const zoomRef = useRef(canvasZoom);
+  zoomRef.current = canvasZoom;
 
   useEffect(() => {
     if (!showWidgets) return;
@@ -58,6 +70,42 @@ export function HqCanvasView({
       setLatestRun(runs[0] ?? null),
     );
   }, [controlPlaneUrl, showWidgets]);
+
+  // Smooth infinite trackpad pan + pinch/Cmd+wheel cursor-anchored zoom
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const cursorX = e.clientX - rect.left;
+        const cursorY = e.clientY - rect.top;
+        const oldZoom = zoomRef.current;
+        const factor = Math.exp(-e.deltaY * 0.004);
+        const nextZoom = Math.min(
+          MAX_ZOOM,
+          Math.max(MIN_ZOOM, Number((oldZoom * factor).toFixed(3))),
+        );
+        const ratio = nextZoom / oldZoom;
+        const curPan = panRef.current;
+        setPan({
+          x: cursorX - (cursorX - curPan.x) * ratio,
+          y: cursorY - (cursorY - curPan.y) * ratio,
+        });
+        useBolsterHqStore.setState({ canvasZoom: nextZoom });
+      } else {
+        setPan((prev) => ({
+          x: prev.x - e.deltaX,
+          y: prev.y - e.deltaY,
+        }));
+      }
+    };
+
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, []);
 
   const openTaskCount = tasks.filter((t) => t.status !== "done").length;
   const visibleAgents = agents.filter((a) => canUserSeeAgent(a, currentUserId));
@@ -71,7 +119,43 @@ export function HqCanvasView({
     ? visibleAgents.find((a) => a.id === selectedDollId.split(":")[1])
     : null;
 
-  const startDrag = (
+  // Click-and-drag empty infinite canvas to pan freely in any direction
+  const startCanvasPan = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    if (
+      (e.target as HTMLElement).closest("[data-canvas-item], button, input")
+    ) {
+      return;
+    }
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    setIsPanning(true);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const originPan = panRef.current;
+    let moved = false;
+
+    const handleMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
+      setPan({ x: originPan.x + dx, y: originPan.y + dy });
+    };
+    const handleUp = () => {
+      setIsPanning(false);
+      el.removeEventListener("pointermove", handleMove);
+      el.removeEventListener("pointerup", handleUp);
+      el.removeEventListener("pointercancel", handleUp);
+      if (!moved) setSelectedDollId(null);
+    };
+    el.addEventListener("pointermove", handleMove);
+    el.addEventListener("pointerup", handleUp);
+    el.addEventListener("pointercancel", handleUp);
+  };
+
+  // Drag any character or widget freely anywhere in infinite world coordinates
+  const startItemDrag = (
     e: React.PointerEvent<HTMLDivElement>,
     initialX: number,
     initialY: number,
@@ -79,6 +163,7 @@ export function HqCanvasView({
     onClickSelect?: () => void,
   ) => {
     if ((e.target as HTMLElement).closest("button")) return;
+    e.stopPropagation();
     e.preventDefault();
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
@@ -87,9 +172,10 @@ export function HqCanvasView({
     let moved = false;
 
     const handleMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startX) / canvasZoom;
-      const dy = (ev.clientY - startY) / canvasZoom;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+      const z = zoomRef.current;
+      const dx = (ev.clientX - startX) / z;
+      const dy = (ev.clientY - startY) / z;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) moved = true;
       onMovePos(initialX + dx, initialY + dy);
     };
     const handleUp = () => {
@@ -103,290 +189,292 @@ export function HqCanvasView({
     el.addEventListener("pointercancel", handleUp);
   };
 
+  const resetCamera = () => {
+    setPan({ x: 0, y: 0 });
+    useBolsterHqStore.setState({ canvasZoom: 1 });
+  };
+
+  const gridStep = Math.max(12, 24 * canvasZoom);
+
   return (
     <div className="h-full flex flex-col min-h-0">
-      {/* Calm, Open Berd-Style 2D Tabletop Canvas */}
-      <div className="relative flex-1 min-h-0 overflow-auto b-scroll b-canvas-grid">
+      {/* Infinite Pannable & Zoomable Dot-Grid Canvas */}
+      <div
+        ref={viewportRef}
+        onPointerDown={startCanvasPan}
+        className={`relative flex-1 min-h-0 overflow-hidden touch-none select-none b-canvas-grid ${
+          isPanning ? "cursor-grabbing" : "cursor-grab"
+        }`}
+        style={{
+          backgroundSize: `${gridStep}px ${gridStep}px`,
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
+        }}
+      >
+        {/* World Origin Layer (transforms infinitely in X, Y & Zoom) */}
         <div
-          className="relative"
+          className="absolute left-0 top-0 origin-top-left"
           style={{
-            width: `${Math.round(1080 * canvasZoom)}px`,
-            height: `${Math.round(640 * canvasZoom)}px`,
-            minWidth: "100%",
-            minHeight: "100%",
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${canvasZoom})`,
           }}
         >
-          <div
-            className="relative origin-top-left"
-            style={{
-              width: "1080px",
-              height: "640px",
-              transform: `scale(${canvasZoom})`,
-            }}
-          >
-            {/* Optional Tabletop Widgets (toggled cleanly from bottom-right pill) */}
-            {showWidgets &&
-              canvasWidgets.map((w) => (
-                <div
-                  key={w.id}
-                  onPointerDown={(e) =>
-                    startDrag(e, w.x, w.y, (nx, ny) =>
-                      moveCanvasWidget(w.id, nx, ny),
-                    )
-                  }
-                  className="absolute b-card p-3 cursor-grab active:cursor-grabbing select-none"
-                  style={{
-                    left: `${w.x}px`,
-                    top: `${w.y}px`,
-                    width: w.type === "brief" ? "220px" : "280px",
-                    boxShadow: "var(--b-shadow-sm)",
-                  }}
-                >
-                  {w.type === "sticky" && (
-                    <>
-                      <div
-                        className="text-xs font-medium mb-1"
+          {/* Optional Tabletop Widgets (toggled cleanly from bottom-right pill) */}
+          {showWidgets &&
+            canvasWidgets.map((w) => (
+              <div
+                key={w.id}
+                data-canvas-item="widget"
+                onPointerDown={(e) =>
+                  startItemDrag(e, w.x, w.y, (nx, ny) =>
+                    moveCanvasWidget(w.id, nx, ny),
+                  )
+                }
+                className="absolute b-card p-3 cursor-grab active:cursor-grabbing select-none"
+                style={{
+                  left: `${w.x}px`,
+                  top: `${w.y}px`,
+                  width: w.type === "brief" ? "220px" : "280px",
+                  boxShadow: "var(--b-shadow-sm)",
+                }}
+              >
+                {w.type === "sticky" && (
+                  <>
+                    <div
+                      className="text-xs font-medium mb-1"
+                      style={{ color: "var(--b-pitch)" }}
+                    >
+                      {w.title ?? "Workspace note"}
+                    </div>
+                    <p
+                      className="text-xs leading-relaxed"
+                      style={{ color: "var(--b-pitch-600)" }}
+                    >
+                      {w.body}
+                    </p>
+                  </>
+                )}
+                {w.type === "runway" && (
+                  <>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span
+                        className="text-[11px]"
+                        style={{ color: "var(--b-pitch-500)" }}
+                      >
+                        Live telemetry
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openSettings("subscriptions")}
+                        className="text-[11px] font-medium hover:underline"
+                        style={{ color: "var(--b-blueprint)" }}
+                      >
+                        Open
+                      </button>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <div>
+                        <div className="b-h text-base leading-none">
+                          {openTaskCount}
+                        </div>
+                        <div
+                          className="text-[11px] mt-0.5"
+                          style={{ color: "var(--b-pitch-500)" }}
+                        >
+                          Open tasks
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="b-h text-base leading-none">
+                          ${(aiUsage?.totalUsd ?? 0).toFixed(2)}
+                        </div>
+                        <div
+                          className="text-[11px] mt-0.5"
+                          style={{ color: "var(--b-pitch-500)" }}
+                        >
+                          Tracked AI spend
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
+                {w.type === "brief" && (
+                  <>
+                    <div className="flex items-center justify-between mb-1">
+                      <span
+                        className="text-xs font-medium"
                         style={{ color: "var(--b-pitch)" }}
                       >
-                        {w.title ?? "Workspace note"}
-                      </div>
-                      <p
-                        className="text-xs leading-relaxed"
-                        style={{ color: "var(--b-pitch-600)" }}
-                      >
-                        {w.body}
-                      </p>
-                    </>
-                  )}
-                  {w.type === "runway" && (
-                    <>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <span
-                          className="text-[11px]"
-                          style={{ color: "var(--b-pitch-500)" }}
-                        >
-                          Live telemetry
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openSettings("subscriptions")}
-                          className="text-[11px] font-medium hover:underline"
-                          style={{ color: "var(--b-blueprint)" }}
-                        >
-                          Open
-                        </button>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <div>
-                          <div className="b-h text-base leading-none">
-                            {openTaskCount}
-                          </div>
-                          <div
-                            className="text-[11px] mt-0.5"
-                            style={{ color: "var(--b-pitch-500)" }}
-                          >
-                            Open tasks
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="b-h text-base leading-none">
-                            ${(aiUsage?.totalUsd ?? 0).toFixed(2)}
-                          </div>
-                          <div
-                            className="text-[11px] mt-0.5"
-                            style={{ color: "var(--b-pitch-500)" }}
-                          >
-                            Tracked AI spend
-                          </div>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                  {w.type === "brief" && (
-                    <>
-                      <div className="flex items-center justify-between mb-1">
-                        <span
-                          className="text-xs font-medium"
-                          style={{ color: "var(--b-pitch)" }}
-                        >
-                          {latestRun ? latestRun.routineName : "Latest brief"}
-                        </span>
-                        <span
-                          className="text-[11px]"
-                          style={{ color: "var(--b-pitch-500)" }}
-                        >
-                          {latestRun
-                            ? new Date(latestRun.finishedAt).toLocaleTimeString(
-                                [],
-                                { hour: "numeric", minute: "2-digit" },
-                              )
-                            : "Idle"}
-                        </span>
-                      </div>
-                      <p
-                        className="text-xs leading-snug line-clamp-3"
-                        style={{ color: "var(--b-pitch-600)" }}
+                        {latestRun ? latestRun.routineName : "Latest brief"}
+                      </span>
+                      <span
+                        className="text-[11px]"
+                        style={{ color: "var(--b-pitch-500)" }}
                       >
                         {latestRun
-                          ? latestRun.summary
-                          : "No routine runs yet. Schedule one in Settings → Routines."}
-                      </p>
-                    </>
-                  )}
+                          ? new Date(latestRun.finishedAt).toLocaleTimeString(
+                              [],
+                              { hour: "numeric", minute: "2-digit" },
+                            )
+                          : "Idle"}
+                      </span>
+                    </div>
+                    <p
+                      className="text-xs leading-snug line-clamp-3"
+                      style={{ color: "var(--b-pitch-600)" }}
+                    >
+                      {latestRun
+                        ? latestRun.summary
+                        : "No routine runs yet. Schedule one in Settings → Routines."}
+                    </p>
+                  </>
+                )}
+              </div>
+            ))}
+
+          {/* Draggable Human Employee 3D Characters */}
+          {showPeople &&
+            people.map((p) => {
+              const isSelected = selectedDollId === `person:${p.id}`;
+              return (
+                <div
+                  key={p.id}
+                  data-canvas-item="person"
+                  onPointerDown={(e) =>
+                    startItemDrag(
+                      e,
+                      p.x,
+                      p.y,
+                      (nx, ny) => moveDoll("person", p.id, nx, ny),
+                      () =>
+                        setSelectedDollId(isSelected ? null : `person:${p.id}`),
+                    )
+                  }
+                  className="group absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
+                  style={{
+                    left: `${p.x}px`,
+                    top: `${p.y}px`,
+                    width: "120px",
+                  }}
+                >
+                  <div
+                    className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
+                      isSelected
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100"
+                    }`}
+                    style={{
+                      background: "var(--b-white)",
+                      border: "1px solid var(--b-pitch-200)",
+                      color: "var(--b-pitch-600)",
+                      boxShadow: "var(--b-shadow-sm)",
+                    }}
+                  >
+                    {p.activity}
+                  </div>
+
+                  <div
+                    className="transition-transform duration-150 group-hover:-translate-y-1"
+                    style={
+                      isSelected
+                        ? {
+                            filter:
+                              "drop-shadow(0 0 10px rgba(251,255,0,0.45))",
+                          }
+                        : undefined
+                    }
+                  >
+                    <HumanDollSvg person={p} size={104} />
+                  </div>
+
+                  <div
+                    className="mt-1 text-xs font-medium flex items-center gap-1.5"
+                    style={{
+                      color: isSelected ? "var(--b-yellow)" : "var(--b-pitch)",
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ background: "var(--b-yellow)" }}
+                    />
+                    <span>{p.name.split(" ")[0]}</span>
+                  </div>
                 </div>
-              ))}
+              );
+            })}
 
-            {/* Draggable Human Employee 3D Characters (clean, frameless, hover tooltip only) */}
-            {showPeople &&
-              people.map((p) => {
-                const isSelected = selectedDollId === `person:${p.id}`;
-                return (
+          {/* Draggable AI Agent 3D Gloopies */}
+          {showAgents &&
+            visibleAgents.map((a) => {
+              const isSelected = selectedDollId === `agent:${a.id}`;
+              return (
+                <div
+                  key={a.id}
+                  data-canvas-item="agent"
+                  onPointerDown={(e) =>
+                    startItemDrag(
+                      e,
+                      a.x,
+                      a.y,
+                      (nx, ny) => moveDoll("agent", a.id, nx, ny),
+                      () =>
+                        setSelectedDollId(isSelected ? null : `agent:${a.id}`),
+                    )
+                  }
+                  className="group absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
+                  style={{
+                    left: `${a.x}px`,
+                    top: `${a.y}px`,
+                    width: "120px",
+                  }}
+                >
                   <div
-                    key={p.id}
-                    onPointerDown={(e) =>
-                      startDrag(
-                        e,
-                        p.x,
-                        p.y,
-                        (nx, ny) => moveDoll("person", p.id, nx, ny),
-                        () =>
-                          setSelectedDollId(
-                            isSelected ? null : `person:${p.id}`,
-                          ),
-                      )
-                    }
-                    className="group absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
+                    className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
+                      isSelected
+                        ? "opacity-100"
+                        : "opacity-0 group-hover:opacity-100"
+                    }`}
                     style={{
-                      left: `${p.x}px`,
-                      top: `${p.y}px`,
-                      width: "120px",
+                      background: "var(--b-white)",
+                      border: "1px solid var(--b-pitch-200)",
+                      color: "var(--b-pitch-600)",
+                      boxShadow: "var(--b-shadow-sm)",
                     }}
                   >
-                    {/* Hover / Selected status bubble only */}
-                    <div
-                      className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
-                        isSelected
-                          ? "opacity-100"
-                          : "opacity-0 group-hover:opacity-100"
-                      }`}
-                      style={{
-                        background: "var(--b-white)",
-                        border: "1px solid var(--b-pitch-200)",
-                        color: "var(--b-pitch-600)",
-                        boxShadow: "var(--b-shadow-sm)",
-                      }}
-                    >
-                      {p.activity}
-                    </div>
-
-                    <div
-                      className="transition-transform duration-150 group-hover:-translate-y-1"
-                      style={
-                        isSelected
-                          ? {
-                              filter:
-                                "drop-shadow(0 0 10px rgba(251,255,0,0.45))",
-                            }
-                          : undefined
-                      }
-                    >
-                      <HumanDollSvg person={p} size={104} />
-                    </div>
-
-                    <div
-                      className="mt-1 text-xs font-medium flex items-center gap-1.5"
-                      style={{
-                        color: isSelected
-                          ? "var(--b-yellow)"
-                          : "var(--b-pitch)",
-                      }}
-                    >
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ background: "var(--b-yellow)" }}
-                      />
-                      <span>{p.name.split(" ")[0]}</span>
-                    </div>
+                    {a.task}
                   </div>
-                );
-              })}
 
-            {/* Draggable AI Agent 3D Gloopies (clean, frameless, hover tooltip only) */}
-            {showAgents &&
-              visibleAgents.map((a) => {
-                const isSelected = selectedDollId === `agent:${a.id}`;
-                return (
                   <div
-                    key={a.id}
-                    onPointerDown={(e) =>
-                      startDrag(
-                        e,
-                        a.x,
-                        a.y,
-                        (nx, ny) => moveDoll("agent", a.id, nx, ny),
-                        () =>
-                          setSelectedDollId(
-                            isSelected ? null : `agent:${a.id}`,
-                          ),
-                      )
+                    className="transition-transform duration-150 group-hover:-translate-y-1"
+                    style={
+                      isSelected
+                        ? {
+                            filter:
+                              "drop-shadow(0 0 10px rgba(251,255,0,0.45))",
+                          }
+                        : undefined
                     }
-                    className="group absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
+                  >
+                    <AgentDollSvg agent={a} theme={theme} size={104} />
+                  </div>
+
+                  <div
+                    className="mt-1 text-xs font-medium"
                     style={{
-                      left: `${a.x}px`,
-                      top: `${a.y}px`,
-                      width: "120px",
+                      color: isSelected
+                        ? "var(--b-yellow)"
+                        : "var(--b-pitch-600)",
                     }}
                   >
-                    {/* Hover / Selected status bubble only */}
-                    <div
-                      className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
-                        isSelected
-                          ? "opacity-100"
-                          : "opacity-0 group-hover:opacity-100"
-                      }`}
-                      style={{
-                        background: "var(--b-white)",
-                        border: "1px solid var(--b-pitch-200)",
-                        color: "var(--b-pitch-600)",
-                        boxShadow: "var(--b-shadow-sm)",
-                      }}
-                    >
-                      {a.task}
-                    </div>
-
-                    <div
-                      className="transition-transform duration-150 group-hover:-translate-y-1"
-                      style={
-                        isSelected
-                          ? {
-                              filter:
-                                "drop-shadow(0 0 10px rgba(251,255,0,0.45))",
-                            }
-                          : undefined
-                      }
-                    >
-                      <AgentDollSvg agent={a} theme={theme} size={104} />
-                    </div>
-
-                    <div
-                      className="mt-1 text-xs font-medium"
-                      style={{
-                        color: isSelected
-                          ? "var(--b-yellow)"
-                          : "var(--b-pitch-600)",
-                      }}
-                    >
-                      {a.handle}
-                    </div>
+                    {a.handle}
                   </div>
-                );
-              })}
-          </div>
+                </div>
+              );
+            })}
         </div>
 
         {/* Selected Doll Quick Inspector */}
         {(selectedPerson || selectedAgent) && (
           <div
+            data-canvas-item="inspector"
             className="absolute top-4 right-4 z-20 w-72 b-card p-4 space-y-3"
             style={{ boxShadow: "var(--b-shadow-md)" }}
           >
@@ -468,6 +556,7 @@ export function HqCanvasView({
 
         {/* Minimal Floating Bottom-Right Canvas Controls */}
         <div
+          data-canvas-item="controls"
           className="fixed md:absolute bottom-20 md:bottom-4 right-4 z-20 b-card px-2 py-1.5 flex items-center gap-1.5"
           style={{
             boxShadow: "var(--b-shadow-md)",
@@ -515,12 +604,14 @@ export function HqCanvasView({
           >
             <FaIcon name="zoomOut" className="w-3.5 h-3.5" />
           </button>
-          <span
-            className="text-xs font-medium px-1 tabular-nums"
-            style={{ color: "var(--b-pitch-600)" }}
+          <button
+            type="button"
+            onClick={resetCamera}
+            className="b-btn b-btn-ghost px-2 py-1 text-xs font-medium tabular-nums"
+            title="Reset zoom & recenter canvas"
           >
             {Math.round(canvasZoom * 100)}%
-          </span>
+          </button>
           <button
             type="button"
             onClick={() => adjustCanvasZoom(0.1)}

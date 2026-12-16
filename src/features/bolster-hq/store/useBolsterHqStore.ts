@@ -1404,8 +1404,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   setSelectedDollId: (id) => set({ selectedDollId: id }),
 
   moveDoll: (kind, id, x, y) => {
-    const cx = Math.max(24, Math.min(1040, Math.round(x)));
-    const cy = Math.max(24, Math.min(520, Math.round(y)));
+    const cx = Math.max(-50000, Math.min(50000, Math.round(x)));
+    const cy = Math.max(-50000, Math.min(50000, Math.round(y)));
     set((s) =>
       kind === "person"
         ? {
@@ -1423,8 +1423,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   moveCanvasWidget: (id, x, y) => {
-    const cx = Math.max(24, Math.min(980, Math.round(x)));
-    const cy = Math.max(24, Math.min(500, Math.round(y)));
+    const cx = Math.max(-50000, Math.min(50000, Math.round(x)));
+    const cy = Math.max(-50000, Math.min(50000, Math.round(y)));
     set((s) => ({
       canvasWidgets: s.canvasWidgets.map((w) =>
         w.id === id ? { ...w, x: cx, y: cy } : w,
