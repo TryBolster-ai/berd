@@ -1498,6 +1498,7 @@ export function createCleanCompanyWorkspace(params: {
   founderName: string;
   founderEmail?: string;
   founderRole?: string;
+  avatarId?: string;
 }): PersistedHqData {
   const seed = createSeedWorkspace();
   const companyName = params.companyName.trim() || "My Company";
@@ -1531,12 +1532,13 @@ export function createCleanCompanyWorkspace(params: {
     skin: "#f2c9a6",
     hair: "#1c1a1b",
     hairStyle: "short" as const,
+    avatarId: params.avatarId || "gloopies-sam",
     shirt: "#084bff",
-    activity: "Setting up workspace",
+    activity: "Online in workspace",
     zone: "Leadership",
     channelId: "general",
-    x: 112,
-    y: 110,
+    x: 48,
+    y: 454,
     online: true,
   };
 
@@ -1561,11 +1563,13 @@ export function createCleanCompanyWorkspace(params: {
       {
         id: "w-welcome",
         type: "sticky",
-        x: 460,
-        y: 268,
+        x: 374,
+        y: 228,
         title: `${companyName} HQ`,
-        body: "Add real teammates in Settings → Members & roles, connect Git/Meetings/Ads, and start shipping.",
+        body: "Invite teammates in Settings → Members & roles, connect Git/Meetings/Ads, or add API keys in Vault.",
       },
+      { id: "w-runway", type: "runway", x: 374, y: 312 },
+      { id: "w-brief", type: "brief", x: 500, y: 468 },
     ],
     channels: [
       {

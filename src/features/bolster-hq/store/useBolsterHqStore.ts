@@ -61,6 +61,7 @@ export interface ActiveThreadRef {
 interface BolsterHqState extends PersistedHqData {
   // Hydration & Offline Sync
   hydrated: boolean;
+  needsCompanySetup: boolean;
   mutationEpoch: number;
   isOnline: boolean;
   simulateOffline: boolean;
@@ -126,6 +127,7 @@ interface BolsterHqState extends PersistedHqData {
     founderName: string;
     founderEmail?: string;
     founderRole?: string;
+    avatarId?: string;
   }) => Promise<void>;
   setCompanyName: (name: string) => void;
   addPerson: (params: {
@@ -414,6 +416,7 @@ const warmOutbox = readSyncWarmOutbox();
 export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   ...warmSnapshot,
   hydrated: false,
+  needsCompanySetup: false,
   mutationEpoch: 0,
   isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
   simulateOffline: false,
@@ -478,19 +481,41 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
   hydrate: async () => {
     const startEpoch = get().mutationEpoch;
-    const [idbSnap, nativeSnap, queued] = await Promise.all([
+    const [idbSnap, nativeSnap, queued, stats] = await Promise.all([
       loadCachedSnapshot(),
       loadNativeWorkspace(),
       loadOutboxQueue(),
+      fetchDbStats(get().controlPlaneUrl),
     ]);
 
     if (get().mutationEpoch !== startEpoch) {
-      set({ outbox: queued, hydrated: true });
-      await get().refreshDbStats();
+      set({
+        outbox: queued,
+        hydrated: true,
+        ...(stats ? { dbStats: stats } : {}),
+      });
       return;
     }
 
-    // Pick the freshest snapshot between IndexedDB and Native Disk (instant local-first!)
+    // If the live backend database is empty (0 users), start in clean Company Setup mode
+    // instead of auto-populating fake demo teammates and fake channels!
+    if (
+      import.meta.env.MODE !== "test" &&
+      !nativeSnap &&
+      stats &&
+      stats.tables.users === 0
+    ) {
+      await clearIdbCache();
+      set({
+        dbStats: stats,
+        outbox: [],
+        hydrated: true,
+        needsCompanySetup: true,
+      });
+      return;
+    }
+
+    // Pick the freshest snapshot between IndexedDB and Native Disk / Backend DB
     const candidates = [idbSnap, nativeSnap].filter((x): x is PersistedHqData =>
       Boolean(x && x.version === 1),
     );
@@ -506,18 +531,25 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         activePersonId: freshest.currentUserId,
         outbox: queued,
         hydrated: true,
+        needsCompanySetup: false,
         lastSyncedAt: freshest.updatedAt,
+        ...(stats ? { dbStats: stats } : {}),
       });
       void saveCachedSnapshot(freshest);
-      if (!nativeSnap) {
+      if (!nativeSnap && import.meta.env.MODE === "test") {
         void saveNativeWorkspace(freshest);
       }
+    } else if (import.meta.env.MODE !== "test") {
+      set({
+        outbox: queued,
+        hydrated: true,
+        needsCompanySetup: true,
+        ...(stats ? { dbStats: stats } : {}),
+      });
     } else {
       set({ outbox: queued, hydrated: true });
       schedulePersist(get);
     }
-
-    await get().refreshDbStats();
 
     if (queued.length > 0 && isEffectivelyOnline(get())) {
       void get().flushOutbox();
@@ -924,6 +956,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     set({
       ...fresh,
       outbox: [],
+      needsCompanySetup: false,
       activeChannelId: fresh.channels[0]?.id ?? "q1-checkout-launch",
       activePersonId: fresh.currentUserId,
       activeThread: null,
@@ -933,7 +966,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     await saveCachedSnapshot(snap);
     await saveNativeWorkspace(snap);
     await get().refreshDbStats();
-    toast.success("Workspace reset to sample defaults");
+    toast.success("Loaded sample workspace");
   },
 
   initializeRealCompanyWorkspace: async (params) => {
@@ -942,6 +975,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     set({
       ...clean,
       outbox: [],
+      needsCompanySetup: false,
       view: "canvas",
       activeChannelId: clean.channels[0]?.id ?? "general",
       activePersonId: clean.currentUserId,
@@ -955,9 +989,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     await saveCachedSnapshot(snap);
     await saveNativeWorkspace(snap);
     await get().refreshDbStats();
-    toast.success(
-      `Initialized clean SQLite workspace for ${clean.companyName}`,
-    );
+    toast.success(`Created clean company workspace for ${clean.companyName}`);
   },
 
   setCompanyName: (name) => {

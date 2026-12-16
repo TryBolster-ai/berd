@@ -1,5 +1,11 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
+import {
+  type AiUsageSummary,
+  fetchAiUsage,
+  fetchRoutineRuns,
+  type RoutineRunRecord,
+} from "../platform/bridge";
 import { canUserSeeAgent, useBolsterHqStore } from "../store/useBolsterHqStore";
 import { AgentDollSvg, HumanDollSvg } from "./DollArtwork";
 import { FaIcon } from "./FaIcon";
@@ -25,6 +31,8 @@ export function HqCanvasView({
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const people = useBolsterHqStore((s) => s.people);
   const agents = useBolsterHqStore((s) => s.agents);
+  const tasks = useBolsterHqStore((s) => s.tasks);
+  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
   const canvasWidgets = useBolsterHqStore((s) => s.canvasWidgets);
   const canvasFilter = useBolsterHqStore((s) => s.canvasFilter);
   const canvasZoom = useBolsterHqStore((s) => s.canvasZoom);
@@ -46,6 +54,17 @@ export function HqCanvasView({
   const joinPersonView = useBolsterHqStore((s) => s.joinPersonView);
 
   const composerRef = useRef<HTMLInputElement>(null);
+  const [aiUsage, setAiUsage] = useState<AiUsageSummary | null>(null);
+  const [latestRun, setLatestRun] = useState<RoutineRunRecord | null>(null);
+
+  useEffect(() => {
+    void fetchAiUsage(controlPlaneUrl).then(setAiUsage);
+    void fetchRoutineRuns(controlPlaneUrl).then((runs) =>
+      setLatestRun(runs[0] ?? null),
+    );
+  }, [controlPlaneUrl]);
+
+  const openTaskCount = tasks.filter((t) => t.status !== "done").length;
 
   const visibleAgents = agents.filter((a) => canUserSeeAgent(a, currentUserId));
   const showPeople = canvasFilter === "all" || canvasFilter === "people";
@@ -157,7 +176,7 @@ export function HqCanvasView({
                       className="text-xs font-medium mb-1"
                       style={{ color: "var(--b-pitch)" }}
                     >
-                      {w.title ?? "Launch gate"}
+                      {w.title ?? "Workspace note"}
                     </div>
                     <p
                       className="text-xs leading-relaxed"
@@ -174,11 +193,11 @@ export function HqCanvasView({
                         className="text-[11px]"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
-                        Live artifact
+                        Live telemetry
                       </span>
                       <button
                         type="button"
-                        onClick={() => openSettings("artifacts")}
+                        onClick={() => openSettings("subscriptions")}
                         className="text-[11px] font-medium hover:underline"
                         style={{ color: "var(--b-blueprint)" }}
                       >
@@ -188,22 +207,24 @@ export function HqCanvasView({
                     <div className="flex items-baseline justify-between gap-2">
                       <div>
                         <div className="b-h text-base leading-none">
-                          26.4 mo
+                          {openTaskCount}
                         </div>
                         <div
                           className="text-[11px] mt-0.5"
                           style={{ color: "var(--b-pitch-500)" }}
                         >
-                          Runway
+                          Open tasks
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="b-h text-base leading-none">$3,420</div>
+                        <div className="b-h text-base leading-none">
+                          ${(aiUsage?.totalUsd ?? 0).toFixed(2)}
+                        </div>
                         <div
                           className="text-[11px] mt-0.5"
                           style={{ color: "var(--b-pitch-500)" }}
                         >
-                          AI spend
+                          Tracked AI spend
                         </div>
                       </div>
                     </div>
@@ -216,21 +237,27 @@ export function HqCanvasView({
                         className="text-xs font-medium"
                         style={{ color: "var(--b-pitch)" }}
                       >
-                        Morning brief
+                        {latestRun ? latestRun.routineName : "Latest brief"}
                       </span>
                       <span
                         className="text-[11px]"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
-                        8:00 am
+                        {latestRun
+                          ? new Date(latestRun.finishedAt).toLocaleTimeString(
+                              [],
+                              { hour: "numeric", minute: "2-digit" },
+                            )
+                          : "Idle"}
                       </span>
                     </div>
                     <p
-                      className="text-xs leading-snug"
+                      className="text-xs leading-snug line-clamp-3"
                       style={{ color: "var(--b-pitch-600)" }}
                     >
-                      Checkout v3 PR #412 open, Hook B +38% ROAS, SOC2 audit
-                      clear.
+                      {latestRun
+                        ? latestRun.summary
+                        : "No routine runs yet. Run or schedule a routine in Settings → Routines & cron."}
                     </p>
                   </>
                 )}

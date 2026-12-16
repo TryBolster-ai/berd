@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { CommandPalette } from "./components/CommandPalette";
+import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
 import { HqCanvasView } from "./components/HqCanvasView";
@@ -113,6 +114,7 @@ const SETTINGS_NAV: Array<{
 
 function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const companyName = useBolsterHqStore((s) => s.companyName);
+  const needsCompanySetup = useBolsterHqStore((s) => s.needsCompanySetup);
   const theme = useBolsterHqStore((s) => s.theme);
   const view = useBolsterHqStore((s) => s.view);
   const settingsSection = useBolsterHqStore((s) => s.settingsSection);
@@ -256,6 +258,10 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       toggleSidebarCollapsed();
     }
   };
+
+  if (needsCompanySetup) {
+    return <CompanySetupScreen />;
+  }
 
   return (
     <div

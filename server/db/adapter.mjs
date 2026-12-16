@@ -270,7 +270,7 @@ export class UnifiedDbAdapter {
         p.initials || p.name.slice(0, 2).toUpperCase(),
         p.skin || "#f2c9a6",
         p.hair || "#1c1a1b",
-        p.hairStyle || "short",
+        p.avatarId || p.hairStyle || "short",
         p.shirt || "#084bff",
         p.glasses ? 1 : 0,
         p.activity || "Active in workspace",
@@ -527,7 +527,12 @@ export class UnifiedDbAdapter {
       initials: r.initials,
       skin: r.skin,
       hair: r.hair,
-      hairStyle: r.hair_style,
+      hairStyle: String(r.hair_style || "").startsWith("gloopies-")
+        ? "short"
+        : r.hair_style,
+      avatarId: String(r.hair_style || "").startsWith("gloopies-")
+        ? r.hair_style
+        : undefined,
       shirt: r.shirt,
       glasses: Boolean(r.glasses),
       activity: r.activity,
@@ -857,7 +862,7 @@ export class UnifiedDbAdapter {
             p.initials,
             p.skin || "#f2c9a6",
             p.hair || "#1c1a1b",
-            p.hairStyle || "short",
+            p.avatarId || p.hairStyle || "short",
             p.shirt || "#084bff",
             p.glasses ? 1 : 0,
             p.activity || "Online",

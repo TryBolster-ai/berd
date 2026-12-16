@@ -53,6 +53,7 @@ export interface HqPerson {
   hairStyle: "bob" | "short" | "bun" | "wavy" | "cap";
   shirt: string;
   glasses?: boolean;
+  avatarId?: string;
   activity: string;
   zone: string;
   channelId?: string;
@@ -73,6 +74,7 @@ export interface HqAgent {
   status: "working" | "idle";
   unread: boolean;
   task: string;
+  avatarId?: string;
   x: number;
   y: number;
 }
