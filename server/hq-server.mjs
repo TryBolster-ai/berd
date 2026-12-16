@@ -44,6 +44,68 @@ const DB_PATH = path.join(DATA_ROOT, "bolster-hq.db");
 const BRAINS_ROOT = path.join(DATA_ROOT, "brains");
 const IS_PROD = process.env.NODE_ENV === "production";
 
+const STATIC_DIR = process.env.BOLSTER_HQ_STATIC_DIR
+  ? path.resolve(process.env.BOLSTER_HQ_STATIC_DIR)
+  : path.resolve(__dirname, "..", "dist");
+
+const STATIC_MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".woff2": "font/woff2",
+  ".woff": "font/woff",
+  ".ico": "image/x-icon",
+};
+
+function tryServeStaticSpa(req, res, pathname, staticDir) {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  if (pathname.startsWith("/api/")) return false;
+  if (!staticDir || !fs.existsSync(path.join(staticDir, "index.html"))) {
+    return false;
+  }
+
+  const safeRel = path.posix
+    .normalize(decodeURIComponent(pathname))
+    .replace(/^\/+/, "");
+  if (safeRel.startsWith("..")) return false;
+
+  const candidate = path.resolve(staticDir, safeRel || "index.html");
+  const withinRoot =
+    candidate === staticDir || candidate.startsWith(`${staticDir}${path.sep}`);
+  const filePath =
+    withinRoot && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+      ? candidate
+      : path.join(staticDir, "index.html");
+
+  const ext = path.extname(filePath).toLowerCase();
+  const isHashedAsset = filePath.includes(`${path.sep}assets${path.sep}`);
+  const headers = {
+    "Content-Type": STATIC_MIME[ext] || "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": isHashedAsset
+      ? "public, max-age=31536000, immutable"
+      : "no-cache",
+  };
+
+  if (req.method === "HEAD") {
+    res.writeHead(200, headers);
+    res.end();
+    return true;
+  }
+
+  const buf = fs.readFileSync(filePath);
+  res.writeHead(200, { ...headers, "Content-Length": buf.length });
+  res.end(buf);
+  return true;
+}
+
 fs.mkdirSync(BRAINS_ROOT, { recursive: true });
 
 const db = new UnifiedDbAdapter({
@@ -387,6 +449,14 @@ export function createHqServer(adapter = db, options = {}) {
     const pathname = url.pathname;
 
     try {
+      // ---------- Single-Origin Static Web SPA Serving ----------
+      if (
+        !pathname.startsWith("/api/") &&
+        tryServeStaticSpa(req, res, pathname, options.staticDir ?? STATIC_DIR)
+      ) {
+        return;
+      }
+
       // ---------- Public Health & Auth Endpoints ----------
       if (req.method === "GET" && pathname === "/api/v1/health") {
         return sendJson(res, 200, {

@@ -1,0 +1,17 @@
+node_modules
+.pnpm-store
+.git
+.hermit
+.bolster-hq-data
+dist
+coverage
+src-tauri/target
+src-tauri/binaries
+ios
+android
+playwright-report
+test-results
+*.log
+.env
+.env.*
+!.env.example

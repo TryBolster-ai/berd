@@ -94,13 +94,18 @@ export function setStoredAuthToken(token: string): void {
 export function resolveControlPlaneBaseUrl(configuredUrl?: string): string {
   const explicit = (configuredUrl ?? "").trim();
   if (explicit) return explicit.replace(/\/$/, "");
-  if (
-    typeof window !== "undefined" &&
-    import.meta.env.DEV &&
-    import.meta.env.MODE !== "test" &&
-    !isTauriRuntime()
-  ) {
+  if (typeof window === "undefined" || import.meta.env.MODE === "test") {
+    return "";
+  }
+  if (import.meta.env.DEV && !isTauriRuntime()) {
     return DEFAULT_DEV_CONTROL_PLANE;
+  }
+  if (
+    detectRuntimePlatform() === "web" &&
+    (window.location.protocol === "http:" ||
+      window.location.protocol === "https:")
+  ) {
+    return window.location.origin;
   }
   return "";
 }
