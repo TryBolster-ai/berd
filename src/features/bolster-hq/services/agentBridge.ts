@@ -1,7 +1,7 @@
 import {
-  invokeBackendAgent,
   isTauriRuntime,
   searchNativeBrain,
+  streamBackendAgent,
 } from "../platform/bridge";
 import type { BrainDoc, HqAgent, MessageAttachmentCard } from "../types";
 
@@ -12,6 +12,7 @@ export interface AgentDispatchInput {
   authorName: string;
   allowedBrainRepoIds: string[];
   cachedBrainDocs: BrainDoc[];
+  onDelta?: (accumulatedText: string) => void;
 }
 
 export interface AgentDispatchOutput {
@@ -105,12 +106,37 @@ export async function dispatchAgentPrompt(
     }
   }
 
-  // 2b. Try live Multi-Subscription Model Gateway (Anthropic / OpenAI / Gemini via Zero-Context Vault)
+  // 2b. Try live streaming Multi-Subscription Model Gateway (Anthropic / OpenAI / Gemini via Zero-Context Vault)
   try {
-    const cloud = await invokeBackendAgent(input.agent.id, input.prompt);
+    const cloud = await streamBackendAgent(input.agent.id, input.prompt, {
+      onDelta: (_chunk, accumulated) => {
+        input.onDelta?.(accumulated);
+      },
+    });
     if (cloud?.live && cloud.text) {
+      const commits = cloud.toolTrace?.brainCommits ?? [];
+      const calls = cloud.toolTrace?.delegatedCalls ?? [];
+      let card: MessageAttachmentCard | undefined;
+      if (commits.length > 0 || calls.length > 0) {
+        const parts: string[] = [];
+        if (commits.length > 0) {
+          parts.push(
+            `Committed ${commits.map((c) => `${c.relPath} (${c.commitHash})`).join(", ")}`,
+          );
+        }
+        if (calls.length > 0) {
+          parts.push(
+            `Delegated: ${calls.map((c) => `@${c.targetAgentId}${c.blocked ? " (blocked)" : ""}`).join(", ")}`,
+          );
+        }
+        card = {
+          title: `${cloud.provider} · ${cloud.model}`,
+          sub: parts.join(" · "),
+        };
+      }
       return {
         text: cloud.text,
+        card,
         via: "cloud",
       };
     }

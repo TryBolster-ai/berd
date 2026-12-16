@@ -1842,6 +1842,28 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
     if (responder) {
       const latest = get();
+      const agentMsgId = `msg-agent-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+      const streamingPlaceholder: ChatMessage = {
+        id: agentMsgId,
+        author: responder.handle,
+        badge: responder.name,
+        isAgent: true,
+        time: nowTimeLabel(),
+        text: "Thinking…",
+        reactions: [],
+        replies: [],
+        deliveryStatus: "syncing",
+      };
+      set((cur) => ({
+        messages: {
+          ...cur.messages,
+          [threadKey]: [
+            ...(cur.messages[threadKey] ?? []),
+            streamingPlaceholder,
+          ],
+        },
+      }));
+
       const reply = await dispatchAgentPrompt({
         agent: responder,
         prompt: text,
@@ -1849,23 +1871,29 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         authorName: currentUser?.name ?? "You",
         allowedBrainRepoIds: getAuthorizedBrainRepoIds(latest),
         cachedBrainDocs: Object.values(latest.brainDocs),
+        onDelta: (partialText) => {
+          set((cur) => ({
+            messages: {
+              ...cur.messages,
+              [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
+                m.id === agentMsgId ? { ...m, text: partialText } : m,
+              ),
+            },
+          }));
+        },
       });
       const agentMsg: ChatMessage = {
-        id: `msg-agent-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-        author: responder.handle,
-        badge: responder.name,
-        isAgent: true,
-        time: nowTimeLabel(),
+        ...streamingPlaceholder,
         text: reply.text,
         card: reply.card,
-        reactions: [],
-        replies: [],
         deliveryStatus: "sent",
       };
       set((cur) => ({
         messages: {
           ...cur.messages,
-          [threadKey]: [...(cur.messages[threadKey] ?? []), agentMsg],
+          [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
+            m.id === agentMsgId ? agentMsg : m,
+          ),
         },
       }));
       void apiPostMessage(threadKey, agentMsg, get().controlPlaneUrl);

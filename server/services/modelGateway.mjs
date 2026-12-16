@@ -278,6 +278,179 @@ export class ModelGatewayService {
   }
 
   /**
+   * Real token-by-token streaming completion across Anthropic, OpenAI, and Google Gemini.
+   * Calls `onChunk(deltaText)` as chunks arrive from the upstream SSE stream.
+   */
+  async completeStream({
+    provider: preferredProvider,
+    model: requestedModel,
+    systemPrompt = "",
+    prompt,
+    agentId = "",
+    userId = "",
+    maxTokens = 700,
+    onChunk,
+  }) {
+    const resolved = await this.resolveProviderKey(preferredProvider);
+    if (!resolved) {
+      return {
+        live: false,
+        provider: "none",
+        model: "unconfigured",
+        text: null,
+        reason:
+          "No live LLM API key found in Vault or environment. Add an Anthropic, OpenAI, or Gemini key in Settings -> Vault & credentials to enable live streaming.",
+      };
+    }
+
+    const { provider, apiKey } = resolved;
+    let model = requestedModel || "";
+    let res;
+
+    if (provider === "anthropic") {
+      model = model || "claude-sonnet-4-20250514";
+      res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          stream: true,
+          system: systemPrompt || undefined,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      });
+    } else if (provider === "openai") {
+      model = model || "gpt-4o-mini";
+      const messages = [];
+      if (systemPrompt)
+        messages.push({ role: "system", content: systemPrompt });
+      messages.push({ role: "user", content: prompt });
+      res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          stream: true,
+          messages,
+        }),
+      });
+    } else {
+      model = model || "gemini-2.5-flash";
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`;
+      res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: systemPrompt
+            ? { parts: [{ text: systemPrompt }] }
+            : undefined,
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: maxTokens },
+        }),
+      });
+    }
+
+    if (!res.ok || !res.body) {
+      const err = await res.text().catch(() => "");
+      throw new Error(
+        `${provider} stream error (${res.status}): ${err.slice(0, 200)}`,
+      );
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let fullText = "";
+    let inputTokens = Math.ceil(
+      (systemPrompt.length + String(prompt || "").length) / 4,
+    );
+    let outputTokens = 0;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload);
+          let delta = "";
+          if (provider === "anthropic") {
+            if (parsed.type === "content_block_delta" && parsed.delta?.text) {
+              delta = parsed.delta.text;
+            } else if (
+              parsed.type === "message_start" &&
+              parsed.message?.usage?.input_tokens
+            ) {
+              inputTokens = Number(parsed.message.usage.input_tokens);
+            } else if (
+              parsed.type === "message_delta" &&
+              parsed.usage?.output_tokens
+            ) {
+              outputTokens = Number(parsed.usage.output_tokens);
+            }
+          } else if (provider === "openai") {
+            delta = parsed.choices?.[0]?.delta?.content || "";
+          } else {
+            delta = (parsed.candidates?.[0]?.content?.parts || [])
+              .map((p) => p.text || "")
+              .join("");
+            if (parsed.usageMetadata?.promptTokenCount) {
+              inputTokens = Number(parsed.usageMetadata.promptTokenCount);
+            }
+            if (parsed.usageMetadata?.candidatesTokenCount) {
+              outputTokens = Number(parsed.usageMetadata.candidatesTokenCount);
+            }
+          }
+          if (delta) {
+            fullText += delta;
+            if (onChunk) onChunk(delta);
+          }
+        } catch {
+          // Ignore partial/keepalive SSE frames
+        }
+      }
+    }
+
+    if (!outputTokens) {
+      outputTokens = Math.ceil(fullText.length / 4);
+    }
+    const costUsd = await this.logUsage({
+      provider,
+      model,
+      agentId,
+      userId,
+      inputTokens,
+      outputTokens,
+    });
+
+    return {
+      live: true,
+      provider,
+      model,
+      text: fullText.trim(),
+      inputTokens,
+      outputTokens,
+      costUsd,
+    };
+  }
+
+  /**
    * ElevenLabs voice synthesis -> stores MP3 directly in S3/local BlobStore (`brain-blob://<id>`).
    */
   async synthesizeSpeech({

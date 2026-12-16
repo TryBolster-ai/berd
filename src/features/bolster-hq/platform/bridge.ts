@@ -691,28 +691,106 @@ export async function fetchAiUsage(
   );
 }
 
-export async function invokeBackendAgent(
-  agentId: string,
-  prompt: string,
-  configuredUrl?: string,
-): Promise<{
+export interface AgentStreamResult {
   live: boolean;
   provider: string;
   model: string;
   text: string | null;
   costUsd?: number;
-} | null> {
-  return fetchControlPlane<{
-    live: boolean;
-    provider: string;
-    model: string;
-    text: string | null;
-    costUsd?: number;
-  }>(
+  toolTrace?: {
+    brainCommits?: Array<{ relPath: string; commitHash: string }>;
+    delegatedCalls?: Array<{
+      targetAgentId: string;
+      blocked?: boolean;
+      error?: string;
+      text?: string | null;
+    }>;
+  };
+}
+
+export async function invokeBackendAgent(
+  agentId: string,
+  prompt: string,
+  configuredUrl?: string,
+): Promise<AgentStreamResult | null> {
+  return fetchControlPlane<AgentStreamResult>(
     `/api/v1/agents/${encodeURIComponent(agentId)}/invoke`,
     { method: "POST", body: JSON.stringify({ prompt }) },
     configuredUrl,
   );
+}
+
+export async function streamBackendAgent(
+  agentId: string,
+  prompt: string,
+  callbacks?: {
+    onDelta?: (chunk: string, accumulated: string) => void;
+    onTool?: (event: {
+      kind: "brain_commit" | "agent_call";
+      [k: string]: unknown;
+    }) => void;
+  },
+  configuredUrl?: string,
+): Promise<AgentStreamResult | null> {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  if (!base) return null;
+  const token = getStoredAuthToken();
+  try {
+    const res = await fetch(
+      `${base}/api/v1/agents/${encodeURIComponent(agentId)}/stream`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ prompt }),
+      },
+    );
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let currentEvent = "message";
+    let accumulated = "";
+    let finalResult: AgentStreamResult | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) {
+          currentEvent = "message";
+          continue;
+        }
+        if (line.startsWith("event:")) {
+          currentEvent = line.slice(6).trim();
+          continue;
+        }
+        if (!line.startsWith("data:")) continue;
+        try {
+          const data = JSON.parse(line.slice(5).trim());
+          if (currentEvent === "delta" && typeof data.text === "string") {
+            accumulated += data.text;
+            callbacks?.onDelta?.(data.text, accumulated);
+          } else if (currentEvent === "tool") {
+            callbacks?.onTool?.(data);
+          } else if (currentEvent === "done") {
+            finalResult = data as AgentStreamResult;
+          }
+        } catch {
+          // Ignore malformed SSE chunk
+        }
+      }
+    }
+    return finalResult;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchIngestionEvents(

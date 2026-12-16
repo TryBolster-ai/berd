@@ -448,6 +448,8 @@ export function createHqServer(adapter = db, options = {}) {
     maxTokens = 700,
     depth = 0,
     visitedAgents = new Set(),
+    onDelta = null,
+    onTool = null,
   }) {
     const cleanId = String(agentId || "")
       .replace(/^@/, "")
@@ -513,15 +515,26 @@ export function createHqServer(adapter = db, options = {}) {
       .filter(Boolean)
       .join("\n");
 
-    const result = await modelGateway.complete({
-      provider,
-      model,
-      systemPrompt,
-      prompt: prompt || "",
-      agentId: cleanId,
-      userId: userId || "system",
-      maxTokens,
-    });
+    const result = onDelta
+      ? await modelGateway.completeStream({
+          provider,
+          model,
+          systemPrompt,
+          prompt: prompt || "",
+          agentId: cleanId,
+          userId: userId || "system",
+          maxTokens,
+          onChunk: onDelta,
+        })
+      : await modelGateway.complete({
+          provider,
+          model,
+          systemPrompt,
+          prompt: prompt || "",
+          agentId: cleanId,
+          userId: userId || "system",
+          maxTokens,
+        });
 
     const brainCommits = [];
     const delegatedCalls = [];
@@ -546,6 +559,14 @@ export function createHqServer(adapter = db, options = {}) {
           });
           brainCommits.push(committed);
           broadcastScopedEvent("brain_committed", committed);
+          if (onTool) {
+            onTool({
+              kind: "brain_commit",
+              relPath: committed.relPath,
+              commitHash: committed.commitHash,
+              title,
+            });
+          }
         } catch {
           // Ignore malformed path directive
         }
@@ -571,19 +592,27 @@ export function createHqServer(adapter = db, options = {}) {
             depth: depth + 1,
             visitedAgents: nextVisited,
           });
-          delegatedCalls.push({
+          const entry = {
             targetAgentId: peerId,
             prompt: peerPrompt,
             live: peerRes.live,
             text: peerRes.text,
-          });
+          };
+          delegatedCalls.push(entry);
+          if (onTool) {
+            onTool({ kind: "agent_call", ...entry });
+          }
         } catch (err) {
-          delegatedCalls.push({
+          const entry = {
             targetAgentId: peerId,
             prompt: peerPrompt,
             blocked: true,
             error: err instanceof Error ? err.message : "Delegation denied",
-          });
+          };
+          delegatedCalls.push(entry);
+          if (onTool) {
+            onTool({ kind: "agent_call", ...entry });
+          }
         }
       }
 
@@ -1163,6 +1192,67 @@ export function createHqServer(adapter = db, options = {}) {
             error: err instanceof Error ? err.message : "agent_call failed",
           });
         }
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/agents/") &&
+        pathname.endsWith("/stream")
+      ) {
+        const agentId = decodeURIComponent(
+          pathname.slice("/api/v1/agents/".length, -"/stream".length),
+        );
+        const body = await readJsonBody(req);
+        const cleanId = String(agentId || "")
+          .replace(/^@/, "")
+          .trim();
+        const targetAgent = fullSnapshot?.agents?.find(
+          (a) => a.id === cleanId || a.handle === `@${cleanId}`,
+        );
+        if (
+          targetAgent &&
+          fullSnapshot &&
+          auth.userId &&
+          !canUserAccessAgent(targetAgent, auth.userId)
+        ) {
+          return sendJson(res, 403, {
+            error: `Forbidden: no access to agent ${targetAgent.handle}`,
+          });
+        }
+
+        setCors(res);
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const emit = (event, data) => {
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+        emit("start", {
+          agentId: cleanId,
+          harness: targetAgent?.harness || "default",
+        });
+        try {
+          const out = await invokeAgentWithTools({
+            agentId: cleanId,
+            prompt: body.prompt || "",
+            userId: auth.userId,
+            fullSnapshot,
+            provider: body.provider,
+            model: body.model,
+            maxTokens: body.maxTokens || 700,
+            onDelta: (chunk) => emit("delta", { text: chunk }),
+            onTool: (toolEvent) => emit("tool", toolEvent),
+          });
+          emit("done", out);
+        } catch (err) {
+          emit("error", {
+            error: err instanceof Error ? err.message : "Agent stream failed",
+          });
+        }
+        res.end();
+        return;
       }
 
       if (
