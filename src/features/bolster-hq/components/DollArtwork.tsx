@@ -12,14 +12,14 @@ export const HUMAN_GLOOPIE_OPTIONS = [
 
 const AGENT_GLOOPIE_MAP: Record<string, string> = {
   coder: "gloopies-sparky",
-  security: "gloopies-brock",
+  security: "gloopies-5",
   designer: "gloopies-8",
-  marketing: "gloopies-morgan",
+  marketing: "gloopies-21",
   "ads-optimizer": "gloopies-14",
-  ceo: "gloopies-max",
-  coo: "gloopies-casey",
+  ceo: "gloopies-22",
+  coo: "gloopies-13",
   finance: "gloopies-rusty",
-  hr: "gloopies-alex",
+  hr: "gloopies-6",
 };
 
 const HUMAN_HAIR_TO_GLOOPIE: Record<string, string> = {

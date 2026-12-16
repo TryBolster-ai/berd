@@ -16,13 +16,6 @@ interface HqCanvasViewProps {
   onToggleVoice: (target: VoiceTarget) => void;
 }
 
-const ZONES = [
-  { id: "eng", label: "Engineering", x: 24, y: 24, w: 330, h: 368 },
-  { id: "design", label: "Design & Brand", x: 374, y: 24, w: 320, h: 192 },
-  { id: "mkt", label: "Marketing & Ads", x: 714, y: 24, w: 330, h: 368 },
-  { id: "exec", label: "Leadership & Ops", x: 24, y: 416, w: 1020, h: 184 },
-];
-
 export function HqCanvasView({
   activeVoiceTarget,
   onToggleVoice,
@@ -54,18 +47,19 @@ export function HqCanvasView({
   const joinPersonView = useBolsterHqStore((s) => s.joinPersonView);
 
   const composerRef = useRef<HTMLInputElement>(null);
+  const [showWidgets, setShowWidgets] = useState(false);
   const [aiUsage, setAiUsage] = useState<AiUsageSummary | null>(null);
   const [latestRun, setLatestRun] = useState<RoutineRunRecord | null>(null);
 
   useEffect(() => {
+    if (!showWidgets) return;
     void fetchAiUsage(controlPlaneUrl).then(setAiUsage);
     void fetchRoutineRuns(controlPlaneUrl).then((runs) =>
       setLatestRun(runs[0] ?? null),
     );
-  }, [controlPlaneUrl]);
+  }, [controlPlaneUrl, showWidgets]);
 
   const openTaskCount = tasks.filter((t) => t.status !== "done").length;
-
   const visibleAgents = agents.filter((a) => canUserSeeAgent(a, currentUserId));
   const showPeople = canvasFilter === "all" || canvasFilter === "people";
   const showAgents = canvasFilter === "all" || canvasFilter === "agents";
@@ -111,13 +105,13 @@ export function HqCanvasView({
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      {/* Freeform 2D Spatial Tabletop Viewport */}
+      {/* Calm, Open Berd-Style 2D Tabletop Canvas */}
       <div className="relative flex-1 min-h-0 overflow-auto b-scroll b-canvas-grid">
         <div
           className="relative"
           style={{
-            width: `${Math.round(1070 * canvasZoom)}px`,
-            height: `${Math.round(624 * canvasZoom)}px`,
+            width: `${Math.round(1080 * canvasZoom)}px`,
+            height: `${Math.round(640 * canvasZoom)}px`,
             minWidth: "100%",
             minHeight: "100%",
           }}
@@ -125,146 +119,124 @@ export function HqCanvasView({
           <div
             className="relative origin-top-left"
             style={{
-              width: "1070px",
-              height: "624px",
+              width: "1080px",
+              height: "640px",
               transform: `scale(${canvasZoom})`,
             }}
           >
-            {/* Team Zones */}
-            {ZONES.map((z) => (
-              <div
-                key={z.id}
-                className="absolute rounded-[0.5rem] pointer-events-none"
-                style={{
-                  left: `${z.x}px`,
-                  top: `${z.y}px`,
-                  width: `${z.w}px`,
-                  height: `${z.h}px`,
-                  background: "var(--b-zone-bg)",
-                  border: "1px dashed var(--b-pitch-300)",
-                }}
-              >
-                <span
-                  className="inline-block px-3 py-2 text-xs font-medium"
-                  style={{ color: "var(--b-pitch-500)" }}
+            {/* Optional Tabletop Widgets (toggled cleanly from bottom-right pill) */}
+            {showWidgets &&
+              canvasWidgets.map((w) => (
+                <div
+                  key={w.id}
+                  onPointerDown={(e) =>
+                    startDrag(e, w.x, w.y, (nx, ny) =>
+                      moveCanvasWidget(w.id, nx, ny),
+                    )
+                  }
+                  className="absolute b-card p-3 cursor-grab active:cursor-grabbing select-none"
+                  style={{
+                    left: `${w.x}px`,
+                    top: `${w.y}px`,
+                    width: w.type === "brief" ? "220px" : "280px",
+                    boxShadow: "var(--b-shadow-sm)",
+                  }}
                 >
-                  {z.label}
-                </span>
-              </div>
-            ))}
-
-            {/* Draggable Tabletop Widgets */}
-            {canvasWidgets.map((w) => (
-              <div
-                key={w.id}
-                onPointerDown={(e) =>
-                  startDrag(e, w.x, w.y, (nx, ny) =>
-                    moveCanvasWidget(w.id, nx, ny),
-                  )
-                }
-                className="absolute b-card p-3 cursor-grab active:cursor-grabbing select-none"
-                style={{
-                  left: `${w.x}px`,
-                  top: `${w.y}px`,
-                  width: w.type === "brief" ? "214px" : "320px",
-                  boxShadow: "var(--b-shadow-sm)",
-                }}
-              >
-                {w.type === "sticky" && (
-                  <>
-                    <div
-                      className="text-xs font-medium mb-1"
-                      style={{ color: "var(--b-pitch)" }}
-                    >
-                      {w.title ?? "Workspace note"}
-                    </div>
-                    <p
-                      className="text-xs leading-relaxed"
-                      style={{ color: "var(--b-pitch-600)" }}
-                    >
-                      {w.body}
-                    </p>
-                  </>
-                )}
-                {w.type === "runway" && (
-                  <>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span
-                        className="text-[11px]"
-                        style={{ color: "var(--b-pitch-500)" }}
-                      >
-                        Live telemetry
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openSettings("subscriptions")}
-                        className="text-[11px] font-medium hover:underline"
-                        style={{ color: "var(--b-blueprint)" }}
-                      >
-                        Open
-                      </button>
-                    </div>
-                    <div className="flex items-baseline justify-between gap-2">
-                      <div>
-                        <div className="b-h text-base leading-none">
-                          {openTaskCount}
-                        </div>
-                        <div
-                          className="text-[11px] mt-0.5"
-                          style={{ color: "var(--b-pitch-500)" }}
-                        >
-                          Open tasks
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="b-h text-base leading-none">
-                          ${(aiUsage?.totalUsd ?? 0).toFixed(2)}
-                        </div>
-                        <div
-                          className="text-[11px] mt-0.5"
-                          style={{ color: "var(--b-pitch-500)" }}
-                        >
-                          Tracked AI spend
-                        </div>
-                      </div>
-                    </div>
-                  </>
-                )}
-                {w.type === "brief" && (
-                  <>
-                    <div className="flex items-center justify-between mb-1">
-                      <span
-                        className="text-xs font-medium"
+                  {w.type === "sticky" && (
+                    <>
+                      <div
+                        className="text-xs font-medium mb-1"
                         style={{ color: "var(--b-pitch)" }}
                       >
-                        {latestRun ? latestRun.routineName : "Latest brief"}
-                      </span>
-                      <span
-                        className="text-[11px]"
-                        style={{ color: "var(--b-pitch-500)" }}
+                        {w.title ?? "Workspace note"}
+                      </div>
+                      <p
+                        className="text-xs leading-relaxed"
+                        style={{ color: "var(--b-pitch-600)" }}
+                      >
+                        {w.body}
+                      </p>
+                    </>
+                  )}
+                  {w.type === "runway" && (
+                    <>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <span
+                          className="text-[11px]"
+                          style={{ color: "var(--b-pitch-500)" }}
+                        >
+                          Live telemetry
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openSettings("subscriptions")}
+                          className="text-[11px] font-medium hover:underline"
+                          style={{ color: "var(--b-blueprint)" }}
+                        >
+                          Open
+                        </button>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div>
+                          <div className="b-h text-base leading-none">
+                            {openTaskCount}
+                          </div>
+                          <div
+                            className="text-[11px] mt-0.5"
+                            style={{ color: "var(--b-pitch-500)" }}
+                          >
+                            Open tasks
+                          </div>
+                        </div>
+                        <div className="text-right">
+                          <div className="b-h text-base leading-none">
+                            ${(aiUsage?.totalUsd ?? 0).toFixed(2)}
+                          </div>
+                          <div
+                            className="text-[11px] mt-0.5"
+                            style={{ color: "var(--b-pitch-500)" }}
+                          >
+                            Tracked AI spend
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  )}
+                  {w.type === "brief" && (
+                    <>
+                      <div className="flex items-center justify-between mb-1">
+                        <span
+                          className="text-xs font-medium"
+                          style={{ color: "var(--b-pitch)" }}
+                        >
+                          {latestRun ? latestRun.routineName : "Latest brief"}
+                        </span>
+                        <span
+                          className="text-[11px]"
+                          style={{ color: "var(--b-pitch-500)" }}
+                        >
+                          {latestRun
+                            ? new Date(latestRun.finishedAt).toLocaleTimeString(
+                                [],
+                                { hour: "numeric", minute: "2-digit" },
+                              )
+                            : "Idle"}
+                        </span>
+                      </div>
+                      <p
+                        className="text-xs leading-snug line-clamp-3"
+                        style={{ color: "var(--b-pitch-600)" }}
                       >
                         {latestRun
-                          ? new Date(latestRun.finishedAt).toLocaleTimeString(
-                              [],
-                              { hour: "numeric", minute: "2-digit" },
-                            )
-                          : "Idle"}
-                      </span>
-                    </div>
-                    <p
-                      className="text-xs leading-snug line-clamp-3"
-                      style={{ color: "var(--b-pitch-600)" }}
-                    >
-                      {latestRun
-                        ? latestRun.summary
-                        : "No routine runs yet. Run or schedule a routine in Settings → Routines & cron."}
-                    </p>
-                  </>
-                )}
-              </div>
-            ))}
+                          ? latestRun.summary
+                          : "No routine runs yet. Schedule one in Settings → Routines."}
+                      </p>
+                    </>
+                  )}
+                </div>
+              ))}
 
-            {/* Draggable Human Employee Dolls */}
+            {/* Draggable Human Employee 3D Characters (clean, frameless, hover tooltip only) */}
             {showPeople &&
               people.map((p) => {
                 const isSelected = selectedDollId === `person:${p.id}`;
@@ -283,49 +255,54 @@ export function HqCanvasView({
                           ),
                       )
                     }
-                    className="absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
+                    className="group absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
                     style={{
                       left: `${p.x}px`,
                       top: `${p.y}px`,
                       width: "120px",
                     }}
                   >
+                    {/* Hover / Selected status bubble only */}
                     <div
-                      className="px-2 py-0.5 rounded-[0.25rem] text-[11px] truncate max-w-[148px] mb-0.5"
+                      className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
+                        isSelected
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100"
+                      }`}
                       style={{
                         background: "var(--b-white)",
                         border: "1px solid var(--b-pitch-200)",
                         color: "var(--b-pitch-600)",
-                        boxShadow: "var(--b-shadow-xs)",
+                        boxShadow: "var(--b-shadow-sm)",
                       }}
                     >
                       {p.activity}
                     </div>
+
                     <div
-                      className="transition-transform hover:-translate-y-0.5"
+                      className="transition-transform duration-150 group-hover:-translate-y-1"
                       style={
                         isSelected
                           ? {
                               filter:
-                                "drop-shadow(0 0 6px rgba(251,255,0,0.65))",
+                                "drop-shadow(0 0 10px rgba(251,255,0,0.45))",
                             }
                           : undefined
                       }
                     >
-                      <HumanDollSvg person={p} />
+                      <HumanDollSvg person={p} size={104} />
                     </div>
+
                     <div
-                      className="mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1.5"
+                      className="mt-1 text-xs font-medium flex items-center gap-1.5"
                       style={{
-                        background: "var(--b-white)",
-                        border: isSelected
-                          ? "1px solid var(--b-yellow)"
-                          : "1px solid var(--b-pitch-200)",
-                        color: "var(--b-pitch)",
+                        color: isSelected
+                          ? "var(--b-yellow)"
+                          : "var(--b-pitch)",
                       }}
                     >
                       <span
-                        className="w-1.5 h-1.5 rounded-full"
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
                         style={{ background: "var(--b-yellow)" }}
                       />
                       <span>{p.name.split(" ")[0]}</span>
@@ -334,7 +311,7 @@ export function HqCanvasView({
                 );
               })}
 
-            {/* Draggable Agent Dolls */}
+            {/* Draggable AI Agent 3D Gloopies (clean, frameless, hover tooltip only) */}
             {showAgents &&
               visibleAgents.map((a) => {
                 const isSelected = selectedDollId === `agent:${a.id}`;
@@ -353,42 +330,53 @@ export function HqCanvasView({
                           ),
                       )
                     }
-                    className="absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
+                    className="group absolute flex flex-col items-center cursor-grab active:cursor-grabbing select-none"
                     style={{
                       left: `${a.x}px`,
                       top: `${a.y}px`,
                       width: "120px",
                     }}
                   >
+                    {/* Hover / Selected status bubble only */}
                     <div
-                      className="px-2 py-0.5 rounded-[0.25rem] text-[11px] truncate max-w-[144px] mb-0.5"
+                      className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
+                        isSelected
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100"
+                      }`}
                       style={{
                         background: "var(--b-white)",
                         border: "1px solid var(--b-pitch-200)",
                         color: "var(--b-pitch-600)",
-                        boxShadow: "var(--b-shadow-xs)",
+                        boxShadow: "var(--b-shadow-sm)",
                       }}
                     >
                       {a.task}
                     </div>
+
                     <div
-                      className={
-                        a.status === "working" ? "hq-doll-working" : ""
+                      className="transition-transform duration-150 group-hover:-translate-y-1"
+                      style={
+                        isSelected
+                          ? {
+                              filter:
+                                "drop-shadow(0 0 10px rgba(251,255,0,0.45))",
+                            }
+                          : undefined
                       }
                     >
-                      <AgentDollSvg agent={a} theme={theme} />
+                      <AgentDollSvg agent={a} theme={theme} size={104} />
                     </div>
+
                     <div
-                      className="mt-0.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium flex items-center gap-1.5"
+                      className="mt-1 text-xs font-medium"
                       style={{
-                        background: "var(--b-ai-bg)",
-                        color: "var(--b-ai-fg)",
-                        border: isSelected
-                          ? "1px solid var(--b-yellow)"
-                          : "1px solid var(--b-ai-border)",
+                        color: isSelected
+                          ? "var(--b-yellow)"
+                          : "var(--b-pitch-600)",
                       }}
                     >
-                      <span>{a.handle}</span>
+                      {a.handle}
                     </div>
                   </div>
                 );
@@ -478,7 +466,7 @@ export function HqCanvasView({
           </div>
         )}
 
-        {/* Floating Bottom-Right Canvas Controls (Filter + Zoom) */}
+        {/* Minimal Floating Bottom-Right Canvas Controls */}
         <div
           className="fixed md:absolute bottom-20 md:bottom-4 right-4 z-20 b-card px-2 py-1.5 flex items-center gap-1.5"
           style={{
@@ -502,6 +490,18 @@ export function HqCanvasView({
               {label}
             </button>
           ))}
+          <span
+            className="h-4 w-px mx-0.5"
+            style={{ background: "var(--b-pitch-200)" }}
+          />
+          <button
+            type="button"
+            onClick={() => setShowWidgets((v) => !v)}
+            className={`b-btn px-2.5 py-1.5 ${showWidgets ? "b-btn-primary" : "b-btn-ghost"}`}
+            title="Toggle canvas widgets"
+          >
+            Widgets
+          </button>
           <span
             className="h-4 w-px mx-0.5"
             style={{ background: "var(--b-pitch-200)" }}
