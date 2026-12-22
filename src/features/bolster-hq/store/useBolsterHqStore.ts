@@ -98,6 +98,8 @@ interface BolsterHqState extends PersistedHqData {
   activeThread: ActiveThreadRef | null;
   settingsSection: SettingsSectionId;
   activeFilePath: string | null;
+  /** The open mod page, as "modId/pageId". */
+  activeModPage: string | null;
   activePersonId: string;
   canvasFilter: "all" | "people" | "agents";
   canvasZoom: number;
@@ -163,6 +165,7 @@ interface BolsterHqState extends PersistedHqData {
   switchView: (view: HqViewId) => void;
   /** Opens a company brain page; null starts a new one. */
   openFile: (path: string | null) => void;
+  openModPage: (page: string) => void;
   openChannel: (channelId: string, tab?: ChannelTabId) => void;
   openDm: (dmKey: string) => void;
   openSettings: (section?: SettingsSectionId) => void;
@@ -220,7 +223,10 @@ interface BolsterHqState extends PersistedHqData {
   setChatDraft: (key: string, value: string) => void;
   setTypingInThread: (threadKey: string, isTyping: boolean) => void;
   setThreadDraft: (value: string) => void;
+  /** Sends the draft typed in a channel or direct message. */
   sendMessage: (key: string) => Promise<void>;
+  /** Sends given text as the signed-in person, leaving any draft alone. */
+  sendText: (key: string, text: string) => Promise<void>;
   sendThreadReply: (key: string, msgId: string) => Promise<void>;
   toggleReaction: (key: string, msgId: string, label: string) => void;
   editMessage: (key: string, msgId: string, newText: string) => void;
@@ -482,6 +488,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   activeThread: null,
   settingsSection: "general",
   activeFilePath: null,
+  activeModPage: null,
   activePersonId: warmSnapshot.currentUserId,
   canvasFilter: "all",
   canvasZoom: 1,
@@ -1344,6 +1351,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     get().switchView("file");
   },
 
+  openModPage: (page) => {
+    set({ activeModPage: page });
+    get().switchView("mod");
+  },
+
   openChannel: (channelId, tab = "chat") => {
     set((s) => ({
       view: "channel",
@@ -1797,8 +1809,15 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   setThreadDraft: (value) => set({ threadDraft: value }),
 
   sendMessage: async (threadKey) => {
+    const text = get().chatDrafts[threadKey] ?? "";
+    if (!text.trim()) return;
+    get().setChatDraft(threadKey, "");
+    await get().sendText(threadKey, text);
+  },
+
+  sendText: async (threadKey, rawText) => {
     const s = get();
-    const text = (s.chatDrafts[threadKey] ?? "").trim();
+    const text = rawText.trim();
     if (!text) return;
 
     const currentUser = s.people.find((p) => p.id === s.currentUserId);
@@ -1833,7 +1852,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         ...cur.messages,
         [threadKey]: [...(cur.messages[threadKey] ?? []), userMsg],
       },
-      chatDrafts: { ...cur.chatDrafts, [threadKey]: "" },
     }));
     if (online) {
       void apiPostMessage(threadKey, userMsg, get().controlPlaneUrl);

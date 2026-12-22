@@ -1,0 +1,45 @@
+-- Mods: changes to HQ's own interface, written by talking to an agent.
+-- Runs on SQLite and Postgres.
+
+CREATE TABLE IF NOT EXISTS hq_mods (
+  id TEXT PRIMARY KEY,
+  -- What everyone runs. Empty until the first publish.
+  live_version_id TEXT,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- Every published version is kept, so a publish can be undone.
+CREATE TABLE IF NOT EXISTS hq_mod_versions (
+  id TEXT PRIMARY KEY,
+  mod_id TEXT NOT NULL,
+  -- The version this one replaced. Undoing goes back along these.
+  previous_id TEXT,
+  manifest_json TEXT NOT NULL,
+  published_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- One person's unpublished work on a mod, and their chat with the agent about it.
+CREATE TABLE IF NOT EXISTS hq_mod_drafts (
+  mod_id TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  -- Empty while there is only a chat.
+  manifest_json TEXT,
+  -- The live version it started from, to notice a colleague's publish meanwhile.
+  base_version_id TEXT,
+  chat_json TEXT NOT NULL DEFAULT '[]',
+  writing INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (mod_id, owner_id)
+);
+
+-- What a mod remembers, shared by everyone who uses it.
+CREATE TABLE IF NOT EXISTS hq_mod_storage (
+  mod_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (mod_id, key)
+);

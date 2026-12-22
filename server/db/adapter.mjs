@@ -12,6 +12,7 @@ const M3_SCHEMA_PATH = path.join(__dirname, "milestone3-schema.sql");
 const M5_SCHEMA_PATH = path.join(__dirname, "milestone5-schema.sql");
 const M6_SCHEMA_PATH = path.join(__dirname, "milestone6-schema.sql");
 const WORKFLOWS_SCHEMA_PATH = path.join(__dirname, "workflows-schema.sql");
+const MODS_SCHEMA_PATH = path.join(__dirname, "mods-schema.sql");
 
 function parseJson(raw, fallback) {
   if (raw === null || raw === undefined || raw === "") return fallback;
@@ -60,6 +61,7 @@ export class UnifiedDbAdapter {
     const m5Sql = fs.readFileSync(M5_SCHEMA_PATH, "utf8");
     const m6Sql = fs.readFileSync(M6_SCHEMA_PATH, "utf8");
     const workflowsSql = fs.readFileSync(WORKFLOWS_SCHEMA_PATH, "utf8");
+    const modsSql = fs.readFileSync(MODS_SCHEMA_PATH, "utf8");
 
     if (this.engineKind === "postgres") {
       const pg = await import("pg");
@@ -77,7 +79,7 @@ export class UnifiedDbAdapter {
         connectionString: connStr,
         ...(needsTls ? { ssl: { rejectUnauthorized: false } } : {}),
       });
-      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}\n${m6Sql}\n${workflowsSql}`;
+      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}\n${m6Sql}\n${workflowsSql}\n${modsSql}`;
       await this.pgPool.query(ddl);
       return;
     }
@@ -93,6 +95,7 @@ export class UnifiedDbAdapter {
     this.sqlite.exec(m5Sql);
     this.sqlite.exec(m6Sql);
     this.sqlite.exec(workflowsSql);
+    this.sqlite.exec(modsSql);
   }
 
   async close() {

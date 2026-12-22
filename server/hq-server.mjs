@@ -23,6 +23,7 @@ import {
   getAuthorizedBrainRepoIdsForUser,
   hashPassword,
   verifyPassword,
+  canUserAccessChannel,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
 import { AgentPluginRegistry } from "./services/agentPluginRegistry.mjs";
@@ -41,6 +42,8 @@ import { ModelGatewayService } from "./services/modelGateway.mjs";
 import { OiKitRuntimeService } from "./services/oiKitRuntime.mjs";
 import { RoutineEngine } from "./services/routineEngine.mjs";
 import { VaultService } from "./services/vaultService.mjs";
+import { createMods } from "./mods/index.mjs";
+import { handleModRoute } from "./mods/routes.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
 import { handleWebhook, handleWorkflowRoute } from "./workflows/routes.mjs";
 
@@ -476,8 +479,40 @@ export function createHqServer(adapter = db, options = {}) {
       }),
   });
 
+  const mods = createMods({
+    db: adapter,
+    broadcast: broadcastScopedEvent,
+    // Streamed, because a long answer would outlast the wait for a whole one.
+    complete: (request) =>
+      modelGateway.completeStream({
+        ...request,
+        agentId: "mod-writer",
+        effort: "high",
+      }),
+    workflows: workflows.engine,
+    // Names and shapes only. Messages and items stay out of the model's prompt.
+    workspaceFor: async (userId) => ({
+      channels: (await adapter.loadWorkspaceSnapshot()).channels
+        .filter((c) => canUserAccessChannel(c, userId))
+        .map(({ id, name, desc }) => ({ id, name, desc })),
+      lists: await workflows.lists.forUser(userId),
+      workflows: (await workflows.engine.list(userId)).map(
+        ({ id, name, channelId, definition }) => ({
+          id,
+          name,
+          channelId,
+          trigger: definition.trigger,
+        }),
+      ),
+      connections: (await workflows.connections.list()).map(
+        ({ id, connectorId, name }) => ({ id, connectorId, name }),
+      ),
+      workflowTools: workflows.registry.describe(),
+    }),
+  });
+
   const mcpCatalog = new BolsterMcpCatalog({
-    extraTools: workflows.agentTools,
+    extraTools: [...workflows.agentTools, ...mods.agentTools],
     db: adapter,
     vault,
     searchBrain,
@@ -700,9 +735,9 @@ export function createHqServer(adapter = db, options = {}) {
 
   if (!options.disableScheduler) {
     routineEngine.start();
-    void workflows
-      .start()
-      .catch((err) => console.error("[workflows]", err.message));
+    void Promise.all([workflows.start(), mods.start()]).catch((err) =>
+      console.error("[workflows]", err.message),
+    );
     const sweepTimer = setInterval(() => {
       void blobStore.sweepExpiredBlobs().catch(() => {});
     }, 3_600_000);
@@ -975,6 +1010,15 @@ export function createHqServer(adapter = db, options = {}) {
       });
       if (workflowReply)
         return sendJson(res, workflowReply.status, workflowReply.body);
+
+      const modReply = await handleModRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        readBody: () => readJsonBody(req),
+        mods,
+      });
+      if (modReply) return sendJson(res, modReply.status, modReply.body);
 
       if (req.method === "GET" && pathname === "/api/v1/db/stats") {
         return sendJson(res, 200, await adapter.getStats());
@@ -2053,6 +2097,7 @@ export function createHqServer(adapter = db, options = {}) {
     workflows.stop();
   });
   server.workflows = workflows;
+  server.mods = mods;
   return server;
 }
 

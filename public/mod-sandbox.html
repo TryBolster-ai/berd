@@ -1,0 +1,6 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Runs one HQ mod. The page is loaded in a sandboxed frame with no origin, and
+     this policy, which the worker inherits, blocks every kind of network request. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src blob:; connect-src 'none'">
+<script src="mod-sandbox.js"></script>

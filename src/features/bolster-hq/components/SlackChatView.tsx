@@ -13,6 +13,7 @@ import type {
 } from "../types";
 import { FaIcon } from "./FaIcon";
 import { ResizeHandle } from "./ResizeHandle";
+import { ModAnchor } from "../mods/ModHost";
 import { ListView } from "../workflows/ListView";
 import { useWorkflows } from "../workflows/useWorkflows";
 import { WorkflowForms } from "../workflows/WorkflowForms";
@@ -315,6 +316,7 @@ export function SlackChatView({
     >
       {/* Channel / DM Header: Name + Description underneath, Huddle + Side Panel pinned Top-Right */}
       <div
+        data-part="channel-header"
         className="px-5 pt-3.5 pb-2.5 shrink-0"
         style={{ borderBottom: "1px solid var(--b-pitch-200)" }}
       >
@@ -434,6 +436,12 @@ export function SlackChatView({
               )}
             </div>
 
+            {channel && (
+              <ModAnchor
+                name="channel.header"
+                props={{ channelId: channel.id }}
+              />
+            )}
             <button
               type="button"
               onClick={() => toggleSidePanel()}
@@ -859,7 +867,10 @@ export function SlackChatView({
         /* Slack-style Messages + Thread Split */
         <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
           <div className="flex-1 flex flex-col min-h-0 min-w-0">
-            <div className="flex-1 overflow-y-auto b-scroll py-3">
+            <div
+              data-part="messages"
+              className="flex-1 overflow-y-auto b-scroll py-3"
+            >
               {threadMessages.length === 0 ? (
                 <div
                   className="px-5 py-10 text-xs text-center"
@@ -1486,9 +1497,18 @@ export function SlackChatView({
             </div>
 
             {/* Slack-Style Message Composer with Universal @ Mentions & Voice Transcription */}
-            <div className="px-5 pb-4 pt-2 relative shrink-0">
-              {mode === "channel" && channel && (
-                <WorkflowForms channelId={channel.id} />
+            <div
+              data-part="composer"
+              className="px-5 pb-4 pt-2 relative shrink-0"
+            >
+              {channel && (
+                <>
+                  <ModAnchor
+                    name="channel.composer"
+                    props={{ channelId: channel.id }}
+                  />
+                  <WorkflowForms channelId={channel.id} />
+                </>
               )}
               {activeTurn && (
                 <div

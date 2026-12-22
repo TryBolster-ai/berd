@@ -6,6 +6,7 @@ export type HqViewId =
   | "channel"
   | "dm"
   | "file"
+  | "mod"
   | "settings";
 
 export type ChannelTabId =
@@ -28,7 +29,8 @@ export type SettingsSectionId =
   | "subscriptions"
   | "vault"
   | "routines"
-  | "integrations";
+  | "integrations"
+  | "mods";
 
 export type SidePanelTabKind = "design" | "brand" | "browser";
 

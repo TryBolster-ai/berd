@@ -1,3 +1,4 @@
+import { ModsSettings } from "../mods/ModsSettings";
 import { useState } from "react";
 import { toast } from "sonner";
 import { detectRuntimePlatform, triggerRoutineRun } from "../platform/bridge";
@@ -1707,6 +1708,8 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         )}
 
         {/* 11. INTEGRATIONS */}
+        {section === "mods" && <ModsSettings />}
+
         {section === "integrations" && (
           <>
             <h1 className="b-h text-2xl">Integrations</h1>
