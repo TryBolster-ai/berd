@@ -14,7 +14,7 @@ import {
   fetchRoutineRuns,
   fetchVaultAudit,
   fetchVaultSecrets,
-  getBlobDownloadUrl,
+  openBlob,
   type IngestionEventRecord,
   ingestEmailApi,
   ingestMeetingApi,
@@ -327,14 +327,17 @@ export function BlobStoreLivePanel() {
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <a
-                  href={getBlobDownloadUrl(b.id, controlPlaneUrl)}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!(await openBlob(b.id, controlPlaneUrl))) {
+                      toast.error("That file could not be opened");
+                    }
+                  }}
                   className="b-btn b-btn-secondary"
                 >
                   Open
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={async () => {

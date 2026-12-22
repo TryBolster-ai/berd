@@ -361,7 +361,7 @@ function listCommits(repoId, limit = 12) {
  *   default owner so local preview works seamlessly while still supporting full login.
  * - In production (`NODE_ENV=production`), unauthenticated protected requests receive 401.
  */
-async function resolveRequestUser(adapter, req, url, snapshot) {
+async function resolveRequestUser(adapter, req, url, snapshot, requireAuth) {
   const token = extractBearerToken(req, url);
   if (token) {
     const session = await adapter.getAuthSession(token);
@@ -370,7 +370,7 @@ async function resolveRequestUser(adapter, req, url, snapshot) {
     }
     return { userId: null, authenticated: false, token: null };
   }
-  if (!IS_PROD && snapshot) {
+  if (!requireAuth && snapshot) {
     const fallbackUser =
       snapshot.currentUserId || snapshot.people?.[0]?.id || null;
     return { userId: fallbackUser, authenticated: false, token: null };
@@ -380,6 +380,7 @@ async function resolveRequestUser(adapter, req, url, snapshot) {
 
 export function createHqServer(adapter = db, options = {}) {
   const dataRoot = options.dataRoot || DATA_ROOT;
+  const requireAuth = options.requireAuth ?? IS_PROD;
   const vault = new VaultService(adapter, dataRoot);
   const blobStore = new BlobStoreService(adapter, vault, dataRoot);
   const modelGateway = new ModelGatewayService(adapter, vault, blobStore);
@@ -738,7 +739,7 @@ export function createHqServer(adapter = db, options = {}) {
           if (!valid) {
             return sendJson(res, 401, { error: "Invalid password" });
           }
-        } else if (IS_PROD) {
+        } else if (requireAuth) {
           return sendJson(res, 401, {
             error: "Password not configured for this account",
           });
@@ -761,8 +762,24 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "POST" && pathname === "/api/v1/auth/set-password") {
         const body = await readJsonBody(req);
         const snapshot = await adapter.loadWorkspaceSnapshot();
-        const auth = await resolveRequestUser(adapter, req, url, snapshot);
+        const auth = await resolveRequestUser(
+          adapter,
+          req,
+          url,
+          snapshot,
+          requireAuth,
+        );
+        // People set only their own password. This route used to accept any user
+        // id from anyone and answer with a session for that account.
+        if (requireAuth && !auth.authenticated) {
+          return sendJson(res, 401, { error: "Authentication required" });
+        }
         const targetUserId = body.userId || auth.userId;
+        if (requireAuth && targetUserId !== auth.userId) {
+          return sendJson(res, 403, {
+            error: "You can only set your own password",
+          });
+        }
         if (!targetUserId || String(body.password || "").length < 6) {
           return sendJson(res, 400, {
             error: "Password must be at least 6 characters",
@@ -893,7 +910,13 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       const fullSnapshot = await adapter.loadWorkspaceSnapshot();
-      const auth = await resolveRequestUser(adapter, req, url, fullSnapshot);
+      const auth = await resolveRequestUser(
+        adapter,
+        req,
+        url,
+        fullSnapshot,
+        requireAuth,
+      );
 
       if (req.method === "GET" && pathname === "/api/v1/auth/me") {
         if (!auth.userId) {
@@ -909,15 +932,18 @@ export function createHqServer(adapter = db, options = {}) {
         });
       }
 
+      // Everything below needs a signed-in user in production. The rule sits here,
+      // once, because each route used to check for itself and most did not.
+      if (requireAuth && !auth.authenticated) {
+        return sendJson(res, 401, { error: "Authentication required" });
+      }
+
       if (req.method === "GET" && pathname === "/api/v1/db/stats") {
         return sendJson(res, 200, await adapter.getStats());
       }
 
       // ---------- Permission-Scoped Real-Time SSE Stream ----------
       if (req.method === "GET" && pathname === "/api/v1/events") {
-        if (IS_PROD && !auth.authenticated) {
-          return sendJson(res, 401, { error: "Authentication required" });
-        }
         setCors(res);
         res.writeHead(200, {
           "Content-Type": "text/event-stream",
@@ -941,9 +967,6 @@ export function createHqServer(adapter = db, options = {}) {
             db: await adapter.getStats(),
           });
         }
-        if (IS_PROD && !auth.authenticated) {
-          return sendJson(res, 401, { error: "Authentication required" });
-        }
         let effectiveSnapshot = fullSnapshot;
         if ((fullSnapshot.agents || []).length === 0 && auth.userId) {
           await ensureWorkspaceDefaults(adapter, auth.userId);
@@ -962,9 +985,6 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       if (req.method === "PUT" && pathname === "/api/v1/workspace") {
-        if (IS_PROD && !auth.authenticated) {
-          return sendJson(res, 401, { error: "Authentication required" });
-        }
         const body = await readJsonBody(req);
         const savedAt = await adapter.saveWorkspaceSnapshot(body);
         const stats = await adapter.getStats();

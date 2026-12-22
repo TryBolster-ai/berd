@@ -21,6 +21,7 @@ import {
   sendPresenceHeartbeatApi,
   sendTypingIndicatorApi,
   setBackendUserPassword,
+  syncOutboxMutationApi,
   steerPluginSessionApi,
   syncDollPositionApi,
 } from "../platform/bridge";
@@ -1105,16 +1106,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         }
 
         // Push mutation to local or remote Control Plane when configured/running
-        const cpUrl = resolveControlPlaneBaseUrl(get().controlPlaneUrl);
-        if (cpUrl) {
-          await fetch(`${cpUrl}/api/v1/sync`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(item),
-          }).catch(() => {
-            // Non-blocking if remote control plane is temporarily unreachable.
-          });
-        }
+        // Best effort: the change itself was applied above, this only records it.
+        await syncOutboxMutationApi(item, get().controlPlaneUrl);
 
         await removeOutboxMutation(item.id);
         set((s) => ({

@@ -652,10 +652,30 @@ export async function sweepExpiredBlobs(
   );
 }
 
-export function getBlobDownloadUrl(id: string, configuredUrl?: string): string {
+/* Opens a stored file in a new tab. It is fetched with the session token first,
+   because the server refuses signed-out downloads and a plain link sends none. */
+export async function openBlob(
+  id: string,
+  configuredUrl?: string,
+): Promise<boolean> {
   const base = resolveControlPlaneBaseUrl(configuredUrl);
-  const cleanId = id.replace(/^brain-blob:\/\//, "");
-  return `${base}/api/v1/blobs/${encodeURIComponent(cleanId)}`;
+  const token = getStoredAuthToken();
+  // Opened before the download starts, or browsers block it as a pop-up.
+  const tab = window.open("", "_blank");
+  try {
+    const res = await fetch(
+      `${base}/api/v1/blobs/${encodeURIComponent(id.replace(/^brain-blob:\/\//, ""))}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!res.ok || !tab) throw new Error("unavailable");
+    const url = URL.createObjectURL(await res.blob());
+    tab.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    return true;
+  } catch {
+    tab?.close();
+    return false;
+  }
 }
 
 export async function fetchRoutineRuns(
@@ -1677,4 +1697,17 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Records one offline change with the server, signed in like any other call. */
+export async function syncOutboxMutationApi(
+  mutation: unknown,
+  configuredUrl?: string,
+): Promise<boolean> {
+  const res = await fetchControlPlane<{ ok: boolean }>(
+    "/api/v1/sync",
+    { method: "POST", body: JSON.stringify(mutation) },
+    configuredUrl,
+  );
+  return Boolean(res?.ok);
 }
