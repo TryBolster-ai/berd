@@ -1,6 +1,12 @@
 export type HqThemeMode = "light" | "dark";
 
-export type HqViewId = "canvas" | "myday" | "channel" | "dm" | "settings";
+export type HqViewId =
+  | "canvas"
+  | "myday"
+  | "channel"
+  | "dm"
+  | "file"
+  | "settings";
 
 export type ChannelTabId = "chat" | "tasks" | "files" | "memory" | "settings";
 

@@ -95,6 +95,7 @@ interface BolsterHqState extends PersistedHqData {
   activeDmId: string;
   activeThread: ActiveThreadRef | null;
   settingsSection: SettingsSectionId;
+  activeFilePath: string | null;
   activePersonId: string;
   canvasFilter: "all" | "people" | "agents";
   canvasZoom: number;
@@ -158,6 +159,8 @@ interface BolsterHqState extends PersistedHqData {
   setTheme: (theme: HqThemeMode) => void;
   toggleTheme: () => void;
   switchView: (view: HqViewId) => void;
+  /** Opens a company brain page; null starts a new one. */
+  openFile: (path: string | null) => void;
   openChannel: (channelId: string, tab?: ChannelTabId) => void;
   openDm: (dmKey: string) => void;
   openSettings: (section?: SettingsSectionId) => void;
@@ -476,6 +479,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   activeDmId: "person:marcus",
   activeThread: null,
   settingsSection: "general",
+  activeFilePath: null,
   activePersonId: warmSnapshot.currentUserId,
   canvasFilter: "all",
   canvasZoom: 1,
@@ -1333,6 +1337,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       selectedDollId: null,
       mobileSidebarOpen: false,
     }));
+  },
+
+  openFile: (path) => {
+    set({ activeFilePath: path });
+    get().switchView("file");
   },
 
   openChannel: (channelId, tab = "chat") => {
@@ -2606,6 +2615,9 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       s.people.find((p) => p.id === s.currentUserId)?.name ?? "You";
     const repo = s.connectedRepos.find((r) => r.id === repoId);
     const online = isEffectivelyOnline(s);
+    // The page editor only edits title and text, so decisions, actions and
+    // attached media stay. Saving over a page used to erase them.
+    const existing = s.brainDocs[path];
 
     const newDoc: BrainDoc = {
       path,
@@ -2616,8 +2628,9 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       acl: repo?.private ? "Restricted members" : "All employees",
       restricted: Boolean(repo?.private),
       summary,
-      decisions: [],
-      actions: [],
+      blob: existing?.blob,
+      decisions: existing?.decisions ?? [],
+      actions: existing?.actions ?? [],
       gitCommit: online
         ? `Committing to ${repo?.name ?? repoId}…`
         : "Queued offline for Git Brain commit",
@@ -2625,7 +2638,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
     set((cur) => ({
       brainSelected: path,
-      brainDocs: { [path]: newDoc, ...cur.brainDocs },
+      brainDocs: { ...cur.brainDocs, [path]: newDoc },
     }));
     schedulePersist(get);
 

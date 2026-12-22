@@ -33,7 +33,7 @@ export function CommandPalette() {
   const openDm = useBolsterHqStore((s) => s.openDm);
   const switchView = useBolsterHqStore((s) => s.switchView);
   const openSettings = useBolsterHqStore((s) => s.openSettings);
-  const setBrainSelected = useBolsterHqStore((s) => s.setBrainSelected);
+  const openFile = useBolsterHqStore((s) => s.openFile);
   const toggleTheme = useBolsterHqStore((s) => s.toggleTheme);
   const setSimulateOffline = useBolsterHqStore((s) => s.setSimulateOffline);
   const flushOutbox = useBolsterHqStore((s) => s.flushOutbox);
@@ -146,10 +146,7 @@ export function CommandPalette() {
         label: doc.title,
         meta: `${doc.folder} · ${doc.path}`,
         icon: "brain",
-        onSelect: () => {
-          setBrainSelected(doc.path);
-          openSettings("brain");
-        },
+        onSelect: () => openFile(doc.path),
       });
     }
 
@@ -175,9 +172,9 @@ export function CommandPalette() {
     flushOutbox,
     openChannel,
     openDm,
+    openFile,
     openSettings,
     people,
-    setBrainSelected,
     setSimulateOffline,
     simulateOffline,
     switchView,

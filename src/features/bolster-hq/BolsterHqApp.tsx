@@ -12,10 +12,13 @@ import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { MiniAgentAvatar, MiniPersonAvatar } from "./components/DollArtwork";
 import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
+import { FileView } from "./components/files/FileView";
 import { HqCanvasView } from "./components/HqCanvasView";
 import { MyDayView } from "./components/MyDayView";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SettingsView } from "./components/SettingsView";
+import { SidebarFiles } from "./components/sidebar/SidebarFiles";
+import { SidebarSection } from "./components/sidebar/SidebarSection";
 import { SlackChatView } from "./components/SlackChatView";
 import {
   type VoiceTarget,
@@ -596,9 +599,10 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
                 <div className="flex-1 overflow-y-auto b-scroll mt-4 space-y-4">
                   {/* Channels (= Projects) */}
-                  <div className="space-y-0.5">
-                    <div className="px-2.5 py-1 flex items-center justify-between">
-                      <span className="b-nav-heading">Channels</span>
+                  <SidebarSection
+                    id="channels"
+                    title="Channels"
+                    action={
                       <button
                         type="button"
                         onClick={() => setCreatingChannel((v) => !v)}
@@ -609,8 +613,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                       >
                         <FaIcon name="plus" className="w-4 h-4" />
                       </button>
-                    </div>
-
+                    }
+                  >
                     {creatingChannel && (
                       <div className="p-2 b-card space-y-1.5 mb-1.5">
                         <input
@@ -707,13 +711,12 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                         </button>
                       );
                     })}
-                  </div>
+                  </SidebarSection>
+
+                  <SidebarFiles />
 
                   {/* Direct Messages (Teammates + Visible Agents; excludes current user) */}
-                  <div className="space-y-0.5">
-                    <div className="b-nav-heading px-2.5 py-1">
-                      Direct messages
-                    </div>
+                  <SidebarSection id="direct-messages" title="Direct messages">
                     {people
                       .filter((p) => p.id !== currentUserId)
                       .map((p) => {
@@ -772,7 +775,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                         </button>
                       );
                     })}
-                  </div>
+                  </SidebarSection>
                 </div>
               </div>
             )}
@@ -854,6 +857,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               onToggleVoice={(t) => void voice.toggle(t)}
             />
           )}
+          {view === "file" && <FileView />}
           {view === "settings" && (
             <SettingsView onSwitchToClassicBerd={onSwitchToClassicBerd} />
           )}
