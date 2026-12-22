@@ -65,8 +65,14 @@ export class UnifiedDbAdapter {
       const needsTls =
         /sslmode=(require|verify-ca|verify-full)/i.test(this.databaseUrl) ||
         /rds\.amazonaws\.com/i.test(this.databaseUrl);
+      let connStr = this.databaseUrl;
+      if (needsTls && !/uselibpqcompat=/i.test(connStr)) {
+        const parsed = new URL(connStr);
+        parsed.searchParams.delete("sslmode");
+        connStr = parsed.toString();
+      }
       this.pgPool = new Pool({
-        connectionString: this.databaseUrl,
+        connectionString: connStr,
         ...(needsTls ? { ssl: { rejectUnauthorized: false } } : {}),
       });
       const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}\n${m6Sql}`;
