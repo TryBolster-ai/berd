@@ -70,6 +70,7 @@ export function isMobilePlatform(): boolean {
 }
 
 const DEFAULT_DEV_CONTROL_PLANE = "http://127.0.0.1:4152";
+const DEFAULT_PROD_CONTROL_PLANE = "https://hq.bolsterbuilt.com";
 const AUTH_TOKEN_STORAGE_KEY = "bolster-hq:auth-token:v1";
 
 export function getStoredAuthToken(): string {
@@ -106,6 +107,9 @@ export function resolveControlPlaneBaseUrl(configuredUrl?: string): string {
       window.location.protocol === "https:")
   ) {
     return window.location.origin;
+  }
+  if (isTauriRuntime() || isMobilePlatform()) {
+    return DEFAULT_PROD_CONTROL_PLANE;
   }
   return "";
 }
