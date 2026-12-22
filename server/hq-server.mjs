@@ -41,6 +41,8 @@ import { ModelGatewayService } from "./services/modelGateway.mjs";
 import { OiKitRuntimeService } from "./services/oiKitRuntime.mjs";
 import { RoutineEngine } from "./services/routineEngine.mjs";
 import { VaultService } from "./services/vaultService.mjs";
+import { createWorkflows } from "./workflows/index.mjs";
+import { handleWebhook, handleWorkflowRoute } from "./workflows/routes.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.BOLSTER_HQ_PORT || 4152);
@@ -461,7 +463,21 @@ export function createHqServer(adapter = db, options = {}) {
     broadcastEvent: broadcastScopedEvent,
   });
 
+  const workflows = createWorkflows({
+    db: adapter,
+    vault,
+    broadcast: broadcastScopedEvent,
+    askAgent: async ({ agentId, prompt, userId }) =>
+      invokeAgentWithTools({
+        agentId,
+        prompt,
+        userId,
+        fullSnapshot: await adapter.loadWorkspaceSnapshot(),
+      }),
+  });
+
   const mcpCatalog = new BolsterMcpCatalog({
+    extraTools: workflows.agentTools,
     db: adapter,
     vault,
     searchBrain,
@@ -684,6 +700,9 @@ export function createHqServer(adapter = db, options = {}) {
 
   if (!options.disableScheduler) {
     routineEngine.start();
+    void workflows
+      .start()
+      .catch((err) => console.error("[workflows]", err.message));
     const sweepTimer = setInterval(() => {
       void blobStore.sweepExpiredBlobs().catch(() => {});
     }, 3_600_000);
@@ -814,6 +833,14 @@ export function createHqServer(adapter = db, options = {}) {
         return `${proto}://${host}`;
       })();
 
+      const hook = await handleWebhook({
+        req,
+        pathname,
+        origin: requestOrigin,
+        workflows,
+      });
+      if (hook) return sendJson(res, hook.status, hook.body);
+
       if (req.method === "GET" && pathname === "/api/v1/auth/google/config") {
         return sendJson(res, 200, await googleSso.getConfig(requestOrigin));
       }
@@ -938,6 +965,17 @@ export function createHqServer(adapter = db, options = {}) {
         return sendJson(res, 401, { error: "Authentication required" });
       }
 
+      const workflowReply = await handleWorkflowRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        origin: requestOrigin,
+        readBody: () => readJsonBody(req),
+        workflows,
+      });
+      if (workflowReply)
+        return sendJson(res, workflowReply.status, workflowReply.body);
+
       if (req.method === "GET" && pathname === "/api/v1/db/stats") {
         return sendJson(res, 200, await adapter.getStats());
       }
@@ -1045,6 +1083,7 @@ export function createHqServer(adapter = db, options = {}) {
           });
         }
         await adapter.insertMessage(threadKey, message);
+        workflows.messagePosted(threadKey, message);
         const stats = await adapter.getStats();
         const latestSnap =
           (await adapter.loadWorkspaceSnapshot()) || fullSnapshot;
@@ -2004,12 +2043,16 @@ export function createHqServer(adapter = db, options = {}) {
 
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
-      return sendJson(res, 400, {
+      return sendJson(res, err?.statusCode || 400, {
         error: err instanceof Error ? err.message : "Bad request",
       });
     }
   });
-  server.on("close", () => routineEngine.stop());
+  server.on("close", () => {
+    routineEngine.stop();
+    workflows.stop();
+  });
+  server.workflows = workflows;
   return server;
 }
 

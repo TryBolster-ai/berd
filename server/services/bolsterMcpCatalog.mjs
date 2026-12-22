@@ -192,7 +192,10 @@ export class BolsterMcpCatalog {
     browserQa,
     oiKitRuntime,
     broadcastEvent,
+    extraTools = [],
   }) {
+    // Tools owned by other parts of the server. Each brings its own `run`.
+    this.extraTools = new Map(extraTools.map((t) => [t.name, t]));
     this.db = db;
     this.vault = vault;
     this.searchBrain = searchBrain;
@@ -213,7 +216,7 @@ export class BolsterMcpCatalog {
       .split(/[^a-z0-9_]+/)
       .filter((t) => t.length > 1);
 
-    let candidates = TOOL_CATALOG.filter((t) => !t.alwaysLoaded);
+    let candidates = this.listAllTools().filter((t) => !t.alwaysLoaded);
     if (cleanCategory) {
       candidates = candidates.filter((t) => t.category === cleanCategory);
     }
@@ -243,7 +246,10 @@ export class BolsterMcpCatalog {
   }
 
   listAllTools() {
-    return TOOL_CATALOG;
+    const extra = [...this.extraTools.values()].map(
+      ({ run: _run, ...tool }) => tool,
+    );
+    return [...TOOL_CATALOG, ...extra];
   }
 
   async callTool(name, args = {}, context = {}) {
@@ -251,6 +257,9 @@ export class BolsterMcpCatalog {
     const actorLabel = context.actorLabel || `@${context.agentId || "agent"}`;
     const snap =
       context.fullSnapshot || (await this.db.loadWorkspaceSnapshot());
+
+    const extra = this.extraTools.get(name);
+    if (extra) return extra.run(args, userId);
 
     if (name === "discover_tools") {
       const matched = this.discoverTools({
@@ -260,8 +269,10 @@ export class BolsterMcpCatalog {
       });
       return {
         tools: matched,
-        totalCatalogSize: TOOL_CATALOG.length,
-        categories: Array.from(new Set(TOOL_CATALOG.map((t) => t.category))),
+        totalCatalogSize: this.listAllTools().length,
+        categories: Array.from(
+          new Set(this.listAllTools().map((t) => t.category)),
+        ),
       };
     }
 
@@ -492,14 +503,14 @@ export class BolsterMcpCatalog {
         const progressive = params.progressive !== false;
         const tools = progressive
           ? [
-              ...TOOL_CATALOG.filter((t) => t.alwaysLoaded),
+              ...this.listAllTools().filter((t) => t.alwaysLoaded),
               ...this.discoverTools({
                 query: params.query || "",
                 category: params.category || "",
                 limit: Number(params.limit || 4),
               }),
             ]
-          : TOOL_CATALOG;
+          : this.listAllTools();
         return {
           jsonrpc: "2.0",
           id,
@@ -510,7 +521,7 @@ export class BolsterMcpCatalog {
               inputSchema: t.inputSchema,
             })),
             progressiveDiscovery: progressive,
-            totalCatalogSize: TOOL_CATALOG.length,
+            totalCatalogSize: this.listAllTools().length,
           },
         };
       }

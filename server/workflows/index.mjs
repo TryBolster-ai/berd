@@ -1,0 +1,64 @@
+import { createAccess } from "./access.mjs";
+import { workflowAgentTools } from "./agentTools.mjs";
+import { createConnections } from "./connections.mjs";
+import { createConnectorRegistry } from "./connectors/index.mjs";
+import { createEngine } from "./engine.mjs";
+import { createLists } from "./lists.mjs";
+
+const TICK_MS = 30_000;
+
+/**
+ * Workflow automation for Bolster HQ. The server uses only what this returns.
+ *
+ * `askAgent({ agentId, prompt, userId })` and `broadcast(event, data, canSee)` are
+ * passed in, so nothing in this folder depends on the rest of the server.
+ */
+export function createWorkflows({ db, vault, askAgent, broadcast }) {
+  const access = createAccess(db);
+  const services = {};
+  const engine = createEngine({
+    db,
+    access,
+    broadcast,
+    getServices: () => services,
+  });
+  const lists = createLists({ db, access, broadcast, emit: engine.emit });
+  const registry = createConnectorRegistry({
+    db,
+    lists,
+    access,
+    askAgent,
+    broadcast,
+  });
+  const connections = createConnections({ db, vault, registry });
+  Object.assign(services, { registry, connections });
+
+  const workflows = { engine, lists, connections, registry };
+  let timer = null;
+  return {
+    ...workflows,
+    agentTools: workflowAgentTools(workflows),
+    /** Only what people post starts a workflow; a workflow's own posts do not. */
+    messagePosted(channelId, message) {
+      engine.emit({
+        connectorId: "hq",
+        type: "message.posted",
+        channelId,
+        data: {
+          channelId,
+          messageId: message.id,
+          text: String(message.text ?? ""),
+          author: String(message.author ?? ""),
+        },
+      });
+    },
+    async start() {
+      timer = setInterval(() => {
+        engine.tick().catch((err) => console.error("[workflows]", err.message));
+      }, TICK_MS);
+      timer.unref?.();
+      await engine.markInterrupted();
+    },
+    stop: () => clearInterval(timer),
+  };
+}
