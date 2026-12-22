@@ -43,6 +43,8 @@ export function createWorkflows({ db, vault, askAgent, broadcast }) {
       engine.emit({
         connectorId: "hq",
         type: "message.posted",
+        // A message sent again, after its answer got lost, starts nothing twice.
+        deliveryId: message.id,
         channelId,
         data: {
           channelId,

@@ -2,7 +2,6 @@ import {
   Component,
   type ErrorInfo,
   type ReactNode,
-  useCallback,
   useEffect,
   useState,
 } from "react";
@@ -21,6 +20,7 @@ import { SidebarFiles } from "./components/sidebar/SidebarFiles";
 import { SidebarSection } from "./components/sidebar/SidebarSection";
 import { SlackChatView } from "./components/SlackChatView";
 import {
+  type VoiceDraft,
   type VoiceTarget,
   useVoiceTranscription,
 } from "./hooks/useVoiceTranscription";
@@ -31,6 +31,8 @@ import {
   useBolsterHqStore,
 } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
+import { readDraft, threadDraftKey, writeDraftBody } from "./chat/drafts";
+import { splitFiles } from "./chat/files";
 import { connectModels } from "./models/useModels";
 import { CustomizePanel } from "./mods/CustomizePanel";
 import {
@@ -231,7 +233,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
+      // The message box has taken it, as with ⌘B for bold.
+      if (!mod || e.defaultPrevented) return;
       const key = e.key.toLowerCase();
       if (key === "k") {
         e.preventDefault();
@@ -260,39 +263,18 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   ]);
 
   // Universal Voice Transcription wired across HQ Canvas, Channel/DM, and Thread inputs
-  const getVoiceDraft = useCallback((target: VoiceTarget) => {
-    const s = useBolsterHqStore.getState();
-    if (target === "canvas") return s.canvasComposerDraft;
-    if (target === "thread") return s.threadDraft;
-    const key = s.view === "dm" ? `dm:${s.activeDmId}` : s.activeChannelId;
-    return s.chatDrafts[key] ?? "";
-  }, []);
-
-  const setVoiceDraft = useCallback((target: VoiceTarget, next: string) => {
-    const s = useBolsterHqStore.getState();
-    if (target === "canvas") {
-      s.setCanvasComposerDraft(next);
-    } else if (target === "thread") {
-      s.setThreadDraft(next);
-    } else {
-      const key = s.view === "dm" ? `dm:${s.activeDmId}` : s.activeChannelId;
-      s.setChatDraft(key, next);
-    }
-  }, []);
-
-  const voice = useVoiceTranscription({
-    getDraft: getVoiceDraft,
-    setDraft: setVoiceDraft,
-  });
+  const voice = useVoiceTranscription(openVoiceDraft);
 
   // Stop voice cleanly on view transitions
   const stopVoice = voice.stop;
+  const activeThreadId = useBolsterHqStore((s) => s.activeThread?.msgId);
   useEffect(() => {
     void view;
     void activeChannelId;
     void activeDmId;
+    void activeThreadId;
     stopVoice(true);
-  }, [view, activeChannelId, activeDmId, stopVoice]);
+  }, [view, activeChannelId, activeDmId, activeThreadId, stopVoice]);
 
   const visibleChannels = channels.filter((c) =>
     canUserSeeChannel(c, currentUserId),
@@ -963,4 +945,25 @@ export function BolsterHqApp(props: BolsterHqAppProps) {
       <BolsterHqShell {...props} />
     </BolsterHqErrorBoundary>
   );
+}
+
+/** The draft that dictation writes into. Chosen when it starts, or speech meant
+    for one thread would land in the next one opened. */
+function openVoiceDraft(target: VoiceTarget): VoiceDraft {
+  const s = useBolsterHqStore.getState();
+  if (target === "canvas")
+    return {
+      read: () => s.canvasComposerDraft,
+      write: s.setCanvasComposerDraft,
+    };
+  const key =
+    target === "thread"
+      ? threadDraftKey(s.activeThread?.msgId ?? "")
+      : s.view === "dm"
+        ? `dm:${s.activeDmId}`
+        : s.activeChannelId;
+  return {
+    read: () => splitFiles(readDraft(key)).body,
+    write: (text) => writeDraftBody(key, text),
+  };
 }

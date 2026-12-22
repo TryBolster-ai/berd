@@ -19,7 +19,10 @@ export function extractBearerToken(req, url) {
   if (authHeader.toLowerCase().startsWith("bearer ")) {
     return authHeader.slice(7).trim();
   }
-  const queryToken = url?.searchParams?.get("token");
+  // Only the live event stream, whose browser API cannot send headers. Anywhere
+  // else a link could carry someone's session, and links end up in logs.
+  if (url?.pathname !== "/api/v1/events") return "";
+  const queryToken = url.searchParams.get("token");
   return queryToken ? queryToken.trim() : "";
 }
 

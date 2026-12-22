@@ -26,9 +26,12 @@ export function HqDialog({
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    const first = panel.current?.querySelector<HTMLElement>(
-      "[data-dialog-body] :is(input, textarea, select, button)",
-    );
+    // The first field, unless the form names a better one to start in.
+    const first =
+      panel.current?.querySelector<HTMLElement>("[data-start-here]") ??
+      panel.current?.querySelector<HTMLElement>(
+        "[data-dialog-body] :is(input, textarea, select, button)",
+      );
     (first ?? panel.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close.current();

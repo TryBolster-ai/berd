@@ -137,20 +137,17 @@ export function createHqConnector({ db, lists, access, askAgent, broadcast }) {
           const row = await db.getMessage(String(input.messageId));
           if (!row) throw new WorkflowError("That message no longer exists");
           await access.requireChannel(workflow.ownerId, row.thread_key);
-          const replies = [
-            ...JSON.parse(row.replies_json || "[]"),
-            {
-              id: `r-wf-${crypto.randomUUID()}`,
-              author: workflow.name,
-              isAgent: true,
-              time: time(),
-              text: String(input.text),
-            },
-          ];
-          await db.updateMessage(row.id, { replies });
+          const reply = {
+            id: `r-wf-${crypto.randomUUID()}`,
+            author: workflow.name,
+            isAgent: true,
+            time: time(),
+            text: String(input.text),
+          };
+          await db.addReply(row.id, reply);
           announce(
-            "message_updated",
-            { threadKey: row.thread_key, msgId: row.id, patch: { replies } },
+            "reply_created",
+            { threadKey: row.thread_key, msgId: row.id, reply },
             row.thread_key,
           );
           return {};

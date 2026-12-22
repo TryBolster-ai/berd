@@ -34,15 +34,15 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
-export interface UseVoiceTranscriptionOptions {
-  getDraft: (target: VoiceTarget) => string;
-  setDraft: (target: VoiceTarget, nextValue: string) => void;
+/** The text that speech is added to. */
+export interface VoiceDraft {
+  read: () => string;
+  write: (text: string) => void;
 }
 
-export function useVoiceTranscription({
-  getDraft,
-  setDraft,
-}: UseVoiceTranscriptionOptions) {
+export function useVoiceTranscription(
+  openDraft: (target: VoiceTarget) => VoiceDraft,
+) {
   const [activeTarget, setActiveTarget] = useState<VoiceTarget | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const activeTargetRef = useRef<VoiceTarget | null>(null);
@@ -51,6 +51,8 @@ export function useVoiceTranscription({
     const rec = recognitionRef.current;
     recognitionRef.current = null;
     if (rec) {
+      // A late result would put a sent message back in the box.
+      rec.onresult = null;
       rec.onend = null;
       rec.onerror = null;
       try {
@@ -106,7 +108,8 @@ export function useVoiceTranscription({
         return;
       }
 
-      const basePrefix = getDraft(target).trim();
+      const draft = openDraft(target);
+      const basePrefix = draft.read().trim();
       let finalTranscript = "";
 
       try {
@@ -132,7 +135,7 @@ export function useVoiceTranscription({
             .filter(Boolean)
             .join(" ");
           const combined = basePrefix ? `${basePrefix} ${spoken}` : spoken;
-          setDraft(target, combined);
+          draft.write(combined);
         };
 
         rec.onerror = (event) => {
@@ -168,7 +171,7 @@ export function useVoiceTranscription({
         toast.error("Could not start microphone transcription.");
       }
     },
-    [getDraft, setDraft, stop],
+    [openDraft, stop],
   );
 
   return {

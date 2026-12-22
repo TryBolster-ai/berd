@@ -101,6 +101,42 @@ function buildSignedS3Request({
   };
 }
 
+/** The bare id from an id or a `brain-blob://` address. */
+export const blobIdOf = (id) =>
+  String(id || "")
+    .replace(/^brain-blob:\/\//, "")
+    .trim();
+
+/* Types a browser may show on its own. A web page or an SVG would run its scripts
+   on HQ's address, with the reader's session. */
+const SAFE_TO_SHOW =
+  /^(image\/(png|jpe?g|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|application\/pdf)$/;
+
+/** Headers that make a stored file safe to open, whatever its uploader called it. */
+export function fileHeaders(meta) {
+  const type = String(meta.mimeType || "")
+    .split(";")[0]
+    .trim();
+  const shown = SAFE_TO_SHOW.test(type) ? "inline" : "attachment";
+  const name = String(meta.filename || "file");
+  // Headers hold Latin letters only, so "図面.pdf" goes in encoded.
+  const plain = name.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  const encoded = encodeURIComponent(name.toWellFormed()).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16)}`,
+  );
+  return {
+    "Content-Type": /^[\w.+-]+\/[\w.+-]+(;\s*charset=[\w-]+)?$/.test(
+      meta.mimeType ?? "",
+    )
+      ? meta.mimeType
+      : "application/octet-stream",
+    "Content-Disposition": `${shown}; filename="${plain}"; filename*=UTF-8''${encoded}`,
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
+  };
+}
+
 /**
  * S3-Compatible + Local Disk Blob Storage Service (`brain-blob://<id>`).
  *
@@ -301,9 +337,7 @@ export class BlobStoreService {
   }
 
   async getBlob(id) {
-    const cleanId = String(id || "")
-      .replace(/^brain-blob:\/\//, "")
-      .trim();
+    const cleanId = blobIdOf(id);
     const row = await this.db.queryOne(
       "SELECT * FROM blob_objects WHERE id = ?",
       [cleanId],
@@ -395,9 +429,7 @@ export class BlobStoreService {
   }
 
   async deleteBlob(id) {
-    const cleanId = String(id || "")
-      .replace(/^brain-blob:\/\//, "")
-      .trim();
+    const cleanId = blobIdOf(id);
     const row = await this.db.queryOne(
       "SELECT * FROM blob_objects WHERE id = ?",
       [cleanId],

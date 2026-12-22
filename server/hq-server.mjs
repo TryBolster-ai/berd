@@ -26,9 +26,21 @@ import {
   canUserAccessChannel,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
+import {
+  acceptMessage,
+  acceptPatch,
+  acceptReply,
+  deleteDroppedFiles,
+  isAuthor,
+  mayResend,
+} from "./messages.mjs";
 import { AgentPluginRegistry } from "./services/agentPluginRegistry.mjs";
 import { ArtifactService } from "./services/artifactService.mjs";
-import { BlobStoreService } from "./services/blobStore.mjs";
+import {
+  BlobStoreService,
+  blobIdOf,
+  fileHeaders,
+} from "./services/blobStore.mjs";
 import { BolsterMcpCatalog } from "./services/bolsterMcpCatalog.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
@@ -974,6 +986,27 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       const fullSnapshot = await adapter.loadWorkspaceSnapshot();
+      const mayUseThread = (threadKey, userId) =>
+        !fullSnapshot ||
+        !userId ||
+        canUserAccessThread(fullSnapshot, threadKey, userId);
+      const channelExists = (id) =>
+        Boolean(fullSnapshot?.channels?.some((c) => c.id === id));
+      /* A file sent in a channel is as private as the channel. Once the channel is
+         gone, only whoever uploaded the file can open or delete it. */
+      const mayUseBlob = (blob, userId) =>
+        !blob.channelId ||
+        mayUseThread(blob.channelId, userId) ||
+        (Boolean(userId) &&
+          blob.uploadedBy === userId &&
+          !blob.channelId.startsWith("dm:") &&
+          !channelExists(blob.channelId));
+      /* Meetings and emails name a sample channel when nobody chose one. A real
+         workspace does not have it, so they go to the first open channel. */
+      const archiveChannel = (id) =>
+        channelExists(id)
+          ? id
+          : fullSnapshot?.channels?.find((c) => !c.private)?.id;
       const auth = await resolveRequestUser(
         adapter,
         req,
@@ -981,6 +1014,8 @@ export function createHqServer(adapter = db, options = {}) {
         fullSnapshot,
         requireAuth,
       );
+      // Without a session the user is only a guess, too weak to name an author.
+      const speakerId = auth.authenticated ? auth.userId : null;
 
       if (req.method === "GET" && pathname === "/api/v1/auth/me") {
         if (!auth.userId) {
@@ -1124,13 +1159,19 @@ export function createHqServer(adapter = db, options = {}) {
           pathname.slice("/api/v1/channels/".length),
         );
         await adapter.deleteChannel(channelId);
+        // Nobody could open them any more, and they would be kept for good.
+        for (const { id } of await adapter.queryAll(
+          "SELECT id FROM blob_objects WHERE channel_id = ? AND category = 'chat'",
+          [channelId],
+        ))
+          await blobStore.deleteBlob(id);
         const stats = await adapter.getStats();
         broadcastScopedEvent("channel_deleted", { channelId, db: stats });
         return sendJson(res, 200, { ok: true, channelId, db: stats });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/messages") {
-        const { threadKey, message } = await readJsonBody(req);
+        const { threadKey, message: post } = await readJsonBody(req);
         if (
           fullSnapshot &&
           auth.userId &&
@@ -1140,7 +1181,34 @@ export function createHqServer(adapter = db, options = {}) {
             error: "Forbidden: no access to this channel or agent",
           });
         }
+        const { message, status, error } = acceptMessage(
+          fullSnapshot,
+          speakerId,
+          post,
+        );
+        if (!message) return sendJson(res, status, { error });
+        const before = await adapter.getMessage(message.id);
+        // Otherwise anyone who knows a message's id could replace its words, even
+        // in a private channel, by posting it somewhere else.
+        if (
+          before &&
+          !mayResend(fullSnapshot, speakerId, before, threadKey, message)
+        )
+          return sendJson(res, 409, { error: "This message already exists" });
+        if (before?.is_agent) message.text = before.body;
         await adapter.insertMessage(threadKey, message);
+        // A device that queued a message may have saved it here before it was
+        // edited and sent. Marked like any edit, so nobody can change their words
+        // unnoticed. An agent's words stay as they first were.
+        if (before && before.body !== message.text) {
+          const patch = { text: message.text, edited: true };
+          await adapter.updateMessage(message.id, patch);
+          broadcastScopedEvent(
+            "message_updated",
+            { threadKey, msgId: message.id, patch },
+            (uid) => mayUseThread(threadKey, uid),
+          );
+        }
         workflows.messagePosted(threadKey, message);
         const stats = await adapter.getStats();
         const latestSnap =
@@ -1156,28 +1224,87 @@ export function createHqServer(adapter = db, options = {}) {
         return sendJson(res, 200, { ok: true, threadKey, message, db: stats });
       }
 
-      if (req.method === "PATCH" && pathname.startsWith("/api/v1/messages/")) {
-        const msgId = decodeURIComponent(
-          pathname.slice("/api/v1/messages/".length),
-        );
-        const patch = await readJsonBody(req);
-        const updated = await adapter.updateMessage(msgId, patch);
-        if (!updated) return sendJson(res, 404, { error: "Message not found" });
-        broadcastScopedEvent("message_updated", {
-          threadKey: updated.thread_key,
-          msgId,
-          patch,
-        });
-        return sendJson(res, 200, { ok: true, msgId });
-      }
+      if (pathname.startsWith("/api/v1/messages/")) {
+        const [msgId, action] = pathname
+          .slice("/api/v1/messages/".length)
+          .split("/")
+          .map(decodeURIComponent);
+        const existing = await adapter.getMessage(msgId);
+        // The same answer whether it is missing or private, so nobody learns that
+        // a private message exists. Any signed-in person used to be able to change
+        // it, and everyone was sent the new text.
+        if (!existing || !mayUseThread(existing.thread_key, auth.userId))
+          return sendJson(res, 404, { error: "Message not found" });
+        const threadKey = existing.thread_key;
+        const inThread = (uid) => mayUseThread(threadKey, uid);
 
-      if (req.method === "DELETE" && pathname.startsWith("/api/v1/messages/")) {
-        const msgId = decodeURIComponent(
-          pathname.slice("/api/v1/messages/".length),
-        );
-        await adapter.deleteMessage(msgId);
-        broadcastScopedEvent("message_deleted", { msgId });
-        return sendJson(res, 200, { ok: true, msgId });
+        if (req.method === "POST" && action === "replies") {
+          const body = await readJsonBody(req);
+          const { reply, status, error } = acceptReply(
+            fullSnapshot,
+            speakerId,
+            body.reply,
+          );
+          if (!reply) return sendJson(res, status, { error });
+          // Added to what is there. Sending the whole thread back would lose a
+          // reply someone else sent at the same moment.
+          await adapter.addReply(msgId, reply);
+          broadcastScopedEvent(
+            "reply_created",
+            { threadKey, msgId, reply },
+            inThread,
+          );
+          return sendJson(res, 200, { ok: true, msgId, reply });
+        }
+        if (req.method === "PATCH" && !action) {
+          const patch = acceptPatch(
+            fullSnapshot,
+            speakerId,
+            existing,
+            await readJsonBody(req),
+          );
+          if (!patch)
+            return sendJson(res, 403, {
+              error: "Only its author can change a message",
+            });
+          await adapter.updateMessage(msgId, patch);
+          if (patch.text !== undefined)
+            await deleteDroppedFiles({
+              db: adapter,
+              blobs: blobStore,
+              before: existing.body,
+              after: patch.text,
+              userId: auth.userId,
+            });
+          broadcastScopedEvent(
+            "message_updated",
+            { threadKey, msgId, patch },
+            inThread,
+          );
+          return sendJson(res, 200, { ok: true, msgId });
+        }
+        if (req.method === "DELETE" && !action) {
+          // Anyone in the channel may remove an agent's message.
+          if (
+            !existing.is_agent &&
+            !isAuthor(fullSnapshot, speakerId, existing)
+          )
+            return sendJson(res, 403, {
+              error: "Only its author can delete a message",
+            });
+          await adapter.deleteMessage(msgId);
+          await deleteDroppedFiles({
+            db: adapter,
+            blobs: blobStore,
+            before: existing.body,
+            replies: JSON.parse(existing.replies_json || "[]"),
+            people: fullSnapshot?.people,
+            after: "",
+            userId: auth.userId,
+          });
+          broadcastScopedEvent("message_deleted", { msgId }, inThread);
+          return sendJson(res, 200, { ok: true, msgId });
+        }
       }
 
       if (req.method === "POST" && pathname === "/api/v1/tasks") {
@@ -1324,11 +1451,17 @@ export function createHqServer(adapter = db, options = {}) {
           category,
           authorizedBrainRepoIds,
         });
-        return sendJson(res, 200, { blobs });
+        return sendJson(res, 200, {
+          blobs: blobs.filter((b) => mayUseBlob(b, auth.userId)),
+        });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/blobs") {
         const body = await readJsonBody(req);
+        if (!mayUseBlob({ channelId: body.channelId }, auth.userId))
+          return sendJson(res, 403, {
+            error: "Forbidden: no access to this channel or agent",
+          });
         const contentBuffer = body.contentBase64
           ? Buffer.from(body.contentBase64, "base64")
           : Buffer.from(String(body.contentText || ""), "utf8");
@@ -1343,7 +1476,9 @@ export function createHqServer(adapter = db, options = {}) {
           uploadedBy: auth.userId || "system",
           metadata: body.metadata || {},
         });
-        broadcastScopedEvent("blob.uploaded", { blob });
+        broadcastScopedEvent("blob.uploaded", { blob }, (uid) =>
+          mayUseBlob(blob, uid),
+        );
         return sendJson(res, 200, { ok: true, blob });
       }
 
@@ -1357,7 +1492,8 @@ export function createHqServer(adapter = db, options = {}) {
           pathname.slice("/api/v1/blobs/".length),
         );
         const found = await blobStore.getBlob(blobId);
-        if (!found) return sendJson(res, 404, { error: "Blob not found" });
+        if (!found || !mayUseBlob(found.meta, auth.userId))
+          return sendJson(res, 404, { error: "Blob not found" });
         if (
           found.meta.brainRepoId &&
           fullSnapshot &&
@@ -1370,8 +1506,7 @@ export function createHqServer(adapter = db, options = {}) {
         }
         setCors(res);
         res.writeHead(200, {
-          "Content-Type": found.meta.mimeType || "application/octet-stream",
-          "Content-Disposition": `inline; filename="${found.meta.filename}"`,
+          ...fileHeaders(found.meta),
           "Content-Length": found.data.length,
           ETag: `"${found.meta.sha256}"`,
         });
@@ -1380,9 +1515,27 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       if (req.method === "DELETE" && pathname.startsWith("/api/v1/blobs/")) {
-        const blobId = decodeURIComponent(
-          pathname.slice("/api/v1/blobs/".length),
+        const blobId = blobIdOf(
+          decodeURIComponent(pathname.slice("/api/v1/blobs/".length)),
         );
+        const row = await adapter.queryOne(
+          "SELECT channel_id, category, uploaded_by FROM blob_objects WHERE id = ?",
+          [blobId],
+        );
+        // Files in messages belong to whoever sent them. Others are shared work.
+        const sentByOther =
+          row?.category === "chat" &&
+          auth.userId &&
+          row.uploaded_by !== auth.userId;
+        if (
+          !row ||
+          sentByOther ||
+          !mayUseBlob(
+            { channelId: row.channel_id, uploadedBy: row.uploaded_by },
+            auth.userId,
+          )
+        )
+          return sendJson(res, 404, { ok: false, id: blobId });
         const deleted = await blobStore.deleteBlob(blobId);
         return sendJson(res, deleted ? 200 : 404, { ok: deleted, id: blobId });
       }
@@ -1608,6 +1761,7 @@ export function createHqServer(adapter = db, options = {}) {
           : body.provider || "gmeet";
         const result = await ingestion.ingestMeeting({
           ...body,
+          channelId: archiveChannel(body.channelId),
           provider,
           brainRepoId: body.brainRepoId || "repo-brain-pub",
           actorId: auth.userId || "webhook",
@@ -1626,6 +1780,7 @@ export function createHqServer(adapter = db, options = {}) {
           : body.provider || "google";
         const result = await ingestion.ingestEmail({
           ...body,
+          channelId: archiveChannel(body.channelId),
           provider,
           brainRepoId: body.brainRepoId || "repo-brain-pub",
           recipientUserId: body.recipientUserId || auth.userId || "sarah",

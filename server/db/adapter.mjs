@@ -405,6 +405,8 @@ export class UnifiedDbAdapter {
     await this.exec("DELETE FROM channels WHERE id = ?", [channelId]);
   }
 
+  /** Adds a message. One that is there already stays as it is, with the replies,
+      reactions and marks it has gathered since. */
   async insertMessage(threadKey, m) {
     const now = new Date().toISOString();
     const row = await this.queryOne(
@@ -415,11 +417,7 @@ export class UnifiedDbAdapter {
     await this.exec(
       `INSERT INTO messages (id, thread_key, author, badge, is_agent, time_label, body, card_json, reactions_json, replies_json, pinned, saved, edited, muted, reminder, task_id, delivery_status, sort_order, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET
-         body = excluded.body, reactions_json = excluded.reactions_json, replies_json = excluded.replies_json,
-         pinned = excluded.pinned, saved = excluded.saved, edited = excluded.edited,
-         muted = excluded.muted, reminder = excluded.reminder, task_id = excluded.task_id,
-         delivery_status = excluded.delivery_status`,
+       ON CONFLICT(id) DO UPDATE SET delivery_status = excluded.delivery_status`,
       [
         m.id,
         threadKey,
@@ -449,38 +447,51 @@ export class UnifiedDbAdapter {
     return this.queryOne("SELECT * FROM messages WHERE id = ?", [msgId]);
   }
 
+  /** Writes only what changed. Writing the whole row back used to erase a reply
+      that arrived during an edit. */
   async updateMessage(msgId, patch) {
-    const existing = await this.getMessage(msgId);
-    if (!existing) return null;
-    const nextText = patch.text !== undefined ? patch.text : existing.body;
-    const nextReactions =
-      patch.reactions !== undefined
-        ? JSON.stringify(patch.reactions)
-        : existing.reactions_json;
-    const nextReplies =
-      patch.replies !== undefined
-        ? JSON.stringify(patch.replies)
-        : existing.replies_json;
-    await this.exec(
-      `UPDATE messages SET
-         body = ?, reactions_json = ?, replies_json = ?,
-         pinned = ?, saved = ?, edited = ?, muted = ?, reminder = ?, task_id = ?, delivery_status = ?
-       WHERE id = ?`,
-      [
-        nextText,
-        nextReactions,
-        nextReplies,
-        patch.pinned !== undefined ? (patch.pinned ? 1 : 0) : existing.pinned,
-        patch.saved !== undefined ? (patch.saved ? 1 : 0) : existing.saved,
-        patch.edited !== undefined ? (patch.edited ? 1 : 0) : existing.edited,
-        patch.muted !== undefined ? (patch.muted ? 1 : 0) : existing.muted,
-        patch.reminder !== undefined ? patch.reminder : existing.reminder,
-        patch.taskId !== undefined ? patch.taskId : existing.task_id,
-        patch.deliveryStatus ?? existing.delivery_status,
-        msgId,
-      ],
+    const flag = (value) => (value ? 1 : 0);
+    const columns = {
+      text: ["body"],
+      reactions: ["reactions_json", JSON.stringify],
+      pinned: ["pinned", flag],
+      saved: ["saved", flag],
+      edited: ["edited", flag],
+      muted: ["muted", flag],
+      reminder: ["reminder"],
+      taskId: ["task_id"],
+    };
+    const changes = Object.entries(columns).filter(
+      ([key]) => patch[key] !== undefined,
     );
+    if (changes.length > 0)
+      await this.exec(
+        `UPDATE messages SET ${changes.map(([, [column]]) => `${column} = ?`).join(", ")} WHERE id = ?`,
+        [
+          ...changes.map(([key, [, toStored]]) =>
+            toStored ? toStored(patch[key]) : patch[key],
+          ),
+          msgId,
+        ],
+      );
     return this.getMessage(msgId);
+  }
+
+  /** Adds a reply in one statement, so two sent at once are both kept. Sending
+      the same reply again changes nothing. */
+  async addReply(msgId, reply) {
+    const known = JSON.stringify({ id: reply.id }).slice(1, -1);
+    const next =
+      this.engineKind === "postgres"
+        ? "(replies_json::jsonb || jsonb_build_array(?::jsonb))::text"
+        : "json_insert(replies_json, '$[#]', json(?))";
+    // Postgres writes a space after each colon and SQLite does not.
+    const stored = `REPLACE(replies_json, '": "', '":"')`;
+    await this.exec(
+      `UPDATE messages SET replies_json = ${next}
+       WHERE id = ? AND REPLACE(${stored}, ?, '') = ${stored}`,
+      [JSON.stringify(reply), msgId, known],
+    );
   }
 
   async deleteMessage(msgId) {
@@ -662,14 +673,19 @@ export class UnifiedDbAdapter {
         text: r.body,
         card: parseJson(r.card_json, undefined),
         reactions: parseJson(r.reactions_json, []),
-        replies: parseJson(r.replies_json, []),
+        replies: parseJson(r.replies_json, []).map((reply) => ({
+          ...reply,
+          deliveryStatus: "sent",
+        })),
         pinned: Boolean(r.pinned),
         saved: Boolean(r.saved),
         edited: Boolean(r.edited),
         muted: Boolean(r.muted),
         reminder: r.reminder || undefined,
         taskId: r.task_id || undefined,
-        deliveryStatus: r.delivery_status || "sent",
+        // What is stored here has arrived. A device waiting to send saves its copy
+        // as "queued", which others used to see on messages that had reached them.
+        deliveryStatus: "sent",
       });
     }
 

@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BolsterHqApp } from "../BolsterHqApp";
@@ -56,8 +62,20 @@ describe("Bolster HQ workspace", () => {
       useBolsterHqStore.getState().setNetworkOnline(false);
     });
 
-    const input = screen.getByPlaceholderText("Message #q1-checkout-launch");
-    await user.type(input, "@coder check offline queue flush{Enter}");
+    // jsdom cannot type into the rich text box, so the draft is set as dictation
+    // sets it, and only the send key is pressed.
+    act(() => {
+      useBolsterHqStore
+        .getState()
+        .setChatDraft("q1-checkout-launch", "@coder check offline queue flush");
+    });
+    const input = screen.getByRole("textbox", {
+      name: "Message #q1-checkout-launch",
+    });
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
+    expect(useBolsterHqStore.getState().chatDrafts["q1-checkout-launch"]).toBe(
+      "",
+    );
 
     // Optimistic message appears immediately with queued status
     expect(

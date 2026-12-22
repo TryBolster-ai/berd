@@ -6,6 +6,7 @@ import type {
   HqTask,
   NotepadBlock,
   PersistedHqData,
+  ThreadReply,
 } from "../types";
 
 export type RuntimePlatform =
@@ -193,18 +194,47 @@ export async function setBackendUserPassword(
   return Boolean(res?.ok);
 }
 
-export async function apiPostMessage(
+/** "refused" means that trying again cannot help, for example because the channel
+    is gone. */
+export type PostResult = "sent" | "refused" | "unreachable";
+
+async function postToHq(
+  path: string,
+  body: unknown,
+  configuredUrl?: string,
+): Promise<PostResult> {
+  // Without a server, as on a single computer, there is nobody else to deliver to.
+  if (!resolveControlPlaneBaseUrl(configuredUrl)) return "sent";
+  try {
+    await callHqServer("POST", path, body, configuredUrl);
+    return "sent";
+  } catch (err) {
+    const status = err instanceof HqServerError ? err.status : 0;
+    // Signing in again, or waiting, can fix the last three.
+    return status >= 400 && status < 500 && ![401, 408, 429].includes(status)
+      ? "refused"
+      : "unreachable";
+  }
+}
+
+export const apiPostMessage = (
   threadKey: string,
   message: ChatMessage,
   configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    "/api/v1/messages",
-    { method: "POST", body: JSON.stringify({ threadKey, message }) },
+) => postToHq("/api/v1/messages", { threadKey, message }, configuredUrl);
+
+/** Adds a reply to a message on the server, which passes it on to everyone who may
+    see it. Replies used to stay with the sender until others reloaded. */
+export const apiPostReply = (
+  msgId: string,
+  reply: ThreadReply,
+  configuredUrl?: string,
+) =>
+  postToHq(
+    `/api/v1/messages/${encodeURIComponent(msgId)}/replies`,
+    { reply },
     configuredUrl,
   );
-  return Boolean(res?.ok);
-}
 
 export async function apiPatchMessage(
   msgId: string,
@@ -654,23 +684,47 @@ export async function sweepExpiredBlobs(
   );
 }
 
-/* Opens a stored file in a new tab. It is fetched with the session token first,
-   because the server refuses signed-out downloads and a plain link sends none. */
+/* Types a browser may open on its own. Anything else could be a web page in
+   disguise, and it would run with the viewer's access to HQ. */
+const SAFE_TO_OPEN =
+  /^(image\/(png|jpe?g|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|application\/pdf)$/;
+
+/** Fetches a stored file with the session token, because the server refuses
+    signed-out downloads and a plain link sends none. */
+export async function downloadBlob(
+  id: string,
+  configuredUrl?: string,
+): Promise<Blob> {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  const token = getStoredAuthToken();
+  const res = await fetch(
+    `${base}/api/v1/blobs/${encodeURIComponent(id.replace(/^brain-blob:\/\//, ""))}`,
+    { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+  );
+  if (!res.ok) throw new Error("This file is not available");
+  const data = await res.blob();
+  const type = data.type.split(";")[0];
+  return data.slice(
+    0,
+    data.size,
+    SAFE_TO_OPEN.test(type)
+      ? type
+      : type.startsWith("text/") || type === "message/rfc822"
+        ? "text/plain;charset=utf-8"
+        : "application/octet-stream",
+  );
+}
+
+/** Opens a stored file in a new tab. */
 export async function openBlob(
   id: string,
   configuredUrl?: string,
 ): Promise<boolean> {
-  const base = resolveControlPlaneBaseUrl(configuredUrl);
-  const token = getStoredAuthToken();
   // Opened before the download starts, or browsers block it as a pop-up.
   const tab = window.open("", "_blank");
   try {
-    const res = await fetch(
-      `${base}/api/v1/blobs/${encodeURIComponent(id.replace(/^brain-blob:\/\//, ""))}`,
-      { headers: token ? { Authorization: `Bearer ${token}` } : {} },
-    );
-    if (!res.ok || !tab) throw new Error("unavailable");
-    const url = URL.createObjectURL(await res.blob());
+    const url = URL.createObjectURL(await downloadBlob(id, configuredUrl));
+    if (!tab) throw new Error("unavailable");
     tab.location.href = url;
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     return true;
@@ -1714,6 +1768,16 @@ export async function syncOutboxMutationApi(
   return Boolean(res?.ok);
 }
 
+/** The server answered, and refused. */
+class HqServerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 /** Calls the HQ server and throws its message on failure, for screens that show
     people what went wrong. The older helpers here return null instead. */
 export async function callHqServer<T>(
@@ -1742,6 +1806,9 @@ export async function callHqServer<T>(
     | (T & { error?: string })
     | null;
   if (!res.ok || !data)
-    throw new Error(data?.error || "The HQ server could not do that");
+    throw new HqServerError(
+      data?.error || "The HQ server could not do that",
+      res.status,
+    );
   return data;
 }

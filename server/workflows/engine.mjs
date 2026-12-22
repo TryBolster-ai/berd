@@ -204,7 +204,9 @@ export function createEngine({ db, access, broadcast, getServices }) {
     const { registry } = getServices();
     if (
       event.deliveryId &&
-      !(await claim(`${event.connectionId}:${event.deliveryId}`))
+      !(await claim(
+        `${event.connectionId ?? event.connectorId}:${event.deliveryId}`,
+      ))
     )
       return;
     for (const workflow of await enabledWorkflows()) {

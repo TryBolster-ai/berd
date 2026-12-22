@@ -37,7 +37,8 @@ const channel = (id, memberIds) => ({
 
 /**
  * A real server with sign-in enforced, on a temporary SQLite database. Set
- * HQ_TEST_DATABASE_URL to an empty Postgres database to test what production runs.
+ * HQ_TEST_DATABASE_URL to an empty Postgres database to test what production runs,
+ * never to a real one: messages and files in it are deleted.
  */
 export async function startServer(options = {}) {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hq-test-"));
@@ -46,6 +47,10 @@ export async function startServer(options = {}) {
     sqlitePath: path.join(dataRoot, "hq.db"),
   });
   await db.init();
+  // Test files share the Postgres database, and must not see each other's messages.
+  await db.exec("DELETE FROM messages");
+  await db.exec("DELETE FROM blob_objects");
+  await db.exec("DELETE FROM wf_claims").catch(() => {}); // not there on a first run
   await db.upsertUser(person("ana"));
   await db.upsertUser(person("ben"));
   await db.upsertChannel(channel("bugs"));
@@ -79,6 +84,8 @@ export async function startServer(options = {}) {
   return {
     db,
     server,
+    base,
+    tokens,
     call,
     async close() {
       server.closeAllConnections();

@@ -524,3 +524,271 @@
   border: 1px solid var(--b-line-card);
   text-align: left;
 }
+
+/* ---- Messages and the message box ---- */
+
+/* The box draws the only border and shows the focus. */
+.b-composer {
+  background: var(--b-white);
+  border: 1px solid var(--b-line-input);
+  border-radius: var(--b-radius);
+  transition: border-color 120ms ease;
+}
+.b-composer:hover,
+.b-composer:focus-within {
+  border-color: var(--b-line-input-hover);
+}
+.b-composer-listening {
+  border-color: var(--b-yellow);
+  box-shadow: var(--b-shadow-yellow);
+}
+.b-composer-hint {
+  height: 20px;
+  padding-right: 4px;
+  text-align: right;
+  font-size: 11px;
+  line-height: 20px;
+  color: var(--b-pitch-500);
+  transition: opacity 120ms ease;
+}
+
+.b-tool {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-600);
+}
+.b-tool:hover {
+  background: var(--b-hover-wash);
+  color: var(--b-pitch);
+}
+.b-tool-active,
+.b-tool-active:hover {
+  background: var(--b-selected-bg);
+  color: var(--b-pitch);
+}
+.b-tool-divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--b-pitch-200);
+}
+@media (pointer: coarse) {
+  .b-tool {
+    width: 36px;
+    height: 36px;
+  }
+}
+/* Yellow only once there is something to send. */
+.b-send {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 28px;
+  margin-left: 4px;
+  border-radius: var(--b-radius-control);
+}
+.b-send:disabled {
+  color: var(--b-pitch-400);
+}
+
+.b-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--b-radius-control);
+  font-size: 14px;
+  color: var(--b-pitch);
+  cursor: pointer;
+}
+.b-suggestion[aria-selected="true"] {
+  background: var(--b-selected-bg);
+}
+/* A thousand emoji draw slowly, so groups out of sight are skipped. */
+.b-emoji-group {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 600px;
+}
+
+.b-file-chip,
+.b-file-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  color: var(--b-pitch);
+}
+.b-file-chip {
+  max-width: 280px;
+  padding: 4px 4px 4px 10px;
+}
+.b-file-card {
+  width: 300px;
+  padding: 8px 12px 8px 8px;
+}
+.b-file-card:hover {
+  border-color: var(--b-line-input-hover);
+}
+.b-file-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--b-radius-control);
+  background: var(--b-cement-200);
+}
+.b-picture {
+  display: block;
+  min-width: 80px;
+  min-height: 80px;
+  overflow: hidden;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  background: var(--b-page);
+}
+.b-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+}
+.b-drop-target {
+  position: absolute;
+  inset: 8px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--b-focus);
+  border-radius: var(--b-radius-card);
+  background: color-mix(in srgb, var(--b-white) 88%, transparent);
+  font-size: 18px;
+  pointer-events: none;
+}
+
+/* Shared by the box and sent messages, so what people write is what others see. */
+.b-message {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--b-body);
+  overflow-wrap: anywhere;
+}
+.b-message.text-3xl {
+  font-size: 30px;
+}
+.b-message-input {
+  max-height: 40vh;
+  min-height: 21px;
+  margin: 8px 12px;
+  overflow-y: auto;
+  /* The box around it shows the focus. Berd's own ring drew a second one. */
+  outline: none;
+  box-shadow: none;
+  color: var(--b-pitch);
+}
+.b-message-input p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--b-pitch-500);
+  pointer-events: none;
+}
+.b-message:not(.b-message-input) > * + *,
+.b-message-input > :not(p) + *,
+.b-message-input > * + :not(p) {
+  margin-top: 6px;
+}
+.b-message:not(.b-message-input)
+  :is(li, blockquote)
+  > *
+  + :is(p, ul, ol, blockquote, pre, div, h1, h2, h3, h4, h5, h6) {
+  margin-top: 6px;
+}
+.b-message ul,
+.b-message ol {
+  padding-left: 24px;
+}
+.b-message ul {
+  list-style: disc;
+}
+.b-message ol {
+  list-style: decimal;
+}
+.b-message ul ul {
+  list-style: circle;
+}
+.b-message li:has(> input) {
+  margin-left: -20px;
+  list-style: none;
+}
+.b-message blockquote {
+  padding-left: 12px;
+  border-left: 4px solid var(--b-pitch-300);
+}
+.b-message a {
+  color: var(--b-blueprint);
+}
+.b-message a:hover {
+  text-decoration: underline;
+}
+.b-message em {
+  font-style: italic;
+}
+.b-message :is(s, del) {
+  text-decoration: line-through;
+}
+.b-message :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 500;
+  color: var(--b-pitch);
+}
+.b-message :is(h1, h2) {
+  font-size: 16px;
+}
+.b-message code {
+  padding: 1px 4px;
+  border: 1px solid var(--b-line-card);
+  border-radius: 4px;
+  background: var(--b-page);
+  color: var(--b-danger-ink);
+  font-family: var(--b-font-mono);
+  font-size: 12px;
+}
+.b-message pre {
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius-control);
+  background: var(--b-page);
+  font-family: var(--b-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.b-message pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--b-pitch);
+}
+.b-message :is(th, td) {
+  /* Whole words, so a wide table scrolls. */
+  overflow-wrap: normal;
+  padding: 4px 10px;
+  border: 1px solid var(--b-line-card);
+  text-align: left;
+}
+.b-message th {
+  font-weight: 500;
+}
+.b-mention {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--b-blueprint-50);
+  color: var(--b-blueprint);
+  font-weight: 500;
+}
