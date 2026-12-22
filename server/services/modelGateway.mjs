@@ -1,13 +1,57 @@
 import crypto from "node:crypto";
 
 const MODEL_PRICING_PER_1M = {
-  "claude-sonnet-4-20250514": { input: 3.0, output: 15.0 },
-  "claude-3-7-sonnet-latest": { input: 3.0, output: 15.0 },
+  "claude-opus-5-6": { input: 4.0, output: 20.0 },
   "gpt-4o": { input: 2.5, output: 10.0 },
   "gpt-4o-mini": { input: 0.15, output: 0.6 },
   "gemini-2.5-pro": { input: 1.25, output: 10.0 },
   "gemini-2.5-flash": { input: 0.15, output: 0.6 },
 };
+
+/* The default used to be claude-sonnet-4-20250514. Anthropic retired it on
+   June 15, 2026, after which every Claude call from HQ failed. */
+const DEFAULT_CLAUDE_MODEL = "claude-opus-5-6";
+/* This model always thinks first, and its thinking counts toward max_tokens.
+   Without room for it a short limit would end the call before any answer. */
+const THINKING_ROOM = 8_000;
+
+function requestClaude({
+  apiKey,
+  model,
+  systemPrompt,
+  prompt,
+  maxTokens,
+  effort,
+  stream,
+}) {
+  const headers = {
+    "Content-Type": "application/json",
+    "x-api-key": apiKey,
+    "anthropic-version": "2023-06-01",
+  };
+  const body = {
+    model,
+    max_tokens: maxTokens,
+    system: systemPrompt || undefined,
+    messages: [{ role: "user", content: prompt }],
+    ...(stream ? { stream: true } : {}),
+  };
+  // Other models do not all accept these, so a requested model goes as asked.
+  if (model === DEFAULT_CLAUDE_MODEL) {
+    body.max_tokens += THINKING_ROOM;
+    body.output_config = { effort };
+    // Another Claude model answers when safety checks decline by mistake.
+    headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
+    body.fallbacks = "default";
+  }
+  return fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+}
+
+const DECLINED = "The model declined to answer this request.";
 
 function estimateCostUsd(model, inputTokens, outputTokens) {
   const rate = MODEL_PRICING_PER_1M[model] || { input: 1.0, output: 4.0 };
@@ -126,6 +170,7 @@ export class ModelGatewayService {
     agentId = "",
     userId = "",
     maxTokens = 700,
+    effort = "low",
   }) {
     const resolved = await this.resolveProviderKey(preferredProvider);
     if (!resolved) {
@@ -142,20 +187,14 @@ export class ModelGatewayService {
     const { provider, apiKey } = resolved;
 
     if (provider === "anthropic") {
-      const model = requestedModel || "claude-sonnet-4-20250514";
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: maxTokens,
-          system: systemPrompt || undefined,
-          messages: [{ role: "user", content: prompt }],
-        }),
+      const model = requestedModel || DEFAULT_CLAUDE_MODEL;
+      const res = await requestClaude({
+        apiKey,
+        model,
+        systemPrompt,
+        prompt,
+        maxTokens,
+        effort,
       });
       if (!res.ok) {
         const err = await res.text().catch(() => "");
@@ -164,6 +203,7 @@ export class ModelGatewayService {
         );
       }
       const data = await res.json();
+      if (data.stop_reason === "refusal") throw new Error(DECLINED);
       const text = (data.content || [])
         .filter((b) => b.type === "text")
         .map((b) => b.text)
@@ -289,6 +329,7 @@ export class ModelGatewayService {
     agentId = "",
     userId = "",
     maxTokens = 700,
+    effort = "low",
     onChunk,
   }) {
     const resolved = await this.resolveProviderKey(preferredProvider);
@@ -308,21 +349,15 @@ export class ModelGatewayService {
     let res;
 
     if (provider === "anthropic") {
-      model = model || "claude-sonnet-4-20250514";
-      res = await fetch("https://api.anthropic.com/v1/messages", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-        },
-        body: JSON.stringify({
-          model,
-          max_tokens: maxTokens,
-          stream: true,
-          system: systemPrompt || undefined,
-          messages: [{ role: "user", content: prompt }],
-        }),
+      model = model || DEFAULT_CLAUDE_MODEL;
+      res = await requestClaude({
+        apiKey,
+        model,
+        systemPrompt,
+        prompt,
+        maxTokens,
+        effort,
+        stream: true,
       });
     } else if (provider === "openai") {
       model = model || "gpt-4o-mini";
@@ -374,6 +409,7 @@ export class ModelGatewayService {
       (systemPrompt.length + String(prompt || "").length) / 4,
     );
     let outputTokens = 0;
+    let declined = false;
 
     while (true) {
       const { value, done } = await reader.read();
@@ -404,6 +440,7 @@ export class ModelGatewayService {
             ) {
               outputTokens = Number(parsed.usage.output_tokens);
             }
+            if (parsed.delta?.stop_reason === "refusal") declined = true;
           } else if (provider === "openai") {
             delta = parsed.choices?.[0]?.delta?.content || "";
           } else {
@@ -427,6 +464,7 @@ export class ModelGatewayService {
       }
     }
 
+    if (declined) throw new Error(DECLINED);
     if (!outputTokens) {
       outputTokens = Math.ceil(fullText.length / 4);
     }
