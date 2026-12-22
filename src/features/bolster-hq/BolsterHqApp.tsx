@@ -715,34 +715,36 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                     })}
                   </div>
 
-                  {/* Direct Messages (People + Visible Agents) */}
+                  {/* Direct Messages (Teammates + Visible Agents; excludes current user) */}
                   <div className="space-y-0.5">
                     <div className="b-eyebrow px-2.5 py-1">Direct messages</div>
-                    {people.map((p) => {
-                      const dmKey = `person:${p.id}`;
-                      const active = view === "dm" && activeDmId === dmKey;
-                      return (
-                        <button
-                          key={dmKey}
-                          type="button"
-                          onClick={() => openDm(dmKey)}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition"
-                          style={
-                            active
-                              ? {
-                                  background: "var(--b-nav-active-bg)",
-                                  color: "var(--b-nav-active-fg)",
-                                }
-                              : { color: "var(--b-pitch)" }
-                          }
-                        >
-                          <span className="flex items-center gap-2 min-w-0">
-                            <MiniPersonAvatar person={p} size={20} />
-                            <span className="truncate">{p.name}</span>
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {people
+                      .filter((p) => p.id !== currentUserId)
+                      .map((p) => {
+                        const dmKey = `person:${p.id}`;
+                        const active = view === "dm" && activeDmId === dmKey;
+                        return (
+                          <button
+                            key={dmKey}
+                            type="button"
+                            onClick={() => openDm(dmKey)}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition"
+                            style={
+                              active
+                                ? {
+                                    background: "var(--b-nav-active-bg)",
+                                    color: "var(--b-nav-active-fg)",
+                                  }
+                                : { color: "var(--b-pitch)" }
+                            }
+                          >
+                            <span className="flex items-center gap-2 min-w-0">
+                              <MiniPersonAvatar person={p} size={20} />
+                              <span className="truncate">{p.name}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
                     {visibleAgents.map((a) => {
                       const dmKey = `agent:${a.id}`;
                       const active = view === "dm" && activeDmId === dmKey;

@@ -32,7 +32,10 @@ import { BolsterMcpCatalog } from "./services/bolsterMcpCatalog.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
-import { GoogleSsoService } from "./services/googleSsoService.mjs";
+import {
+  ensureWorkspaceDefaults,
+  GoogleSsoService,
+} from "./services/googleSsoService.mjs";
 import { IngestionService } from "./services/ingestionService.mjs";
 import { ModelGatewayService } from "./services/modelGateway.mjs";
 import { OiKitRuntimeService } from "./services/oiKitRuntime.mjs";
@@ -941,9 +944,15 @@ export function createHqServer(adapter = db, options = {}) {
         if (IS_PROD && !auth.authenticated) {
           return sendJson(res, 401, { error: "Authentication required" });
         }
+        let effectiveSnapshot = fullSnapshot;
+        if ((fullSnapshot.agents || []).length === 0 && auth.userId) {
+          await ensureWorkspaceDefaults(adapter, auth.userId);
+          effectiveSnapshot =
+            (await adapter.loadWorkspaceSnapshot()) || fullSnapshot;
+        }
         const scoped = auth.userId
-          ? filterWorkspaceForUser(fullSnapshot, auth.userId)
-          : fullSnapshot;
+          ? filterWorkspaceForUser(effectiveSnapshot, auth.userId)
+          : effectiveSnapshot;
         return sendJson(res, 200, {
           workspace: scoped,
           rbacEnforced: true,

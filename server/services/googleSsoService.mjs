@@ -10,6 +10,188 @@ const DEFAULT_ALLOWED_DOMAINS = ["bolsterbuilt.com"];
 const CLIENT_SECRET_VAULT_HANDLE = "vault://google_oauth_client_secret";
 const STATE_TTL_MS = 10 * 60 * 1000;
 
+export function buildDefaultCompanyAgents(ownerIds = []) {
+  const members = Array.from(new Set(ownerIds.filter(Boolean)));
+  return [
+    {
+      id: "coder",
+      handle: "@coder",
+      name: "Engineering",
+      harness: "oi-kit (Goose)",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for PRs, refactors & architecture",
+      x: 300,
+      y: 120,
+    },
+    {
+      id: "security",
+      handle: "@security",
+      name: "Security",
+      harness: "oi-kit (Goose)",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for IAM, RBAC & secret audits",
+      x: 300,
+      y: 270,
+    },
+    {
+      id: "designer",
+      handle: "@designer",
+      name: "Design",
+      harness: "Onlook",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for UI specs & brand frames",
+      x: 520,
+      y: 120,
+    },
+    {
+      id: "marketing",
+      handle: "@marketing",
+      name: "Marketing",
+      harness: "Ad Studio",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for campaigns & ad creative",
+      x: 740,
+      y: 120,
+    },
+    {
+      id: "ads-optimizer",
+      handle: "@ads-optimizer",
+      name: "Ads Optimizer",
+      harness: "Ad Studio",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for conversion & ROAS optimization",
+      x: 740,
+      y: 270,
+    },
+    {
+      id: "ceo",
+      handle: "@ceo",
+      name: "CEO Brief",
+      harness: "oi-kit (Goose)",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for strategy & executive briefs",
+      x: 300,
+      y: 430,
+    },
+    {
+      id: "coo",
+      handle: "@coo",
+      name: "COO Ops",
+      harness: "oi-kit (Goose)",
+      private: false,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Ready for ops, projects & coordination",
+      x: 460,
+      y: 430,
+    },
+    {
+      id: "finance",
+      handle: "@finance",
+      name: "Finance",
+      harness: "oi-kit (Goose)",
+      private: true,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Restricted finance, runway & billing",
+      x: 640,
+      y: 430,
+    },
+    {
+      id: "hr",
+      handle: "@hr",
+      name: "HR & People",
+      harness: "oi-kit (Goose)",
+      private: true,
+      memberIds: members,
+      status: "idle",
+      unread: false,
+      task: "Restricted hiring, reviews & people ops",
+      x: 800,
+      y: 430,
+    },
+  ];
+}
+
+export async function ensureWorkspaceDefaults(db, ownerId) {
+  const existingAgents = await db.queryAll("SELECT id FROM agents");
+  if (existingAgents.length === 0) {
+    const allUsers = await db.queryAll("SELECT id FROM users");
+    const ids =
+      allUsers.length > 0
+        ? allUsers.map((u) => u.id)
+        : [ownerId].filter(Boolean);
+    const firstOwner = ids[0] ? [ids[0]] : [];
+    for (const a of buildDefaultCompanyAgents(ids)) {
+      const mIds = a.private ? firstOwner : ids;
+      await db.exec(
+        `INSERT INTO agents (id, handle, name, harness, is_private, member_ids_json, status, unread, task, pos_x, pos_y)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO NOTHING`,
+        [
+          a.id,
+          a.handle,
+          a.name,
+          a.harness,
+          a.private ? 1 : 0,
+          JSON.stringify(mIds),
+          a.status,
+          0,
+          a.task,
+          a.x,
+          a.y,
+        ],
+      );
+    }
+  }
+  const existingRepos = await db.queryAll("SELECT id FROM repositories");
+  if (existingRepos.length === 0) {
+    const allUsers = await db.queryAll("SELECT id FROM users");
+    const ids =
+      allUsers.length > 0
+        ? allUsers.map((u) => u.id)
+        : [ownerId].filter(Boolean);
+    await db.exec(
+      `INSERT INTO repositories (id, name, vcs_id, role, branch, access, agents, is_brain, is_private, s3_prefix, member_ids_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO NOTHING`,
+      [
+        "repo-brain-pub",
+        "company-brain-public",
+        "vcs-gh",
+        "Federated Company Brain (Public)",
+        "main",
+        "All employees",
+        "@coder, @designer, @marketing, @ceo, @coo",
+        1,
+        0,
+        "brain/public/",
+        JSON.stringify(ids),
+      ],
+    );
+  }
+}
+
 function base64Url(buf) {
   return buf
     .toString("base64")
@@ -498,6 +680,9 @@ export class GoogleSsoService {
           }
         }
       }
+
+      // Ensure default 9 AI agents and public Company Brain repo exist on first SSO boot
+      await ensureWorkspaceDefaults(this.db, userId);
 
       // Grant access to all public agents and public Brain repos
       const agents = await this.db.queryAll("SELECT * FROM agents");
