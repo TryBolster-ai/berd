@@ -89,7 +89,7 @@ export function GoogleSsoSettingsPanel() {
   };
 
   return (
-    <div className="b-card p-4 space-y-3 text-xs">
+    <div className="b-card p-5 space-y-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="b-h text-sm">
@@ -102,7 +102,7 @@ export function GoogleSsoSettingsPanel() {
         </div>
         <div className="flex items-center gap-2">
           <span
-            className="text-[11px] px-2 py-0.5 rounded-full font-medium"
+            className="text-xs px-2 py-0.5 rounded-full font-medium"
             style={{
               background: cfg?.configured
                 ? "var(--b-yellow)"
@@ -340,7 +340,7 @@ export function OiKitWorkflowPanel() {
   };
 
   return (
-    <div className="b-card p-4 space-y-4 text-xs">
+    <div className="b-card p-5 space-y-4 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="b-h text-sm">
@@ -362,7 +362,7 @@ export function OiKitWorkflowPanel() {
 
       {/* Launch Form */}
       <div
-        className="p-3 rounded-xl space-y-3"
+        className="p-3 rounded-(--b-radius) space-y-3"
         style={{
           background: "var(--b-page)",
           border: "1px solid var(--b-pitch-200)",
@@ -426,7 +426,7 @@ export function OiKitWorkflowPanel() {
                     key={a.id}
                     type="button"
                     onClick={() => toggleSubagent(a.id)}
-                    className={`b-btn ${active ? "b-btn-primary" : "b-btn-secondary"}`}
+                    className={`b-btn ${active ? "b-btn-selected" : "b-btn-secondary"}`}
                   >
                     {active && <FaIcon name="check" className="w-3 h-3" />}
                     <span>{a.handle}</span>
@@ -499,7 +499,7 @@ export function OiKitWorkflowPanel() {
           {workflows.slice(0, 8).map((wf) => (
             <div
               key={wf.id}
-              className="p-3 rounded-xl space-y-2"
+              className="p-3 rounded-(--b-radius) space-y-2"
               style={{
                 background: "var(--b-page)",
                 border: "1px solid var(--b-pitch-200)",
@@ -507,12 +507,12 @@ export function OiKitWorkflowPanel() {
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-semibold">@{wf.rootAgentId}</span>
+                  <span className="font-medium">@{wf.rootAgentId}</span>
                   <span className="truncate">{wf.goal}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span
-                    className="px-2 py-0.5 rounded-full text-[11px] font-medium"
+                    className="px-2 py-0.5 rounded-full text-xs font-medium"
                     style={{
                       background:
                         wf.status === "waiting_approval"
@@ -551,7 +551,7 @@ export function OiKitWorkflowPanel() {
                 .map((appr) => (
                   <div
                     key={appr.id}
-                    className="p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-2"
+                    className="p-2.5 rounded-(--b-radius) flex flex-wrap items-center justify-between gap-2"
                     style={{
                       background: "var(--b-cement-100)",
                       border: "1px solid var(--b-yellow)",
@@ -651,7 +651,7 @@ export function AgentPluginsPanel() {
   };
 
   return (
-    <div className="b-card p-4 space-y-4 text-xs">
+    <div className="b-card p-5 space-y-4 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="b-h text-sm">
@@ -682,18 +682,18 @@ export function AgentPluginsPanel() {
         {plugins.map((p) => (
           <div
             key={p.id}
-            className="p-3 rounded-xl space-y-1.5"
+            className="p-3 rounded-(--b-radius) space-y-1.5"
             style={{
               background: "var(--b-page)",
               border: `1px solid ${p.isDefault ? "var(--b-yellow)" : "var(--b-pitch-200)"}`,
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold flex items-center gap-1.5">
+              <div className="font-medium flex items-center gap-1.5">
                 <span>{p.name}</span>
                 {p.isDefault && (
                   <span
-                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-medium"
                     style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
                   >
                     Default
@@ -767,7 +767,7 @@ export function AgentPluginsPanel() {
 
       {/* Progressive MCP Tool Discovery Explorer */}
       <div
-        className="p-3 rounded-xl space-y-2"
+        className="p-3 rounded-(--b-radius) space-y-2"
         style={{
           background: "var(--b-page)",
           border: "1px solid var(--b-pitch-200)",
@@ -791,7 +791,7 @@ export function AgentPluginsPanel() {
             <span
               key={t.name}
               title={t.description}
-              className="px-2 py-0.5 rounded-full text-[11px]"
+              className="px-2 py-0.5 rounded-full text-xs"
               style={{
                 background: "var(--b-cement-100)",
                 color: "var(--b-pitch)",

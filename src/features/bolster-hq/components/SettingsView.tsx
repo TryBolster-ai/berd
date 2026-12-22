@@ -172,7 +172,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             <h1 className="b-h text-xl">General</h1>
 
             {/* Real Company Setup & SQLite Database Layer */}
-            <div className="b-card p-4 space-y-3">
+            <div className="b-card p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="b-h text-sm">
@@ -189,7 +189,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
                 {isDemoData && (
                   <span
-                    className="text-[11px] px-2 py-0.5 rounded-lg font-medium"
+                    className="text-xs px-2 py-0.5 rounded-full font-medium"
                     style={{
                       background: "var(--b-orange-100)",
                       color: "var(--b-orange-900)",
@@ -218,7 +218,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       SQLite database path
                     </span>
                     <div
-                      className="px-2.5 py-1.5 rounded-lg text-[11px] truncate"
+                      className="px-2.5 py-1.5 rounded-(--b-radius) text-xs truncate"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
@@ -303,7 +303,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="b-card p-4 space-y-3">
+              <div className="b-card p-5 space-y-3">
                 <div className="b-h text-sm">Offline cache & sync engine</div>
                 <div
                   className="text-xs space-y-1"
@@ -363,7 +363,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               </div>
 
-              <div className="b-card p-4 space-y-3">
+              <div className="b-card p-5 space-y-3">
                 <div className="b-h text-sm">Control plane & desktop mode</div>
                 <label className="block space-y-1 text-xs">
                   <span style={{ color: "var(--b-pitch-600)" }}>
@@ -414,13 +414,13 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             <GoogleSsoSettingsPanel />
 
             {/* Server-Side Auth & Session Login */}
-            <div className="b-card p-4 space-y-3">
+            <div className="b-card p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="b-h text-sm">
                   Server-side authentication & RBAC session
                 </div>
                 <span
-                  className="text-[11px] px-2 py-0.5 rounded-lg"
+                  className="text-xs px-2 py-0.5 rounded-full"
                   style={{
                     background: "var(--b-blueprint-50)",
                     color: "var(--b-blueprint)",
@@ -480,7 +480,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
 
             {/* Real Member Creation Form */}
-            <div className="b-card p-4 space-y-2.5">
+            <div className="b-card p-5 space-y-3">
               <div className="b-h text-sm">Add team member</div>
               <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                 <input
@@ -565,7 +565,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       <button
                         type="button"
                         onClick={() => switchCurrentUser(p.id)}
-                        className={`b-btn ${active ? "b-btn-bolster" : "b-btn-secondary"}`}
+                        className={`b-btn ${active ? "b-btn-selected" : "b-btn-secondary"}`}
                       >
                         {active ? "Active session" : "View as teammate"}
                       </button>
@@ -573,8 +573,8 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         <button
                           type="button"
                           onClick={() => removePerson(p.id)}
-                          className="p-1.5 rounded-lg b-hover-btn"
-                          style={{ color: "var(--b-red)" }}
+                          className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                          style={{ color: "var(--b-danger-ink)" }}
                           title={`Remove ${p.name}`}
                           aria-label={`Remove ${p.name}`}
                         >
@@ -596,13 +596,13 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             <AgentPluginsPanel />
             <OiKitWorkflowPanel />
             {/* Categorized Harness Directory */}
-            <div className="b-card p-4 space-y-3">
+            <div className="b-card p-5 space-y-3">
               <div className="b-h text-sm">Available harnesses by category</div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {HARNESS_CATEGORIES.map((cat) => (
                   <div
                     key={cat}
-                    className="p-3 rounded-[0.3rem] space-y-2"
+                    className="p-3 rounded-(--b-radius) space-y-2"
                     style={{
                       background: "var(--b-page)",
                       border: "1px solid var(--b-pitch-200)",
@@ -639,7 +639,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             {/* Per-Agent Harness Picker + Public/Private Access */}
             <div className="space-y-2.5">
               {agents.map((a) => (
-                <div key={a.id} className="b-card p-4 space-y-3">
+                <div key={a.id} className="b-card p-5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <div className="flex items-center gap-2">
@@ -648,7 +648,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         </span>
                         {a.private && (
                           <span
-                            className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-lg"
+                            className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded-full"
                             style={{
                               background: "var(--b-cement-200)",
                               color: "var(--b-pitch-600)",
@@ -710,7 +710,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                             key={p.id}
                             type="button"
                             onClick={() => toggleAgentMember(a.id, p.id)}
-                            className={`b-btn py-1 px-2 ${allowed ? "b-btn-primary" : "b-btn-secondary"}`}
+                            className={`b-btn py-1 px-2 ${allowed ? "b-btn-selected" : "b-btn-secondary"}`}
                           >
                             {allowed && (
                               <FaIcon name="check" className="w-3 h-3" />
@@ -742,7 +742,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
 
             {/* Quick Remember Form (writes real Markdown + Git commit on desktop, queues offline!) */}
-            <div className="b-card p-4 space-y-2.5">
+            <div className="b-card p-5 space-y-3">
               <div className="b-h text-sm">Add memory to Federated Brain</div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
@@ -806,7 +806,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     key={d.path}
                     type="button"
                     onClick={() => setBrainSelected(d.path)}
-                    className="w-full text-left px-3 py-2 rounded-lg text-xs transition"
+                    className="w-full text-left px-3 py-2 rounded-(--b-radius) text-xs transition"
                     style={
                       activeBrainDoc?.path === d.path
                         ? {
@@ -817,7 +817,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     }
                   >
                     <div className="font-medium truncate">{d.title}</div>
-                    <div className="text-[11px] opacity-75 truncate">
+                    <div className="text-xs opacity-75 truncate">
                       {d.folder} · {d.acl}
                     </div>
                   </button>
@@ -850,7 +850,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   </div>
                   {brainShowHistory && (
                     <div
-                      className="p-2.5 rounded-lg text-xs"
+                      className="p-2.5 rounded-(--b-radius) text-xs"
                       style={{
                         background: "var(--b-page)",
                         fontFamily: "var(--b-font-mono)",
@@ -868,7 +868,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   </p>
                   {activeBrainDoc.blob && (
                     <div
-                      className="p-3 rounded-lg flex items-center justify-between text-xs"
+                      className="p-3 rounded-(--b-radius) flex items-center justify-between text-xs"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
@@ -955,7 +955,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     key={d.id}
                     type="button"
                     onClick={() => setActiveDashboardId(d.id)}
-                    className={`b-btn shrink-0 ${d.id === activeDashboard.id ? "b-btn-primary" : "b-btn-secondary"}`}
+                    className={`b-btn shrink-0 ${d.id === activeDashboard.id ? "b-btn-selected" : "b-btn-secondary"}`}
                   >
                     {d.name}
                   </button>
@@ -972,7 +972,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 <button
                   type="button"
                   onClick={toggleCustomizingDashboard}
-                  className={`b-btn ${customizingDashboard ? "b-btn-bolster" : "b-btn-secondary"}`}
+                  className={`b-btn ${customizingDashboard ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   {customizingDashboard ? "Done customizing" : "Customize"}
                 </button>
@@ -980,7 +980,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
 
             {customizingDashboard && (
-              <div className="b-card p-3 flex flex-wrap items-center gap-1.5">
+              <div className="b-card p-4 flex flex-wrap items-center gap-1.5">
                 <span
                   className="text-xs mr-1"
                   style={{ color: "var(--b-pitch-500)" }}
@@ -1017,7 +1017,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
               {activeDashboard.widgets.map((w) => (
                 <div
                   key={w.id}
-                  className={`b-card p-4 space-y-3 ${w.span === 2 ? "md:col-span-2" : ""}`}
+                  className={`b-card p-5 space-y-3 ${w.span === 2 ? "md:col-span-2" : ""}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="b-h text-sm">{w.title}</div>
@@ -1028,7 +1028,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             moveDashboardWidget(activeDashboard.id, w.id, -1)
                           }
-                          className="p-1 rounded-lg b-hover-btn"
+                          className="p-1 rounded-(--b-radius) b-hover-btn"
                           aria-label="Move widget up"
                         >
                           <FaIcon name="arrowUp" className="w-3.5 h-3.5" />
@@ -1038,7 +1038,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             moveDashboardWidget(activeDashboard.id, w.id, 1)
                           }
-                          className="p-1 rounded-lg b-hover-btn"
+                          className="p-1 rounded-(--b-radius) b-hover-btn"
                           aria-label="Move widget down"
                         >
                           <FaIcon name="arrowDown" className="w-3.5 h-3.5" />
@@ -1048,8 +1048,8 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             removeWidgetFromDashboard(activeDashboard.id, w.id)
                           }
-                          className="p-1 rounded-lg b-hover-btn"
-                          style={{ color: "var(--b-red)" }}
+                          className="p-1 rounded-(--b-radius) b-hover-btn"
+                          style={{ color: "var(--b-danger-ink)" }}
                           aria-label="Remove widget"
                         >
                           <FaIcon name="trash" className="w-3.5 h-3.5" />
@@ -1068,12 +1068,12 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       ].map(([lbl, val]) => (
                         <div
                           key={lbl}
-                          className="p-3 rounded-lg"
+                          className="p-3 rounded-(--b-radius)"
                           style={{ background: "var(--b-page)" }}
                         >
                           <div className="b-h text-lg">{val}</div>
                           <div
-                            className="text-[11px]"
+                            className="text-xs"
                             style={{ color: "var(--b-pitch-500)" }}
                           >
                             {lbl}
@@ -1088,7 +1088,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       {adTests.map((t) => (
                         <div
                           key={t.id}
-                          className="p-3 rounded-lg flex items-center justify-between gap-2 text-xs"
+                          className="p-3 rounded-(--b-radius) flex items-center justify-between gap-2 text-xs"
                           style={{
                             background: "var(--b-page)",
                             border: "1px solid var(--b-pitch-200)",
@@ -1124,7 +1124,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       {optimizerPlays.map((p) => (
                         <div
                           key={p.id}
-                          className="p-3 rounded-lg space-y-1.5 text-xs"
+                          className="p-3 rounded-(--b-radius) space-y-1.5 text-xs"
                           style={{
                             background: "var(--b-page)",
                             border: "1px solid var(--b-pitch-200)",
@@ -1219,7 +1219,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   {w.type === "runway-summary" && (
                     <div className="grid grid-cols-3 gap-3 text-xs">
                       <div
-                        className="p-3 rounded-lg"
+                        className="p-3 rounded-(--b-radius)"
                         style={{ background: "var(--b-page)" }}
                       >
                         <div className="b-h text-lg">26.4 mo</div>
@@ -1228,7 +1228,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         </div>
                       </div>
                       <div
-                        className="p-3 rounded-lg"
+                        className="p-3 rounded-(--b-radius)"
                         style={{ background: "var(--b-page)" }}
                       >
                         <div className="b-h text-lg">$3,420 / mo</div>
@@ -1237,7 +1237,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         </div>
                       </div>
                       <div
-                        className="p-3 rounded-lg"
+                        className="p-3 rounded-(--b-radius)"
                         style={{ background: "var(--b-page)" }}
                       >
                         <div className="b-h text-lg">14% under</div>
@@ -1258,7 +1258,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       ].map(([step, count, pct]) => (
                         <div
                           key={step}
-                          className="flex items-center justify-between p-2 rounded-lg"
+                          className="flex items-center justify-between p-2 rounded-(--b-radius)"
                           style={{ background: "var(--b-page)" }}
                         >
                           <span>{step}</span>
@@ -1293,7 +1293,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "storage" && (
           <>
             <h1 className="b-h text-xl">Storage & S3</h1>
-            <div className="b-card p-4 space-y-4 max-w-2xl">
+            <div className="b-card p-5 space-y-4 max-w-2xl">
               <div className="text-xs space-y-1">
                 <div className="b-h text-sm">Object storage bucket</div>
                 <div
@@ -1359,13 +1359,13 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           <>
             <h1 className="b-h text-xl">Repositories</h1>
             <GitWorktreesLivePanel />
-            <div className="b-card p-4 space-y-3">
+            <div className="b-card p-5 space-y-3">
               <div className="b-h text-sm">Connected Git accounts & orgs</div>
               <div className="flex flex-wrap gap-2">
                 {vcsConnections.map((v) => (
                   <div
                     key={v.id}
-                    className="px-3 py-2 rounded-lg text-xs"
+                    className="px-3 py-2 rounded-(--b-radius) text-xs"
                     style={{
                       background: "var(--b-page)",
                       border: "1px solid var(--b-pitch-200)",
@@ -1425,7 +1425,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
               {connectedRepos
                 .filter((r) => r.isBrain)
                 .map((r) => (
-                  <div key={r.id} className="b-card p-4 space-y-2.5">
+                  <div key={r.id} className="b-card p-5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
@@ -1439,7 +1439,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                             {r.name}
                           </span>
                           <span
-                            className="text-[11px] px-1.5 py-0.5 rounded-lg"
+                            className="text-xs px-1.5 py-0.5 rounded-full"
                             style={{
                               background: "var(--b-cement-200)",
                               color: "var(--b-pitch-600)",
@@ -1473,7 +1473,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                               key={p.id}
                               type="button"
                               onClick={() => toggleRepoMember(r.id, p.id)}
-                              className={`b-btn py-1 px-2 ${has ? "b-btn-primary" : "b-btn-secondary"}`}
+                              className={`b-btn py-1 px-2 ${has ? "b-btn-selected" : "b-btn-secondary"}`}
                             >
                               {has && (
                                 <FaIcon name="check" className="w-3 h-3" />
@@ -1531,7 +1531,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           <>
             <h1 className="b-h text-xl">AI subscriptions</h1>
             <AiUsageLivePanel />
-            <div className="b-card p-3 flex flex-wrap items-center gap-2">
+            <div className="b-card p-4 flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 value={newSubProvider}
@@ -1564,13 +1564,13 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {subscriptions.map((sub) => (
-                <div key={sub.id} className="b-card p-4 space-y-2 text-xs">
+                <div key={sub.id} className="b-card p-5 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <div className="b-h text-sm">{sub.provider}</div>
                     <button
                       type="button"
                       onClick={() => toggleSubscription(sub.id)}
-                      className={`b-btn ${sub.enabled ? "b-btn-bolster" : "b-btn-secondary"}`}
+                      className={`b-btn ${sub.enabled ? "b-btn-selected" : "b-btn-secondary"}`}
                     >
                       {sub.enabled ? "Active" : "Paused"}
                     </button>
@@ -1693,7 +1693,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     <button
                       type="button"
                       onClick={() => toggleRoutine(r.id)}
-                      className={`b-btn ${r.enabled ? "b-btn-bolster" : "b-btn-secondary"}`}
+                      className={`b-btn ${r.enabled ? "b-btn-selected" : "b-btn-secondary"}`}
                     >
                       {r.enabled ? "Enabled" : "Paused"}
                     </button>
@@ -1712,7 +1712,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             <IngestionLivePanel />
 
             {/* First-Class Email Ingress & AI Monitor Controls */}
-            <div className="b-card p-4 space-y-3 text-xs">
+            <div className="b-card p-5 space-y-3 text-xs">
               <div className="b-h text-sm">
                 Meeting & email ingress automation
               </div>
@@ -1722,7 +1722,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   onClick={() =>
                     setSettingFlag("autoRecordMeetings", !autoRecordMeetings)
                   }
-                  className={`b-btn ${autoRecordMeetings ? "b-btn-bolster" : "b-btn-secondary"}`}
+                  className={`b-btn ${autoRecordMeetings ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   Auto-archive meetings to S3:{" "}
                   {autoRecordMeetings ? "On" : "Off"}
@@ -1732,7 +1732,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   onClick={() =>
                     setSettingFlag("emailIngressToS3", !emailIngressToS3)
                   }
-                  className={`b-btn ${emailIngressToS3 ? "b-btn-bolster" : "b-btn-secondary"}`}
+                  className={`b-btn ${emailIngressToS3 ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   Email ingress → S3 & Brain: {emailIngressToS3 ? "On" : "Off"}
                 </button>
@@ -1744,7 +1744,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       !emailMonitorAutoTask,
                     )
                   }
-                  className={`b-btn ${emailMonitorAutoTask ? "b-btn-bolster" : "b-btn-secondary"}`}
+                  className={`b-btn ${emailMonitorAutoTask ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   AI email monitor (auto-create tasks):{" "}
                   {emailMonitorAutoTask ? "On" : "Off"}
@@ -1752,14 +1752,14 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 <button
                   type="button"
                   onClick={() => setSettingFlag("syncEmail", !syncEmail)}
-                  className={`b-btn ${syncEmail ? "b-btn-primary" : "b-btn-secondary"}`}
+                  className={`b-btn ${syncEmail ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   Email sync: {syncEmail ? "On" : "Off"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setSettingFlag("syncCalendar", !syncCalendar)}
-                  className={`b-btn ${syncCalendar ? "b-btn-primary" : "b-btn-secondary"}`}
+                  className={`b-btn ${syncCalendar ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   Calendar sync: {syncCalendar ? "On" : "Off"}
                 </button>
@@ -1783,7 +1783,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     .map((item) => (
                       <div
                         key={item.id}
-                        className="b-card p-3.5 flex flex-col justify-between gap-3 text-xs"
+                        className="b-card p-4 flex flex-col justify-between gap-3 text-xs"
                       >
                         <div>
                           <div
@@ -1802,7 +1802,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         <button
                           type="button"
                           onClick={() => toggleIntegration(item.id)}
-                          className={`b-btn self-start ${item.connected ? "b-btn-bolster" : "b-btn-secondary"}`}
+                          className={`b-btn self-start ${item.connected ? "b-btn-selected" : "b-btn-secondary"}`}
                         >
                           {item.connected ? "Connected" : "Connect"}
                         </button>

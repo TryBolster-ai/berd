@@ -112,7 +112,7 @@ export function ArtifactReposLivePanel() {
   return (
     <div className="space-y-4 text-xs">
       {/* Create Ad-Hoc Git Artifact Repo */}
-      <div className="b-card p-4 space-y-2.5">
+      <div className="b-card p-5 space-y-3">
         <div className="b-h text-sm">
           Ad-hoc Git artifact &amp; dashboard repositories
         </div>
@@ -151,7 +151,7 @@ export function ArtifactReposLivePanel() {
                   setActiveId(a.id);
                   setEditingCode(false);
                 }}
-                className={`b-btn ${active?.id === a.id ? "b-btn-primary" : "b-btn-secondary"}`}
+                className={`b-btn ${active?.id === a.id ? "b-btn-selected" : "b-btn-secondary"}`}
               >
                 {a.name}
               </button>
@@ -163,7 +163,7 @@ export function ArtifactReposLivePanel() {
       {/* Live Sandboxed Preview + Git Commits + Collaborative Comments */}
       {active && (
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
-          <div className="xl:col-span-2 b-card p-4 space-y-3">
+          <div className="xl:col-span-2 b-card p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="b-h text-sm">{active.name}</div>
@@ -217,7 +217,7 @@ export function ArtifactReposLivePanel() {
                 title={active.name}
                 srcDoc={active.codeHtml}
                 sandbox="allow-scripts"
-                className="w-full h-64 rounded-[0.3rem]"
+                className="w-full h-64 rounded-(--b-radius)"
                 style={{ border: "1px solid var(--b-pitch-200)" }}
               />
             )}
@@ -237,7 +237,7 @@ export function ArtifactReposLivePanel() {
           </div>
 
           {/* Collaborative Artifact Comments */}
-          <div className="b-card p-4 flex flex-col justify-between gap-3">
+          <div className="b-card p-5 flex flex-col justify-between gap-3">
             <div className="space-y-2.5">
               <div className="b-h text-sm">
                 Collaborative comments ({active.comments.length})
@@ -252,7 +252,7 @@ export function ArtifactReposLivePanel() {
                   {active.comments.map((c) => (
                     <div
                       key={c.id}
-                      className="p-2.5 rounded-lg space-y-1"
+                      className="p-2.5 rounded-(--b-radius) space-y-1"
                       style={{
                         background: "var(--b-cement-100)",
                         border: "1px solid var(--b-pitch-200)",
@@ -331,7 +331,7 @@ export function GitWorktreesLivePanel() {
   }, [load]);
 
   return (
-    <div className="b-card p-4 space-y-2.5 text-xs">
+    <div className="b-card p-5 space-y-3 text-xs">
       <div className="flex items-center justify-between gap-2">
         <div>
           <div className="b-h text-sm">
@@ -353,7 +353,7 @@ export function GitWorktreesLivePanel() {
       {worktrees.map((w) => (
         <div
           key={w.path}
-          className="p-2.5 rounded-lg flex flex-wrap items-center justify-between gap-2"
+          className="p-2.5 rounded-(--b-radius) flex flex-wrap items-center justify-between gap-2"
           style={{
             background: "var(--b-cement-100)",
             border: "1px solid var(--b-pitch-200)",

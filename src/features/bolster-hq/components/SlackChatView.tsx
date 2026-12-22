@@ -257,7 +257,7 @@ export function SlackChatView({
       return part.startsWith("@") ? (
         <span
           key={`m-${start}-${part}`}
-          className="px-1 py-0.5 rounded-lg font-medium"
+          className="px-1 py-0.5 rounded-full font-medium"
           style={{
             background: "var(--b-blueprint-50)",
             color: "var(--b-blueprint)",
@@ -275,11 +275,12 @@ export function SlackChatView({
     if (!status || status === "sent") return null;
     return (
       <span
-        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-[10px] font-medium"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium"
         style={{
           background:
             status === "failed" ? "var(--b-red-100)" : "var(--b-orange-100)",
-          color: status === "failed" ? "var(--b-red)" : "var(--b-orange-900)",
+          color:
+            status === "failed" ? "var(--b-danger-ink)" : "var(--b-orange-900)",
         }}
       >
         <FaIcon name="clock" className="w-2.5 h-2.5" />
@@ -330,7 +331,7 @@ export function SlackChatView({
               </h1>
               {dmAgent?.private && (
                 <span
-                  className="text-[11px] px-1.5 py-0.5 rounded-lg"
+                  className="text-xs px-1.5 py-0.5 rounded-full"
                   style={{
                     background: "var(--b-cement-200)",
                     color: "var(--b-pitch-600)",
@@ -393,12 +394,12 @@ export function SlackChatView({
                         setHuddleOpen(false);
                         void launchHuddle(id, headerTitle, false);
                       }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs b-hover-btn flex items-center justify-between"
+                      className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) text-xs b-hover-btn flex items-center justify-between"
                       style={{ color: "var(--b-pitch)" }}
                     >
                       <span>{label}</span>
                       <span
-                        className="text-[11px]"
+                        className="text-xs"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
                         Archive S3
@@ -415,7 +416,7 @@ export function SlackChatView({
                       setHuddleOpen(false);
                       void launchHuddle("gmeet", headerTitle, true);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs b-hover-btn font-medium"
+                    className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) text-xs b-hover-btn font-medium"
                     style={{ color: "var(--b-blueprint)" }}
                   >
                     Copy customer invite link
@@ -427,7 +428,7 @@ export function SlackChatView({
             <button
               type="button"
               onClick={() => toggleSidePanel()}
-              className={`b-btn px-2.5 py-1.5 ${sidePanelOpen ? "b-btn-bolster" : "b-btn-secondary"}`}
+              className={`b-btn px-2.5 py-1.5 ${sidePanelOpen ? "b-btn-selected" : "b-btn-secondary"}`}
               title="Toggle dual side panel (⌘\)"
             >
               <FaIcon name="panelRight" className="w-3.5 h-3.5" />
@@ -454,7 +455,7 @@ export function SlackChatView({
                   key={tabId}
                   type="button"
                   onClick={() => setActiveChannelTab(tabId)}
-                  className="px-2.5 py-1 rounded-lg text-xs font-medium shrink-0 transition"
+                  className="px-2.5 py-1 rounded-(--b-radius) text-xs font-medium shrink-0 transition"
                   style={
                     active
                       ? {
@@ -483,7 +484,7 @@ export function SlackChatView({
                   key={layout}
                   type="button"
                   onClick={() => setProjectLayout(layout)}
-                  className={`b-btn ${projectLayout === layout ? "b-btn-primary" : "b-btn-secondary"}`}
+                  className={`b-btn ${projectLayout === layout ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   {layout === "list" ? "List" : "Board"}
                 </button>
@@ -491,7 +492,7 @@ export function SlackChatView({
             </div>
           </div>
 
-          <div className="b-card p-3 flex flex-wrap items-center gap-2">
+          <div className="b-card p-4 flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={newTaskTitle}
@@ -575,14 +576,14 @@ export function SlackChatView({
                       <button
                         type="button"
                         onClick={() => toggleTaskDone(t.id)}
-                        className="w-4 h-4 rounded-lg flex items-center justify-center shrink-0"
+                        className="w-4 h-4 rounded flex items-center justify-center shrink-0"
                         style={{
                           border: "1px solid var(--b-pitch-300)",
                           background:
                             t.status === "done"
-                              ? "var(--b-btn-bolster-bg)"
+                              ? "var(--b-check)"
                               : "transparent",
-                          color: "var(--b-btn-bolster-fg)",
+                          color: "#ffffff",
                         }}
                         aria-label="Toggle task complete"
                       >
@@ -628,7 +629,7 @@ export function SlackChatView({
                   ["done", "Done"],
                 ] as [TaskStatus, string][]
               ).map(([st, label]) => (
-                <div key={st} className="b-card p-3 space-y-2">
+                <div key={st} className="b-card p-4 space-y-2">
                   <div className="flex items-center justify-between text-xs font-medium">
                     <span style={{ color: "var(--b-pitch)" }}>{label}</span>
                     <span style={{ color: "var(--b-pitch-500)" }}>
@@ -642,7 +643,7 @@ export function SlackChatView({
                         key={t.id}
                         type="button"
                         onClick={() => cycleTaskStatus(t.id)}
-                        className="w-full text-left p-2.5 rounded-lg text-xs space-y-1 transition b-hover-btn"
+                        className="w-full text-left p-2.5 rounded-(--b-radius) text-xs space-y-1 transition b-hover-btn"
                         style={{
                           background: "var(--b-page)",
                           border: "1px solid var(--b-pitch-200)",
@@ -650,7 +651,7 @@ export function SlackChatView({
                       >
                         <div style={{ color: "var(--b-pitch)" }}>{t.title}</div>
                         <div
-                          className="text-[11px]"
+                          className="text-xs"
                           style={{ color: "var(--b-pitch-500)" }}
                         >
                           {people.find((p) => p.id === t.assigneeId)?.name ??
@@ -696,7 +697,7 @@ export function SlackChatView({
                       openSidePanel(f.panel, f.panelMode, f.name);
                     }
                   }}
-                  className="b-card p-4 text-left flex items-center justify-between gap-3 transition b-hover-btn"
+                  className="b-card p-5 text-left flex items-center justify-between gap-3 transition b-hover-btn"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <FaIcon
@@ -712,7 +713,7 @@ export function SlackChatView({
                         {f.name}
                       </div>
                       <div
-                        className="text-[11px] truncate"
+                        className="text-xs truncate"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
                         {f.meta}
@@ -754,11 +755,11 @@ export function SlackChatView({
             </div>
           ) : (
             channel.memory.map((m) => (
-              <div key={m.id} className="b-card p-4 space-y-1">
+              <div key={m.id} className="b-card p-5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <div className="b-h text-sm">{m.title}</div>
                   <span
-                    className="text-[11px]"
+                    className="text-xs"
                     style={{ color: "var(--b-pitch-500)" }}
                   >
                     {m.meta}
@@ -776,7 +777,7 @@ export function SlackChatView({
         </div>
       ) : mode === "channel" && activeChannelTab === "settings" && channel ? (
         <div className="flex-1 overflow-y-auto b-scroll p-5 space-y-4 max-w-2xl">
-          <div className="b-card p-4 space-y-3">
+          <div className="b-card p-5 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div className="b-h text-sm">Channel visibility</div>
@@ -799,7 +800,7 @@ export function SlackChatView({
             </div>
           </div>
 
-          <div className="b-card p-4 space-y-3">
+          <div className="b-card p-5 space-y-3">
             <div className="b-h text-sm">People with access</div>
             <div className="flex flex-wrap gap-2">
               {people.map((p) => {
@@ -809,7 +810,7 @@ export function SlackChatView({
                     key={p.id}
                     type="button"
                     onClick={() => toggleChannelMember(channel.id, p.id)}
-                    className={`b-btn ${active ? "b-btn-primary" : "b-btn-secondary"}`}
+                    className={`b-btn ${active ? "b-btn-selected" : "b-btn-secondary"}`}
                   >
                     {active && <FaIcon name="check" className="w-3 h-3" />}
                     <span>{p.name}</span>
@@ -819,7 +820,7 @@ export function SlackChatView({
             </div>
           </div>
 
-          <div className="b-card p-4 space-y-3">
+          <div className="b-card p-5 space-y-3">
             <div className="b-h text-sm">Agents in this channel</div>
             <div className="flex flex-wrap gap-2">
               {visibleAgents.map((a) => {
@@ -829,7 +830,7 @@ export function SlackChatView({
                     key={a.id}
                     type="button"
                     onClick={() => toggleChannelAgent(channel.id, a.id)}
-                    className={`b-btn ${active ? "b-btn-bolster" : "b-btn-secondary"}`}
+                    className={`b-btn ${active ? "b-btn-selected" : "b-btn-secondary"}`}
                   >
                     {active && <FaIcon name="check" className="w-3 h-3" />}
                     <span>{a.handle}</span>
@@ -865,8 +866,8 @@ export function SlackChatView({
                             style={{ background: "var(--b-red)" }}
                           />
                           <span
-                            className="text-[11px] font-medium"
-                            style={{ color: "var(--b-red)" }}
+                            className="text-xs font-medium"
+                            style={{ color: "var(--b-danger-ink)" }}
                           >
                             New
                           </span>
@@ -877,7 +878,7 @@ export function SlackChatView({
                         className="slack-msg-row px-5 py-2 flex items-start gap-3"
                       >
                         <div
-                          className="w-8 h-8 rounded-[0.375rem] flex items-center justify-center text-xs font-medium shrink-0 mt-0.5"
+                          className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center text-xs font-medium shrink-0 mt-0.5"
                           style={
                             msg.isAgent
                               ? {
@@ -907,7 +908,7 @@ export function SlackChatView({
                               {msg.author}
                             </span>
                             <span
-                              className="text-[11px] px-1.5 py-0.2 rounded-lg"
+                              className="text-xs px-1.5 py-0.2 rounded-(--b-radius)"
                               style={{
                                 background: "var(--b-cement-200)",
                                 color: "var(--b-pitch-600)",
@@ -916,14 +917,14 @@ export function SlackChatView({
                               {msg.badge}
                             </span>
                             <span
-                              className="text-[11px]"
+                              className="text-xs"
                               style={{ color: "var(--b-pitch-500)" }}
                             >
                               {msg.time}
                             </span>
                             {msg.edited && (
                               <span
-                                className="text-[11px]"
+                                className="text-xs"
                                 style={{ color: "var(--b-pitch-500)" }}
                               >
                                 (edited)
@@ -931,7 +932,7 @@ export function SlackChatView({
                             )}
                             {msg.pinned && (
                               <span
-                                className="text-[11px]"
+                                className="text-xs"
                                 style={{ color: "var(--b-blueprint)" }}
                               >
                                 Pinned
@@ -939,7 +940,7 @@ export function SlackChatView({
                             )}
                             {msg.saved && (
                               <span
-                                className="text-[11px]"
+                                className="text-xs"
                                 style={{ color: "var(--b-blueprint)" }}
                               >
                                 Saved
@@ -947,7 +948,7 @@ export function SlackChatView({
                             )}
                             {msg.reminder && (
                               <span
-                                className="text-[11px]"
+                                className="text-xs"
                                 style={{ color: "var(--b-orange-900)" }}
                               >
                                 Reminder: {msg.reminder}
@@ -1010,7 +1011,7 @@ export function SlackChatView({
 
                           {msg.card && (
                             <div
-                              className="mt-2 p-3 rounded-[0.375rem] flex items-center justify-between gap-3 max-w-lg"
+                              className="mt-2 p-3 rounded-(--b-radius) flex items-center justify-between gap-3 max-w-lg"
                               style={{
                                 background: "var(--b-page)",
                                 border: "1px solid var(--b-pitch-200)",
@@ -1061,7 +1062,7 @@ export function SlackChatView({
                                   onClick={() =>
                                     toggleReaction(threadKey, msg.id, r.label)
                                   }
-                                  className="px-2 py-0.5 rounded-full text-[11px] font-medium transition"
+                                  className="px-2 py-0.5 rounded-full text-xs font-medium transition"
                                   style={{
                                     background: r.mine
                                       ? "var(--b-blueprint-50)"
@@ -1112,7 +1113,7 @@ export function SlackChatView({
                                   : { msgId: msg.id, kind: "react" },
                               );
                             }}
-                            className="p-1.5 rounded-lg b-hover-btn"
+                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
                             title="Add reaction"
                             aria-label="Add reaction"
                           >
@@ -1124,7 +1125,7 @@ export function SlackChatView({
                               e.stopPropagation();
                               openMessageThread(threadKey, msg.id);
                             }}
-                            className="p-1.5 rounded-lg b-hover-btn"
+                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
                             title="Reply in thread"
                             aria-label="Reply in thread"
                           >
@@ -1141,7 +1142,7 @@ export function SlackChatView({
                                   : { msgId: msg.id, kind: "forward" },
                               );
                             }}
-                            className="p-1.5 rounded-lg b-hover-btn"
+                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
                             title="Forward message"
                             aria-label="Forward message"
                           >
@@ -1153,7 +1154,7 @@ export function SlackChatView({
                               e.stopPropagation();
                               createTaskFromMessage(threadKey, msg.id, false);
                             }}
-                            className="p-1.5 rounded-lg b-hover-btn"
+                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
                             title="Create synced task"
                             aria-label="Create synced task"
                           >
@@ -1173,7 +1174,7 @@ export function SlackChatView({
                                   : { msgId: msg.id, kind: "agent" },
                               );
                             }}
-                            className="p-1.5 rounded-lg b-hover-btn"
+                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
                             title="Ask agent"
                             aria-label="Ask agent"
                           >
@@ -1190,7 +1191,7 @@ export function SlackChatView({
                                   : { msgId: msg.id, kind: "more" },
                               );
                             }}
-                            className="p-1.5 rounded-lg b-hover-btn"
+                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
                             title="More actions"
                             aria-label="More actions"
                           >
@@ -1214,7 +1215,7 @@ export function SlackChatView({
                                     toggleReaction(threadKey, msg.id, label);
                                     setOpenMenu(null);
                                   }}
-                                  className="px-2 py-1 rounded-lg text-xs b-hover-btn"
+                                  className="px-2 py-1 rounded-(--b-radius) text-xs b-hover-btn"
                                 >
                                   {label}
                                 </button>
@@ -1243,7 +1244,7 @@ export function SlackChatView({
                                     );
                                     setOpenMenu(null);
                                   }}
-                                  className="w-full text-left px-2 py-1.5 rounded-lg text-xs b-hover-btn"
+                                  className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn"
                                 >
                                   #{c.name}
                                 </button>
@@ -1271,7 +1272,7 @@ export function SlackChatView({
                                       a.handle,
                                     );
                                   }}
-                                  className="w-full text-left px-2 py-1.5 rounded-lg text-xs b-hover-btn flex items-center justify-between"
+                                  className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn flex items-center justify-between"
                                 >
                                   <span style={{ color: "var(--b-blueprint)" }}>
                                     {a.handle}
@@ -1298,7 +1299,7 @@ export function SlackChatView({
                                   });
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon name="pencil" className="w-3.5 h-3.5" />
                                 <span>Edit message</span>
@@ -1309,7 +1310,7 @@ export function SlackChatView({
                                   markUnreadFrom(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon name="clock" className="w-3.5 h-3.5" />
                                 <span>Mark unread</span>
@@ -1320,7 +1321,7 @@ export function SlackChatView({
                                   toggleSaveMessage(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon
                                   name="bookmark"
@@ -1342,7 +1343,7 @@ export function SlackChatView({
                                   );
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon name="clock" className="w-3.5 h-3.5" />
                                 <span>Remind tomorrow 9 am</span>
@@ -1353,7 +1354,7 @@ export function SlackChatView({
                                   toggleMuteMessage(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon
                                   name="bellOff"
@@ -1371,7 +1372,7 @@ export function SlackChatView({
                                   void copyMessageLink(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon name="link" className="w-3.5 h-3.5" />
                                 <span>Copy link</span>
@@ -1382,7 +1383,7 @@ export function SlackChatView({
                                   void copyMessageText(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon name="copy" className="w-3.5 h-3.5" />
                                 <span>Copy message</span>
@@ -1399,7 +1400,7 @@ export function SlackChatView({
                                   togglePinMessage(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon name="pin" className="w-3.5 h-3.5" />
                                 <span>
@@ -1414,7 +1415,7 @@ export function SlackChatView({
                                   setOpenMenu(null);
                                   void saveMessageToMemory(threadKey, msg.id);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon
                                   name="sparkles"
@@ -1432,7 +1433,7 @@ export function SlackChatView({
                                   );
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                               >
                                 <FaIcon
                                   name="checkSquare"
@@ -1452,8 +1453,8 @@ export function SlackChatView({
                                   deleteMessage(threadKey, msg.id);
                                   setOpenMenu(null);
                                 }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-lg b-hover-btn flex items-center gap-2"
-                                style={{ color: "var(--b-red)" }}
+                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                style={{ color: "var(--b-danger-ink)" }}
                               >
                                 <FaIcon name="trash" className="w-3.5 h-3.5" />
                                 <span>Delete message</span>
@@ -1473,7 +1474,7 @@ export function SlackChatView({
             <div className="px-5 pb-4 pt-2 relative shrink-0">
               {activeTurn && (
                 <div
-                  className="mb-1.5 px-2.5 py-1 rounded-full text-[11px] inline-flex items-center gap-2"
+                  className="mb-1.5 px-2.5 py-1 rounded-full text-xs inline-flex items-center gap-2"
                   style={{
                     background: "var(--b-cement-100)",
                     border: "1px solid var(--b-yellow)",
@@ -1493,7 +1494,7 @@ export function SlackChatView({
               )}
               {activeTypers.length > 0 && (
                 <div
-                  className="mb-1.5 px-1 text-[11px] flex items-center gap-1.5"
+                  className="mb-1.5 px-1 text-xs flex items-center gap-1.5"
                   style={{ color: "var(--b-pitch-500)" }}
                 >
                   <span
@@ -1520,7 +1521,7 @@ export function SlackChatView({
                       key={m.token}
                       type="button"
                       onClick={() => pickMention(m.token)}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-xs b-hover-btn"
+                      className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) flex items-center justify-between gap-2 text-xs b-hover-btn"
                     >
                       <span
                         className="font-medium"
@@ -1540,7 +1541,7 @@ export function SlackChatView({
               )}
 
               <div
-                className="rounded-[0.375rem] overflow-hidden transition"
+                className="rounded-(--b-radius) overflow-hidden transition"
                 style={{
                   border: `1px solid ${activeVoiceTarget === "chat" ? "var(--b-yellow)" : "var(--b-pitch-300)"}`,
                   background: "var(--b-white)",
@@ -1561,21 +1562,21 @@ export function SlackChatView({
                   <button
                     type="button"
                     onClick={() => wrapFormat("**")}
-                    className="px-1.5 py-0.5 rounded-lg b-hover-btn font-medium"
+                    className="px-1.5 py-0.5 rounded-(--b-radius) b-hover-btn font-medium"
                   >
                     B
                   </button>
                   <button
                     type="button"
                     onClick={() => wrapFormat("_")}
-                    className="px-1.5 py-0.5 rounded-lg b-hover-btn italic"
+                    className="px-1.5 py-0.5 rounded-(--b-radius) b-hover-btn italic"
                   >
                     I
                   </button>
                   <button
                     type="button"
                     onClick={() => wrapFormat("~")}
-                    className="px-1.5 py-0.5 rounded-lg b-hover-btn line-through"
+                    className="px-1.5 py-0.5 rounded-(--b-radius) b-hover-btn line-through"
                   >
                     S
                   </button>
@@ -1586,7 +1587,7 @@ export function SlackChatView({
                   <button
                     type="button"
                     onClick={() => wrapFormat("`")}
-                    className="px-1.5 py-0.5 rounded-lg b-hover-btn"
+                    className="px-1.5 py-0.5 rounded-(--b-radius) b-hover-btn"
                     style={{ fontFamily: "var(--b-font-mono)" }}
                   >
                     &lt;/&gt;
@@ -1628,7 +1629,7 @@ export function SlackChatView({
                     <button
                       type="button"
                       onClick={() => openSidePanel("design", "product")}
-                      className="p-1.5 rounded-lg b-hover-btn"
+                      className="p-1.5 rounded-(--b-radius) b-hover-btn"
                       title="Open design / attach"
                       aria-label="Attach or open design"
                     >
@@ -1646,7 +1647,7 @@ export function SlackChatView({
                         setMentionOpen(true);
                         chatInputRef.current?.focus();
                       }}
-                      className="p-1.5 rounded-lg b-hover-btn"
+                      className="p-1.5 rounded-(--b-radius) b-hover-btn"
                       title="Mention person or agent"
                       aria-label="Mention person or agent"
                     >
@@ -1669,7 +1670,7 @@ export function SlackChatView({
                           setChatDraft(threadKey, "");
                         }
                       }}
-                      className="p-1.5 rounded-lg b-hover-btn"
+                      className="p-1.5 rounded-(--b-radius) b-hover-btn"
                       title="Create task from draft"
                       aria-label="Create task from draft"
                     >
@@ -1762,7 +1763,7 @@ export function SlackChatView({
                         {activeThreadMessage.author}
                       </span>
                       <span
-                        className="text-[11px]"
+                        className="text-xs"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
                         {activeThreadMessage.time}
@@ -1786,7 +1787,7 @@ export function SlackChatView({
                           {rep.author}
                         </span>
                         <span
-                          className="text-[11px]"
+                          className="text-xs"
                           style={{ color: "var(--b-pitch-500)" }}
                         >
                           {rep.time}

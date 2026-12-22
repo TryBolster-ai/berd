@@ -147,7 +147,7 @@ export function BlobStoreLivePanel() {
 
   return (
     <div className="space-y-4">
-      <div className="b-card p-4 space-y-3 text-xs">
+      <div className="b-card p-5 space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="b-h text-sm">
@@ -232,7 +232,7 @@ export function BlobStoreLivePanel() {
       </div>
 
       {/* Upload artifact blob */}
-      <div className="b-card p-4 space-y-2.5 text-xs">
+      <div className="b-card p-5 space-y-3 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="b-h text-sm">Upload blob to archive</div>
           <label className="b-btn b-btn-secondary cursor-pointer">
@@ -447,7 +447,7 @@ export function VaultLivePanel() {
 
   return (
     <div className="space-y-4">
-      <div className="b-card p-4 space-y-3 text-xs">
+      <div className="b-card p-5 space-y-3 text-xs">
         <div className="b-h text-sm">
           Encrypt &amp; store real credential (AES-256-GCM)
         </div>
@@ -464,7 +464,7 @@ export function VaultLivePanel() {
               key={id}
               type="button"
               onClick={() => applyPreset(id)}
-              className={`b-btn ${provider === id ? "b-btn-bolster" : "b-btn-secondary"}`}
+              className={`b-btn ${provider === id ? "b-btn-selected" : "b-btn-secondary"}`}
             >
               {label}
             </button>
@@ -716,7 +716,7 @@ export function IngestionLivePanel() {
   return (
     <div className="space-y-4 text-xs">
       {/* Live Webhook Endpoints */}
-      <div className="b-card p-4 space-y-2.5">
+      <div className="b-card p-5 space-y-3">
         <div className="b-h text-sm">Live ingestion webhook endpoints</div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           {[
@@ -731,7 +731,7 @@ export function IngestionLivePanel() {
           ].map(([label, url]) => (
             <div
               key={label}
-              className="p-2.5 rounded-lg flex items-center justify-between gap-2"
+              className="p-2.5 rounded-(--b-radius) flex items-center justify-between gap-2"
               style={{
                 background: "var(--b-cement-100)",
                 border: "1px solid var(--b-pitch-200)",
@@ -767,7 +767,7 @@ export function IngestionLivePanel() {
       {/* Live Pipeline Triggers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* Meeting Ingest */}
-        <div className="b-card p-4 space-y-2.5">
+        <div className="b-card p-5 space-y-3">
           <div className="b-h text-sm">Ingest meeting → S3 + Brain + Tasks</div>
           <input
             type="text"
@@ -814,7 +814,7 @@ export function IngestionLivePanel() {
         </div>
 
         {/* Email Ingress */}
-        <div className="b-card p-4 space-y-2.5">
+        <div className="b-card p-5 space-y-3">
           <div className="b-h text-sm">
             Ingest email → S3 + Brain + Auto-Task
           </div>
@@ -875,7 +875,7 @@ export function IngestionLivePanel() {
       </div>
 
       {/* Live Git Sync */}
-      <div className="b-card p-4 space-y-2.5">
+      <div className="b-card p-5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <div className="b-h text-sm">Live Git workspace sync</div>
@@ -977,7 +977,7 @@ export function AiUsageLivePanel() {
   }, [controlPlaneUrl]);
 
   return (
-    <div className="b-card p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+    <div className="b-card p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
       <div>
         <div className="b-h text-sm">Live multi-model gateway telemetry</div>
         <div style={{ color: "var(--b-pitch-500)" }}>

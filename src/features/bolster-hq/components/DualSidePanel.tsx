@@ -206,7 +206,7 @@ export function DualSidePanel() {
                 return (
                   <div
                     key={t.id}
-                    className="inline-flex items-center gap-1 pl-1 pr-1 py-1 rounded-lg text-xs font-medium shrink-0 max-w-[165px] transition"
+                    className="inline-flex items-center gap-1 pl-1 pr-1 py-1 rounded-(--b-radius) text-xs font-medium shrink-0 max-w-[165px] transition"
                     style={
                       active
                         ? {
@@ -228,7 +228,7 @@ export function DualSidePanel() {
                     <button
                       type="button"
                       onClick={() => closeSideTab(t.id)}
-                      className="p-0.5 rounded-md opacity-70 hover:opacity-100 b-hover-btn"
+                      className="p-0.5 rounded-(--b-radius) opacity-70 hover:opacity-100 b-hover-btn"
                       aria-label={`Close ${t.title}`}
                     >
                       <FaIcon name="x" className="w-3 h-3" />
@@ -240,7 +240,7 @@ export function DualSidePanel() {
             <button
               type="button"
               onClick={() => addDesignCanvasTab("product")}
-              className="w-6 h-6 rounded-lg inline-flex items-center justify-center shrink-0 b-hover-btn"
+              className="w-6 h-6 rounded-(--b-radius) inline-flex items-center justify-center shrink-0 b-hover-btn"
               style={{ color: "var(--b-pitch)" }}
               title="Open new Design canvas tab"
               aria-label="Open new Design canvas tab"
@@ -260,7 +260,7 @@ export function DualSidePanel() {
             <button
               type="button"
               onClick={() => toggleSidePanel(false)}
-              className="p-1.5 rounded-lg b-hover-btn"
+              className="p-1.5 rounded-(--b-radius) b-hover-btn"
               style={{ color: "var(--b-pitch-600)" }}
               aria-label="Close side panel"
             >
@@ -289,7 +289,7 @@ export function DualSidePanel() {
                         updateActiveDesignTab({ mode: m });
                         setEditingFrameCode(false);
                       }}
-                      className={`b-btn ${designMode === m ? "b-btn-primary" : "b-btn-secondary"}`}
+                      className={`b-btn ${designMode === m ? "b-btn-selected" : "b-btn-secondary"}`}
                     >
                       {lbl}
                     </button>
@@ -331,7 +331,7 @@ export function DualSidePanel() {
               </div>
 
               {/* Frame Selector + New Frame */}
-              <div className="b-card p-3 space-y-2">
+              <div className="b-card p-4 space-y-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {modeFrames.map((f) => (
                     <button
@@ -341,7 +341,7 @@ export function DualSidePanel() {
                         setSelectedFrameId(f.id);
                         setEditingFrameCode(false);
                       }}
-                      className={`b-btn ${activeFrame?.id === f.id ? "b-btn-primary" : "b-btn-secondary"}`}
+                      className={`b-btn ${activeFrame?.id === f.id ? "b-btn-selected" : "b-btn-secondary"}`}
                     >
                       {f.name}
                       {f.approved ? " · Approved" : ""}
@@ -386,7 +386,7 @@ export function DualSidePanel() {
 
               {/* Active Persistent Frame Preview / Live Code Editor */}
               {activeFrame && (
-                <div className="b-card p-3 space-y-2.5">
+                <div className="b-card p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="b-h text-sm">{activeFrame.name}</div>
@@ -440,7 +440,7 @@ export function DualSidePanel() {
                       title={activeFrame.name}
                       srcDoc={activeFrame.codeHtml}
                       sandbox="allow-scripts"
-                      className="w-full rounded-[0.3rem]"
+                      className="w-full rounded-(--b-radius)"
                       style={{
                         height: "360px",
                         border: "1px solid var(--b-pitch-200)",
@@ -490,7 +490,7 @@ export function DualSidePanel() {
                 </button>
               </div>
 
-              <div className="b-card p-4 space-y-2.5">
+              <div className="b-card p-5 space-y-3">
                 <div className="b-h text-sm">Identity</div>
                 <div className="space-y-2">
                   <input
@@ -520,13 +520,13 @@ export function DualSidePanel() {
                 </div>
               </div>
 
-              <div className="b-card p-4 space-y-3">
+              <div className="b-card p-5 space-y-3">
                 <div className="b-h text-sm">Canonical brand palette</div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {brandTokens.palette.map((token, idx) => (
                     <div
                       key={token.role}
-                      className="p-2.5 rounded-xl flex items-center gap-2.5"
+                      className="p-2.5 rounded-(--b-radius) flex items-center gap-2.5"
                       style={{
                         background: "var(--b-page)",
                         border: "1px solid var(--b-pitch-200)",
@@ -548,7 +548,7 @@ export function DualSidePanel() {
                           }))
                         }
                         aria-label={`${token.name} color picker`}
-                        className="w-7 h-7 rounded-lg shrink-0 cursor-pointer bg-transparent border-0 p-0"
+                        className="w-7 h-7 rounded-(--b-radius) shrink-0 cursor-pointer bg-transparent border-0 p-0"
                       />
                       <div className="min-w-0 flex-1 space-y-1">
                         <input
@@ -576,7 +576,7 @@ export function DualSidePanel() {
                               ),
                             }))
                           }
-                          className="w-full bg-transparent text-[11px] focus:outline-none"
+                          className="w-full bg-transparent text-xs focus:outline-none"
                           style={{
                             color: "var(--b-pitch-500)",
                             fontFamily: "var(--b-font-mono)",
@@ -608,7 +608,7 @@ export function DualSidePanel() {
                     value={newSwatchHex}
                     onChange={(e) => setNewSwatchHex(e.target.value)}
                     aria-label="New swatch color"
-                    className="w-7 h-7 rounded-lg shrink-0 cursor-pointer bg-transparent border-0 p-0"
+                    className="w-7 h-7 rounded-(--b-radius) shrink-0 cursor-pointer bg-transparent border-0 p-0"
                   />
                   <input
                     type="text"
@@ -643,7 +643,7 @@ export function DualSidePanel() {
                 </div>
               </div>
 
-              <div className="b-card p-4 space-y-2.5">
+              <div className="b-card p-5 space-y-3">
                 <div className="b-h text-sm">Typography</div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(
@@ -655,7 +655,7 @@ export function DualSidePanel() {
                   ).map(([field, label]) => (
                     <div key={field} className="space-y-1">
                       <div
-                        className="text-[11px]"
+                        className="text-xs"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
                         {label}
@@ -679,7 +679,7 @@ export function DualSidePanel() {
                 </div>
               </div>
 
-              <div className="b-card p-4 space-y-2">
+              <div className="b-card p-5 space-y-2">
                 <div className="b-h text-sm">Voice &amp; copy rules</div>
                 <textarea
                   rows={4}
@@ -712,7 +712,7 @@ export function DualSidePanel() {
                   onClick={() =>
                     setBrowserMode(browserMode === "agent" ? "manual" : "agent")
                   }
-                  className={`b-btn ${browserMode === "agent" ? "b-btn-bolster" : "b-btn-secondary"}`}
+                  className={`b-btn ${browserMode === "agent" ? "b-btn-selected" : "b-btn-secondary"}`}
                 >
                   {browserMode === "agent" ? "Agent control" : "Manual control"}
                 </button>
@@ -738,13 +738,13 @@ export function DualSidePanel() {
               </div>
 
               {latestQa && (
-                <div className="b-card p-4 space-y-2.5">
+                <div className="b-card p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="b-h text-sm truncate">
                       {latestQa.title || latestQa.targetUrl}
                     </div>
                     <span
-                      className="px-2 py-0.5 rounded-lg font-medium uppercase"
+                      className="px-2 py-0.5 rounded-full font-medium uppercase"
                       style={{
                         background:
                           latestQa.status === "pass"
@@ -761,7 +761,7 @@ export function DualSidePanel() {
                     {latestQa.checks.map((chk) => (
                       <div
                         key={chk.name}
-                        className="p-2 rounded-lg flex items-center justify-between gap-2"
+                        className="p-2 rounded-(--b-radius) flex items-center justify-between gap-2"
                         style={{
                           background: "var(--b-page)",
                           border: "1px solid var(--b-pitch-200)",

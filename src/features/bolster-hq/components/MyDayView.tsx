@@ -131,7 +131,7 @@ export function MyDayView() {
                           setActivePersonId(p.id);
                           setPickerOpen(false);
                         }}
-                        className="w-full text-left px-2 py-1.5 rounded-lg text-xs b-hover-btn flex items-center justify-between"
+                        className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn flex items-center justify-between"
                       >
                         <span style={{ color: "var(--b-pitch)" }}>
                           {p.name}
@@ -153,7 +153,7 @@ export function MyDayView() {
                           setActivePersonId(a.handle);
                           setPickerOpen(false);
                         }}
-                        className="w-full text-left px-2 py-1.5 rounded-lg text-xs b-hover-btn flex items-center justify-between"
+                        className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn flex items-center justify-between"
                       >
                         <span style={{ color: "var(--b-blueprint)" }}>
                           {a.handle}
@@ -224,7 +224,7 @@ export function MyDayView() {
                         )
                       }
                       placeholder="Write freely…"
-                      className="w-full text-sm bg-transparent resize-none focus:outline-none leading-relaxed p-1.5 rounded-lg"
+                      className="w-full text-sm bg-transparent resize-none focus:outline-none leading-relaxed p-1.5 rounded-(--b-radius)"
                       style={{ color: "var(--b-body)" }}
                     />
                   );
@@ -235,7 +235,7 @@ export function MyDayView() {
                 return (
                   <div
                     key={block.id}
-                    className="p-2.5 rounded-[0.3rem] flex flex-wrap items-center gap-2"
+                    className="p-2.5 rounded-(--b-radius) flex flex-wrap items-center gap-2"
                     style={{
                       background: "var(--b-page)",
                       border: "1px solid var(--b-pitch-200)",
@@ -244,14 +244,14 @@ export function MyDayView() {
                     <button
                       type="button"
                       onClick={() => toggleTaskDone(task.id)}
-                      className="w-4 h-4 rounded-lg flex items-center justify-center shrink-0"
+                      className="w-4 h-4 rounded flex items-center justify-center shrink-0"
                       style={{
                         border: "1px solid var(--b-pitch-300)",
                         background:
                           task.status === "done"
-                            ? "var(--b-btn-bolster-bg)"
+                            ? "var(--b-check)"
                             : "transparent",
-                        color: "var(--b-btn-bolster-fg)",
+                        color: "#ffffff",
                       }}
                       aria-label="Toggle task complete"
                     >
@@ -273,7 +273,7 @@ export function MyDayView() {
                       onChange={(e) =>
                         setTaskChannel(task.id, e.target.value || null)
                       }
-                      className="b-input px-1.5 py-0.5 text-[11px]"
+                      className="b-input px-1.5 py-0.5 text-xs"
                     >
                       <option value="">Personal</option>
                       {visibleChannels.map((c) => (
@@ -285,7 +285,7 @@ export function MyDayView() {
                     <button
                       type="button"
                       onClick={() => cycleTaskDue(task.id)}
-                      className="text-[11px] px-2 py-0.5 rounded-lg b-hover-btn"
+                      className="text-xs px-2 py-0.5 rounded-full b-hover-btn"
                       style={{
                         background: "var(--b-cement-200)",
                         color: "var(--b-pitch-700)",
@@ -321,7 +321,7 @@ export function MyDayView() {
                     key={f}
                     type="button"
                     onClick={() => setTaskRailFilter(f)}
-                    className={`px-2 py-0.5 rounded-lg text-[11px] font-medium ${taskRailFilter === f ? "b-btn-primary" : "b-btn-ghost"}`}
+                    className={`px-2 py-0.5 rounded-(--b-radius) text-xs font-medium ${taskRailFilter === f ? "b-btn-selected" : "b-btn-ghost"}`}
                   >
                     {lbl}
                   </button>
@@ -352,14 +352,14 @@ export function MyDayView() {
                         <button
                           type="button"
                           onClick={() => toggleTaskDone(t.id)}
-                          className="w-4 h-4 mt-0.5 rounded-lg flex items-center justify-center shrink-0"
+                          className="w-4 h-4 mt-0.5 rounded flex items-center justify-center shrink-0"
                           style={{
                             border: "1px solid var(--b-pitch-300)",
                             background:
                               t.status === "done"
-                                ? "var(--b-btn-bolster-bg)"
+                                ? "var(--b-check)"
                                 : "transparent",
-                            color: "var(--b-btn-bolster-fg)",
+                            color: "#ffffff",
                           }}
                           aria-label="Toggle task complete"
                         >
@@ -378,7 +378,7 @@ export function MyDayView() {
                           >
                             {t.title || "(Untitled task)"}
                           </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px]">
+                          <div className="flex items-center gap-2 mt-0.5 text-xs">
                             {ch ? (
                               <button
                                 type="button"

@@ -291,7 +291,7 @@ export function CommandPalette() {
             style={{ color: "var(--b-pitch)" }}
           />
           <kbd
-            className="text-[11px] px-1.5 py-0.5 rounded-lg"
+            className="text-xs px-1.5 py-0.5 rounded-full"
             style={{
               background: "var(--b-cement-200)",
               color: "var(--b-pitch-600)",
@@ -319,7 +319,7 @@ export function CommandPalette() {
                   item.onSelect();
                   setOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 rounded-lg flex items-center justify-between gap-3 transition"
+                className="w-full text-left px-3 py-2 rounded-(--b-radius) flex items-center justify-between gap-3 transition"
                 style={{
                   background:
                     idx === selectedIdx ? "var(--b-cement-200)" : "transparent",
@@ -337,7 +337,7 @@ export function CommandPalette() {
                       {item.label}
                     </div>
                     <div
-                      className="text-[11px] truncate"
+                      className="text-xs truncate"
                       style={{ color: "var(--b-pitch-500)" }}
                     >
                       {item.meta}
@@ -345,7 +345,7 @@ export function CommandPalette() {
                   </div>
                 </div>
                 <span
-                  className="text-[11px] shrink-0"
+                  className="text-xs shrink-0"
                   style={{ color: "var(--b-pitch-500)" }}
                 >
                   {item.group}

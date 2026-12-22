@@ -194,11 +194,11 @@ export function HqCanvasView({
     useBolsterHqStore.setState({ canvasZoom: 1 });
   };
 
-  const gridStep = Math.max(12, 24 * canvasZoom);
+  const gridStep = Math.max(16, 32 * canvasZoom);
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      {/* Infinite Pannable & Zoomable Dot-Grid Canvas */}
+      {/* Infinite Pannable & Zoomable Blueprint-Grid Canvas */}
       <div
         ref={viewportRef}
         onPointerDown={startCanvasPan}
@@ -228,7 +228,7 @@ export function HqCanvasView({
                     moveCanvasWidget(w.id, nx, ny),
                   )
                 }
-                className="absolute b-card p-3 cursor-grab active:cursor-grabbing select-none"
+                className="absolute b-card p-4 cursor-grab active:cursor-grabbing select-none"
                 style={{
                   left: `${w.x}px`,
                   top: `${w.y}px`,
@@ -256,7 +256,7 @@ export function HqCanvasView({
                   <>
                     <div className="flex items-center justify-between mb-1.5">
                       <span
-                        className="text-[11px]"
+                        className="text-xs"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
                         Live telemetry
@@ -264,7 +264,7 @@ export function HqCanvasView({
                       <button
                         type="button"
                         onClick={() => openSettings("subscriptions")}
-                        className="text-[11px] font-medium hover:underline"
+                        className="text-xs font-medium hover:underline"
                         style={{ color: "var(--b-blueprint)" }}
                       >
                         Open
@@ -276,7 +276,7 @@ export function HqCanvasView({
                           {openTaskCount}
                         </div>
                         <div
-                          className="text-[11px] mt-0.5"
+                          className="text-xs mt-0.5"
                           style={{ color: "var(--b-pitch-500)" }}
                         >
                           Open tasks
@@ -287,7 +287,7 @@ export function HqCanvasView({
                           ${(aiUsage?.totalUsd ?? 0).toFixed(2)}
                         </div>
                         <div
-                          className="text-[11px] mt-0.5"
+                          className="text-xs mt-0.5"
                           style={{ color: "var(--b-pitch-500)" }}
                         >
                           Tracked AI spend
@@ -306,7 +306,7 @@ export function HqCanvasView({
                         {latestRun ? latestRun.routineName : "Latest brief"}
                       </span>
                       <span
-                        className="text-[11px]"
+                        className="text-xs"
                         style={{ color: "var(--b-pitch-500)" }}
                       >
                         {latestRun
@@ -356,7 +356,7 @@ export function HqCanvasView({
                   }}
                 >
                   <div
-                    className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
+                    className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-xs transition-opacity duration-150 ${
                       isSelected
                         ? "opacity-100"
                         : "opacity-0 group-hover:opacity-100"
@@ -427,7 +427,7 @@ export function HqCanvasView({
                   }}
                 >
                   <div
-                    className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-[11px] transition-opacity duration-150 ${
+                    className={`pointer-events-none absolute -top-7 whitespace-nowrap max-w-[170px] truncate px-2.5 py-1 rounded-full text-xs transition-opacity duration-150 ${
                       isSelected
                         ? "opacity-100"
                         : "opacity-0 group-hover:opacity-100"
@@ -475,7 +475,7 @@ export function HqCanvasView({
         {(selectedPerson || selectedAgent) && (
           <div
             data-canvas-item="inspector"
-            className="absolute top-4 right-4 z-20 w-72 b-card p-4 space-y-3"
+            className="absolute top-4 right-4 z-20 w-72 b-card p-5 space-y-3"
             style={{ boxShadow: "var(--b-shadow-md)" }}
           >
             <div className="flex items-start justify-between gap-2">
@@ -495,7 +495,7 @@ export function HqCanvasView({
               <button
                 type="button"
                 onClick={() => setSelectedDollId(null)}
-                className="p-1 rounded-lg b-hover-btn"
+                className="p-1 rounded-(--b-radius) b-hover-btn"
                 aria-label="Close inspector"
               >
                 <FaIcon name="x" className="w-3.5 h-3.5" />
@@ -574,7 +574,7 @@ export function HqCanvasView({
               key={id}
               type="button"
               onClick={() => setCanvasFilter(id)}
-              className={`b-btn px-2.5 py-1.5 ${canvasFilter === id ? "b-btn-primary" : "b-btn-ghost"}`}
+              className={`b-btn px-2.5 py-1.5 ${canvasFilter === id ? "b-btn-selected" : "b-btn-ghost"}`}
             >
               {label}
             </button>
@@ -586,7 +586,7 @@ export function HqCanvasView({
           <button
             type="button"
             onClick={() => setShowWidgets((v) => !v)}
-            className={`b-btn px-2.5 py-1.5 ${showWidgets ? "b-btn-primary" : "b-btn-ghost"}`}
+            className={`b-btn px-2.5 py-1.5 ${showWidgets ? "b-btn-selected" : "b-btn-ghost"}`}
             title="Toggle canvas widgets"
           >
             Widgets

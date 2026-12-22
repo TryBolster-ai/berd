@@ -1,9 +1,46 @@
-/* Scoped Bolster HQ Design System tokens — Light & Dark Modes + Mobile Safe Areas */
+/* Scoped Bolster HQ Design System tokens — Light & Dark Modes + Mobile Safe Areas.
+   Values come from costcertified-js docs/design-system; change them there first. */
+
+@import "@fontsource-variable/space-grotesk";
+
+/* Cera Pro is a licensed font and this repository is public, so the files are
+   never committed. `pnpm brand:fonts` copies them into public/ (gitignored)
+   before a build. A build without them still works: text falls back to Inter.
+   Weights stop at 500 because body text is never bold in the design system. */
+@font-face {
+  font-family: "Cera Pro";
+  font-style: normal;
+  font-weight: 300;
+  font-display: swap;
+  src: url("/assets/fonts/cera-pro/Cera-Pro-Light.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Cera Pro";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/cera-pro/Cera-Pro-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Cera Pro";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/assets/fonts/cera-pro/Cera-Pro-Regular-Italic.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Cera Pro";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/assets/fonts/cera-pro/Cera-Pro-Medium.woff2") format("woff2");
+}
 
 .bolster-hq-root {
   --b-header-bg: #1c1a1b;
-  --b-header-surface: #353133;
-  --b-header-border: #4f494b;
+  --b-header-surface: rgba(255, 255, 255, 0.1);
+  --b-header-border: rgba(255, 255, 255, 0.15);
   --b-header-fg: #ffffff;
   --b-header-muted: #a8a1a4;
   --b-fixed-black: #1c1a1b;
@@ -46,7 +83,7 @@
   --b-orange-900: #75490a;
 
   --b-zone-bg: rgba(245, 242, 237, 0.72);
-  --b-grid-dot: rgba(28, 26, 27, 0.14);
+  --b-grid-line: rgba(28, 26, 27, 0.045);
   --b-hover-wash: #f2efe8;
 
   --b-btn-bolster-bg: #1c1a1b;
@@ -60,19 +97,34 @@
   --b-ai-fg: #fbff00;
   --b-ai-border: transparent;
 
-  --b-nav-active-bg: #1c1a1b;
-  --b-nav-active-fg: #ffffff;
+  --b-nav-active-bg: rgba(8, 75, 255, 0.085);
+  --b-nav-active-fg: #1c1a1b;
 
   --b-shadow-xs: 0px 1px 2px 0px rgba(16, 24, 40, 0.04);
   --b-shadow-sm: 0px 2px 6px 0px rgba(16, 24, 40, 0.06);
-  --b-shadow-md: 0px 6px 15px -2px rgba(16, 24, 40, 0.09);
-  --b-shadow-yellow: 0 0 0 3px rgba(251, 255, 0, 0.65);
+  --b-shadow-md: 0px 6px 15px -2px rgba(16, 24, 40, 0.08);
+  --b-shadow-yellow: 0 0 0 3px rgba(251, 255, 0, 0.45);
+
+  /* Use rounded-(--b-radius) here, never rounded-md or rounded-lg: Berd's own
+     theme sets those to 18px and 24px, far softer than Bolster's corners. */
+  --b-radius: 0.5rem;
+  --b-radius-control: 0.375rem;
+  --b-radius-card: 0.75rem;
+
+  --b-line-card: var(--b-pitch-200);
+  --b-line-input: var(--b-pitch-300);
+  --b-line-input-hover: var(--b-pitch-500);
+  --b-focus: #3969ff;
+  --b-focus-glow: rgba(8, 75, 255, 0.15);
+  --b-danger-ink: #c32121;
+  --b-check: #084bff;
+  --b-canvas-glow: rgba(8, 75, 255, 0.03);
 
   --b-font-header:
-    "Space Grotesk", "Inter", ui-sans-serif, system-ui, -apple-system,
-    sans-serif;
+    "Space Grotesk Variable", "Cera Pro", ui-sans-serif, system-ui, sans-serif;
   --b-font-body:
-    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    "Cera Pro", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
+    sans-serif;
   --b-font-mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
   font-family: var(--b-font-body);
@@ -82,69 +134,84 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* Dark mode follows the Bolster app's own dark theme (costcertified-js
+   src/theme/dark-tokens.css, release 1010) so the two products look like one.
+   It is a tonal ladder: canvas #141213, shell and nested panels #1c1a1b, cards
+   #242123, raised controls #363335. Cards are flat with a 1px #443f41 outline
+   and no shadow; only popovers cast one. Earlier values were invented for HQ
+   and put cards darker than the app does. */
 .bolster-hq-root.bolster-dark {
-  --b-header-bg: #0e0d0e;
-  --b-header-surface: #211e20;
-  --b-header-border: #332e31;
-  --b-header-fg: #f5f2ed;
-  --b-header-muted: #9a9396;
+  color-scheme: dark;
+  --b-header-bg: #1c1a1b;
+  --b-header-surface: rgba(255, 255, 255, 0.1);
+  --b-header-border: #443f41;
+  --b-header-fg: #f4f3f4;
+  --b-header-muted: #9e979b;
 
-  --b-pitch: #f5f2ed;
-  --b-body: #e4dfd9;
-  --b-pitch-900: #e5e0d8;
-  --b-pitch-800: #2f2b2d;
-  --b-pitch-700: #cbc5bf;
-  --b-pitch-600: #a8a1a4;
-  --b-pitch-500: #8a8285;
-  --b-pitch-400: #6e686b;
-  --b-pitch-300: #453f42;
-  --b-pitch-200: #2f2b2d;
-  --b-pitch-100: #262325;
-  --b-pitch-50: #201d1f;
+  --b-pitch: #f4f3f4;
+  --b-body: #f4f3f4;
+  --b-pitch-900: #f4f3f4;
+  --b-pitch-800: #dcd9da;
+  --b-pitch-700: #c3bec1;
+  --b-pitch-600: #c3bec1;
+  --b-pitch-500: #9e979b;
+  --b-pitch-400: #6b6468;
+  --b-pitch-300: #534e50;
+  --b-pitch-200: #363335;
+  --b-pitch-100: #363335;
+  --b-pitch-50: #2a2729;
 
   --b-yellow-50: #2b2b14;
 
-  --b-white: #1c1a1b;
-  --b-page: #131213;
-  --b-cement-50: #211f20;
-  --b-cement-100: #181617;
-  --b-cement-200: #292527;
-  --b-cement-300: #342f32;
-  --b-cement-400: #2e2a2c;
-  --b-cement-500: #524a3c;
+  --b-white: #242123;
+  --b-page: #141213;
+  --b-cement-50: #1c1a1b;
+  --b-cement-100: #1c1a1b;
+  --b-cement-200: #363335;
+  --b-cement-300: #443f41;
+  --b-cement-400: #443f41;
+  --b-cement-500: #514b4e;
 
-  --b-blueprint: #6694ff;
-  --b-blueprint-600: #85abff;
-  --b-blueprint-100: rgba(8, 75, 255, 0.34);
-  --b-blueprint-50: rgba(8, 75, 255, 0.18);
+  --b-blueprint: #779cff;
+  --b-blueprint-600: #9cb7ff;
+  --b-blueprint-100: rgba(107, 147, 255, 0.24);
+  --b-blueprint-50: rgba(107, 147, 255, 0.17);
 
-  --b-red: #f26464;
-  --b-red-100: rgba(242, 100, 100, 0.16);
-  --b-orange-100: rgba(240, 173, 78, 0.16);
-  --b-orange-900: #f7c57c;
+  --b-red: #de3f3f;
+  --b-red-100: #491718;
+  --b-orange-100: #553913;
+  --b-orange-900: #f6ce95;
 
-  --b-zone-bg: rgba(31, 28, 30, 0.72);
-  --b-grid-dot: rgba(245, 242, 237, 0.1);
-  --b-hover-wash: #292527;
+  --b-zone-bg: rgba(28, 26, 27, 0.72);
+  --b-grid-line: rgba(255, 255, 255, 0.024);
+  --b-hover-wash: #363335;
 
   --b-btn-bolster-bg: #fbff00;
   --b-btn-bolster-fg: #1c1a1b;
-  --b-btn-bolster-hover: #e5e800;
-  --b-btn-primary-bg: #f5f2ed;
+  --b-btn-bolster-hover: rgba(251, 255, 0, 0.9);
+  --b-btn-primary-bg: #fbff00;
   --b-btn-primary-fg: #1c1a1b;
-  --b-btn-primary-hover: #e4dfd9;
+  --b-btn-primary-hover: rgba(251, 255, 0, 0.9);
 
-  --b-ai-bg: #262325;
+  --b-ai-bg: #1c1a1b;
   --b-ai-fg: #fbff00;
   --b-ai-border: rgba(251, 255, 0, 0.32);
 
-  --b-nav-active-bg: #292527;
-  --b-nav-active-fg: #f5f2ed;
+  --b-nav-active-bg: rgba(107, 147, 255, 0.17);
+  --b-nav-active-fg: #f4f3f4;
 
-  --b-shadow-xs: 0px 1px 2px 0px rgba(0, 0, 0, 0.32);
-  --b-shadow-sm: 0px 2px 8px 0px rgba(0, 0, 0, 0.42);
-  --b-shadow-md: 0px 8px 20px -2px rgba(0, 0, 0, 0.56);
-  --b-shadow-yellow: 0 0 0 2.5px rgba(251, 255, 0, 0.78);
+  --b-line-card: #443f41;
+  --b-line-input: #443f41;
+  --b-line-input-hover: #867c81;
+  --b-focus: #6b93ff;
+  --b-focus-glow: rgba(107, 147, 255, 0.24);
+  --b-danger-ink: #eb8c8c;
+  --b-canvas-glow: rgba(107, 147, 255, 0.048);
+
+  --b-shadow-xs: none;
+  --b-shadow-sm: none;
+  --b-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4), 0 12px 32px rgba(0, 0, 0, 0.5);
+  --b-shadow-yellow: 0 0 0 3px rgba(251, 255, 0, 0.45);
 }
 
 .b-h {
@@ -162,25 +229,28 @@
 
 .b-card {
   background: var(--b-white);
-  border: 1px solid var(--b-pitch-200);
-  border-radius: 0.75rem;
-  box-shadow: var(--b-shadow-xs);
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius-card);
+  box-shadow: var(--b-shadow-sm);
 }
 
+/* Small crisp corners, as on every Bolster button. These were full pills. */
 .b-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border-radius: 9999px;
+  gap: 8px;
+  min-height: 32px;
+  border-radius: var(--b-radius-control);
   font-size: 12px;
   font-weight: 500;
-  padding: 7px 14px;
+  line-height: 1;
+  padding: 0 12px;
   cursor: pointer;
   transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
+    background-color 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    color 200ms cubic-bezier(0.4, 0, 0.2, 1),
+    border-color 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .b-btn-bolster {
@@ -204,6 +274,12 @@
 .b-btn-secondary:hover {
   background: var(--b-cement-300);
 }
+/* The chosen option in a set of toggles. Separate from the primary button, which
+   turns yellow in dark mode: yellow is for the one main action, not for state. */
+.b-btn-selected {
+  background: var(--b-nav-active-bg);
+  color: var(--b-nav-active-fg);
+}
 .b-btn-ghost {
   background: transparent;
   color: var(--b-pitch-700);
@@ -223,20 +299,49 @@
 .b-input {
   background: var(--b-white);
   color: var(--b-pitch);
-  border: 1px solid var(--b-pitch-200);
-  border-radius: 0.625rem;
-  font-size: 13px;
+  border: 1px solid var(--b-line-input);
+  border-radius: var(--b-radius-control);
+  font-size: 14px;
+}
+.b-input::placeholder {
+  color: var(--b-pitch-500);
+}
+.b-input:hover {
+  border-color: var(--b-line-input-hover);
 }
 .b-input:focus {
   outline: none;
-  border-color: var(--b-blueprint);
-  box-shadow: 0 0 0 2px rgba(8, 75, 255, 0.16);
+  border-color: var(--b-focus);
+  box-shadow: 0 0 0 3px var(--b-focus-glow);
+}
+.bolster-hq-root button:focus-visible {
+  outline: 2px solid var(--b-focus);
+  outline-offset: 1px;
+}
+.bolster-hq-root :is(b, strong) {
+  font-weight: 500;
 }
 
+/* The 32px blueprint line grid used behind pages in the Bolster app. */
 .b-canvas-grid {
   background-color: var(--b-page);
-  background-image: radial-gradient(var(--b-grid-dot) 1.2px, transparent 1.2px);
-  background-size: 24px 24px;
+  background-image:
+    linear-gradient(to left, var(--b-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--b-grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+/* Faint blueprint light in the top-right corner. It stays put while the grid
+   pans, so it reads as lighting rather than as something on the canvas. */
+.b-canvas-grid::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle 480px at 88% 0%,
+    var(--b-canvas-glow),
+    transparent 72%
+  );
 }
 
 .b-hover-btn:hover {

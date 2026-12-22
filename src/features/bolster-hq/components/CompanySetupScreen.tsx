@@ -93,7 +93,7 @@ export function CompanySetupScreen() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-7 h-7 rounded-lg inline-flex items-center justify-center font-bold text-sm"
+              className="w-7 h-7 rounded-(--b-radius) inline-flex items-center justify-center font-bold text-sm"
               style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
             >
               B
@@ -112,7 +112,7 @@ export function CompanySetupScreen() {
           <button
             type="button"
             onClick={handleGoogleSignIn}
-            className="b-btn b-btn-bolster px-4 py-2 text-xs font-semibold"
+            className="b-btn b-btn-bolster px-4 py-2 text-xs font-medium"
           >
             Continue with Google (@
             {ssoCfg?.allowedDomains?.[0] ?? "bolsterbuilt.com"})
@@ -122,7 +122,7 @@ export function CompanySetupScreen() {
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
           {hasExistingWorkspace && (
             <div
-              className="p-4 rounded-xl space-y-3"
+              className="p-4 rounded-(--b-radius) space-y-3"
               style={{
                 background: "var(--b-cement-100)",
                 border: "1px solid var(--b-pitch-200)",
@@ -160,7 +160,7 @@ export function CompanySetupScreen() {
                     }
                     setBusy(false);
                   }}
-                  className="b-btn b-btn-primary px-4 py-2 text-xs font-semibold"
+                  className="b-btn b-btn-primary px-4 py-2 text-xs font-medium"
                 >
                   Sign in
                 </button>
@@ -171,7 +171,7 @@ export function CompanySetupScreen() {
             <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-start">
               {/* Live Animated 3D Gloopie Avatar Picker */}
               <div
-                className="p-4 rounded-[0.4rem] flex flex-col items-center gap-3"
+                className="p-4 rounded-(--b-radius) flex flex-col items-center gap-3"
                 style={{
                   background: "var(--b-cement-100)",
                   border: "1px solid var(--b-pitch-200)",
@@ -189,7 +189,7 @@ export function CompanySetupScreen() {
                 />
                 <div className="w-full space-y-1.5">
                   <div
-                    className="text-[11px] font-medium text-center"
+                    className="text-xs font-medium text-center"
                     style={{ color: "var(--b-pitch-500)" }}
                   >
                     Choose your 3D avatar
@@ -200,9 +200,9 @@ export function CompanySetupScreen() {
                         key={opt.id}
                         type="button"
                         onClick={() => setAvatarId(opt.id)}
-                        className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition ${
+                        className={`px-2 py-0.5 rounded-full text-xs font-medium transition ${
                           avatarId === opt.id
-                            ? "b-btn-bolster"
+                            ? "b-btn-selected"
                             : "b-btn-secondary"
                         }`}
                       >
@@ -300,7 +300,7 @@ export function CompanySetupScreen() {
                     disabled={
                       busy || !companyName.trim() || !founderName.trim()
                     }
-                    className="b-btn b-btn-bolster px-4 py-2 text-xs font-semibold"
+                    className="b-btn b-btn-bolster px-4 py-2 text-xs font-medium"
                   >
                     {busy ? "Creating database…" : "Create company workspace"}
                   </button>

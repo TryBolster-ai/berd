@@ -308,7 +308,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           <button
             type="button"
             onClick={handleToggleSidebarButton}
-            className="p-1.5 rounded-lg inline-flex items-center justify-center transition"
+            className="p-1.5 rounded-(--b-radius) inline-flex items-center justify-center transition"
             style={
               !sidebarCollapsed
                 ? {
@@ -332,7 +332,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
             className="flex items-center gap-2.5 min-w-0"
           >
             <span
-              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+              className="w-7 h-7 rounded-(--b-radius) flex items-center justify-center shrink-0"
               style={{ background: "var(--b-yellow)" }}
             >
               <svg
@@ -365,7 +365,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
-            className="relative w-full text-left pl-8 pr-11 py-1.5 rounded-lg text-xs leading-normal transition"
+            className="relative w-full text-left pl-8 pr-11 py-1.5 rounded-(--b-radius) text-xs leading-normal transition"
             style={{
               background: "var(--b-header-surface)",
               color: "var(--b-header-muted)",
@@ -397,7 +397,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   ? openSettings("general")
                   : void flushOutbox()
               }
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-(--b-radius) text-xs font-medium"
               style={{
                 background: effectivelyOffline
                   ? "var(--b-orange-100)"
@@ -430,7 +430,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           <button
             type="button"
             onClick={() => setCommandPaletteOpen(true)}
-            className="md:hidden p-1.5 rounded-lg"
+            className="md:hidden p-1.5 rounded-(--b-radius)"
             style={{
               background: "var(--b-header-surface)",
               color: "var(--b-header-fg)",
@@ -443,7 +443,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           <button
             type="button"
             onClick={() => switchView("canvas")}
-            className="inline-flex items-center -space-x-1.5 px-2 py-1 rounded-lg"
+            className="inline-flex items-center -space-x-1.5 px-2 py-1 rounded-(--b-radius)"
             style={{ background: "var(--b-header-surface)" }}
             title={`${people.filter((p) => p.online).length} teammates online`}
           >
@@ -497,7 +497,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 <button
                   type="button"
                   onClick={exitSettings}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium b-hover-btn"
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-xs font-medium b-hover-btn"
                   style={{ color: "var(--b-pitch)" }}
                 >
                   <FaIcon name="arrowLeft" className="w-3.5 h-3.5" />
@@ -517,7 +517,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                             key={item.id}
                             type="button"
                             onClick={() => openSettings(item.id)}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition"
+                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
                             style={
                               active
                                 ? {
@@ -546,7 +546,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   <button
                     type="button"
                     onClick={() => switchView("canvas")}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition"
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
                     style={
                       view === "canvas"
                         ? {
@@ -561,7 +561,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                       <span>HQ canvas</span>
                     </span>
                     <span
-                      className="text-[11px] px-1.5 py-0.5 rounded-lg"
+                      className="text-xs px-1.5 py-0.5 rounded-full"
                       style={{
                         background: "var(--b-cement-200)",
                         color: "var(--b-pitch-600)",
@@ -574,7 +574,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   <button
                     type="button"
                     onClick={() => switchView("myday")}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition"
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
                     style={
                       view === "myday"
                         ? {
@@ -589,7 +589,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                       <span>My day</span>
                     </span>
                     <span
-                      className="text-[11px] px-1.5 py-0.5 rounded-lg"
+                      className="text-xs px-1.5 py-0.5 rounded-full"
                       style={{
                         background: "var(--b-cement-200)",
                         color: "var(--b-pitch-600)",
@@ -608,7 +608,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                       <button
                         type="button"
                         onClick={() => setCreatingChannel((v) => !v)}
-                        className="p-0.5 rounded-lg b-hover-btn"
+                        className="p-0.5 rounded-(--b-radius) b-hover-btn"
                         style={{ color: "var(--b-pitch-600)" }}
                         title="Create channel"
                         aria-label="Create channel"
@@ -638,7 +638,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           <button
                             type="button"
                             onClick={() => setNewChannelPrivate((v) => !v)}
-                            className="text-[11px] px-1.5 py-0.5 rounded-lg b-hover-btn flex items-center gap-1"
+                            className="text-xs px-1.5 py-0.5 rounded-full b-hover-btn flex items-center gap-1"
                             style={{ color: "var(--b-pitch-600)" }}
                           >
                             {newChannelPrivate ? (
@@ -675,7 +675,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           key={ch.id}
                           type="button"
                           onClick={() => openChannel(ch.id, "chat")}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium transition"
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
                           style={
                             active
                               ? {
@@ -728,7 +728,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                             key={dmKey}
                             type="button"
                             onClick={() => openDm(dmKey)}
-                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition"
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs text-left transition"
                             style={
                               active
                                 ? {
@@ -753,7 +753,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           key={dmKey}
                           type="button"
                           onClick={() => openDm(dmKey)}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs text-left transition"
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs text-left transition"
                           style={
                             active
                               ? {
@@ -791,7 +791,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 onClick={() =>
                   view === "settings" ? exitSettings() : openSettings("general")
                 }
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium b-hover-btn transition"
+                className="flex items-center gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium b-hover-btn transition"
                 style={{ color: "var(--b-pitch)" }}
               >
                 <FaIcon name="settings" className="w-3.5 h-3.5" />
@@ -801,7 +801,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="p-1.5 rounded-lg b-hover-btn transition"
+                className="p-1.5 rounded-(--b-radius) b-hover-btn transition"
                 style={{ color: "var(--b-pitch-600)" }}
                 title={
                   theme === "dark"
