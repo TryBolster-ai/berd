@@ -30,8 +30,10 @@ import { BlobStoreService } from "./services/blobStore.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
+import { GoogleSsoService } from "./services/googleSsoService.mjs";
 import { IngestionService } from "./services/ingestionService.mjs";
 import { ModelGatewayService } from "./services/modelGateway.mjs";
+import { OiKitRuntimeService } from "./services/oiKitRuntime.mjs";
 import { RoutineEngine } from "./services/routineEngine.mjs";
 import { VaultService } from "./services/vaultService.mjs";
 
@@ -436,6 +438,23 @@ export function createHqServer(adapter = db, options = {}) {
     broadcastEvent: broadcastScopedEvent,
   });
 
+  const googleSso = new GoogleSsoService({
+    db: adapter,
+    vault,
+    broadcastEvent: broadcastScopedEvent,
+    fetchImpl: options.fetchImpl,
+  });
+
+  const oiKitRuntime = new OiKitRuntimeService({
+    db: adapter,
+    modelGateway,
+    searchBrain,
+    rememberToBrain,
+    brandService,
+    browserQa,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
   // Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
   async function invokeAgentWithTools({
     agentId,
@@ -737,6 +756,114 @@ export function createHqServer(adapter = db, options = {}) {
         const token = extractBearerToken(req, url);
         if (token) await adapter.deleteAuthSession(token);
         return sendJson(res, 200, { ok: true });
+      }
+
+      // ---------- Google Workspace SSO (`@bolsterbuilt.com`) ----------
+      const requestOrigin = (() => {
+        const xfProto = String(req.headers["x-forwarded-proto"] || "")
+          .split(",")[0]
+          .trim();
+        const xfHost = String(req.headers["x-forwarded-host"] || "")
+          .split(",")[0]
+          .trim();
+        const host = xfHost || req.headers.host || `${HOST}:${PORT}`;
+        const proto = xfProto || "http";
+        return `${proto}://${host}`;
+      })();
+
+      if (req.method === "GET" && pathname === "/api/v1/auth/google/config") {
+        return sendJson(res, 200, await googleSso.getConfig(requestOrigin));
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/auth/google/start") {
+        try {
+          const returnTo = url.searchParams.get("returnTo") || requestOrigin;
+          const started = await googleSso.createAuthorizationUrl({
+            returnTo,
+            requestOrigin,
+          });
+          if (url.searchParams.get("format") === "json") {
+            return sendJson(res, 200, started);
+          }
+          res.writeHead(302, { Location: started.authUrl });
+          res.end();
+          return;
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error:
+              err instanceof Error ? err.message : "Google SSO start failed",
+          });
+        }
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/auth/google/callback") {
+        const code = url.searchParams.get("code") || "";
+        const state = url.searchParams.get("state") || "";
+        const oauthError = url.searchParams.get("error") || "";
+        const wantsJson = url.searchParams.get("format") === "json";
+        if (oauthError) {
+          if (wantsJson) {
+            return sendJson(res, 401, {
+              error: `Google OAuth denied: ${oauthError}`,
+            });
+          }
+          res.writeHead(302, {
+            Location: `${requestOrigin}/#sso_error=${encodeURIComponent(oauthError)}`,
+          });
+          res.end();
+          return;
+        }
+        try {
+          const result = await googleSso.handleCallback({
+            code,
+            state,
+            requestOrigin,
+          });
+          if (wantsJson) {
+            return sendJson(res, 200, result);
+          }
+          const target = String(result.returnTo || requestOrigin).replace(
+            /\/$/,
+            "",
+          );
+          res.writeHead(302, {
+            Location: `${target}/#sso_token=${encodeURIComponent(result.token)}`,
+          });
+          res.end();
+          return;
+        } catch (err) {
+          const msg =
+            err instanceof Error ? err.message : "Google SSO sign-in failed";
+          if (wantsJson) {
+            return sendJson(res, err?.statusCode || 403, { error: msg });
+          }
+          res.writeHead(302, {
+            Location: `${requestOrigin}/#sso_error=${encodeURIComponent(msg)}`,
+          });
+          res.end();
+          return;
+        }
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname === "/api/v1/auth/google/exchange"
+      ) {
+        const body = await readJsonBody(req);
+        try {
+          const result = await googleSso.verifyIdTokenAndLogin(
+            String(body.idToken || ""),
+            requestOrigin,
+          );
+          return sendJson(res, 200, result);
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 403, {
+            error:
+              err instanceof Error
+                ? err.message
+                : "Google ID token login failed",
+          });
+        }
       }
 
       const fullSnapshot = await adapter.loadWorkspaceSnapshot();
@@ -1592,6 +1719,97 @@ export function createHqServer(adapter = db, options = {}) {
           auth.userId || "system",
         );
         return sendJson(res, 200, { ok: true, tokens });
+      }
+
+      // ---------- Google Workspace SSO Admin Config ----------
+      if (req.method === "PUT" && pathname === "/api/v1/auth/google/config") {
+        const body = await readJsonBody(req);
+        const cfg = await googleSso.saveConfig(
+          body,
+          auth.userId || "system",
+          requestOrigin,
+        );
+        return sendJson(res, 200, { ok: true, config: cfg });
+      }
+
+      // ---------- oi-kit StateMachine, Sub-Agents & Approval Workflows ----------
+      if (req.method === "GET" && pathname === "/api/v1/oikit/workflows") {
+        const limit = Number(url.searchParams.get("limit") || 25);
+        const workflows = await oiKitRuntime.listWorkflows({
+          userId: auth.userId || undefined,
+          limit,
+        });
+        return sendJson(res, 200, { workflows });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/oikit/workflows") {
+        const body = await readJsonBody(req);
+        try {
+          const workflow = await oiKitRuntime.startWorkflow({
+            agentId: body.agentId || "coder",
+            goal: body.goal || "",
+            userId: auth.userId || "system",
+            channelId: body.channelId || null,
+            maxTurns: body.maxTurns,
+            requireApprovals: body.requireApprovals !== false,
+            subagents: body.subagents || [],
+            proposedTools: body.proposedTools || [],
+            postToChannel: Boolean(body.postToChannel),
+            fullSnapshot,
+          });
+          return sendJson(res, 200, { ok: true, workflow });
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error:
+              err instanceof Error ? err.message : "oi-kit workflow failed",
+          });
+        }
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/oikit/workflows/") &&
+        pathname.endsWith("/approve")
+      ) {
+        const sessionId = decodeURIComponent(
+          pathname.slice("/api/v1/oikit/workflows/".length, -"/approve".length),
+        );
+        const body = await readJsonBody(req);
+        try {
+          const workflow = await oiKitRuntime.decideApproval({
+            sessionId,
+            approvalId: body.approvalId,
+            decision: body.decision || "approve",
+            actorId: auth.userId || "system",
+            note: body.note || "",
+          });
+          return sendJson(res, 200, { ok: true, workflow });
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error: err instanceof Error ? err.message : "Approval failed",
+          });
+        }
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/oikit/workflows/") &&
+        pathname.endsWith("/cancel")
+      ) {
+        const sessionId = decodeURIComponent(
+          pathname.slice("/api/v1/oikit/workflows/".length, -"/cancel".length),
+        );
+        try {
+          const workflow = await oiKitRuntime.cancelWorkflow(
+            sessionId,
+            auth.userId || "system",
+          );
+          return sendJson(res, 200, { ok: true, workflow });
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error: err instanceof Error ? err.message : "Cancel failed",
+          });
+        }
       }
 
       return sendJson(res, 404, { error: "Not found" });

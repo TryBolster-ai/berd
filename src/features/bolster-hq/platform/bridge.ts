@@ -1273,6 +1273,182 @@ export async function callPeerAgentApi(
   );
 }
 
+// ---------- Google Workspace SSO (`@bolsterbuilt.com`) ----------
+
+export interface GoogleSsoConfig {
+  configured: boolean;
+  clientId: string;
+  hasClientSecret: boolean;
+  allowedDomains: string[];
+  autoProvision: boolean;
+  requireDomainMatch: boolean;
+  redirectUri: string;
+  publicBaseUrl: string;
+}
+
+export async function fetchGoogleSsoConfigApi(
+  configuredUrl?: string,
+): Promise<GoogleSsoConfig | null> {
+  return fetchControlPlane<GoogleSsoConfig>(
+    "/api/v1/auth/google/config",
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
+export async function saveGoogleSsoConfigApi(
+  payload: {
+    clientId?: string;
+    clientSecret?: string;
+    allowedDomains?: string[];
+    autoProvision?: boolean;
+    requireDomainMatch?: boolean;
+    redirectUri?: string;
+    publicBaseUrl?: string;
+  },
+  configuredUrl?: string,
+): Promise<GoogleSsoConfig | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    config?: GoogleSsoConfig;
+  }>(
+    "/api/v1/auth/google/config",
+    { method: "PUT", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.config ?? null;
+}
+
+export function getGoogleSsoStartUrl(configuredUrl?: string): string {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  if (!base) return "";
+  const returnTo =
+    typeof window !== "undefined" ? window.location.origin : base;
+  return `${base}/api/v1/auth/google/start?returnTo=${encodeURIComponent(returnTo)}`;
+}
+
+// ---------- oi-kit StateMachine, Sub-Agents & Approval Workflows ----------
+
+export interface OiKitStepEntry {
+  op: string;
+  outcome: string;
+  detail: string;
+  at: string;
+}
+
+export interface OiKitApprovalRecord {
+  id: string;
+  sessionId: string;
+  toolCallId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+  reason: string;
+  status: "pending" | "approved" | "denied";
+  decidedBy: string | null;
+  decisionNote: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface OiKitWorkflowSession {
+  id: string;
+  parentSessionId: string | null;
+  rootAgentId: string;
+  userId: string;
+  channelId: string | null;
+  goal: string;
+  status: "running" | "waiting_approval" | "completed" | "failed" | "cancelled";
+  maxTurns: number;
+  turnsUsed: number;
+  requireApprovals: boolean;
+  summary: string;
+  error: string | null;
+  steps: OiKitStepEntry[];
+  subagentSessionIds: string[];
+  toolCallsExecuted: Array<{
+    id: string;
+    name: string;
+    status: string;
+    output: string;
+    targetAgentId?: string;
+    childSessionId?: string;
+  }>;
+  approvals: OiKitApprovalRecord[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchOiKitWorkflowsApi(
+  configuredUrl?: string,
+): Promise<OiKitWorkflowSession[]> {
+  const res = await fetchControlPlane<{ workflows: OiKitWorkflowSession[] }>(
+    "/api/v1/oikit/workflows?limit=25",
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.workflows ?? [];
+}
+
+export async function startOiKitWorkflowApi(
+  payload: {
+    agentId: string;
+    goal: string;
+    channelId?: string | null;
+    maxTurns?: number;
+    requireApprovals?: boolean;
+    subagents?: Array<string | { agentId: string; goal?: string }>;
+    proposedTools?: Array<{
+      name: string;
+      arguments?: Record<string, unknown>;
+    }>;
+    postToChannel?: boolean;
+  },
+  configuredUrl?: string,
+): Promise<OiKitWorkflowSession | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    workflow?: OiKitWorkflowSession;
+  }>(
+    "/api/v1/oikit/workflows",
+    { method: "POST", body: JSON.stringify(payload) },
+    configuredUrl,
+  );
+  return res?.workflow ?? null;
+}
+
+export async function decideOiKitApprovalApi(
+  sessionId: string,
+  approvalId: string,
+  decision: "approve" | "deny",
+  note = "",
+  configuredUrl?: string,
+): Promise<OiKitWorkflowSession | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    workflow?: OiKitWorkflowSession;
+  }>(
+    `/api/v1/oikit/workflows/${encodeURIComponent(sessionId)}/approve`,
+    { method: "POST", body: JSON.stringify({ approvalId, decision, note }) },
+    configuredUrl,
+  );
+  return res?.workflow ?? null;
+}
+
+export async function cancelOiKitWorkflowApi(
+  sessionId: string,
+  configuredUrl?: string,
+): Promise<OiKitWorkflowSession | null> {
+  const res = await fetchControlPlane<{
+    ok: boolean;
+    workflow?: OiKitWorkflowSession;
+  }>(
+    `/api/v1/oikit/workflows/${encodeURIComponent(sessionId)}/cancel`,
+    { method: "POST" },
+    configuredUrl,
+  );
+  return res?.workflow ?? null;
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauriRuntime()) {
     try {

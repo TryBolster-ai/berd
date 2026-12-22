@@ -1,0 +1,591 @@
+import crypto from "node:crypto";
+
+const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const GOOGLE_USERINFO_ENDPOINT =
+  "https://openidconnect.googleapis.com/v1/userinfo";
+const GOOGLE_TOKENINFO_ENDPOINT = "https://oauth2.googleapis.com/tokeninfo";
+
+const DEFAULT_ALLOWED_DOMAINS = ["bolsterbuilt.com"];
+const CLIENT_SECRET_VAULT_HANDLE = "vault://google_oauth_client_secret";
+const STATE_TTL_MS = 10 * 60 * 1000;
+
+function base64Url(buf) {
+  return buf
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function normalizeDomains(raw) {
+  const list = Array.isArray(raw)
+    ? raw
+    : String(raw || "")
+        .split(/[,\s]+/)
+        .filter(Boolean);
+  const cleaned = list
+    .map((d) => String(d).trim().toLowerCase().replace(/^@/, ""))
+    .filter(Boolean);
+  return cleaned.length > 0
+    ? Array.from(new Set(cleaned))
+    : [...DEFAULT_ALLOWED_DOMAINS];
+}
+
+function extractEmailDomain(email) {
+  const clean = String(email || "")
+    .trim()
+    .toLowerCase();
+  const at = clean.lastIndexOf("@");
+  if (at < 1) return "";
+  return clean.slice(at + 1);
+}
+
+/**
+ * Production Google Workspace OAuth 2.0 + OIDC SSO Service.
+ *
+ * - Restricts sign-in to configured allowed Workspace domains (default: bolsterbuilt.com).
+ * - Uses PKCE (S256) + single-use expiring CSRF `state`.
+ * - Stores Client Secret encrypted inside Bolster HQ's AES-256-GCM Zero-Context Vault.
+ * - Matches existing users by email or Just-In-Time (JIT) provisions them into SQL
+ *   with automatic public channel/agent/brain membership and a Bearer auth session.
+ */
+export class GoogleSsoService {
+  constructor({ db, vault, broadcastEvent, fetchImpl }) {
+    this.db = db;
+    this.vault = vault;
+    this.broadcastEvent = broadcastEvent;
+    this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
+    this.pendingStates = new Map();
+  }
+
+  _pruneExpiredStates() {
+    const now = Date.now();
+    for (const [k, v] of this.pendingStates.entries()) {
+      if (now - v.createdAt > STATE_TTL_MS) {
+        this.pendingStates.delete(k);
+      }
+    }
+  }
+
+  async getConfig(requestOrigin = "") {
+    const row = await this.db.queryOne(
+      "SELECT value FROM workspace_meta WHERE key = ?",
+      ["google_sso_config"],
+    );
+    let stored = {};
+    if (row?.value) {
+      try {
+        stored = JSON.parse(row.value);
+      } catch {
+        stored = {};
+      }
+    }
+
+    const clientId = String(
+      stored.clientId || process.env.GOOGLE_OAUTH_CLIENT_ID || "",
+    ).trim();
+
+    let hasClientSecret = Boolean(
+      (process.env.GOOGLE_OAUTH_CLIENT_SECRET || "").trim(),
+    );
+    if (!hasClientSecret && this.vault) {
+      try {
+        const sec = await this.vault.getDecryptedSecretInternal(
+          CLIENT_SECRET_VAULT_HANDLE,
+        );
+        hasClientSecret = Boolean(sec?.secret);
+      } catch {
+        hasClientSecret = false;
+      }
+    }
+
+    const allowedDomains = normalizeDomains(
+      stored.allowedDomains?.length
+        ? stored.allowedDomains
+        : process.env.GOOGLE_SSO_ALLOWED_DOMAINS || DEFAULT_ALLOWED_DOMAINS,
+    );
+
+    const baseOrigin = String(
+      stored.publicBaseUrl ||
+        process.env.PUBLIC_BASE_URL ||
+        requestOrigin ||
+        "http://127.0.0.1:4152",
+    ).replace(/\/$/, "");
+
+    const redirectUri = String(
+      stored.redirectUri ||
+        process.env.GOOGLE_OAUTH_REDIRECT_URI ||
+        `${baseOrigin}/api/v1/auth/google/callback`,
+    ).trim();
+
+    return {
+      configured: Boolean(clientId && hasClientSecret),
+      clientId,
+      hasClientSecret,
+      allowedDomains,
+      autoProvision: stored.autoProvision !== false,
+      requireDomainMatch: stored.requireDomainMatch !== false,
+      redirectUri,
+      publicBaseUrl: baseOrigin,
+    };
+  }
+
+  async _getClientSecretInternal() {
+    if (this.vault) {
+      try {
+        const vaultSecret = await this.vault.getDecryptedSecretInternal(
+          CLIENT_SECRET_VAULT_HANDLE,
+        );
+        if (vaultSecret?.secret) return vaultSecret.secret;
+      } catch {
+        // Fallback to env
+      }
+    }
+    return String(process.env.GOOGLE_OAUTH_CLIENT_SECRET || "").trim();
+  }
+
+  async saveConfig(patch, actorId = "system", requestOrigin = "") {
+    const current = await this.getConfig(requestOrigin);
+    const nextStored = {
+      clientId:
+        patch.clientId !== undefined
+          ? String(patch.clientId).trim()
+          : current.clientId,
+      allowedDomains:
+        patch.allowedDomains !== undefined
+          ? normalizeDomains(patch.allowedDomains)
+          : current.allowedDomains,
+      autoProvision:
+        patch.autoProvision !== undefined
+          ? Boolean(patch.autoProvision)
+          : current.autoProvision,
+      requireDomainMatch:
+        patch.requireDomainMatch !== undefined
+          ? Boolean(patch.requireDomainMatch)
+          : current.requireDomainMatch,
+      redirectUri:
+        patch.redirectUri !== undefined
+          ? String(patch.redirectUri).trim()
+          : current.redirectUri,
+      publicBaseUrl:
+        patch.publicBaseUrl !== undefined
+          ? String(patch.publicBaseUrl).trim()
+          : current.publicBaseUrl,
+    };
+
+    if (patch.clientSecret && String(patch.clientSecret).trim() && this.vault) {
+      await this.vault.setSecret({
+        handle: CLIENT_SECRET_VAULT_HANDLE,
+        label: "Google Workspace OAuth Client Secret",
+        provider: "google_sso",
+        scope: "auth:sso",
+        injectMode: "bearer",
+        headerName: "Authorization",
+        allowedDomains: [
+          "oauth2.googleapis.com",
+          "openidconnect.googleapis.com",
+        ],
+        secretValue: String(patch.clientSecret).trim(),
+        actorId,
+      });
+    }
+
+    const now = new Date().toISOString();
+    await this.db.exec(
+      `INSERT INTO workspace_meta (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ["google_sso_config", JSON.stringify(nextStored), now],
+    );
+
+    return this.getConfig(requestOrigin);
+  }
+
+  async createAuthorizationUrl({ returnTo = "", requestOrigin = "" }) {
+    this._pruneExpiredStates();
+    const cfg = await this.getConfig(requestOrigin);
+    if (!cfg.configured) {
+      const err = new Error(
+        "Google SSO is not configured yet. Add your Google OAuth Client ID and Client Secret in Settings -> Members & roles -> Google Workspace SSO (or set GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET).",
+      );
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const state = base64Url(crypto.randomBytes(24));
+    const codeVerifier = base64Url(crypto.randomBytes(32));
+    const codeChallenge = base64Url(
+      crypto.createHash("sha256").update(codeVerifier).digest(),
+    );
+
+    this.pendingStates.set(state, {
+      codeVerifier,
+      redirectUri: cfg.redirectUri,
+      returnTo: String(returnTo || cfg.publicBaseUrl || "/").trim(),
+      createdAt: Date.now(),
+    });
+
+    const params = new URLSearchParams({
+      client_id: cfg.clientId,
+      redirect_uri: cfg.redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
+      prompt: "select_account",
+      access_type: "online",
+    });
+
+    if (cfg.allowedDomains.length === 1) {
+      params.set("hd", cfg.allowedDomains[0]);
+    }
+
+    return {
+      authUrl: `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`,
+      state,
+      redirectUri: cfg.redirectUri,
+      allowedDomains: cfg.allowedDomains,
+    };
+  }
+
+  async handleCallback({ code, state, requestOrigin = "" }) {
+    this._pruneExpiredStates();
+    const pending = this.pendingStates.get(state);
+    if (!pending) {
+      const err = new Error("Invalid or expired Google SSO state token");
+      err.statusCode = 400;
+      throw err;
+    }
+    this.pendingStates.delete(state);
+
+    const cfg = await this.getConfig(requestOrigin);
+    const clientSecret = await this._getClientSecretInternal();
+    if (!cfg.clientId || !clientSecret) {
+      const err = new Error("Google SSO credentials missing on server");
+      err.statusCode = 500;
+      throw err;
+    }
+
+    const tokenRes = await this.fetchImpl(GOOGLE_TOKEN_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: cfg.clientId,
+        client_secret: clientSecret,
+        redirect_uri: pending.redirectUri,
+        grant_type: "authorization_code",
+        code_verifier: pending.codeVerifier,
+      }).toString(),
+    });
+
+    if (!tokenRes.ok) {
+      const txt = await tokenRes.text().catch(() => "");
+      const err = new Error(
+        `Google token exchange failed (${tokenRes.status}): ${txt.slice(0, 180)}`,
+      );
+      err.statusCode = 401;
+      throw err;
+    }
+
+    const tokens = await tokenRes.json();
+    const userInfoRes = await this.fetchImpl(GOOGLE_USERINFO_ENDPOINT, {
+      headers: { Authorization: `Bearer ${tokens.access_token}` },
+    });
+    if (!userInfoRes.ok) {
+      const err = new Error("Failed to fetch Google user profile");
+      err.statusCode = 401;
+      throw err;
+    }
+    const profile = await userInfoRes.json();
+
+    const result = await this.completeVerifiedProfileLogin(profile, cfg);
+    return {
+      ...result,
+      returnTo: pending.returnTo,
+    };
+  }
+
+  /**
+   * Direct ID-token verification endpoint for native desktop/mobile Google Sign-In.
+   */
+  async verifyIdTokenAndLogin(idToken, requestOrigin = "") {
+    const cfg = await this.getConfig(requestOrigin);
+    if (!cfg.clientId) {
+      const err = new Error("Google SSO Client ID not configured");
+      err.statusCode = 400;
+      throw err;
+    }
+    const res = await this.fetchImpl(
+      `${GOOGLE_TOKENINFO_ENDPOINT}?id_token=${encodeURIComponent(idToken)}`,
+    );
+    if (!res.ok) {
+      const err = new Error("Invalid Google ID token");
+      err.statusCode = 401;
+      throw err;
+    }
+    const info = await res.json();
+    if (info.aud && info.aud !== cfg.clientId) {
+      const err = new Error("Google ID token audience mismatch");
+      err.statusCode = 401;
+      throw err;
+    }
+    return this.completeVerifiedProfileLogin(
+      {
+        sub: info.sub,
+        email: info.email,
+        email_verified:
+          info.email_verified === true || info.email_verified === "true",
+        name: info.name || info.email?.split("@")[0] || "Team Member",
+        hd: info.hd || "",
+        picture: info.picture || "",
+      },
+      cfg,
+    );
+  }
+
+  /**
+   * Enforces verified email + allowed domain policy (`bolsterbuilt.com`),
+   * links or JIT-provisions the user in SQL, and issues a Bearer auth session.
+   */
+  async completeVerifiedProfileLogin(profile, cfgOverride = null) {
+    const cfg = cfgOverride || (await this.getConfig());
+    const email = String(profile.email || "")
+      .trim()
+      .toLowerCase();
+    const sub = String(profile.sub || "").trim();
+    const emailVerified =
+      profile.email_verified === true || profile.email_verified === "true";
+
+    if (!email || !sub) {
+      const err = new Error("Google profile missing email or subject");
+      err.statusCode = 400;
+      throw err;
+    }
+    if (!emailVerified) {
+      const err = new Error("Google email address is not verified");
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const emailDomain = extractEmailDomain(email);
+    const hostedDomain = String(profile.hd || "")
+      .trim()
+      .toLowerCase();
+
+    if (cfg.requireDomainMatch) {
+      const allowed = new Set(cfg.allowedDomains);
+      const domainOk = allowed.has(emailDomain);
+      const hdOk = !hostedDomain || allowed.has(hostedDomain);
+      if (!domainOk || !hdOk) {
+        const err = new Error(
+          `Access denied: only @${cfg.allowedDomains.join(", @")} Google accounts are allowed in this workspace (got ${email}).`,
+        );
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+
+    // 1. Check existing SSO identity link or existing user by email
+    const existingIdentity = await this.db.queryOne(
+      "SELECT user_id FROM sso_identities WHERE provider = ? AND subject = ?",
+      ["google", sub],
+    );
+
+    let user = null;
+    if (existingIdentity?.user_id) {
+      user = await this.db.findUserByIdentifier(existingIdentity.user_id);
+    }
+    if (!user) {
+      user = await this.db.findUserByIdentifier(email);
+    }
+
+    const now = new Date().toISOString();
+    let provisioned = false;
+
+    if (!user) {
+      if (!cfg.autoProvision) {
+        const err = new Error(
+          `No Bolster HQ account exists for ${email}. Ask an admin to invite you first.`,
+        );
+        err.statusCode = 403;
+        throw err;
+      }
+
+      const displayName = String(profile.name || email.split("@")[0]).trim();
+      const baseSlug =
+        email
+          .split("@")[0]
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "")
+          .slice(0, 18) || "member";
+
+      const allUsers = await this.db.queryAll("SELECT id FROM users");
+      const existingIds = new Set(allUsers.map((u) => u.id));
+      const userId = existingIds.has(baseSlug)
+        ? `${baseSlug}-${crypto.randomBytes(2).toString("hex")}`
+        : baseSlug;
+
+      const initials =
+        displayName
+          .split(/\s+/)
+          .map((w) => w[0] || "")
+          .join("")
+          .toUpperCase()
+          .slice(0, 2) || "BH";
+
+      const gloopieIds = [
+        "krewz-amber",
+        "krewz-ash",
+        "krewz-beau",
+        "krewz-elena",
+        "krewz-harvey",
+        "krewz-leo",
+        "krewz-mira",
+      ];
+      const avatarId = gloopieIds[allUsers.length % gloopieIds.length];
+      const idx = allUsers.length;
+      const isFirstUser = allUsers.length === 0;
+
+      const newPerson = {
+        id: userId,
+        name: displayName,
+        email,
+        handle: `@${userId}`,
+        role: isFirstUser ? "Founder & Admin" : "Team member",
+        initials,
+        skin: "#f2c9a6",
+        hair: "#1c1a1b",
+        hairStyle: avatarId,
+        avatarId,
+        shirt: "#084bff",
+        activity: "Signed in via Google",
+        zone: "Engineering",
+        x: 120 + ((idx * 150) % 750),
+        y: 120 + Math.floor(idx / 5) * 150,
+        online: true,
+      };
+
+      await this.db.upsertUser(newPerson);
+
+      // Ensure at least #general exists if this is the very first SSO sign-in on a clean DB
+      const channels = await this.db.queryAll("SELECT * FROM channels");
+      if (channels.length === 0) {
+        await this.db.upsertChannel({
+          id: "general",
+          name: "general",
+          desc: "Company-wide announcements and collaboration",
+          private: false,
+          memberIds: [userId],
+          agentIds: ["coder", "coo", "designer", "security"],
+          unread: 0,
+          linkedRepos: [],
+          files: [],
+          memory: [],
+        });
+      } else {
+        for (const ch of channels) {
+          if (!ch.is_private) {
+            const members = JSON.parse(ch.member_ids_json || "[]");
+            if (!members.includes(userId)) {
+              members.push(userId);
+              await this.db.exec(
+                "UPDATE channels SET member_ids_json = ? WHERE id = ?",
+                [JSON.stringify(members), ch.id],
+              );
+            }
+          }
+        }
+      }
+
+      // Grant access to all public agents and public Brain repos
+      const agents = await this.db.queryAll("SELECT * FROM agents");
+      for (const a of agents) {
+        if (!a.is_private) {
+          const members = JSON.parse(a.member_ids_json || "[]");
+          if (!members.includes(userId)) {
+            members.push(userId);
+            await this.db.exec(
+              "UPDATE agents SET member_ids_json = ? WHERE id = ?",
+              [JSON.stringify(members), a.id],
+            );
+          }
+        }
+      }
+
+      const repos = await this.db.queryAll("SELECT * FROM repositories");
+      for (const r of repos) {
+        if (!r.is_private) {
+          const members = JSON.parse(r.member_ids_json || "[]");
+          if (!members.includes(userId)) {
+            members.push(userId);
+            await this.db.exec(
+              "UPDATE repositories SET member_ids_json = ? WHERE id = ?",
+              [JSON.stringify(members), r.id],
+            );
+          }
+        }
+      }
+
+      await this.db.replaceNotepadBlocks(userId, [
+        {
+          id: `nb-${Date.now()}`,
+          type: "note",
+          text: `Welcome to Bolster HQ, ${displayName}. Drop tasks inline here with + Task.`,
+        },
+      ]);
+
+      user = await this.db.findUserByIdentifier(userId);
+      provisioned = true;
+
+      if (this.broadcastEvent) {
+        this.broadcastEvent("user_upserted", {
+          user: newPerson,
+          db: await this.db.getStats(),
+        });
+      }
+    } else {
+      await this.db.updateUserPresence(user.id, {
+        online: true,
+        activity: "Signed in via Google",
+      });
+    }
+
+    await this.db.exec(
+      `INSERT INTO sso_identities (provider, subject, user_id, email, hosted_domain, picture_url, last_login_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(provider, subject) DO UPDATE SET
+         user_id = excluded.user_id,
+         email = excluded.email,
+         hosted_domain = excluded.hosted_domain,
+         picture_url = excluded.picture_url,
+         last_login_at = excluded.last_login_at`,
+      [
+        "google",
+        sub,
+        user.id,
+        email,
+        hostedDomain || emailDomain,
+        String(profile.picture || ""),
+        now,
+        now,
+      ],
+    );
+
+    const session = await this.db.createAuthSession(user.id);
+    return {
+      ok: true,
+      provisioned,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email || email,
+        handle: user.handle,
+        role: user.role,
+      },
+    };
+  }
+}

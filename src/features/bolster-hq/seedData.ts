@@ -47,6 +47,13 @@ export const HARNESS_DIRECTORY: HarnessDefinition[] = [
     category: "Design & UI",
   },
   {
+    name: "oi-kit (Goose)",
+    purpose:
+      "Resumable state-machine runtime with sub-agents, approval gates & turn budgets (oi-kit-agent)",
+    category: "Operations & general",
+    acpBackendId: "goose",
+  },
+  {
     name: "Goose",
     purpose: "Default company brain, MCP tools, finance, HR & ops engine",
     category: "Operations & general",

@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { toast } from "sonner";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { MiniAgentAvatar, MiniPersonAvatar } from "./components/DollArtwork";
@@ -20,6 +21,7 @@ import {
   type VoiceTarget,
   useVoiceTranscription,
 } from "./hooks/useVoiceTranscription";
+import { setStoredAuthToken } from "./platform/bridge";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
@@ -161,8 +163,33 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const [newChannelName, setNewChannelName] = useState("");
   const [newChannelPrivate, setNewChannelPrivate] = useState(false);
 
-  // Instant IDB + Backend SQL hydration, live SSE sync, and online/offline listeners
+  // Instant IDB + Backend SQL hydration, Google SSO callback handling, live SSE sync, and online/offline listeners
   useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash) {
+      const hashParams = new URLSearchParams(window.location.hash.slice(1));
+      const ssoToken = hashParams.get("sso_token");
+      const ssoError = hashParams.get("sso_error");
+      if (ssoToken) {
+        setStoredAuthToken(ssoToken);
+        useBolsterHqStore.setState({
+          serverAuthenticated: true,
+          needsCompanySetup: false,
+        });
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search,
+        );
+        toast.success("Signed in with Google Workspace (@bolsterbuilt.com)");
+      } else if (ssoError) {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname + window.location.search,
+        );
+        toast.error(ssoError);
+      }
+    }
     void hydrate();
     const disconnectSse = connectRealtimeEvents();
     const onOnline = () => setNetworkOnline(true);

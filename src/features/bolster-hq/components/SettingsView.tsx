@@ -23,6 +23,10 @@ import {
   ArtifactReposLivePanel,
   GitWorktreesLivePanel,
 } from "./Milestone3Panels";
+import {
+  GoogleSsoSettingsPanel,
+  OiKitWorkflowPanel,
+} from "./OiKitAndSsoPanels";
 
 interface SettingsViewProps {
   onSwitchToClassicBerd?: () => void;
@@ -405,6 +409,9 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
               </p>
             </div>
 
+            {/* Google Workspace SSO (`@bolsterbuilt.com`) */}
+            <GoogleSsoSettingsPanel />
+
             {/* Server-Side Auth & Session Login */}
             <div className="b-card p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -585,6 +592,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "agents" && (
           <>
             <h1 className="b-h text-xl">Agents & harnesses</h1>
+            <OiKitWorkflowPanel />
             {/* Categorized Harness Directory */}
             <div className="b-card p-4 space-y-3">
               <div className="b-h text-sm">Available harnesses by category</div>

@@ -1,5 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import {
+  fetchGoogleSsoConfigApi,
+  type GoogleSsoConfig,
+  getGoogleSsoStartUrl,
+  openExternalUrl,
+} from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { HUMAN_GLOOPIE_OPTIONS } from "./DollArtwork";
 
@@ -10,7 +16,9 @@ export function CompanySetupScreen() {
   const setAccountPassword = useBolsterHqStore((s) => s.setAccountPassword);
   const loginAsUser = useBolsterHqStore((s) => s.loginAsUser);
   const resetWorkspaceData = useBolsterHqStore((s) => s.resetWorkspaceData);
+  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
 
+  const [ssoCfg, setSsoCfg] = useState<GoogleSsoConfig | null>(null);
   const [companyName, setCompanyName] = useState("");
   const [founderName, setFounderName] = useState("");
   const [founderEmail, setFounderEmail] = useState("");
@@ -18,6 +26,28 @@ export function CompanySetupScreen() {
   const [password, setPassword] = useState("");
   const [avatarId, setAvatarId] = useState<string>(HUMAN_GLOOPIE_OPTIONS[0].id);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void fetchGoogleSsoConfigApi(controlPlaneUrl).then((cfg) => {
+      if (cfg) setSsoCfg(cfg);
+    });
+  }, [controlPlaneUrl]);
+
+  const handleGoogleSignIn = () => {
+    if (!ssoCfg?.configured) {
+      toast.error(
+        "Set GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET in .env (or Settings -> Members & roles) to enable Google SSO",
+      );
+      return;
+    }
+    const url = getGoogleSsoStartUrl(controlPlaneUrl);
+    if (!url) return;
+    if (window.__TAURI_INTERNALS__) {
+      void openExternalUrl(url);
+    } else {
+      window.location.href = url;
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -55,7 +85,7 @@ export function CompanySetupScreen() {
         className="w-full max-w-2xl b-card p-6 sm:p-8 space-y-6"
         style={{ boxShadow: "var(--b-shadow-md)" }}
       >
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
               className="w-7 h-7 rounded-lg inline-flex items-center justify-center font-bold text-sm"
@@ -65,14 +95,23 @@ export function CompanySetupScreen() {
             </span>
             <div>
               <h1 className="b-h text-lg leading-tight">
-                Set up your company workspace
+                Sign in or set up Bolster HQ
               </h1>
               <p className="text-xs" style={{ color: "var(--b-pitch-500)" }}>
-                Starts with a clean database — only you, #general, and your
-                pre-programmed AI agent roles.
+                Sign in with your @
+                {(ssoCfg?.allowedDomains ?? ["bolsterbuilt.com"]).join(", @")}{" "}
+                Google account, or create a clean local workspace below.
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            className="b-btn b-btn-bolster px-4 py-2 text-xs font-semibold"
+          >
+            Continue with Google (@
+            {ssoCfg?.allowedDomains?.[0] ?? "bolsterbuilt.com"})
+          </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
@@ -175,7 +214,7 @@ export function CompanySetupScreen() {
                     type="email"
                     value={founderEmail}
                     onChange={(e) => setFounderEmail(e.target.value)}
-                    placeholder="mike@bolster.ai"
+                    placeholder="mike@bolsterbuilt.com"
                     className="b-input w-full px-3 py-2 text-xs"
                   />
                 </label>
