@@ -12,8 +12,13 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY sdk/package.json ./sdk/package.json
 RUN pnpm install --frozen-lockfile
 
-COPY index.html tsconfig.json vite.config.ts ./
+COPY index.html tsconfig.json tsconfig.node.json postcss.config.js vite.config.ts ./
 COPY sdk ./sdk
+COPY resources ./resources
+COPY distro ./distro
+COPY scripts ./scripts
+COPY tests ./tests
+COPY src-tauri/crates/berdctl/api-surface.json src-tauri/crates/berdctl/cli-surface.json ./src-tauri/crates/berdctl/
 COPY src ./src
 COPY public ./public
 

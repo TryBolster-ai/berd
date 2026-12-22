@@ -539,13 +539,13 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       return;
     }
 
-    // If the live backend database is empty (0 users), start in clean Company Setup mode
-    // instead of auto-populating fake demo teammates and fake channels!
+    // If the live backend database is empty (0 users) OR production auth is required (401 on /workspace),
+    // open the clean Sign-in / Company Setup screen instead of loading stale or demo data!
     if (
       import.meta.env.MODE !== "test" &&
       !nativeSnap &&
       stats &&
-      stats.tables.users === 0
+      (stats.tables.users === 0 || !getStoredAuthToken())
     ) {
       await clearIdbCache();
       set({

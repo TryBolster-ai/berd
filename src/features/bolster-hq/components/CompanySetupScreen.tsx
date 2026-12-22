@@ -17,6 +17,11 @@ export function CompanySetupScreen() {
   const loginAsUser = useBolsterHqStore((s) => s.loginAsUser);
   const resetWorkspaceData = useBolsterHqStore((s) => s.resetWorkspaceData);
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
+  const dbStats = useBolsterHqStore((s) => s.dbStats);
+
+  const hasExistingWorkspace = Boolean(dbStats && dbStats.tables.users > 0);
+  const [signInEmail, setSignInEmail] = useState("");
+  const [signInPassword, setSignInPassword] = useState("");
 
   const [ssoCfg, setSsoCfg] = useState<GoogleSsoConfig | null>(null);
   const [companyName, setCompanyName] = useState("");
@@ -115,143 +120,194 @@ export function CompanySetupScreen() {
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-start">
-            {/* Live Animated 3D Gloopie Avatar Picker */}
+          {hasExistingWorkspace && (
             <div
-              className="p-4 rounded-[0.4rem] flex flex-col items-center gap-3"
+              className="p-4 rounded-xl space-y-3"
               style={{
                 background: "var(--b-cement-100)",
                 border: "1px solid var(--b-pitch-200)",
               }}
             >
-              <video
-                key={avatarId}
-                src={`/assets/gloopies/${avatarId}.webm`}
-                poster={`/assets/gloopies/${avatarId}.png`}
-                autoPlay
-                loop
-                muted
-                playsInline
-                className="w-32 h-32 object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]"
-              />
-              <div className="w-full space-y-1.5">
-                <div
-                  className="text-[11px] font-medium text-center"
-                  style={{ color: "var(--b-pitch-500)" }}
-                >
-                  Choose your 3D avatar
-                </div>
-                <div className="flex flex-wrap justify-center gap-1">
-                  {HUMAN_GLOOPIE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setAvatarId(opt.id)}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition ${
-                        avatarId === opt.id
-                          ? "b-btn-bolster"
-                          : "b-btn-secondary"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+              <div className="b-h text-sm">
+                Sign in with email &amp; password
               </div>
-            </div>
-
-            {/* Real Company & Founder Fields */}
-            <div className="space-y-3 text-xs">
-              <label className="block space-y-1">
-                <span style={{ color: "var(--b-pitch-600)" }}>
-                  Company name
-                </span>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 <input
                   type="text"
-                  required
-                  value={companyName}
-                  onChange={(e) => setCompanyName(e.target.value)}
-                  placeholder="e.g., Bolster"
-                  className="b-input w-full px-3 py-2 text-xs"
+                  value={signInEmail}
+                  onChange={(e) => setSignInEmail(e.target.value)}
+                  placeholder="name@bolsterbuilt.com"
+                  className="b-input px-3 py-2 text-xs"
                 />
-              </label>
+                <input
+                  type="password"
+                  value={signInPassword}
+                  onChange={(e) => setSignInPassword(e.target.value)}
+                  placeholder="Password"
+                  className="b-input px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !signInEmail.trim()}
+                  onClick={async () => {
+                    setBusy(true);
+                    const ok = await loginAsUser(
+                      signInEmail.trim(),
+                      signInPassword,
+                    );
+                    if (ok) {
+                      useBolsterHqStore.setState({ needsCompanySetup: false });
+                    }
+                    setBusy(false);
+                  }}
+                  className="b-btn b-btn-primary px-4 py-2 text-xs font-semibold"
+                >
+                  Sign in
+                </button>
+              </div>
+            </div>
+          )}
+          {!hasExistingWorkspace && (
+            <div className="grid grid-cols-1 md:grid-cols-[200px_1fr] gap-6 items-start">
+              {/* Live Animated 3D Gloopie Avatar Picker */}
+              <div
+                className="p-4 rounded-[0.4rem] flex flex-col items-center gap-3"
+                style={{
+                  background: "var(--b-cement-100)",
+                  border: "1px solid var(--b-pitch-200)",
+                }}
+              >
+                <video
+                  key={avatarId}
+                  src={`/assets/gloopies/${avatarId}.webm`}
+                  poster={`/assets/gloopies/${avatarId}.png`}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="w-32 h-32 object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]"
+                />
+                <div className="w-full space-y-1.5">
+                  <div
+                    className="text-[11px] font-medium text-center"
+                    style={{ color: "var(--b-pitch-500)" }}
+                  >
+                    Choose your 3D avatar
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1">
+                    {HUMAN_GLOOPIE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAvatarId(opt.id)}
+                        className={`px-2 py-0.5 rounded-lg text-[11px] font-medium transition ${
+                          avatarId === opt.id
+                            ? "b-btn-bolster"
+                            : "b-btn-secondary"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Real Company & Founder Fields */}
+              <div className="space-y-3 text-xs">
                 <label className="block space-y-1">
                   <span style={{ color: "var(--b-pitch-600)" }}>
-                    Your full name
+                    Company name
                   </span>
                   <input
                     type="text"
                     required
-                    value={founderName}
-                    onChange={(e) => setFounderName(e.target.value)}
-                    placeholder="e.g., Mike Bignold"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    placeholder="e.g., Bolster"
                     className="b-input w-full px-3 py-2 text-xs"
                   />
                 </label>
 
-                <label className="block space-y-1">
-                  <span style={{ color: "var(--b-pitch-600)" }}>
-                    Role / title
-                  </span>
-                  <input
-                    type="text"
-                    value={founderRole}
-                    onChange={(e) => setFounderRole(e.target.value)}
-                    placeholder="Founder & CEO"
-                    className="b-input w-full px-3 py-2 text-xs"
-                  />
-                </label>
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span style={{ color: "var(--b-pitch-600)" }}>
+                      Your full name
+                    </span>
+                    <input
+                      type="text"
+                      required
+                      value={founderName}
+                      onChange={(e) => setFounderName(e.target.value)}
+                      placeholder="e.g., Mike Bignold"
+                      className="b-input w-full px-3 py-2 text-xs"
+                    />
+                  </label>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block space-y-1">
-                  <span style={{ color: "var(--b-pitch-600)" }}>
-                    Work email
-                  </span>
-                  <input
-                    type="email"
-                    value={founderEmail}
-                    onChange={(e) => setFounderEmail(e.target.value)}
-                    placeholder="mike@bolsterbuilt.com"
-                    className="b-input w-full px-3 py-2 text-xs"
-                  />
-                </label>
+                  <label className="block space-y-1">
+                    <span style={{ color: "var(--b-pitch-600)" }}>
+                      Role / title
+                    </span>
+                    <input
+                      type="text"
+                      value={founderRole}
+                      onChange={(e) => setFounderRole(e.target.value)}
+                      placeholder="Founder & CEO"
+                      className="b-input w-full px-3 py-2 text-xs"
+                    />
+                  </label>
+                </div>
 
-                <label className="block space-y-1">
-                  <span style={{ color: "var(--b-pitch-600)" }}>
-                    Password (optional locally)
-                  </span>
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Set login password…"
-                    className="b-input w-full px-3 py-2 text-xs"
-                  />
-                </label>
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="block space-y-1">
+                    <span style={{ color: "var(--b-pitch-600)" }}>
+                      Work email
+                    </span>
+                    <input
+                      type="email"
+                      value={founderEmail}
+                      onChange={(e) => setFounderEmail(e.target.value)}
+                      placeholder="mike@bolsterbuilt.com"
+                      className="b-input w-full px-3 py-2 text-xs"
+                    />
+                  </label>
 
-              <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void resetWorkspaceData()}
-                  className="b-btn b-btn-ghost text-xs"
-                >
-                  Load sample demo workspace instead
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy || !companyName.trim() || !founderName.trim()}
-                  className="b-btn b-btn-bolster px-4 py-2 text-xs font-semibold"
-                >
-                  {busy ? "Creating database…" : "Create company workspace"}
-                </button>
+                  <label className="block space-y-1">
+                    <span style={{ color: "var(--b-pitch-600)" }}>
+                      Password (optional locally)
+                    </span>
+                    <input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Set login password…"
+                      className="b-input w-full px-3 py-2 text-xs"
+                    />
+                  </label>
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void resetWorkspaceData()}
+                    className="b-btn b-btn-ghost text-xs"
+                  >
+                    Load sample demo workspace instead
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      busy || !companyName.trim() || !founderName.trim()
+                    }
+                    className="b-btn b-btn-bolster px-4 py-2 text-xs font-semibold"
+                  >
+                    {busy ? "Creating database…" : "Create company workspace"}
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </form>
       </div>
     </div>

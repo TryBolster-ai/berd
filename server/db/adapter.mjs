@@ -62,7 +62,13 @@ export class UnifiedDbAdapter {
     if (this.engineKind === "postgres") {
       const pg = await import("pg");
       const Pool = pg.default?.Pool ?? pg.Pool;
-      this.pgPool = new Pool({ connectionString: this.databaseUrl });
+      const needsTls =
+        /sslmode=(require|verify-ca|verify-full)/i.test(this.databaseUrl) ||
+        /rds\.amazonaws\.com/i.test(this.databaseUrl);
+      this.pgPool = new Pool({
+        connectionString: this.databaseUrl,
+        ...(needsTls ? { ssl: { rejectUnauthorized: false } } : {}),
+      });
       const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}\n${m6Sql}`;
       await this.pgPool.query(ddl);
       return;
