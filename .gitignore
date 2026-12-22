@@ -76,5 +76,7 @@ src-tauri/resources/release-channels.json
 android/app/src/main/assets/public/
 android/app/src/main/assets/capacitor.config.json
 
-# Licensed Cera Pro files, copied in by `pnpm brand:fonts`; never commit
+# Licensed Cera Pro and Font Awesome Pro files, copied in by
+# `pnpm brand:assets`; never commit
 public/assets/fonts/cera-pro/
+src/features/bolster-hq/brand-icons.generated.json

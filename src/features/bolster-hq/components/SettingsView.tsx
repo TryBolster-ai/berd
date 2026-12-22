@@ -169,7 +169,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 1. GENERAL */}
         {section === "general" && (
           <>
-            <h1 className="b-h text-xl">General</h1>
+            <h1 className="b-h text-2xl">General</h1>
 
             {/* Real Company Setup & SQLite Database Layer */}
             <div className="b-card p-5 space-y-3">
@@ -399,7 +399,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "members" && (
           <>
             <div>
-              <h1 className="b-h text-xl">Members & roles</h1>
+              <h1 className="b-h text-2xl">Members & roles</h1>
               <p
                 className="text-xs mt-1"
                 style={{ color: "var(--b-pitch-500)" }}
@@ -592,7 +592,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 3. AGENTS & HARNESSES */}
         {section === "agents" && (
           <>
-            <h1 className="b-h text-xl">Agents & harnesses</h1>
+            <h1 className="b-h text-2xl">Agents & harnesses</h1>
             <AgentPluginsPanel />
             <OiKitWorkflowPanel />
             {/* Categorized Harness Directory */}
@@ -731,7 +731,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "brain" && (
           <>
             <div className="flex items-center justify-between gap-2">
-              <h1 className="b-h text-xl">Company brain</h1>
+              <h1 className="b-h text-2xl">Company brain</h1>
               <button
                 type="button"
                 onClick={toggleBrainHistory}
@@ -911,7 +911,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           <>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="b-h text-xl">Repos & artifacts</h1>
+                <h1 className="b-h text-2xl">Repos & artifacts</h1>
                 <p
                   className="text-xs mt-0.5"
                   style={{ color: "var(--b-pitch-500)" }}
@@ -1292,7 +1292,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 6. STORAGE & S3 */}
         {section === "storage" && (
           <>
-            <h1 className="b-h text-xl">Storage & S3</h1>
+            <h1 className="b-h text-2xl">Storage & S3</h1>
             <div className="b-card p-5 space-y-4 max-w-2xl">
               <div className="text-xs space-y-1">
                 <div className="b-h text-sm">Object storage bucket</div>
@@ -1357,7 +1357,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 7. REPOSITORIES (Multi-org Git + Federated Brain Repos) */}
         {section === "repos" && (
           <>
-            <h1 className="b-h text-xl">Repositories</h1>
+            <h1 className="b-h text-2xl">Repositories</h1>
             <GitWorktreesLivePanel />
             <div className="b-card p-5 space-y-3">
               <div className="b-h text-sm">Connected Git accounts & orgs</div>
@@ -1529,7 +1529,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 8. AI SUBSCRIPTIONS */}
         {section === "subscriptions" && (
           <>
-            <h1 className="b-h text-xl">AI subscriptions</h1>
+            <h1 className="b-h text-2xl">AI subscriptions</h1>
             <AiUsageLivePanel />
             <div className="b-card p-4 flex flex-wrap items-center gap-2">
               <input
@@ -1594,7 +1594,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "vault" && (
           <>
             <div>
-              <h1 className="b-h text-xl">Vault & credentials</h1>
+              <h1 className="b-h text-2xl">Vault & credentials</h1>
               <p
                 className="text-xs mt-1"
                 style={{ color: "var(--b-pitch-500)" }}
@@ -1647,7 +1647,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 10. ROUTINES & CRON */}
         {section === "routines" && (
           <>
-            <h1 className="b-h text-xl">Routines & cron</h1>
+            <h1 className="b-h text-2xl">Routines & cron</h1>
             <div
               className="b-card divide-y"
               style={{ borderColor: "var(--b-pitch-200)" }}
@@ -1708,7 +1708,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {/* 11. INTEGRATIONS */}
         {section === "integrations" && (
           <>
-            <h1 className="b-h text-xl">Integrations</h1>
+            <h1 className="b-h text-2xl">Integrations</h1>
             <IngestionLivePanel />
 
             {/* First-Class Email Ingress & AI Monitor Controls */}

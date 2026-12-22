@@ -308,22 +308,14 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           <button
             type="button"
             onClick={handleToggleSidebarButton}
-            className="p-1.5 rounded-(--b-radius) inline-flex items-center justify-center transition"
-            style={
-              !sidebarCollapsed
-                ? {
-                    background: "var(--b-header-surface)",
-                    color: "var(--b-header-fg)",
-                    border: "1px solid var(--b-header-border)",
-                  }
-                : { background: "var(--b-yellow)", color: "#1c1a1b" }
-            }
+            className="p-2 rounded-(--b-radius) inline-flex items-center justify-center transition hover:bg-white/10"
+            style={{ color: "var(--b-header-fg)" }}
             title={
               sidebarCollapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"
             }
             aria-label="Toggle sidebar"
           >
-            <FaIcon name="panelLeft" className="w-3.5 h-3.5" />
+            <FaIcon name="panelLeft" className="w-4.5 h-4.5" />
           </button>
 
           <button
@@ -500,16 +492,18 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-xs font-medium b-hover-btn"
                   style={{ color: "var(--b-pitch)" }}
                 >
-                  <FaIcon name="arrowLeft" className="w-3.5 h-3.5" />
+                  <FaIcon name="arrowLeft" className="w-4 h-4" />
                   <span>Back to workspace</span>
                 </button>
                 <div className="px-2.5 pt-2 pb-1">
-                  <div className="b-h text-base leading-tight">Settings</div>
+                  <div className="b-h text-xl leading-tight">Settings</div>
                 </div>
                 <div className="flex-1 overflow-y-auto b-scroll space-y-4 mt-1">
                   {SETTINGS_NAV.map((grp) => (
                     <div key={grp.title} className="space-y-0.5">
-                      <div className="b-eyebrow px-2.5 py-1">{grp.title}</div>
+                      <div className="b-nav-heading px-2.5 py-1">
+                        {grp.title}
+                      </div>
                       {grp.items.map((item) => {
                         const active = settingsSection === item.id;
                         return (
@@ -517,7 +511,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                             key={item.id}
                             type="button"
                             onClick={() => openSettings(item.id)}
-                            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
+                            className="w-full flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
                             style={
                               active
                                 ? {
@@ -529,7 +523,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           >
                             <FaIcon
                               name={item.icon}
-                              className="w-3.5 h-3.5 shrink-0"
+                              className="w-4 h-4 shrink-0"
                             />
                             <span className="truncate">{item.label}</span>
                           </button>
@@ -546,7 +540,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   <button
                     type="button"
                     onClick={() => switchView("canvas")}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
                     style={
                       view === "canvas"
                         ? {
@@ -557,7 +551,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                     }
                   >
                     <span className="flex items-center gap-2">
-                      <FaIcon name="grid" className="w-3.5 h-3.5" />
+                      <FaIcon name="grid" className="w-4 h-4" />
                       <span>HQ canvas</span>
                     </span>
                     <span
@@ -574,7 +568,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   <button
                     type="button"
                     onClick={() => switchView("myday")}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
                     style={
                       view === "myday"
                         ? {
@@ -585,7 +579,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                     }
                   >
                     <span className="flex items-center gap-2">
-                      <FaIcon name="checkSquare" className="w-3.5 h-3.5" />
+                      <FaIcon name="checkSquare" className="w-4 h-4" />
                       <span>My day</span>
                     </span>
                     <span
@@ -604,7 +598,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   {/* Channels (= Projects) */}
                   <div className="space-y-0.5">
                     <div className="px-2.5 py-1 flex items-center justify-between">
-                      <span className="b-eyebrow">Channels</span>
+                      <span className="b-nav-heading">Channels</span>
                       <button
                         type="button"
                         onClick={() => setCreatingChannel((v) => !v)}
@@ -613,7 +607,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                         title="Create channel"
                         aria-label="Create channel"
                       >
-                        <FaIcon name="plus" className="w-3.5 h-3.5" />
+                        <FaIcon name="plus" className="w-4 h-4" />
                       </button>
                     </div>
 
@@ -675,7 +669,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           key={ch.id}
                           type="button"
                           onClick={() => openChannel(ch.id, "chat")}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium transition"
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
                           style={
                             active
                               ? {
@@ -689,12 +683,12 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                             {ch.private ? (
                               <FaIcon
                                 name="lock"
-                                className="w-3.5 h-3.5 shrink-0 opacity-75"
+                                className="w-4 h-4 shrink-0"
                               />
                             ) : (
                               <FaIcon
                                 name="hash"
-                                className="w-3.5 h-3.5 shrink-0 opacity-75"
+                                className="w-4 h-4 shrink-0"
                               />
                             )}
                             <span className="truncate">{ch.name}</span>
@@ -717,7 +711,9 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
                   {/* Direct Messages (Teammates + Visible Agents; excludes current user) */}
                   <div className="space-y-0.5">
-                    <div className="b-eyebrow px-2.5 py-1">Direct messages</div>
+                    <div className="b-nav-heading px-2.5 py-1">
+                      Direct messages
+                    </div>
                     {people
                       .filter((p) => p.id !== currentUserId)
                       .map((p) => {
@@ -728,7 +724,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                             key={dmKey}
                             type="button"
                             onClick={() => openDm(dmKey)}
-                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs text-left transition"
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 text-left transition"
                             style={
                               active
                                 ? {
@@ -753,7 +749,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           key={dmKey}
                           type="button"
                           onClick={() => openDm(dmKey)}
-                          className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs text-left transition"
+                          className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 text-left transition"
                           style={
                             active
                               ? {
@@ -770,7 +766,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                           {a.private && (
                             <FaIcon
                               name="lock"
-                              className="w-3 h-3 shrink-0 opacity-60"
+                              className="w-3.5 h-3.5 shrink-0"
                             />
                           )}
                         </button>
@@ -791,10 +787,10 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 onClick={() =>
                   view === "settings" ? exitSettings() : openSettings("general")
                 }
-                className="flex items-center gap-2 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium b-hover-btn transition"
+                className="flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium b-hover-btn transition"
                 style={{ color: "var(--b-pitch)" }}
               >
-                <FaIcon name="settings" className="w-3.5 h-3.5" />
+                <FaIcon name="settings" className="w-4 h-4" />
                 <span>Settings</span>
               </button>
 

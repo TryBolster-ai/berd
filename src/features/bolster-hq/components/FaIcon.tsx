@@ -72,7 +72,7 @@ import {
   type FontAwesomeIconProps,
 } from "@fortawesome/react-fontawesome";
 
-const ICON_MAP = {
+const FREE_ICONS = {
   arrowDown: faArrowDown,
   arrowLeft: faArrowLeft,
   arrowUp: faArrowUp,
@@ -139,7 +139,20 @@ const ICON_MAP = {
   brandStripe: faStripe,
 } satisfies Record<string, IconDefinition>;
 
-export type FaIconName = keyof typeof ICON_MAP;
+export type FaIconName = keyof typeof FREE_ICONS;
+
+/* Bolster uses Font Awesome Pro light everywhere and never solid. Those icons are
+   licensed and this repository is public, so `pnpm brand:assets` generates them
+   and they are never committed. import.meta.glob gives an empty result when the
+   file is absent, and HQ then shows the free set above. Company logos have no
+   light version and always come from the free set. */
+const lightIcons: Partial<Record<FaIconName, IconDefinition>> =
+  Object.values(
+    import.meta.glob<Partial<Record<FaIconName, IconDefinition>>>(
+      "../brand-icons.generated.json",
+      { eager: true, import: "default" },
+    ),
+  )[0] ?? {};
 
 interface FaIconProps {
   name: FaIconName;
@@ -156,7 +169,7 @@ export function FaIcon({
 }: FaIconProps) {
   return (
     <FontAwesomeIcon
-      icon={ICON_MAP[name]}
+      icon={lightIcons[name] ?? FREE_ICONS[name]}
       className={className}
       style={style}
       spin={spin}

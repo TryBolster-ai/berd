@@ -84,7 +84,7 @@ export function MyDayView() {
       <div className="max-w-5xl mx-auto space-y-5">
         {/* Header with Right-Aligned Searchable People & Agents Dropdown */}
         <div className="flex items-center justify-between gap-3">
-          <h1 className="b-h text-xl leading-tight">My day</h1>
+          <h1 className="b-h text-2xl leading-tight">My day</h1>
           <div className="relative">
             <button
               type="button"

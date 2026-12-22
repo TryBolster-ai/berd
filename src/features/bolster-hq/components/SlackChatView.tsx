@@ -326,7 +326,7 @@ export function SlackChatView({
                     style={{ color: "var(--b-pitch-600)" }}
                   />
                 ))}
-              <h1 className="b-h text-base leading-tight truncate">
+              <h1 className="b-h text-xl leading-tight truncate">
                 {headerTitle}
               </h1>
               {dmAgent?.private && (

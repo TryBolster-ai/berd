@@ -4,7 +4,7 @@
 @import "@fontsource-variable/space-grotesk";
 
 /* Cera Pro is a licensed font and this repository is public, so the files are
-   never committed. `pnpm brand:fonts` copies them into public/ (gitignored)
+   never committed. `pnpm brand:assets` copies them into public/ (gitignored)
    before a build. A build without them still works: text falls back to Inter.
    Weights stop at 500 because body text is never bold in the design system. */
 @font-face {
@@ -97,7 +97,8 @@
   --b-ai-fg: #fbff00;
   --b-ai-border: transparent;
 
-  --b-nav-active-bg: rgba(8, 75, 255, 0.085);
+  --b-selected-bg: rgba(8, 75, 255, 0.085);
+  --b-nav-active-bg: #e5e3e0;
   --b-nav-active-fg: #1c1a1b;
 
   --b-shadow-xs: 0px 1px 2px 0px rgba(16, 24, 40, 0.04);
@@ -197,7 +198,8 @@
   --b-ai-fg: #fbff00;
   --b-ai-border: rgba(251, 255, 0, 0.32);
 
-  --b-nav-active-bg: rgba(107, 147, 255, 0.17);
+  --b-selected-bg: rgba(107, 147, 255, 0.17);
+  --b-nav-active-bg: rgba(255, 255, 255, 0.13);
   --b-nav-active-fg: #f4f3f4;
 
   --b-line-card: #443f41;
@@ -216,6 +218,16 @@
 
 .b-h {
   font-family: var(--b-font-header);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--b-pitch);
+}
+
+/* Sidebar group titles. Set in the header font so they read as titles above the
+   rows; they used to be small grey body text. */
+.b-nav-heading {
+  font-family: var(--b-font-header);
+  font-size: 16px;
   font-weight: 500;
   letter-spacing: -0.02em;
   color: var(--b-pitch);
@@ -277,8 +289,8 @@
 /* The chosen option in a set of toggles. Separate from the primary button, which
    turns yellow in dark mode: yellow is for the one main action, not for state. */
 .b-btn-selected {
-  background: var(--b-nav-active-bg);
-  color: var(--b-nav-active-fg);
+  background: var(--b-selected-bg);
+  color: var(--b-pitch);
 }
 .b-btn-ghost {
   background: transparent;
