@@ -25,8 +25,10 @@ import {
   verifyPassword,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
+import { AgentPluginRegistry } from "./services/agentPluginRegistry.mjs";
 import { ArtifactService } from "./services/artifactService.mjs";
 import { BlobStoreService } from "./services/blobStore.mjs";
+import { BolsterMcpCatalog } from "./services/bolsterMcpCatalog.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
@@ -452,6 +454,27 @@ export function createHqServer(adapter = db, options = {}) {
     rememberToBrain,
     brandService,
     browserQa,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
+  const mcpCatalog = new BolsterMcpCatalog({
+    db: adapter,
+    vault,
+    searchBrain,
+    rememberToBrain,
+    brandService,
+    designCanvas,
+    browserQa,
+    oiKitRuntime,
+    broadcastEvent: broadcastScopedEvent,
+  });
+
+  const agentPlugins = new AgentPluginRegistry({
+    db: adapter,
+    repoRoot: path.resolve(__dirname, ".."),
+    modelGateway,
+    mcpCatalog,
+    invokeAgentWithTools: (params) => invokeAgentWithTools(params),
     broadcastEvent: broadcastScopedEvent,
   });
 
@@ -1810,6 +1833,144 @@ export function createHqServer(adapter = db, options = {}) {
             error: err instanceof Error ? err.message : "Cancel failed",
           });
         }
+      }
+
+      // ---------- Buzz 1.0 Agent Plugin Architecture & RBAC MCP Server ----------
+      if (req.method === "POST" && pathname === "/api/v1/mcp") {
+        const rpc = await readJsonBody(req);
+        const rpcRes = await mcpCatalog.handleJsonRpc(rpc, {
+          userId: auth.userId || "system",
+          agentId: req.headers["x-bolster-agent-id"] || "agent",
+          fullSnapshot,
+        });
+        return sendJson(res, 200, rpcRes);
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/agent-plugins") {
+        return sendJson(res, 200, {
+          plugins: agentPlugins.listPlugins(),
+          mcpEndpoint: `${requestOrigin}/api/v1/mcp`,
+          totalMcpTools: mcpCatalog.listAllTools().length,
+        });
+      }
+
+      if (
+        req.method === "GET" &&
+        pathname === "/api/v1/agent-plugins/mcp-tools"
+      ) {
+        const query = url.searchParams.get("q") || "";
+        const category = url.searchParams.get("category") || "";
+        const limit = Number(url.searchParams.get("limit") || 8);
+        const tools =
+          query || category
+            ? mcpCatalog.discoverTools({ query, category, limit })
+            : mcpCatalog.listAllTools();
+        return sendJson(res, 200, {
+          tools,
+          totalCatalogSize: mcpCatalog.listAllTools().length,
+        });
+      }
+
+      if (
+        req.method === "GET" &&
+        pathname === "/api/v1/agent-plugins/sessions"
+      ) {
+        const tags = {};
+        for (const raw of url.searchParams.getAll("tag")) {
+          const idx = raw.indexOf(":");
+          if (idx > 0) {
+            tags[raw.slice(0, idx)] = raw.slice(idx + 1);
+          }
+        }
+        const threadKey = url.searchParams.get("threadKey");
+        const agentId = url.searchParams.get("agentId");
+        if (threadKey) tags.threadKey = threadKey;
+        if (agentId) tags.agentId = agentId;
+        const limit = Number(url.searchParams.get("limit") || 20);
+        const sessions = await agentPlugins.findSessionsByTags(
+          tags,
+          auth.userId || null,
+          limit,
+        );
+        return sendJson(res, 200, { sessions, tags });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/agent-plugins/sessions/") &&
+        pathname.endsWith("/steer")
+      ) {
+        const sessionId = decodeURIComponent(
+          pathname.slice(
+            "/api/v1/agent-plugins/sessions/".length,
+            -"/steer".length,
+          ),
+        );
+        const body = await readJsonBody(req);
+        try {
+          const steered = await agentPlugins.steerSession({
+            sessionId,
+            text: body.text || "",
+            actorId: auth.userId || "system",
+          });
+          return sendJson(res, 200, steered);
+        } catch (err) {
+          return sendJson(res, err?.statusCode || 400, {
+            error: err instanceof Error ? err.message : "Steering failed",
+          });
+        }
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname === "/api/v1/agent-plugins/turn/stream"
+      ) {
+        const body = await readJsonBody(req);
+        const cleanId = String(body.agentId || "coder")
+          .replace(/^@/, "")
+          .trim();
+        const targetAgent = fullSnapshot?.agents?.find(
+          (a) => a.id === cleanId || a.handle === `@${cleanId}`,
+        );
+        if (
+          targetAgent &&
+          fullSnapshot &&
+          auth.userId &&
+          !canUserAccessAgent(targetAgent, auth.userId)
+        ) {
+          return sendJson(res, 403, {
+            error: `Forbidden: no access to agent ${targetAgent.handle}`,
+          });
+        }
+
+        setCors(res);
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+        const emit = (event, data) => {
+          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+        try {
+          await agentPlugins.runStreamingTurn({
+            agentId: cleanId,
+            threadKey: body.threadKey || "",
+            prompt: body.prompt || "",
+            userId: auth.userId || "system",
+            pluginId: body.pluginId || "",
+            systemPromptOverride: body.systemPromptOverride || "",
+            tags: body.tags || {},
+            fullSnapshot,
+            emit,
+          });
+        } catch (err) {
+          emit("error", {
+            error: err instanceof Error ? err.message : "Plugin turn failed",
+          });
+        }
+        res.end();
+        return;
       }
 
       return sendJson(res, 404, { error: "Not found" });

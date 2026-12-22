@@ -21,6 +21,7 @@ import {
   sendPresenceHeartbeatApi,
   sendTypingIndicatorApi,
   setBackendUserPassword,
+  steerPluginSessionApi,
   syncDollPositionApi,
 } from "../platform/bridge";
 import { createCleanCompanyWorkspace, createSeedWorkspace } from "../seedData";
@@ -76,6 +77,15 @@ interface BolsterHqState extends PersistedHqData {
   outbox: OutboxMutation[];
   typingUsers: Record<string, Array<{ userId: string; userName: string }>>;
   brandTokensVersion: number;
+  activeAgentTurns: Record<
+    string,
+    {
+      sessionId: string;
+      agentId: string;
+      agentHandle: string;
+      pluginId: string;
+    }
+  >;
 
   // UI Navigation & Panels
   view: HqViewId;
@@ -457,6 +467,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   outbox: warmOutbox,
   typingUsers: {},
   brandTokensVersion: 0,
+  activeAgentTurns: {},
 
   view: "canvas",
   lastWorkspaceView: "canvas",
@@ -1820,6 +1831,25 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     }
     schedulePersist(get);
 
+    // Buzz 1.0 Mid-Turn Steering: if an agent is already streaming in this thread,
+    // steer its active session in-flight instead of starting a conflicting run!
+    const liveTurn = get().activeAgentTurns[threadKey];
+    if (
+      online &&
+      liveTurn &&
+      (!mentionedAgent || mentionedAgent.id === liveTurn.agentId)
+    ) {
+      const steered = await steerPluginSessionApi(
+        liveTurn.sessionId,
+        text,
+        get().controlPlaneUrl,
+      );
+      if (steered?.ok) {
+        toast.message(`Steered active ${liveTurn.agentHandle} turn mid-flight`);
+        return;
+      }
+    }
+
     if (!online) {
       const mutation: OutboxMutation = {
         id: `outbox-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
@@ -1864,40 +1894,61 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         },
       }));
 
-      const reply = await dispatchAgentPrompt({
-        agent: responder,
-        prompt: text,
-        threadKey,
-        authorName: currentUser?.name ?? "You",
-        allowedBrainRepoIds: getAuthorizedBrainRepoIds(latest),
-        cachedBrainDocs: Object.values(latest.brainDocs),
-        onDelta: (partialText) => {
-          set((cur) => ({
-            messages: {
-              ...cur.messages,
-              [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
-                m.id === agentMsgId ? { ...m, text: partialText } : m,
-              ),
-            },
-          }));
-        },
-      });
-      const agentMsg: ChatMessage = {
-        ...streamingPlaceholder,
-        text: reply.text,
-        card: reply.card,
-        deliveryStatus: "sent",
-      };
-      set((cur) => ({
-        messages: {
-          ...cur.messages,
-          [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
-            m.id === agentMsgId ? agentMsg : m,
-          ),
-        },
-      }));
-      void apiPostMessage(threadKey, agentMsg, get().controlPlaneUrl);
-      schedulePersist(get);
+      try {
+        const reply = await dispatchAgentPrompt({
+          agent: responder,
+          prompt: text,
+          threadKey,
+          authorName: currentUser?.name ?? "You",
+          allowedBrainRepoIds: getAuthorizedBrainRepoIds(latest),
+          cachedBrainDocs: Object.values(latest.brainDocs),
+          onStart: ({ sessionId, pluginId }) => {
+            set((cur) => ({
+              activeAgentTurns: {
+                ...cur.activeAgentTurns,
+                [threadKey]: {
+                  sessionId,
+                  agentId: responder.id,
+                  agentHandle: responder.handle,
+                  pluginId,
+                },
+              },
+            }));
+          },
+          onDelta: (partialText) => {
+            set((cur) => ({
+              messages: {
+                ...cur.messages,
+                [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
+                  m.id === agentMsgId ? { ...m, text: partialText } : m,
+                ),
+              },
+            }));
+          },
+        });
+        const agentMsg: ChatMessage = {
+          ...streamingPlaceholder,
+          text: reply.text,
+          card: reply.card,
+          deliveryStatus: "sent",
+        };
+        set((cur) => ({
+          messages: {
+            ...cur.messages,
+            [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
+              m.id === agentMsgId ? agentMsg : m,
+            ),
+          },
+        }));
+        void apiPostMessage(threadKey, agentMsg, get().controlPlaneUrl);
+        schedulePersist(get);
+      } finally {
+        set((cur) => {
+          const next = { ...cur.activeAgentTurns };
+          delete next[threadKey];
+          return { activeAgentTurns: next };
+        });
+      }
     }
   },
 

@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  type AgentPluginInfo,
   cancelOiKitWorkflowApi,
   copyToClipboard,
   decideOiKitApprovalApi,
+  discoverMcpToolsApi,
+  fetchAgentPluginsApi,
   fetchGoogleSsoConfigApi,
   fetchOiKitWorkflowsApi,
   type GoogleSsoConfig,
   getGoogleSsoStartUrl,
+  type McpToolInfo,
   type OiKitWorkflowSession,
   openExternalUrl,
   saveGoogleSsoConfigApi,
@@ -616,6 +620,192 @@ export function OiKitWorkflowPanel() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+export function AgentPluginsPanel() {
+  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
+  const [plugins, setPlugins] = useState<AgentPluginInfo[]>([]);
+  const [mcpEndpoint, setMcpEndpoint] = useState("");
+  const [totalMcpTools, setTotalMcpTools] = useState(0);
+  const [toolQuery, setToolQuery] = useState("");
+  const [tools, setTools] = useState<McpToolInfo[]>([]);
+
+  useEffect(() => {
+    void fetchAgentPluginsApi(controlPlaneUrl).then((res) => {
+      if (!res) return;
+      setPlugins(res.plugins);
+      setMcpEndpoint(res.mcpEndpoint);
+      setTotalMcpTools(res.totalMcpTools);
+    });
+    void discoverMcpToolsApi("", "", controlPlaneUrl).then((res) => {
+      if (res) setTools(res.tools);
+    });
+  }, [controlPlaneUrl]);
+
+  const handleSearchTools = async (q: string) => {
+    setToolQuery(q);
+    const res = await discoverMcpToolsApi(q, "", controlPlaneUrl);
+    if (res) setTools(res.tools);
+  };
+
+  return (
+    <div className="b-card p-4 space-y-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="b-h text-sm">
+            Agent Plugin Architecture (Buzz 1.0 pattern)
+          </div>
+          <p className="text-xs mt-0.5" style={{ color: "var(--b-pitch-500)" }}>
+            Bundled lean <code>goose-acp</code> (oi-kit) default alongside
+            Claude Code &amp; Codex plugins, all sharing Bolster HQ&apos;s
+            RBAC-scoped MCP catalog.
+          </p>
+        </div>
+        {mcpEndpoint && (
+          <button
+            type="button"
+            onClick={() => {
+              void copyToClipboard(mcpEndpoint);
+              toast.success("Copied Bolster HQ MCP endpoint");
+            }}
+            className="b-btn b-btn-secondary"
+          >
+            MCP: {mcpEndpoint.replace(/^https?:\/\//, "")} ({totalMcpTools}{" "}
+            tools)
+          </button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+        {plugins.map((p) => (
+          <div
+            key={p.id}
+            className="p-3 rounded-xl space-y-1.5"
+            style={{
+              background: "var(--b-page)",
+              border: `1px solid ${p.isDefault ? "var(--b-yellow)" : "var(--b-pitch-200)"}`,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-semibold flex items-center gap-1.5">
+                <span>{p.name}</span>
+                {p.isDefault && (
+                  <span
+                    className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold"
+                    style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
+                  >
+                    Default
+                  </span>
+                )}
+              </div>
+              <span
+                className="px-2 py-0.5 rounded-full text-[10px]"
+                style={{
+                  background: p.available
+                    ? "var(--b-blueprint-50)"
+                    : "var(--b-cement-200)",
+                  color: p.available
+                    ? "var(--b-blueprint)"
+                    : "var(--b-pitch-600)",
+                }}
+              >
+                {p.available ? p.transport : "Install external"}
+              </span>
+            </div>
+            <p style={{ color: "var(--b-pitch-500)" }}>{p.description}</p>
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {p.modelAgnostic && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px]"
+                  style={{
+                    background: "var(--b-cement-100)",
+                    color: "var(--b-pitch-600)",
+                  }}
+                >
+                  Model-agnostic
+                </span>
+              )}
+              {p.capabilities.midTurnSteering && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px]"
+                  style={{
+                    background: "var(--b-cement-100)",
+                    color: "var(--b-pitch-600)",
+                  }}
+                >
+                  Mid-turn steering
+                </span>
+              )}
+              {p.capabilities.progressiveTools && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px]"
+                  style={{
+                    background: "var(--b-cement-100)",
+                    color: "var(--b-pitch-600)",
+                  }}
+                >
+                  Progressive tools
+                </span>
+              )}
+              {p.capabilities.tagLookup && (
+                <span
+                  className="px-1.5 py-0.5 rounded-full text-[10px]"
+                  style={{
+                    background: "var(--b-cement-100)",
+                    color: "var(--b-pitch-600)",
+                  }}
+                >
+                  Tag lookup
+                </span>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Progressive MCP Tool Discovery Explorer */}
+      <div
+        className="p-3 rounded-xl space-y-2"
+        style={{
+          background: "var(--b-page)",
+          border: "1px solid var(--b-pitch-200)",
+        }}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">
+            Progressive MCP tool discovery ({tools.length}/{totalMcpTools}{" "}
+            shown)
+          </span>
+          <input
+            type="text"
+            value={toolQuery}
+            onChange={(e) => void handleSearchTools(e.target.value)}
+            placeholder="Query tools (e.g. brain, qa, brand, task)…"
+            className="b-input px-2.5 py-1 text-xs w-64"
+          />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {tools.map((t) => (
+            <span
+              key={t.name}
+              title={t.description}
+              className="px-2 py-0.5 rounded-full text-[11px]"
+              style={{
+                background: "var(--b-cement-100)",
+                color: "var(--b-pitch)",
+                fontFamily: "var(--b-font-mono)",
+              }}
+            >
+              {t.name}{" "}
+              <span style={{ color: "var(--b-pitch-500)" }}>
+                · {t.category}
+              </span>
+            </span>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }

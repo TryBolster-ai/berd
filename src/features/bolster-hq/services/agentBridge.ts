@@ -1,7 +1,7 @@
 import {
   isTauriRuntime,
   searchNativeBrain,
-  streamBackendAgent,
+  streamPluginTurnApi,
 } from "../platform/bridge";
 import type { BrainDoc, HqAgent, MessageAttachmentCard } from "../types";
 
@@ -12,6 +12,7 @@ export interface AgentDispatchInput {
   authorName: string;
   allowedBrainRepoIds: string[];
   cachedBrainDocs: BrainDoc[];
+  onStart?: (info: { sessionId: string; pluginId: string }) => void;
   onDelta?: (accumulatedText: string) => void;
 }
 
@@ -106,19 +107,42 @@ export async function dispatchAgentPrompt(
     }
   }
 
-  // 2b. Try live streaming Multi-Subscription Model Gateway (Anthropic / OpenAI / Gemini via Zero-Context Vault)
+  // 2b. Try Buzz 1.0 AgentPlugin streaming turn (goose-oi-kit / claude-code / codex / direct-gateway)
+  // with tag-based session lookup, progressive MCP tool discovery, and live mid-turn steering!
   try {
-    const cloud = await streamBackendAgent(input.agent.id, input.prompt, {
-      onDelta: (_chunk, accumulated) => {
-        input.onDelta?.(accumulated);
+    const cloud = await streamPluginTurnApi(
+      {
+        agentId: input.agent.id,
+        threadKey: input.threadKey,
+        prompt: input.prompt,
+        tags: {
+          threadKey: input.threadKey,
+          agentId: input.agent.id,
+          harness: input.agent.harness,
+        },
       },
-    });
+      {
+        onStart: (info) => {
+          input.onStart?.({
+            sessionId: info.sessionId,
+            pluginId: info.pluginId,
+          });
+        },
+        onDelta: (_chunk, accumulated) => {
+          input.onDelta?.(accumulated);
+        },
+      },
+    );
     if (cloud?.live && cloud.text) {
       const commits = cloud.toolTrace?.brainCommits ?? [];
       const calls = cloud.toolTrace?.delegatedCalls ?? [];
+      const discovered = cloud.discoveredTools ?? [];
       let card: MessageAttachmentCard | undefined;
-      if (commits.length > 0 || calls.length > 0) {
+      if (commits.length > 0 || calls.length > 0 || discovered.length > 0) {
         const parts: string[] = [];
+        if (discovered.length > 0) {
+          parts.push(`Tools: ${discovered.join(", ")}`);
+        }
         if (commits.length > 0) {
           parts.push(
             `Committed ${commits.map((c) => `${c.relPath} (${c.commitHash})`).join(", ")}`,
@@ -130,7 +154,7 @@ export async function dispatchAgentPrompt(
           );
         }
         card = {
-          title: `${cloud.provider} · ${cloud.model}`,
+          title: `${cloud.pluginId || "goose-oi-kit"} · ${cloud.model}`,
           sub: parts.join(" · "),
         };
       }

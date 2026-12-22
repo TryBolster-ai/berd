@@ -45,6 +45,7 @@ export function SlackChatView({
   const unreadFrom = useBolsterHqStore((s) => s.unreadFrom);
   const projectLayout = useBolsterHqStore((s) => s.projectLayout);
   const typingUsers = useBolsterHqStore((s) => s.typingUsers);
+  const activeAgentTurns = useBolsterHqStore((s) => s.activeAgentTurns);
 
   const setActiveChannelTab = useBolsterHqStore((s) => s.setActiveChannelTab);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
@@ -150,6 +151,7 @@ export function SlackChatView({
   const activeTypers = (typingUsers[threadKey] ?? []).filter(
     (u) => u.userId !== currentUserId,
   );
+  const activeTurn = activeAgentTurns[threadKey] ?? null;
 
   useEffect(() => {
     return () => {
@@ -1469,6 +1471,26 @@ export function SlackChatView({
 
             {/* Slack-Style Message Composer with Universal @ Mentions & Voice Transcription */}
             <div className="px-5 pb-4 pt-2 relative shrink-0">
+              {activeTurn && (
+                <div
+                  className="mb-1.5 px-2.5 py-1 rounded-full text-[11px] inline-flex items-center gap-2"
+                  style={{
+                    background: "var(--b-cement-100)",
+                    border: "1px solid var(--b-yellow)",
+                    color: "var(--b-pitch)",
+                  }}
+                >
+                  <span
+                    className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
+                    style={{ background: "var(--b-yellow)" }}
+                  />
+                  <span>
+                    <strong>{activeTurn.agentHandle}</strong> running via{" "}
+                    <code>{activeTurn.pluginId}</code> — send a message to steer
+                    mid-turn
+                  </span>
+                </div>
+              )}
               {activeTypers.length > 0 && (
                 <div
                   className="mb-1.5 px-1 text-[11px] flex items-center gap-1.5"

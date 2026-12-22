@@ -24,6 +24,7 @@ import {
   GitWorktreesLivePanel,
 } from "./Milestone3Panels";
 import {
+  AgentPluginsPanel,
   GoogleSsoSettingsPanel,
   OiKitWorkflowPanel,
 } from "./OiKitAndSsoPanels";
@@ -592,6 +593,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "agents" && (
           <>
             <h1 className="b-h text-xl">Agents & harnesses</h1>
+            <AgentPluginsPanel />
             <OiKitWorkflowPanel />
             {/* Categorized Harness Directory */}
             <div className="b-card p-4 space-y-3">

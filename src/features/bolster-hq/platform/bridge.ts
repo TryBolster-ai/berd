@@ -1449,6 +1449,203 @@ export async function cancelOiKitWorkflowApi(
   return res?.workflow ?? null;
 }
 
+// ---------- Buzz 1.0 Agent Plugin Architecture, Progressive MCP Tools & Mid-Turn Steering ----------
+
+export interface AgentPluginInfo {
+  id: string;
+  name: string;
+  transport: string;
+  bundled: boolean;
+  isDefault: boolean;
+  modelAgnostic: boolean;
+  available: boolean;
+  binaryPath: string | null;
+  description: string;
+  capabilities: {
+    systemPromptOverride: boolean;
+    midTurnSteering: boolean;
+    progressiveTools: boolean;
+    tagLookup: boolean;
+    mcpNative: boolean;
+  };
+}
+
+export interface McpToolInfo {
+  name: string;
+  category: string;
+  alwaysLoaded?: boolean;
+  description: string;
+}
+
+export interface AgentPluginSessionRecord {
+  id: string;
+  pluginId: string;
+  agentId: string;
+  userId: string;
+  threadKey: string | null;
+  status: string;
+  tags: Record<string, string>;
+  activeTurn: boolean;
+  updatedAt: string;
+}
+
+export async function fetchAgentPluginsApi(configuredUrl?: string): Promise<{
+  plugins: AgentPluginInfo[];
+  mcpEndpoint: string;
+  totalMcpTools: number;
+} | null> {
+  return fetchControlPlane(
+    "/api/v1/agent-plugins",
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
+export async function discoverMcpToolsApi(
+  query = "",
+  category = "",
+  configuredUrl?: string,
+): Promise<{ tools: McpToolInfo[]; totalCatalogSize: number } | null> {
+  const qs = new URLSearchParams();
+  if (query.trim()) qs.set("q", query.trim());
+  if (category.trim()) qs.set("category", category.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return fetchControlPlane(
+    `/api/v1/agent-plugins/mcp-tools${suffix}`,
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
+export async function lookupTaggedSessionsApi(
+  tags: Record<string, string>,
+  configuredUrl?: string,
+): Promise<AgentPluginSessionRecord[]> {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(tags)) {
+    if (k && v) qs.append("tag", `${k}:${v}`);
+  }
+  const res = await fetchControlPlane<{ sessions: AgentPluginSessionRecord[] }>(
+    `/api/v1/agent-plugins/sessions?${qs.toString()}`,
+    { method: "GET" },
+    configuredUrl,
+  );
+  return res?.sessions ?? [];
+}
+
+export async function steerPluginSessionApi(
+  sessionId: string,
+  text: string,
+  configuredUrl?: string,
+): Promise<{
+  ok: boolean;
+  sessionId?: string;
+  liveInjected?: boolean;
+} | null> {
+  return fetchControlPlane(
+    `/api/v1/agent-plugins/sessions/${encodeURIComponent(sessionId)}/steer`,
+    { method: "POST", body: JSON.stringify({ text }) },
+    configuredUrl,
+  );
+}
+
+export async function streamPluginTurnApi(
+  payload: {
+    agentId: string;
+    threadKey: string;
+    prompt: string;
+    pluginId?: string;
+    systemPromptOverride?: string;
+    tags?: Record<string, string>;
+  },
+  callbacks?: {
+    onStart?: (info: {
+      sessionId: string;
+      pluginId: string;
+      agentId: string;
+      discoveredTools?: Array<{ name: string; category: string }>;
+    }) => void;
+    onDelta?: (chunk: string, accumulated: string) => void;
+    onSteered?: (steer: { text: string; actorId: string }) => void;
+  },
+  configuredUrl?: string,
+): Promise<
+  | (AgentStreamResult & {
+      sessionId?: string;
+      pluginId?: string;
+      discoveredTools?: string[];
+    })
+  | null
+> {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  if (!base) return null;
+  const token = getStoredAuthToken();
+  try {
+    const res = await fetch(`${base}/api/v1/agent-plugins/turn/stream`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok || !res.body) return null;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let currentEvent = "message";
+    let accumulated = "";
+    let finalResult:
+      | (AgentStreamResult & {
+          sessionId?: string;
+          pluginId?: string;
+          discoveredTools?: string[];
+        })
+      | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() ?? "";
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) {
+          currentEvent = "message";
+          continue;
+        }
+        if (line.startsWith("event:")) {
+          currentEvent = line.slice(6).trim();
+          continue;
+        }
+        if (!line.startsWith("data:")) continue;
+        try {
+          const data = JSON.parse(line.slice(5).trim());
+          if (currentEvent === "start" && data.sessionId) {
+            callbacks?.onStart?.(data);
+          } else if (
+            currentEvent === "delta" &&
+            typeof data.text === "string"
+          ) {
+            accumulated += data.text;
+            callbacks?.onDelta?.(data.text, accumulated);
+          } else if (currentEvent === "steered" && data.steer) {
+            callbacks?.onSteered?.(data.steer);
+          } else if (currentEvent === "done") {
+            finalResult = data;
+          }
+        } catch {
+          // Ignore malformed chunk
+        }
+      }
+    }
+    return finalResult;
+  } catch {
+    return null;
+  }
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   if (isTauriRuntime()) {
     try {

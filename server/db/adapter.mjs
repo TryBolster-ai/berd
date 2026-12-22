@@ -10,6 +10,7 @@ const AUTH_SCHEMA_PATH = path.join(__dirname, "auth-schema.sql");
 const M2_SCHEMA_PATH = path.join(__dirname, "milestone2-schema.sql");
 const M3_SCHEMA_PATH = path.join(__dirname, "milestone3-schema.sql");
 const M5_SCHEMA_PATH = path.join(__dirname, "milestone5-schema.sql");
+const M6_SCHEMA_PATH = path.join(__dirname, "milestone6-schema.sql");
 
 function parseJson(raw, fallback) {
   if (raw === null || raw === undefined || raw === "") return fallback;
@@ -56,12 +57,13 @@ export class UnifiedDbAdapter {
     const m2Sql = fs.readFileSync(M2_SCHEMA_PATH, "utf8");
     const m3Sql = fs.readFileSync(M3_SCHEMA_PATH, "utf8");
     const m5Sql = fs.readFileSync(M5_SCHEMA_PATH, "utf8");
+    const m6Sql = fs.readFileSync(M6_SCHEMA_PATH, "utf8");
 
     if (this.engineKind === "postgres") {
       const pg = await import("pg");
       const Pool = pg.default?.Pool ?? pg.Pool;
       this.pgPool = new Pool({ connectionString: this.databaseUrl });
-      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}`;
+      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}\n${m6Sql}`;
       await this.pgPool.query(ddl);
       return;
     }
@@ -75,6 +77,7 @@ export class UnifiedDbAdapter {
     this.sqlite.exec(m2Sql);
     this.sqlite.exec(m3Sql);
     this.sqlite.exec(m5Sql);
+    this.sqlite.exec(m6Sql);
   }
 
   async close() {
