@@ -18,7 +18,8 @@ concurrency:
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: bolster-hq
-  APPRUNNER_SERVICE_NAME: bolster-hq
+  ECS_CLUSTER: bolster-hq
+  ECS_SERVICE: bolster-hq
 
 jobs:
   build-and-deploy:
@@ -53,24 +54,15 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Trigger & verify AWS App Runner deployment
+      - name: Roll out new ECS Fargate deployment & verify health
         run: |
-          SERVICE_ARN=$(aws apprunner list-services --region "$AWS_REGION" \
-            --query "ServiceSummaryList[?ServiceName=='$APPRUNNER_SERVICE_NAME'].ServiceArn | [0]" \
-            --output text)
-          if [ -z "$SERVICE_ARN" ] || [ "$SERVICE_ARN" = "None" ]; then
-            echo "App Runner service $APPRUNNER_SERVICE_NAME not found"
-            exit 1
-          fi
-          echo "Deploying App Runner service: $SERVICE_ARN"
-          aws apprunner start-deployment --service-arn "$SERVICE_ARN" --region "$AWS_REGION" || true
-          for i in $(seq 1 40); do
-            STATUS=$(aws apprunner describe-service --service-arn "$SERVICE_ARN" --region "$AWS_REGION" \
-              --query 'Service.Status' --output text)
-            echo "[$i/40] App Runner status: $STATUS"
-            if [ "$STATUS" = "RUNNING" ]; then
-              break
-            fi
-            sleep 15
-          done
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --force-new-deployment \
+            --region "$AWS_REGION" >/dev/null
+          aws ecs wait services-stable \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --region "$AWS_REGION"
           curl -fsSL https://hq.bolsterbuilt.com/api/v1/health
