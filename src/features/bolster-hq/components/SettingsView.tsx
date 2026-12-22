@@ -1,3 +1,9 @@
+import {
+  AgentModelNotice,
+  AgentModelPicker,
+  AgentModelsLoader,
+} from "../models/ModelPicker";
+import { ModelsPanel } from "../models/ModelsPanel";
 import { ModsSettings } from "../mods/ModsSettings";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -639,6 +645,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
 
             {/* Per-Agent Harness Picker + Public/Private Access */}
+            <AgentModelsLoader />
             <div className="space-y-2.5">
               {agents.map((a) => (
                 <div key={a.id} className="b-card p-5 space-y-3">
@@ -668,7 +675,8 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <AgentModelPicker agentId={a.id} name={a.name} />
                       <select
                         value={a.harness}
                         onChange={(e) => setAgentHarness(a.id, e.target.value)}
@@ -697,6 +705,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     </div>
                   </div>
 
+                  <AgentModelNotice agentId={a.id} />
                   {a.private && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-1">
                       <span
@@ -1532,6 +1541,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "subscriptions" && (
           <>
             <h1 className="b-h text-2xl">AI subscriptions</h1>
+            <ModelsPanel />
             <AiUsageLivePanel />
             <div className="b-card p-4 flex flex-wrap items-center gap-2">
               <input

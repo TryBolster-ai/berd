@@ -985,7 +985,7 @@ export function AiUsageLivePanel() {
         <div className="b-h text-sm">Live multi-model gateway telemetry</div>
         <div style={{ color: "var(--b-pitch-500)" }}>
           {usage
-            ? `${usage.calls} live API call(s) · ${(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens · $${usage.totalUsd.toFixed(4)} tracked spend`
+            ? `${usage.calls} live API call(s) · ${(usage.inputTokens + usage.outputTokens).toLocaleString()} tokens · $${usage.totalUsd.toFixed(4)} tracked spend${usage.unpricedCalls ? `, plus ${usage.unpricedCalls} call(s) without a known price` : ""}`
             : "Loading gateway telemetry…"}
         </div>
       </div>

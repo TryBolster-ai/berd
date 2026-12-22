@@ -6,6 +6,7 @@ import { SelectedTextContextMenu } from "@/app/ui/SelectedTextContextMenu";
 import { StartupLoadingView } from "@/app/ui/StartupLoadingView";
 import { useAuthGate } from "@/features/auth/hooks/useAuthGate";
 import { BolsterHqApp } from "@/features/bolster-hq/BolsterHqApp";
+import { HqToaster } from "@/features/bolster-hq/components/HqToaster";
 import { GlobalShortcutBridge } from "@/features/global-shortcut/GlobalShortcutBridge";
 import { LoginView } from "@/features/auth/ui/LoginView";
 import { getBuildFeatureState } from "@/shared/profile/buildProfile";
@@ -131,10 +132,7 @@ export function App() {
       {content}
       {authGate.status === "loggedIn" ? <SelectedTextContextMenu /> : null}
       <SecurityConfirmationFallback />
-      <Toaster
-        position={shellMode === "bolster-hq" ? "top-right" : undefined}
-        offset={shellMode === "bolster-hq" ? { top: 56, right: 16 } : undefined}
-      />
+      {shellMode === "bolster-hq" ? <HqToaster /> : <Toaster />}
     </>
   );
 }

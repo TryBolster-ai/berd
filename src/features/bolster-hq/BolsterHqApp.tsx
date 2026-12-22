@@ -31,6 +31,7 @@ import {
   useBolsterHqStore,
 } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
+import { connectModels } from "./models/useModels";
 import { CustomizePanel } from "./mods/CustomizePanel";
 import {
   ModAnchor,
@@ -211,6 +212,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectSse = connectRealtimeEvents();
     const disconnectWorkflows = connectWorkflows();
     const disconnectMods = connectMods();
+    const disconnectModels = connectModels();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
@@ -219,6 +221,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectSse();
       disconnectWorkflows();
       disconnectMods();
+      disconnectModels();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };

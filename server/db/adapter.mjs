@@ -5,14 +5,18 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SCHEMA_PATH = path.join(__dirname, "schema.sql");
-const AUTH_SCHEMA_PATH = path.join(__dirname, "auth-schema.sql");
-const M2_SCHEMA_PATH = path.join(__dirname, "milestone2-schema.sql");
-const M3_SCHEMA_PATH = path.join(__dirname, "milestone3-schema.sql");
-const M5_SCHEMA_PATH = path.join(__dirname, "milestone5-schema.sql");
-const M6_SCHEMA_PATH = path.join(__dirname, "milestone6-schema.sql");
-const WORKFLOWS_SCHEMA_PATH = path.join(__dirname, "workflows-schema.sql");
-const MODS_SCHEMA_PATH = path.join(__dirname, "mods-schema.sql");
+/* Applied in order at every start, so each must be safe to run again. */
+const SCHEMA_FILES = [
+  "schema.sql",
+  "auth-schema.sql",
+  "milestone2-schema.sql",
+  "milestone3-schema.sql",
+  "milestone5-schema.sql",
+  "milestone6-schema.sql",
+  "workflows-schema.sql",
+  "mods-schema.sql",
+  "models-schema.sql",
+];
 
 function parseJson(raw, fallback) {
   if (raw === null || raw === undefined || raw === "") return fallback;
@@ -54,14 +58,9 @@ export class UnifiedDbAdapter {
   }
 
   async init() {
-    const baseSql = fs.readFileSync(SCHEMA_PATH, "utf8");
-    const authSql = fs.readFileSync(AUTH_SCHEMA_PATH, "utf8");
-    const m2Sql = fs.readFileSync(M2_SCHEMA_PATH, "utf8");
-    const m3Sql = fs.readFileSync(M3_SCHEMA_PATH, "utf8");
-    const m5Sql = fs.readFileSync(M5_SCHEMA_PATH, "utf8");
-    const m6Sql = fs.readFileSync(M6_SCHEMA_PATH, "utf8");
-    const workflowsSql = fs.readFileSync(WORKFLOWS_SCHEMA_PATH, "utf8");
-    const modsSql = fs.readFileSync(MODS_SCHEMA_PATH, "utf8");
+    const schemas = SCHEMA_FILES.map((file) =>
+      fs.readFileSync(path.join(__dirname, file), "utf8"),
+    );
 
     if (this.engineKind === "postgres") {
       const pg = await import("pg");
@@ -79,8 +78,7 @@ export class UnifiedDbAdapter {
         connectionString: connStr,
         ...(needsTls ? { ssl: { rejectUnauthorized: false } } : {}),
       });
-      const ddl = `${stripSqlitePragmas(baseSql)}\n${authSql}\n${m2Sql}\n${m3Sql}\n${m5Sql}\n${m6Sql}\n${workflowsSql}\n${modsSql}`;
-      await this.pgPool.query(ddl);
+      await this.pgPool.query(schemas.map(stripSqlitePragmas).join("\n"));
       return;
     }
 
@@ -88,14 +86,7 @@ export class UnifiedDbAdapter {
     this.sqlite = new DatabaseSync(this.sqlitePath);
     this.sqlite.exec("PRAGMA journal_mode = WAL;");
     this.sqlite.exec("PRAGMA foreign_keys = ON;");
-    this.sqlite.exec(baseSql);
-    this.sqlite.exec(authSql);
-    this.sqlite.exec(m2Sql);
-    this.sqlite.exec(m3Sql);
-    this.sqlite.exec(m5Sql);
-    this.sqlite.exec(m6Sql);
-    this.sqlite.exec(workflowsSql);
-    this.sqlite.exec(modsSql);
+    for (const sql of schemas) this.sqlite.exec(sql);
   }
 
   async close() {

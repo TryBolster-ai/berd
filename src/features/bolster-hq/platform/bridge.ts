@@ -510,6 +510,8 @@ export interface AiUsageSummary {
   inputTokens: number;
   outputTokens: number;
   totalUsd: number;
+  /** Calls to models whose price HQ does not know, left out of the total. */
+  unpricedCalls: number;
   byProvider: Array<{ provider: string; calls: number; usd: number }>;
 }
 

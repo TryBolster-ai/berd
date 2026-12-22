@@ -42,6 +42,8 @@ import { ModelGatewayService } from "./services/modelGateway.mjs";
 import { OiKitRuntimeService } from "./services/oiKitRuntime.mjs";
 import { RoutineEngine } from "./services/routineEngine.mjs";
 import { VaultService } from "./services/vaultService.mjs";
+import { createModelCatalog } from "./models/catalog.mjs";
+import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModRoute } from "./mods/routes.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
@@ -388,7 +390,17 @@ export function createHqServer(adapter = db, options = {}) {
   const requireAuth = options.requireAuth ?? IS_PROD;
   const vault = new VaultService(adapter, dataRoot);
   const blobStore = new BlobStoreService(adapter, vault, dataRoot);
-  const modelGateway = new ModelGatewayService(adapter, vault, blobStore);
+  const modelCatalog = createModelCatalog({
+    db: adapter,
+    vault,
+    broadcast: broadcastScopedEvent,
+  });
+  const modelGateway = new ModelGatewayService(
+    adapter,
+    vault,
+    blobStore,
+    modelCatalog,
+  );
 
   const brainCommitAdapter = async ({
     repoId,
@@ -482,9 +494,8 @@ export function createHqServer(adapter = db, options = {}) {
   const mods = createMods({
     db: adapter,
     broadcast: broadcastScopedEvent,
-    // Streamed, because a long answer would outlast the wait for a whole one.
     complete: (request) =>
-      modelGateway.completeStream({
+      modelGateway.complete({
         ...request,
         agentId: "mod-writer",
         effort: "high",
@@ -612,26 +623,16 @@ export function createHqServer(adapter = db, options = {}) {
       .filter(Boolean)
       .join("\n");
 
-    const result = onDelta
-      ? await modelGateway.completeStream({
-          provider,
-          model,
-          systemPrompt,
-          prompt: prompt || "",
-          agentId: cleanId,
-          userId: userId || "system",
-          maxTokens,
-          onChunk: onDelta,
-        })
-      : await modelGateway.complete({
-          provider,
-          model,
-          systemPrompt,
-          prompt: prompt || "",
-          agentId: cleanId,
-          userId: userId || "system",
-          maxTokens,
-        });
+    const result = await modelGateway.complete({
+      provider,
+      model,
+      systemPrompt,
+      prompt: prompt || "",
+      agentId: cleanId,
+      userId: userId || "system",
+      maxTokens,
+      onChunk: onDelta,
+    });
 
     const brainCommits = [];
     const delegatedCalls = [];
@@ -735,6 +736,7 @@ export function createHqServer(adapter = db, options = {}) {
 
   if (!options.disableScheduler) {
     routineEngine.start();
+    modelCatalog.start();
     void Promise.all([workflows.start(), mods.start()]).catch((err) =>
       console.error("[workflows]", err.message),
     );
@@ -1019,6 +1021,18 @@ export function createHqServer(adapter = db, options = {}) {
         mods,
       });
       if (modReply) return sendJson(res, modReply.status, modReply.body);
+
+      const modelReply = await handleModelRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        readBody: () => readJsonBody(req),
+        catalog: modelCatalog,
+        visibleAgents: fullSnapshot.agents.filter((a) =>
+          canUserAccessAgent(a, auth.userId),
+        ),
+      });
+      if (modelReply) return sendJson(res, modelReply.status, modelReply.body);
 
       if (req.method === "GET" && pathname === "/api/v1/db/stats") {
         return sendJson(res, 200, await adapter.getStats());
@@ -1417,6 +1431,12 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "POST" && pathname === "/api/v1/ai/complete") {
         const body = await readJsonBody(req);
+        // The answer names the model used, and a private agent's is private.
+        const agent = fullSnapshot.agents.find(
+          (a) => a.id === body.agentId || a.handle === `@${body.agentId}`,
+        );
+        if (agent && !canUserAccessAgent(agent, auth.userId))
+          return sendJson(res, 404, { error: "That agent does not exist" });
         const result = await modelGateway.complete({
           ...body,
           userId: auth.userId || "system",
@@ -2094,10 +2114,12 @@ export function createHqServer(adapter = db, options = {}) {
   });
   server.on("close", () => {
     routineEngine.stop();
+    modelCatalog.stop();
     workflows.stop();
   });
   server.workflows = workflows;
   server.mods = mods;
+  server.modelCatalog = modelCatalog;
   return server;
 }
 

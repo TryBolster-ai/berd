@@ -74,6 +74,17 @@ export class VaultService {
   constructor(db, dataRoot) {
     this.db = db;
     this.masterKey = loadOrCreateMasterKey(dataRoot);
+    this.changeListeners = new Set();
+  }
+
+  /** Runs `listener` after any secret is saved or removed. Returns a way to stop. */
+  onChange(listener) {
+    this.changeListeners.add(listener);
+    return () => this.changeListeners.delete(listener);
+  }
+
+  announceChange() {
+    for (const listener of this.changeListeners) listener();
   }
 
   encrypt(plaintext) {
@@ -188,6 +199,7 @@ export class VaultService {
       action: "set_secret",
       detail: `Encrypted AES-256-GCM (${provider}, domains: ${domains.join(", ") || "none"})`,
     });
+    this.announceChange();
     return {
       handle: normHandle,
       label: label || normHandle.replace(/^vault:\/\//, ""),
@@ -232,6 +244,7 @@ export class VaultService {
       action: "delete_secret",
       detail: "Secret removed from Vault",
     });
+    this.announceChange();
   }
 
   /**
