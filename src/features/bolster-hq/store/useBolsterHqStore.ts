@@ -25,6 +25,7 @@ import {
   steerPluginSessionApi,
   syncDollPositionApi,
 } from "../platform/bridge";
+import { emitRealtime, REALTIME_EVENTS } from "../platform/realtime";
 import { createCleanCompanyWorkspace, createSeedWorkspace } from "../seedData";
 import { dispatchAgentPrompt } from "../services/agentBridge";
 import {
@@ -854,6 +855,12 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         // Ignore
       }
     });
+
+    for (const name of REALTIME_EVENTS) {
+      es.addEventListener(name, (ev) =>
+        emitRealtime(name, (ev as MessageEvent).data),
+      );
+    }
 
     es.addEventListener("brand_updated", () => {
       set((s) => ({ brandTokensVersion: s.brandTokensVersion + 1 }));

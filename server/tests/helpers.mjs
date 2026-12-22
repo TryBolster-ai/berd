@@ -35,10 +35,14 @@ const channel = (id, memberIds) => ({
   memory: [],
 });
 
-/** A real server on a temporary SQLite database, with sign-in enforced. */
+/**
+ * A real server with sign-in enforced, on a temporary SQLite database. Set
+ * HQ_TEST_DATABASE_URL to an empty Postgres database to test what production runs.
+ */
 export async function startServer(options = {}) {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hq-test-"));
   const db = new UnifiedDbAdapter({
+    databaseUrl: process.env.HQ_TEST_DATABASE_URL,
     sqlitePath: path.join(dataRoot, "hq.db"),
   });
   await db.init();

@@ -29,6 +29,7 @@ export function checkFields(fields) {
       label: String(f.label || key).slice(0, 80),
       type: f.type,
       required: Boolean(f.required),
+      ...(f.hidden ? { hidden: true } : {}),
       ...(f.type === "select" ? { options: options.filter(Boolean) } : {}),
     };
   });

@@ -13,6 +13,10 @@ import type {
 } from "../types";
 import { FaIcon } from "./FaIcon";
 import { ResizeHandle } from "./ResizeHandle";
+import { ListView } from "../workflows/ListView";
+import { useWorkflows } from "../workflows/useWorkflows";
+import { WorkflowForms } from "../workflows/WorkflowForms";
+import { WorkflowsView } from "../workflows/WorkflowsView";
 import { VoiceMicButton } from "./VoiceMicButton";
 
 interface SlackChatViewProps {
@@ -31,6 +35,7 @@ export function SlackChatView({
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const activeChannelId = useBolsterHqStore((s) => s.activeChannelId);
   const activeChannelTab = useBolsterHqStore((s) => s.activeChannelTab);
+  const lists = useWorkflows((s) => s.lists);
   const activeDmId = useBolsterHqStore((s) => s.activeDmId);
   const channels = useBolsterHqStore((s) => s.channels);
   const people = useBolsterHqStore((s) => s.people);
@@ -113,6 +118,10 @@ export function SlackChatView({
       ? (visibleChannels.find((c) => c.id === activeChannelId) ??
         visibleChannels[0])
       : null;
+  const channelLists = lists.filter((l) => l.channelId === channel?.id);
+  const activeList = channelLists.find(
+    (l) => `list:${l.id}` === activeChannelTab,
+  );
 
   const dmPerson =
     mode === "dm" && activeDmId.startsWith("person:")
@@ -446,6 +455,8 @@ export function SlackChatView({
                 ["tasks", `Tasks (${channelTasks.length})`],
                 ["files", "Files & artifacts"],
                 ["memory", "Memory"],
+                ...channelLists.map((l) => [`list:${l.id}`, l.name]),
+                ["workflows", "Workflows"],
                 ["settings", "Settings"],
               ] as [ChannelTabId, string][]
             ).map(([tabId, label]) => {
@@ -474,7 +485,11 @@ export function SlackChatView({
       </div>
 
       {/* Main Content Area */}
-      {mode === "channel" && activeChannelTab === "tasks" && channel ? (
+      {mode === "channel" && activeList ? (
+        <ListView key={activeList.id} list={activeList} />
+      ) : mode === "channel" && activeChannelTab === "workflows" && channel ? (
+        <WorkflowsView key={channel.id} channelId={channel.id} />
+      ) : mode === "channel" && activeChannelTab === "tasks" && channel ? (
         <div className="flex-1 overflow-y-auto b-scroll p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="b-h text-sm">Channel tasks</div>
@@ -1472,6 +1487,9 @@ export function SlackChatView({
 
             {/* Slack-Style Message Composer with Universal @ Mentions & Voice Transcription */}
             <div className="px-5 pb-4 pt-2 relative shrink-0">
+              {mode === "channel" && channel && (
+                <WorkflowForms channelId={channel.id} />
+              )}
               {activeTurn && (
                 <div
                   className="mb-1.5 px-2.5 py-1 rounded-full text-xs inline-flex items-center gap-2"

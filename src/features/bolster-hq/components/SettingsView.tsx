@@ -11,6 +11,7 @@ import type {
   HarnessCategoryName,
   RetentionOption,
 } from "../types";
+import { ConnectionsPanel } from "../workflows/ConnectionsPanel";
 import { FaIcon } from "./FaIcon";
 import {
   AiUsageLivePanel,
@@ -1709,6 +1710,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "integrations" && (
           <>
             <h1 className="b-h text-2xl">Integrations</h1>
+            <ConnectionsPanel />
             <IngestionLivePanel />
 
             {/* First-Class Email Ingress & AI Monitor Controls */}

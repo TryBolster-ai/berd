@@ -8,7 +8,14 @@ export type HqViewId =
   | "file"
   | "settings";
 
-export type ChannelTabId = "chat" | "tasks" | "files" | "memory" | "settings";
+export type ChannelTabId =
+  | "chat"
+  | "tasks"
+  | "files"
+  | "memory"
+  | "settings"
+  | "workflows"
+  | `list:${string}`;
 
 export type SettingsSectionId =
   | "general"

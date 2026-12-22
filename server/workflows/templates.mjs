@@ -85,9 +85,9 @@ async function bugTracker(userId, { channelId, connectionId, repo }, services) {
       EMAIL,
       t("date", "Date submitted"),
       { key: "issueUrl", label: "GitHub issue", type: "url" },
-      t("issueNumber", "Issue number"),
+      t("issueNumber", "Issue number", { hidden: true }),
       t("details", "Details", { type: "textarea" }),
-      t("messageId", "Message"),
+      t("messageId", "Message", { hidden: true }),
     ],
   });
   const github = { connectorId: "github", connectionId };

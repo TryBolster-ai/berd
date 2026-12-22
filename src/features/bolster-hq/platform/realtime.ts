@@ -1,0 +1,31 @@
+/* Live server events for features that keep their own state. The main store owns
+   the one connection and passes these on, so a feature never opens another. */
+export type RealtimeEvent = "list_changed" | "workflow_changed" | "mod_changed";
+
+export const REALTIME_EVENTS: RealtimeEvent[] = [
+  "list_changed",
+  "workflow_changed",
+  "mod_changed",
+];
+
+type Listener = (data: Record<string, unknown>) => void;
+
+const listeners = new Map<RealtimeEvent, Set<Listener>>();
+
+export function onRealtime(event: RealtimeEvent, listener: Listener) {
+  const set = listeners.get(event) ?? new Set();
+  listeners.set(event, set.add(listener));
+  return () => {
+    set.delete(listener);
+  };
+}
+
+export function emitRealtime(event: RealtimeEvent, raw: string) {
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  for (const listener of listeners.get(event) ?? []) listener(data);
+}

@@ -31,6 +31,7 @@ import {
   useBolsterHqStore,
 } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
+import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
 
 interface BolsterHqAppProps {
@@ -195,12 +196,14 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     }
     void hydrate();
     const disconnectSse = connectRealtimeEvents();
+    const disconnectWorkflows = connectWorkflows();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
       disconnectSse();
+      disconnectWorkflows();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };

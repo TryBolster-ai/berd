@@ -1,0 +1,88 @@
+import { type ReactNode, useEffect, useId, useRef } from "react";
+import { FaIcon } from "./FaIcon";
+
+interface HqDialogProps {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  wide?: boolean;
+}
+
+/* HQ's modal. It renders in place, not in a portal, because HQ's colours come
+   from the app root and a portal would fall outside it. Clicking the backdrop
+   does not close it, so a half-written form is not lost to a stray click. */
+export function HqDialog({
+  title,
+  onClose,
+  children,
+  footer,
+  wide,
+}: HqDialogProps) {
+  const titleId = useId();
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const first = panel.current?.querySelector<HTMLElement>(
+      "[data-dialog-body] :is(input, textarea, select, button)",
+    );
+    (first ?? panel.current)?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      before?.focus?.();
+    };
+  }, []);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "rgba(0,0,0,0.55)" }}
+    >
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className={`b-card w-full ${wide ? "max-w-3xl" : "max-w-lg"} max-h-[88vh] flex flex-col overflow-hidden outline-none`}
+        style={{ boxShadow: "var(--b-shadow-md)" }}
+      >
+        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3">
+          <h2 id={titleId} className="b-h text-xl truncate">
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1.5 rounded-(--b-radius) b-hover-btn"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
+            <FaIcon name="x" className="w-4 h-4" />
+          </button>
+        </div>
+        <div
+          data-dialog-body
+          className="flex-1 min-h-0 overflow-y-auto b-scroll px-5 pb-5"
+        >
+          {children}
+        </div>
+        {footer && (
+          <div
+            className="flex items-center justify-end gap-2 px-5 py-3"
+            style={{ borderTop: "1px solid var(--b-line-card)" }}
+          >
+            {footer}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

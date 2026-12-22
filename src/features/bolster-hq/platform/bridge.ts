@@ -1711,3 +1711,35 @@ export async function syncOutboxMutationApi(
   );
   return Boolean(res?.ok);
 }
+
+/** Calls the HQ server and throws its message on failure, for screens that show
+    people what went wrong. The older helpers here return null instead. */
+export async function callHqServer<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  configuredUrl?: string,
+): Promise<T> {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  if (!base) throw new Error("This needs a connection to the HQ server");
+  const token = getStoredAuthToken();
+  let res: Response;
+  try {
+    res = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("The HQ server could not be reached");
+  }
+  const data = (await res.json().catch(() => null)) as
+    | (T & { error?: string })
+    | null;
+  if (!res.ok || !data)
+    throw new Error(data?.error || "The HQ server could not do that");
+  return data;
+}
