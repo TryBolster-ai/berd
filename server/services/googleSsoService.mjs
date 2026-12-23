@@ -236,15 +236,15 @@ const LOCAL_PAGE =
  * Where to go after signing in: HQ itself, or the desktop app. The address then
  * carries a session, so any other site named in the link is ignored. It used to be
  * followed, and a link on HQ's own address could hand someone's account away.
+ *
+ * HQ itself is where Google sends people back to, since only its owner can register
+ * that. The address of the request is no proof: whoever makes a link can claim any.
  */
-function returnAddress(asked, own) {
-  const origins = own.filter(Boolean).map((u) => new URL(u).origin);
+function returnAddress(asked, redirectUri) {
   const origin = String(asked ?? "")
     .trim()
     .replace(/\/+$/, "");
-  return origins.includes(origin) || LOCAL_PAGE.test(origin)
-    ? origin
-    : (origins[0] ?? "/");
+  return LOCAL_PAGE.test(origin) ? origin : new URL(redirectUri).origin;
 }
 
 /**
@@ -433,7 +433,7 @@ export class GoogleSsoService {
     this.pendingStates.set(state, {
       codeVerifier,
       redirectUri: cfg.redirectUri,
-      returnTo: returnAddress(returnTo, [requestOrigin, cfg.publicBaseUrl]),
+      returnTo: returnAddress(returnTo, cfg.redirectUri),
       pollId,
       createdAt: Date.now(),
     });

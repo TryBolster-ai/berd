@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
+import { keyFetch } from "../services/keyFetch.mjs";
 import { createRedactor } from "../services/redact.mjs";
 import { VAULT_OWNERS, VaultService } from "../services/vaultService.mjs";
 import { startServer } from "./helpers.mjs";
@@ -191,6 +192,68 @@ test("the proxy never says a secret, nor takes it along to another host", async 
   }
 });
 
+test("a request with a key goes along on the same host only", async () => {
+  await vault.setSecret({
+    handle: "vault://moving",
+    secretValue: "MOVINGKEY",
+    allowedDomains: ["api.test"],
+    injectMode: "query",
+    headerName: "key",
+  });
+  const realFetch = globalThis.fetch;
+  let moves = {};
+  let asked = [];
+  globalThis.fetch = async (url, { method, body }) => {
+    asked.push([method, String(url), body]);
+    const [status, location] = moves[new URL(url).pathname] ?? [200];
+    return new Response(status === 200 ? "{}" : null, {
+      status,
+      headers: location ? { location } : {},
+    });
+  };
+  const post = async (path, next) => {
+    moves = next;
+    asked = [];
+    const { status, location } = await vault.proxyRequest({
+      handle: "vault://moving",
+      method: "POST",
+      url: `https://api.test${path}`,
+      body: { a: 1 },
+    });
+    return { status, location, asked };
+  };
+  try {
+    const url = (path) => `https://api.test${path}?key=MOVINGKEY`;
+    const body = '{"a":1}';
+    assert.deepEqual(await post("/a", { "/a": [308, "/a/"] }), {
+      status: 200,
+      location: undefined,
+      asked: [
+        ["POST", url("/a"), body],
+        ["POST", url("/a/"), body],
+      ],
+    });
+    assert.deepEqual((await post("/a", { "/a": [302, "/b"] })).asked[1], [
+      "GET",
+      url("/b"),
+      undefined,
+    ]);
+    for (const away of ["http://api.test/a", "//other.test/", "//u:p@api.test"])
+      assert.equal((await post("/a", { "/a": [307, away] })).status, 307, away);
+    // It gives up on one that never arrives.
+    const round = await post("/a", { "/a": [307, "/a"] });
+    assert.equal(round.status, 307);
+    assert.equal(round.asked.length, 4);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  await assert.rejects(
+    keyFetch("Shop", "https://api.test/", { headers: { "x-key": "a\nKEY" } }),
+    (err) =>
+      /^Shop could not/.test(err.message) && !err.message.includes("KEY"),
+  );
+});
+
 test("a name that only looks like another part's is logged like any other", async () => {
   const handle = "vault://google_oauth_client_secret_ads";
   await vault.setSecret({ handle, secretValue: "ads-secret" });
@@ -220,7 +283,12 @@ test("a secret is taken out of an answer however it is written", () => {
     no: null,
     yes: "fine",
   });
-  assert.notEqual(createRedactor("123456789").json([123456789])[0], 123456789);
+  for (const digits of ["123456789", "48151623421084815162"])
+    assert.doesNotMatch(
+      JSON.stringify(createRedactor(digits).json(JSON.parse(`[${digits}]`))),
+      /\d/,
+    );
+  assert.deepEqual(createRedactor("123456789").json([12, 0.5]), [12, 0.5]);
   // Too short to tell from ordinary text.
   assert.equal(createRedactor("ab").text("cab"), "cab");
 });

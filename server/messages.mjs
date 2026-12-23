@@ -13,7 +13,8 @@ const text = (value, max = 200) =>
 const personOf = (snapshot, userId) =>
   snapshot?.people?.find((p) => p.id === userId);
 
-/** Who a post is from, or null when the person may not speak as that agent. */
+/** Who a post is from, or null when the person may not speak as that agent or is
+    not in HQ any more. */
 function authorOf(snapshot, userId, post) {
   if (post.isAgent) {
     const agent = snapshot?.agents?.find((a) => a.handle === post.author);
@@ -22,6 +23,7 @@ function authorOf(snapshot, userId, post) {
   }
   // Without sign-in, as on one person's own computer, the name is taken as given.
   const person = userId ? personOf(snapshot, userId) : null;
+  if (userId && !person) return null;
   return {
     author: person?.name ?? text(post.author) ?? "You",
     badge: person?.role,
@@ -37,7 +39,7 @@ const usable = (post) =>
 export function acceptMessage(snapshot, userId, post) {
   if (!usable(post)) return { status: 400, error: "A message needs text" };
   const from = authorOf(snapshot, userId, post);
-  if (!from) return { status: 403, error: "You cannot post as this agent" };
+  if (!from) return { status: 403, error: "You cannot post under that name" };
   const { card } = post;
   return {
     message: {
@@ -64,7 +66,7 @@ export function acceptMessage(snapshot, userId, post) {
 export function acceptReply(snapshot, userId, post) {
   if (!usable(post)) return { status: 400, error: "A reply needs text" };
   const from = authorOf(snapshot, userId, post);
-  if (!from) return { status: 403, error: "You cannot post as this agent" };
+  if (!from) return { status: 403, error: "You cannot post under that name" };
   return {
     reply: {
       id: text(post.id),

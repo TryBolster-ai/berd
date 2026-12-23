@@ -52,9 +52,13 @@ export function createRedactor(secret) {
     forms.reduce((now, form) => now.split(form).join(MARK), String(value));
   const json = (value) => {
     if (typeof value === "string") return text(value);
-    // A key can be all digits, and come back as a number.
+    // A key can be all digits, and come back as a number. A long one is rounded, and
+    // still shows most of them.
     if (typeof value === "number")
-      return text(value) === String(value) ? value : MARK;
+      return text(value) !== String(value) ||
+        (forms.length > 0 && value === Number(secret))
+        ? MARK
+        : value;
     if (Array.isArray(value)) return value.map(json);
     if (!value || typeof value !== "object") return value;
     return Object.fromEntries(

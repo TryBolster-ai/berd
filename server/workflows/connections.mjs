@@ -122,7 +122,10 @@ export function createConnections({ db, vault: wholeVault, registry }) {
           actorId,
         });
         if (!res.ok) {
-          const reason = res.body?.message ?? res.body?.error ?? "";
+          const reason =
+            res.body?.message ??
+            res.body?.error ??
+            (res.location ? `it sends you to ${res.location}` : "");
           throw new WorkflowError(
             `${connection.name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
           );

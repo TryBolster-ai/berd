@@ -23,7 +23,7 @@ after(async () => {
 });
 
 /** Signs in with Google and returns where the browser is sent. */
-async function signIn(name, returnTo = "") {
+async function signIn(name, returnTo = "", startHeaders = {}) {
   profile = {
     sub: `google-${name}`,
     email: `${name}@${DOMAIN}`,
@@ -31,9 +31,11 @@ async function signIn(name, returnTo = "") {
     name,
     hd: DOMAIN,
   };
-  const go = (path) => fetch(`${hq.base}${path}`, { redirect: "manual" });
+  const go = (path, headers = {}) =>
+    fetch(`${hq.base}${path}`, { redirect: "manual", headers });
   const start = await go(
     `/auth/google/start?returnTo=${encodeURIComponent(returnTo)}`,
+    startHeaders,
   );
   const google = new URL(start.headers.get("location"));
   const state = google.searchParams.get("state");
@@ -87,6 +89,22 @@ test("a removed person is not signed in as the next one of that name", async () 
   assert.notEqual((await whoIs(await signIn("sam"))).id, "sam-1");
 });
 
+test("a sign-in that ends after the person was removed is worth nothing", async () => {
+  await addPerson("late", { handle: "@late" });
+  const { token } = await hq.db.createAuthSession("late");
+  hq.tokens.late = token;
+  assert.equal(
+    (await hq.call("GET", "/workspace", { as: "late" })).status,
+    200,
+  );
+  await change("ana", { collection: "people", key: "late", op: "delete" });
+  hq.tokens.late = (await hq.db.createAuthSession("late")).token;
+  assert.equal(
+    (await hq.call("GET", "/workspace", { as: "late" })).status,
+    401,
+  );
+});
+
 test("nobody can be added with another person's name as handle", async () => {
   assert.equal((await addPerson("odd", { handle: "nora" })).status, 409);
   assert.equal((await addPerson("odd", { handle: "@Nora" })).status, 409);
@@ -102,6 +120,17 @@ test("a session is only handed to HQ itself", async () => {
   ]) {
     const location = await signIn("nora", site);
     assert.equal(new URL(location).origin, own, site);
+  }
+  // Whoever makes the link can also claim that HQ is somewhere else.
+  process.env.PUBLIC_BASE_URL = "https://hq.example";
+  try {
+    const location = await signIn("nora", "https://evil.example", {
+      "x-forwarded-host": "evil.example",
+      "x-forwarded-proto": "https",
+    });
+    assert.equal(new URL(location).origin, "https://hq.example");
+  } finally {
+    delete process.env.PUBLIC_BASE_URL;
   }
   assert.ok(
     (await signIn("nora", "tauri://localhost")).startsWith(

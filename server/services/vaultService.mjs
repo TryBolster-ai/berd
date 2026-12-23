@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { keyFetch } from "./keyFetch.mjs";
 import { createRedactor } from "./redact.mjs";
 
 const PROVIDER_DEFAULT_DOMAINS = {
@@ -392,8 +393,8 @@ export class VaultService {
   /**
    * Zero-Context HTTP Proxy: injects decrypted secret server-side into an allowlisted outbound API request.
    *
-   * Redirects are not followed but reported, with their address in `location`. The
-   * secret used to go along to hosts it is not for.
+   * A redirect to another host is not followed but reported, with its address in
+   * `location`.
    */
   async proxyRequest(
     { handle, url, method = "GET", headers = {}, body, actorId = "system" },
@@ -414,9 +415,11 @@ export class VaultService {
       outboundHeaders[entry.headerName || "x-api-key"] = entry.secret;
     } else if (entry.injectMode === "basic") {
       outboundHeaders.Authorization = `Basic ${Buffer.from(entry.secret).toString("base64")}`;
-    } else if (entry.injectMode === "query") {
-      parsedUrl.searchParams.set(entry.headerName || "key", entry.secret);
     }
+    const addKey = (address) => {
+      if (entry.injectMode === "query")
+        address.searchParams.set(entry.headerName || "key", entry.secret);
+    };
 
     const redact = createRedactor(entry.secret);
     const verb = String(method || "GET").toUpperCase();
@@ -433,9 +436,8 @@ export class VaultService {
     let res;
     let rawText;
     try {
-      res = await fetch(parsedUrl, {
+      const request = {
         method: verb,
-        redirect: "manual",
         headers: outboundHeaders,
         body:
           body === undefined || body === null
@@ -443,16 +445,12 @@ export class VaultService {
             : typeof body === "string"
               ? body
               : JSON.stringify(body),
-      });
+      };
+      res = await keyFetch(parsedUrl.hostname, parsedUrl, request, addKey);
       rawText = await res.text();
-    } catch {
-      // The reason is not passed on: it repeats the address or header it could not
-      // use, with the secret in it.
+    } catch (err) {
       await audit(null, "no answer");
-      refuse(
-        `${parsedUrl.hostname} could not be reached, or the request or key is not valid`,
-        502,
-      );
+      throw err;
     }
     await audit(res.status, res.status);
 
