@@ -83,6 +83,17 @@ const deletedTokenFamilies = [
   ["ui-warning", "text-warning"],
 ];
 
+// Settings of a package that happen to be named like a token we deleted. They are the
+// package's words, so they cannot be renamed here. Listed by file: anywhere else the
+// same word is still one of ours, and refused.
+const namesOfPackages = new Map([
+  [
+    // The colours of the PDF viewer (@embedpdf/viewer-react).
+    "src/features/bolster-hq/files/editors/pdf/viewerConfig.ts",
+    ["text-muted"],
+  ],
+]);
+
 const paletteUtilityPattern =
   /\b(?:[a-z-]+:|\[[^\]]+\]:)*(?:bg|border|text|ring|fill|stroke)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?:\/\d{1,3})?\b/g;
 
@@ -258,7 +269,9 @@ function isAllowedBridgeName(name) {
 }
 
 function findDeletedTokenMatches(sourceText, relativePath) {
+  const allowed = namesOfPackages.get(relativePath) ?? [];
   return deletedTokenFamilies.flatMap(([tokenFamily, replacement]) => {
+    if (allowed.includes(tokenFamily)) return [];
     // A preceding hyphen is allowed so utility and CSS-variable usage forms
     // (`bg-<family>`, `var(--<family>)`) fail the check, not just the bare
     // name; the lookahead still rejects longer live tokens that merely start
