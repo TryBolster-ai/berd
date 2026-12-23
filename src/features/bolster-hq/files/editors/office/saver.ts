@@ -65,11 +65,7 @@ export function createOfficeSaver({
   /** @returns whether there was anything that only this tab had */
   const keepRest = async (isReplaced: boolean) => {
     const isLost = isReplaced && list.isOwnUnwritten();
-    const rest = frame.ask("rescue", isLost);
-    // It stays on screen until the new one is there, and typing in it would be for
-    // nothing. Comes after the question, because the frame takes one after the other.
-    frame.tell("setReadOnly", true);
-    const bytes = await rest;
+    const bytes = await frame.ask("rescue", isLost);
     if (!bytes) return false;
     const saver = createSaver({
       file,

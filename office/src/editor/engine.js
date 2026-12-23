@@ -4,9 +4,11 @@ import { createChartData } from "./chartData.js";
 import { holdKeys, isUndo } from "./heldKeys.js";
 import { mendLines } from "./lines.js";
 import { waitForLine } from "./lockedLine.js";
+import { createLocking } from "./locking.js";
 import { createNarrow } from "./narrow.js";
 import { createOnlyReading } from "./onlyReading.js";
 import { drawPages } from "./pages.js";
+import { mendRefusedStep } from "./refusedStep.js";
 import { noticeStop } from "./stopping.js";
 import { mendTakingBack } from "./takingBack.js";
 import { askWhoseCell } from "./typing.js";
@@ -18,7 +20,8 @@ import { createWriter } from "./write.js";
    macros, and the files here that mend one thing each: cells.js, chartData.js,
    clipboard.js, document.js (with the files it brings in), grid.js (with copying.js,
    filtering.js, fitting.js, formulas.js and looker.js), heldKeys.js, icons.js, inner.js,
-   lines.js, lockedLine.js, narrow.js (with swipes.js), onlyReading.js, pages.js, sheet.js
+   lines.js, lockedLine.js, locking.js, narrow.js (with swipes.js), onlyReading.js, pages.js,
+   refusedStep.js, sheet.js
    (with noMarks.js, sheetColors.js, sheetKeys.js and sheetPasting.js), slides.js (with show.js and the
    others for slides), stopping.js, takingBack.js, typing.js, undo.js and write.js. What the scripts for
    slides need beyond the published interface is in commands/slides/inside.js. After an
@@ -63,7 +66,6 @@ export function createEngine({ kind, frame, canEdit }) {
   };
 
   let isStopped = false;
-  let isReadOnly = false;
   /** In spreadsheets, and only for somebody who may edit. */
   let cells = null;
   /** The same: whose cell it is that somebody types in, see typing.js. */
@@ -84,6 +86,9 @@ export function createEngine({ kind, frame, canEdit }) {
       Boolean(core().forceSaveUndoRequest || together().Get_GlobalLock()));
 
   const isTypingInCell = () => isSheet && core().asc_getCellEditMode();
+  /** It is not known yet whose cell it is, see typing.js. */
+  const isAsking = () =>
+    isTypingInCell() && core().collaborativeEditing.getGlobalLockEditCell();
 
   /** Whether the editor is in the middle of something. A command in between would be
       cut short, and the editor would wait for its end forever.
@@ -102,6 +107,13 @@ export function createEngine({ kind, frame, canEdit }) {
   };
 
   const markLooking = createOnlyReading({ kind, frame });
+  const locking = createLocking({
+    isTyping: isTypingInCell,
+    isAsking,
+    isHolding: () => Boolean(keys?.isHolding()),
+    closeCell: () => core().asc_closeCellEditor(),
+    restrict: (on) => core().asc_setRestriction(on ? LOOK_ONLY : FREE),
+  });
 
   const engine = {
     core,
@@ -143,7 +155,7 @@ export function createEngine({ kind, frame, canEdit }) {
         when nobody else gets to see it. */
     endTyping({ ifAway = false, atOnce = false } = {}) {
       if (!isTypingInCell() || (ifAway && frame.document.hasFocus())) return;
-      if (!atOnce && core().collaborativeEditing.getGlobalLockEditCell())
+      if (!atOnce && isAsking())
         setTimeout(engine.endTyping, LOOK_MS, { ifAway });
       else core().asc_closeCellEditor();
     },
@@ -152,6 +164,7 @@ export function createEngine({ kind, frame, canEdit }) {
     sendNow({ atOnce = false } = {}) {
       if (!canEdit) return;
       if (atOnce) {
+        core().asc_setRestriction(FREE);
         cell?.stopAsking();
         keys?.letGo();
       }
@@ -201,15 +214,21 @@ export function createEngine({ kind, frame, canEdit }) {
           core: editor,
           frame,
           mustWait: (e) =>
-            isDeaf(e) || Boolean(cell?.mustWait(e)) || isLineTaken(e),
+            isDeaf(e) ||
+            locking.isNew() ||
+            Boolean(cell?.mustWait(e)) ||
+            isLineTaken(e),
           isRefused: cell?.isRefused,
           onWaiting: cell?.onWaiting,
         });
         const document = isSheet
           ? editor.wb
           : editor.WordControl.m_oLogicDocument;
-        if (!isSheet)
+        if (!isSheet) {
           chart = createChartData({ core: editor, frame, document });
+          const history = common.History;
+          mendRefusedStep({ document, together: together(), history });
+        }
         mendUndo({
           core: editor,
           document,
@@ -261,15 +280,9 @@ export function createEngine({ kind, frame, canEdit }) {
     drawPages: () =>
       narrow.asPages(() => drawPages({ kind, core: core(), frame })),
 
-    /** Without the first part, what somebody is typing in a cell would be gone. When it
-        is not known yet whose cell it is, they can type on in that one cell until it is,
-        because only then it can be kept. */
+    /** See locking.js. */
     setReadOnly(on) {
-      isReadOnly = on;
-      if (on) engine.endTyping();
-      if (on && isTypingInCell())
-        setTimeout(() => isReadOnly && engine.setReadOnly(true), LOOK_MS);
-      else core().asc_setRestriction(on ? LOOK_ONLY : FREE);
+      locking.set(on);
       markLooking(on);
     },
     /** On a phone, see narrow.js. */
