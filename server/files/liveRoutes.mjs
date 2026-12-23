@@ -23,6 +23,8 @@ export async function handleLiveRoute({
       return live.send(userId, id, await readBody());
     case "POST may-write":
       return live.mayWrite(userId, id, await readBody());
+    case "POST still-writing":
+      return done(live.stillWriting(userId, id, await readBody()));
     case "POST done-writing":
       return done(live.doneWriting(userId, id, await readBody()));
     case "GET base":

@@ -92,6 +92,7 @@ export function fakeOfficeServer() {
           return { seq: server.entries.length };
         }),
       mayWrite: () => answering("may-write", () => true),
+      stillWriting: () => answering("still-writing", () => null),
       doneWriting: () => answering("done-writing", () => null),
       base: () => answering("base", () => server.base ?? new ArrayBuffer(0)),
       putFile: (_session: string, seq: number, bytes: Uint8Array) =>

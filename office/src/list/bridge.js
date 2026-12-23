@@ -34,6 +34,10 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
   /** The newest entry that was taken in, and the newest with changes. */
   let seq = 0;
   let changed = 0;
+  /** While the editor has its turn: the newest entry with changes that what it sends
+      counts from. It may first have to load a picture that somebody else put in, and then
+      another tab can have taken the turn and added something. */
+  let countedFrom = null;
   /** Sends the editor a message from its server. There from when on it hears about
       everything by itself. */
   let toEditor = null;
@@ -161,27 +165,36 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
     },
   };
 
-  const letGo = () =>
+  const letGo = () => {
+    countedFrom = null;
     say({
       type: "unSaveLock",
       index: NOTHING,
       time: NOTHING,
       syncChangesIndex: changes.length,
     });
+  };
 
   const sendChanges = (body) => {
     sending++;
-    hq.tell("send", { kind: "changes", seen: changed, done: body.end, body });
+    const seen = countedFrom ?? changed;
+    if (body.end) countedFrom = null;
+    hq.tell("send", { kind: "changes", seen, done: body.end, body });
   };
 
   // The editor tells its server something. What is not here needs no answer.
   const hear = {
     async isSaveLock({ syncChangesIndex = 0 }) {
+      const from = changed;
       const isCurrent =
         syncChangesIndex === changes.length && self()?.canEdit && !lost;
       // Refused, it asks again by itself.
       const granted =
-        isCurrent && (await hq.ask("mayWrite", changed).catch(() => false));
+        isCurrent &&
+        (await hq.ask("mayWrite", from).catch(() => false)) &&
+        // The answer took so long that the turn is somebody else's by now.
+        changed === from;
+      countedFrom = granted ? from : null;
       say({ type: "saveLock", saveLock: !granted });
     },
     saveChanges(message) {

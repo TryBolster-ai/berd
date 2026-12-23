@@ -233,3 +233,71 @@ test("a tab whose editor was replaced while it opened does not come back", async
   expect(ana.list.isOver()).toBe(true);
   expect(ana.said.over).toEqual([]);
 });
+
+const stillWriting = () =>
+  live.server.asked.filter((what) => what === "still-writing").length;
+
+test("a tab keeps its turn while a part is on its way, however slowly", async () => {
+  const api = live.apiFor("ana");
+  const { send } = api;
+  api.send = async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 60_000));
+    return send(...args);
+  };
+  const ana = tab("ana", { ...live, apiFor: () => api });
+  await ana.list.open();
+  expect(await ana.list.mayWrite(1)).toBe(true);
+  const part = (done: boolean) =>
+    ana.list.send({ kind: "changes", seen: 0, body: "part", done });
+  void part(false);
+  await wait(60_100);
+  expect(stillWriting()).toBeGreaterThanOrEqual(29);
+  void part(true);
+  await wait(60_100);
+  const said = stillWriting();
+  expect(said).toBeGreaterThanOrEqual(58);
+  await wait(10_000);
+  expect(stillWriting()).toBe(said);
+});
+
+test("a tab keeps its turn while its editor gets ready, but not for good", async () => {
+  const ana = tab("ana", live);
+  await ana.list.open();
+  await ana.list.mayWrite(1);
+  await wait(20_000);
+  expect(stillWriting()).toBe(10);
+  await wait(60_000);
+  expect(stillWriting()).toBe(15);
+
+  await ana.list.mayWrite(1);
+  ana.list.doneWriting();
+  await wait(10_000);
+  expect(stillWriting()).toBe(15);
+});
+
+test("a tab whose list is over says nothing any more", async () => {
+  const ana = tab("ana", live);
+  await ana.list.open();
+  await ana.list.mayWrite(1);
+  live.tell({ over: true });
+  await wait(10_000);
+  expect(stillWriting()).toBe(0);
+});
+
+test("a change that never arrives does not keep the turn for good", async () => {
+  const api = live.apiFor("ana");
+  // Something in between cuts it off, and lets everything else through.
+  api.send = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    throw new TypeError("Failed to fetch");
+  };
+  const ana = tab("ana", { ...live, apiFor: () => api });
+  await ana.list.open();
+  await ana.list.mayWrite(1);
+  void ana.type("too large").catch(() => {});
+  await wait(40_000);
+  const said = stillWriting();
+  expect(said).toBeGreaterThan(5);
+  await wait(60_000);
+  expect(stillWriting()).toBe(said);
+});

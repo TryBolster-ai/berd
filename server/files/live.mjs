@@ -3,8 +3,18 @@ import { FileError } from "./errors.mjs";
 import { createLiveLists, isSaved } from "./liveLists.mjs";
 import { createLiveSaving } from "./liveSaving.mjs";
 
-/* How long a tab may go on writing without a word. */
-const WRITING_MS = 30_000;
+/* How long a tab keeps its turn to write without a word. Whoever's computer goes to sleep
+   or loses its connection in the middle never says that it is done, and until then
+   nobody else's changes get in. That used to take 30 seconds.
+
+   It cannot simply be short. One part of a large change can be on its way for a minute on
+   a slow connection, and HQ sees nothing of it before all of it is there. So a tab says
+   every two seconds that it is still at it, see writingTurn.ts, and this only has to be
+   long enough for some of that to come late or not at all.
+
+   Somebody who comes back later than this may still go on, unless another tab has taken
+   the turn since. */
+const WRITING_MS = 8_000;
 /* The first editor to arrive turns the file into the form everyone edits. */
 const OPENING_MS = 60_000;
 
@@ -44,8 +54,8 @@ export function createLive({
   const { inOrder, load, add } = lists;
   const saving = createLiveSaving({ db, lists, clock, pauseMs, longestMs });
 
-  const isBusy = (s, clientId) =>
-    s.writer && s.writer.clientId !== clientId && s.writer.until > clock();
+  const isBusy = (s, clientId, at = clock()) =>
+    s.writer && s.writer.clientId !== clientId && s.writer.until > at;
 
   /** Nobody has the file open, and it has everything that is in the list. */
   const isUnused = (s) => s.members.size === 0 && isSaved(s);
@@ -247,14 +257,28 @@ export function createLive({
      * @param seen the newest entry with changes that the tab has
      */
     async mayWrite(userId, id, { clientId, session: known, seen }) {
+      // While the database does not answer, what the writer says waits here as well. Its
+      // silence only counts up to when this tab asked.
+      const asked = clock();
       const { file } = await lookup.open(userId, id, "editor");
       return inOrder(file.id, async () => {
         const s = await session(file.id, known);
         memberOf(s, clientId, userId);
-        if (isBusy(s, clientId) || seen !== s.changed)
+        if (isBusy(s, clientId, asked) || seen !== s.changed)
           return { granted: false };
         s.writer = { clientId, until: clock() + WRITING_MS };
         return { granted: true };
+      });
+    },
+    /** A tab that has its turn is still at it. This never gives anybody a turn: it can
+        arrive after the last part, and then everybody would wait for nothing. */
+    async stillWriting(userId, id, { clientId, session: known }) {
+      const { file } = await lookup.open(userId, id, "editor");
+      return inOrder(file.id, async () => {
+        const s = await session(file.id, known);
+        memberOf(s, clientId, userId);
+        if (s.writer?.clientId === clientId)
+          s.writer.until = clock() + WRITING_MS;
       });
     },
     async doneWriting(userId, id, { clientId, session: known }) {

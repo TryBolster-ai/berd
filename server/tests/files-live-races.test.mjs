@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { strToU8, zipSync } from "fflate";
 import { createFiles } from "../files/index.mjs";
+import { createLive } from "../files/live.mjs";
 import { clearFiles, startServer } from "./helpers.mjs";
 
 /* Two things that happen to one open file at the same moment. Whatever comes first,
@@ -157,4 +158,110 @@ test("nobody waits for somebody who left in the middle of a large change", async
   await live.left(id, "ben");
   const after = await live.mayWrite("ana", id, asks);
   assert.equal(after.granted, true);
+});
+
+/** Ana and Ben in one file, with a clock that only goes on when it is told to. */
+async function twoWriting() {
+  const id = await make();
+  let now = 0;
+  const { lookup, presence } = files;
+  const live = createLive({
+    db: hq.db,
+    blobs: null,
+    lookup,
+    presence,
+    clock: () => now,
+  });
+  const tab = async (userId) => {
+    const { session } = await live.open(userId, id, { clientId: userId });
+    const at = { clientId: userId, session };
+    let n = 0;
+    return {
+      mayWrite: async (seen) =>
+        (await live.mayWrite(userId, id, { ...at, seen })).granted,
+      still: () => live.stillWriting(userId, id, at),
+      send: async (seen, done) =>
+        (
+          await live.send(userId, id, {
+            ...at,
+            n: ++n,
+            kind: "changes",
+            seen,
+            done,
+            body: {},
+          })
+        ).seq,
+    };
+  };
+  return {
+    ana: await tab("ana"),
+    ben: await tab("ben"),
+    lookup,
+    /** Seconds that go by. */
+    later: (seconds) => {
+      now += seconds * 1000;
+    },
+    stop: () => live.stop(),
+  };
+}
+
+test("nobody waits long for a computer that stopped in the middle of a change", async () => {
+  const { ana, ben, later, stop } = await twoWriting();
+  assert.equal(await ben.mayWrite(0), true);
+  const half = await ben.send(0, false);
+  assert.equal(await ana.mayWrite(half), false);
+  later(10);
+  assert.equal(await ana.mayWrite(half), true);
+  const seq = await ana.send(half, true);
+  // It wakes up and sends the rest, which counts from what is no longer so.
+  await assert.rejects(ben.send(0, true), { statusCode: 410 });
+  assert.equal(await ben.mayWrite(half), false);
+  assert.equal(await ben.mayWrite(seq), true);
+  await stop();
+});
+
+test("whoever stopped for a while goes on when nobody else wrote", async () => {
+  const { ana, ben, later, stop } = await twoWriting();
+  await ben.mayWrite(0);
+  const half = await ben.send(0, false);
+  later(25);
+  const seq = await ben.send(0, false);
+  assert.equal(seq, half + 1);
+  assert.equal(await ana.mayWrite(seq), false, "it is Ben's turn again");
+  await stop();
+});
+
+test("a slow connection keeps the turn for as long as a change is on its way", async () => {
+  const { ana, ben, later, stop } = await twoWriting();
+  await ben.mayWrite(0);
+  for (let i = 0; i < 40; i++) {
+    later(3);
+    await ben.still();
+    assert.equal(await ana.mayWrite(0), false);
+  }
+  const seq = await ben.send(0, true);
+  // One that was late says so after the last part. Ben does not have the turn any more.
+  await ben.still();
+  assert.equal(await ana.mayWrite(seq), true);
+  await stop();
+});
+
+test("nobody loses the turn while the database does not answer", async () => {
+  const { ana, ben, lookup, later, stop } = await twoWriting();
+  await ben.mayWrite(0);
+  later(1);
+  const { open } = lookup;
+  const answers = Promise.withResolvers();
+  lookup.open = async (...args) => {
+    await answers.promise;
+    return open(...args);
+  };
+  const asked = ana.mayWrite(0);
+  const sent = ben.send(0, true);
+  later(20);
+  answers.resolve();
+  lookup.open = open;
+  assert.equal(await asked, false);
+  await sent;
+  await stop();
 });

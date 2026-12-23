@@ -81,6 +81,8 @@ export function officeApi(fileId: string, clientId: string) {
     mayWrite: async (session: string, seen: number) =>
       (await post<{ granted: boolean }>("/may-write", { session, seen }))
         .granted,
+    stillWriting: (session: string) =>
+      post<unknown>("/still-writing", { session }),
     doneWriting: (session: string) =>
       post<unknown>("/done-writing", { session }),
     base: async (session: string) =>

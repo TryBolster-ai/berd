@@ -197,3 +197,32 @@ test("only the tab that is asked writes the file", async () => {
   live.server.tell({ save: "ben" });
   expect([ana.said.save, ben.said.save]).toEqual([0, 1]);
 });
+
+test("a large change keeps its turn while it is on its way", async () => {
+  const api = live.apiFor("ana");
+  const { send } = api;
+  api.send = async (...args) => {
+    await new Promise((resolve) => setTimeout(resolve, 20_000));
+    return send(...args);
+  };
+  const ana = tab("ana", api);
+  await ana.list.join();
+  const sent = ana.list.send("photo");
+  await wait(20_100);
+  await sent;
+  expect(live.server.stillWriting).toBeGreaterThanOrEqual(9);
+  const said = live.server.stillWriting;
+  await wait(10_000);
+  expect(live.server.stillWriting).toBe(said);
+
+  // One that is refused does not take that from the next one.
+  live.refuse = new HqServerError("No", 403);
+  const refused = ana.list.send("bad").catch((err: Error) => err.message);
+  await wait(20_100);
+  expect(await refused).toBe("No");
+  live.refuse = null;
+  const before = live.server.stillWriting;
+  void ana.list.send("photo");
+  await wait(20_100);
+  expect(live.server.stillWriting).toBeGreaterThanOrEqual(before + 9);
+});

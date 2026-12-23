@@ -82,6 +82,8 @@ export function liveApi(fileId: string, clientId: string) {
     mayWrite: async (session: string, seen: number) =>
       (await post<{ granted: boolean }>("/may-write", { session, seen }))
         .granted,
+    stillWriting: (session: string) =>
+      post<unknown>("/still-writing", { session }),
     doneWriting: (session: string) =>
       post<unknown>("/done-writing", { session }),
     /** `n` counts what this tab sent, so that sending it twice counts once. Refuses by

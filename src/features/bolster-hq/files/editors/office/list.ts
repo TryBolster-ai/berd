@@ -1,5 +1,6 @@
 import { HqServerError } from "../../../platform/bridge";
 import { onRealtime } from "../../../platform/realtime";
+import { createWritingTurn } from "../writingTurn";
 import type { LiveEntry, LiveItem } from "./conversation";
 import type { LiveStart, OfficeApi } from "./officeApi";
 
@@ -76,10 +77,14 @@ export function createList({
   let recovering: Promise<void> | null = null;
   let adding: Promise<unknown> = Promise.resolve();
   const editors = new Map<string, boolean>();
+  const turn = createWritingTurn(
+    async () => session && api.stillWriting(session),
+  );
 
   const over = (why: WhyListOver) => {
     if (!session) return;
     session = null;
+    turn.end();
     events.onOver(why);
   };
 
@@ -204,13 +209,15 @@ export function createList({
       return inOrder(async () => {
         sent += 1;
         const n = sent;
-        const { seq } = await reach((s) => api.send(s, { ...item, n })).catch(
-          (err) => {
-            // The editor waits for this one, and would never send anything again.
-            over("refused");
-            throw err;
-          },
-        );
+        const { seq } = await reach((s) => {
+          const sending = api.send(s, { ...item, n });
+          return item.kind === "changes" ? turn.during(sending) : sending;
+        }).catch((err) => {
+          // The editor waits for this one, and would never send anything again.
+          over("refused");
+          throw err;
+        });
+        if (item.done) turn.end();
         setTimeout(() => {
           if (last < seq) void recover();
         }, ECHO_MS);
@@ -224,7 +231,9 @@ export function createList({
       return inOrder(async () => {
         if (!session) return false;
         try {
-          return await api.mayWrite(session, seen);
+          const granted = await api.mayWrite(session, seen);
+          if (granted && session) turn.begin();
+          return granted;
         } catch (err) {
           const status = statusOf(err);
           if (status === 410) over("behind");
@@ -237,7 +246,10 @@ export function createList({
       });
     },
     doneWriting: () =>
-      void inOrder(() => reach(api.doneWriting)).catch(() => {}),
+      void inOrder(() => {
+        turn.end();
+        return reach(api.doneWriting);
+      }).catch(() => {}),
 
     base: () => reach(api.base),
     putBase: (base: Uint8Array<ArrayBuffer>) =>
@@ -266,6 +278,7 @@ export function createList({
     stop() {
       isStopped = true;
       session = null;
+      turn.end();
       for (const stop of stops) stop();
     },
   };
