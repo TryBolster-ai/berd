@@ -10,6 +10,9 @@ import type { LiveEntry, LiveItem } from "./conversation";
 
 /* The server's calls about office files that are open: server/files/liveRoutes.mjs. */
 
+// For the editors it is one of these calls. HQ asks it too, before any editor is loaded.
+export { officeAddress } from "../../hasOffice";
+
 export interface LiveStart {
   session: string;
   /** Where what everyone starts from is: "ready" on the server, "make" it here, "wait"
@@ -22,17 +25,6 @@ export interface LiveStart {
 }
 
 const server = () => useBolsterHqStore.getState().controlPlaneUrl;
-
-/** Where the editors are, or null when this server has none. */
-export const officeAddress = async () =>
-  (
-    await callHqServer<{ address: string | null }>(
-      "GET",
-      "/api/v1/files/office",
-      undefined,
-      server(),
-    )
-  ).address;
 
 async function bytes(
   path: string,

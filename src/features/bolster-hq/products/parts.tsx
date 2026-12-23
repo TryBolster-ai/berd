@@ -252,7 +252,13 @@ export const CHANGE_STATUS: Record<
 
 export function ChangeStatusPill({ change }: { change: Change }) {
   const { name, tone } = CHANGE_STATUS[change.status];
-  return <Pill tone={tone}>{name}</Pill>;
+  if (!change.deep) return <Pill tone={tone}>{name}</Pill>;
+  return (
+    <span className="inline-flex items-center gap-1 shrink-0">
+      <Pill>Deep</Pill>
+      <Pill tone={tone}>{name}</Pill>
+    </span>
+  );
 }
 
 export const money = (usd: number) =>

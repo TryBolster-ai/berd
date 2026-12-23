@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { chooseModel } from "../models/choose.mjs";
-import { costOf } from "../models/prices.mjs";
+import { cautiousCostOf, costOf } from "../models/prices.mjs";
 import { providerById } from "../models/providers.mjs";
+import { ModelGatewayService } from "../services/modelGateway.mjs";
 import { startServer } from "./helpers.mjs";
 
 /** Stands in for all three providers. */
@@ -205,6 +206,46 @@ test("a picked model is used, and replaced by a relative once it is gone", async
 
   await pick("ana", { provider: "anthropic", model: null });
   assert.equal((await ask()).model, "claude-opus-5-6");
+});
+
+test("a search goes to a model that can search, also when the first one is gone", async () => {
+  await addKey("anthropic");
+  await addKey("openai");
+  await hq.server.modelCatalog.sync();
+  const gateway = new ModelGatewayService(
+    hq.db,
+    null,
+    null,
+    hq.server.modelCatalog,
+  );
+  const request = {
+    prompt: "What do they have?",
+    picks: [await hq.server.modelCatalog.find("openai", "gpt-6-sol")],
+    searches: 3,
+  };
+  world.lists["api.anthropic.com"] = [claude("claude-sonnet-5-6")];
+  world.gone.add("claude-opus-5-6");
+  assert.equal((await gateway.complete(request)).model, "claude-sonnet-5-6");
+  assert.ok(world.sent.every((s) => s.hostname === "api.anthropic.com"));
+  // The pick is still for everything that needs no search.
+  const usual = await gateway.complete({ ...request, searches: 0 });
+  assert.equal(usual.model, "gpt-6-sol");
+});
+
+test("a search is never sent to a model that cannot search", async () => {
+  await addKey("anthropic");
+  await addKey("openai");
+  await hq.server.modelCatalog.sync();
+  world.gone.add("claude-opus-5-6");
+  const gateway = new ModelGatewayService(hq.db, null, null, {
+    ...hq.server.modelCatalog,
+    // The account is taken away while HQ looks for another model.
+    refresh: () => removeKey("anthropic"),
+  });
+  const request = { prompt: "What do they have?", searches: 3 };
+  await assert.rejects(gateway.complete(request), /404/);
+  assert.match((await gateway.complete(request)).reason, /needs an Anthropic/);
+  assert.equal(world.sent.length, 1);
 });
 
 test("a model named by the caller is never swapped", async () => {
@@ -421,6 +462,11 @@ test("text kept from an earlier request has its own price, and a search costs a 
   assert.equal(costOf("claude-opus-4-8", 0, 0, more).toFixed(4), "0.5200");
   assert.equal(costOf("claude-opus-5-6", 0, 0, more).toFixed(4), "0.2200");
   assert.equal(costOf("claude-opus-5-6", 0, 0, { cacheWritten: 1_000_000 }), 5);
+});
+
+test("a limit counts a model without a price as a dear one, kept text included", () => {
+  assert.equal(cautiousCostOf(100_000, 10_000), 1.5);
+  assert.equal(cautiousCostOf(0, 0, { cacheRead: 1_000_000 }), 1);
 });
 
 test("kept text is taken out of the count of new text", () => {

@@ -84,6 +84,17 @@ test("HQ works without them", async () => {
   taken.close();
 });
 
+test("behind a load balancer they are only where a setting says", async () => {
+  const office = createOffice({ dir, port: 0, origin: null });
+  await office.listen("127.0.0.1");
+  const from = (headers) =>
+    office.addressFor({ headers: { host: "hq.test:4152", ...headers } });
+  assert.match(from({}), /^http:\/\/hq\.test:\d+$/);
+  assert.equal(from({ "x-forwarded-proto": "https" }), null);
+  assert.equal(from({ "x-forwarded-for": "10.0.0.1" }), null);
+  await office.close();
+});
+
 test("a deployment can name the address", async () => {
   const settings = officeSettings(
     { BOLSTER_HQ_OFFICE_ORIGIN: "https://office.test/" },
@@ -93,7 +104,9 @@ test("a deployment can name the address", async () => {
   const named = createOffice({ ...settings, dir, port: 0 });
   await named.listen("127.0.0.1");
   assert.equal(
-    named.addressFor({ headers: { host: "hq.test" } }),
+    named.addressFor({
+      headers: { host: "hq.test", "x-forwarded-proto": "https" },
+    }),
     "https://office.test",
   );
   await named.close();

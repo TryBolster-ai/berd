@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS hq_files (
   -- The company brain document this page is, when it is one.
   brain_repo_id TEXT,
   brain_path TEXT,
+  -- A mark of what that document said when it and the page were last the same.
+  brain_seen TEXT,
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_by TEXT NOT NULL,

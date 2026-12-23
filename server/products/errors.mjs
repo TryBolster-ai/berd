@@ -5,3 +5,9 @@ export class ProductError extends Error {
     this.statusCode = statusCode;
   }
 }
+
+/** Work stops here until a person says to go on. */
+export class LimitError extends ProductError {}
+
+/** Somebody stopped or dropped a change while agents were at it. Nothing went wrong. */
+export class Stopped extends Error {}

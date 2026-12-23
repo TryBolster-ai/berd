@@ -6,6 +6,8 @@ const ADDED = [
   ["users", "permissions_json", "TEXT"],
   // Where a channel is in the sidebar. Empty until someone arranges them.
   ["channels", "position", "DOUBLE PRECISION"],
+  // What a brain document said when it and its page were last the same.
+  ["hq_files", "brain_seen", "TEXT"],
   // Why a mod's server code stopped by itself, and the end of its web address.
   ["hq_mods", "paused_reason", "TEXT"],
   ["hq_mods", "hook_token", "TEXT"],
@@ -13,6 +15,13 @@ const ADDED = [
   ["hq_mods", "failures", "INTEGER NOT NULL DEFAULT 0"],
   // What the check found in a draft, and which version of it was checked.
   ["hq_mod_drafts", "review_json", "TEXT"],
+  // Whether several agents plan and check a change, and the models picked for it alone.
+  ["pm_changes", "deep", "INTEGER NOT NULL DEFAULT 0"],
+  ["pm_changes", "agents_json", "TEXT NOT NULL DEFAULT '{}'"],
+  // Which time a server took it on. Whoever holds another one has to let go of it.
+  ["pm_changes", "claim", "TEXT NOT NULL DEFAULT ''"],
+  // The part of input_tokens that a provider kept from before, which costs far less.
+  ["ai_usage_log", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 export const POSTGRES_COLUMNS = ADDED.map(

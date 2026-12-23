@@ -56,12 +56,13 @@ export function createRoutines({
       changes.some((c) => c.origin === "idea" && IN_FLIGHT.includes(c.status))
     )
       return "";
-    // One made while it had to ask came from customers' words too, and waits for a person.
+    // One made while it had to ask came from customers' words too, and waits for a
+    // person. So does a deep one, because of what it costs.
     const idea = changes.find(
-      (c) => c.status === "suggested" && !c.fromCustomer,
+      (c) => c.status === "suggested" && !c.fromCustomer && !c.deep,
     );
     if (!idea) return "";
-    await work.plan(idea, null);
+    await work.plan(idea, product, null);
     return `It plans its own idea "${inChat(idea.title)}"`;
   }
 

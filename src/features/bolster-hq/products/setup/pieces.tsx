@@ -4,7 +4,8 @@ import { FaIcon, type FaIconName } from "../../components/FaIcon";
 import { Muted, usePersonName } from "../parts";
 import type { Product } from "../types";
 
-/* Pieces the setup, the spec and the settings of a product share. */
+/* Pieces the setup, the spec and the settings of a product share. A change uses two of
+   them as well: Choices in its options and sentence on its plan. */
 
 const KINDS = {
   main: "b-btn-bolster",

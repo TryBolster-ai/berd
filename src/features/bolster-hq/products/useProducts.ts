@@ -2,7 +2,10 @@ import { create } from "zustand";
 import { callHqServer } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import type { PickedModel } from "../models/types";
 import type {
+  AgentPicks,
+  AgentRole,
   Bug,
   Change,
   Competitors,
@@ -30,6 +33,21 @@ type Drawing = Pick<Mockup, "id" | "desktopHtml" | "phoneHtml">;
 /** Drawings are large and never change, so each is asked for once. The server sends a
     product many times while an agent works, and leaves them out. */
 const drawings = new Map<string, Drawing>();
+
+/* During an update an older server can answer, which knows no agents and no deep changes.
+   The screens may count on both. */
+const NO_SETTINGS = { deepLimitUsd: 40, agents: {} };
+const NO_CHOICE = { deep: false, agents: {} };
+const filled = <T extends Pick<ProductDetail, "product" | "changes">>(
+  detail: T,
+): T => ({
+  ...detail,
+  product: {
+    ...detail.product,
+    settings: { ...NO_SETTINGS, ...detail.product.settings },
+  },
+  changes: detail.changes.map((c) => ({ ...NO_CHOICE, ...c })),
+});
 
 async function withDrawings(
   productId: string,
@@ -99,7 +117,7 @@ export const useProducts = create<ProductsState>((set) => ({
   refresh: async (productId) => {
     const detail = await withDrawings(
       productId,
-      await call("GET", `/${productId}`),
+      filled(await call("GET", `/${productId}`)),
     );
     set((s) => ({ details: { ...s.details, [productId]: detail } }));
   },
@@ -187,6 +205,15 @@ async function change<T>(
 
 type RepoInput = Omit<ProductRepo, "id">;
 
+/** Picked models as the server is asked for them. It keeps the rest of each itself. */
+const asked = (picks: AgentPicks) =>
+  Object.fromEntries(
+    Object.entries(picks).map(([role, picked]) => [
+      role,
+      picked && { provider: picked.provider, model: picked.model.id },
+    ]),
+  );
+
 export const productApi = {
   create: (input: { name: string; covers: string }) =>
     change<{ product: Product }>(null, "POST", "", input),
@@ -194,7 +221,7 @@ export const productApi = {
     id: string,
     patch: Partial<
       Pick<Product, "name" | "covers" | "words" | "responsibleId" | "paused">
-    > & { settings?: Partial<Product["settings"]> },
+    > & { settings?: Partial<Omit<Product["settings"], "agents">> },
   ) => change(id, "PATCH", `/${id}`, patch),
   remove: (id: string) => change(null, "DELETE", `/${id}`),
   pauseAll: (paused: boolean) => change(null, "POST", "/pause", { paused }),
@@ -284,6 +311,19 @@ export const productApi = {
       changeId?: string;
     },
   ) => change(id, "POST", `/${id}/messages`, message),
+
+  /** Picks the model for one role, for everything this product does. null goes back to
+      HQ's pick. */
+  pickAgent: (id: string, role: AgentRole, picked: PickedModel | null) =>
+    change(id, "PATCH", `/${id}`, {
+      settings: { agents: asked({ [role]: picked }) },
+    }),
+  /** How one change is made: by several agents or the usual way, and by which. */
+  chooseHow: (change_: Change, how: { deep: boolean; agents: AgentPicks }) =>
+    change(change_.productId, "PATCH", `/changes/${change_.id}`, {
+      deep: how.deep,
+      agents: asked(how.agents),
+    }),
 
   makePlan: (change_: Change) =>
     change(change_.productId, "POST", `/changes/${change_.id}/plan`, {}),

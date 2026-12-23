@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { HqServerError } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { unsentPages } from "./unsentPages";
+import { findOffice } from "./hasOffice";
 import { fileApi, hasFileServer, type FileChange, type NewFile } from "./api";
 import { mayBeOld, nowShown } from "./freshness";
 import { type FileNotice, type HqFile, isInPage } from "./types";
@@ -128,6 +129,7 @@ export function connectFiles() {
     void refresh();
     // The next one brings them, and nobody waits for these.
     void refreshNotices().catch(() => {});
+    if (hasFileServer()) void findOffice().catch(() => {});
     // Loaded only when there is something, as it brings the page editor's parts.
     if (unsentPages.list().length > 0)
       void import("./editors/page/sync/leftovers").then((l) =>

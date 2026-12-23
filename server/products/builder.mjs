@@ -1,17 +1,17 @@
 import { WRITE_HELP, lookHelp, work as runAgent } from "./agent.mjs";
 import { blockText, inChat, readBlocks } from "./blocks.mjs";
+import { changedLines, createChecker } from "./checking.mjs";
 import { openCode } from "./code.mjs";
-import { RULES, describeProduct } from "./describe.mjs";
-import { ProductError } from "./errors.mjs";
-import { showDiff } from "./lineDiff.mjs";
+import { RULES, describeProduct, planWords } from "./describe.mjs";
+import { ProductError, Stopped } from "./errors.mjs";
+import { readable } from "./lineDiff.mjs";
 import { nowIso } from "./store.mjs";
 import { goneSince } from "./work.mjs";
 
 const MOST_RESTARTS = 2;
-const MOST_DIFF = 250_000;
-
-/** Somebody stopped or dropped it while it was being built. Nothing went wrong. */
-class Stopped extends Error {}
+/** How often it is checked before a person gets it, whatever is still wrong. Each round
+    but the last is followed by putting right what it found. */
+const ROUNDS = { usual: 2, deep: 4 };
 
 /** The agent says that it cannot do this and why. Not a ProductError, because that
     would go back to the agent as something to put right. */
@@ -38,15 +38,6 @@ const sameLines = (a, b) =>
   [...a, ...b].every((file) => file.patch) &&
   JSON.stringify(linesIn(a)) === JSON.stringify(linesIn(b));
 
-const planWords = ({ title, plan }) =>
-  [
-    `# The change: ${title}`,
-    `Why: ${plan.why}`,
-    `What changes: ${plan.what}`,
-    `What must stay:\n${plan.mustStay.map((s) => `- ${s}`).join("\n") || "- Everything else"}`,
-    `It worked if: ${plan.workedIf}`,
-  ].join("\n");
-
 const BUILD_RULES = `# Building
 You are building an approved change. Do what the plan says and nothing else: no tidying up, no renaming, no other fixes.
 - Follow the code around it: its names, its parts, its way of testing. Use what is there before you write something new.
@@ -60,41 +51,19 @@ When everything is in place, answer with:
 <try>How a person can try it, step by step</try>
 </done>`;
 
-const REVIEW_RULES = `You review a change to Bolster, software for contractors, before a person looks at it. Another agent made it. You see what the product must keep, what was approved and the changed lines, and you can read the code. Your work is to find what it breaks, not to be kind.
-Look for: a must-keep that is gone, harder to reach or works in fewer cases; something done that nobody approved; a mistake that shows wrong data, loses data or stops a page; a screen that breaks on a phone or in dark mode; a typed-in colour; text a customer cannot understand.
-Report only what you checked in the code. Do not report style or taste.
-Answer with:
-<review>
-<problem file="path">what goes wrong, for whom, and why, in one or two plain sentences</problem>
-<keep id="the id of a must-keep" state="ok|problem|unknown">one short sentence</keep>
-</review>
-Leave out <problem> when there is none. Give a <keep> line for each must-keep this change could touch. "unknown" is the right answer when the code alone cannot show it.`;
-
 /**
  * Turns an approved change into a pull request, and later rounds into more commits on
  * it. It can never merge.
  *
- * Nothing runs here. The code is read and changed as text, a second agent that did not
- * see the reasons reviews the result, and GitHub runs the tests, as for anybody's pull
- * request. So a change can only be as sure as those tests are, and what no test covers
- * is told to the person who decides.
+ * Nothing runs here. The code is read and changed as text, by one agent, because two at
+ * once would write over each other. Others that did not see its reasons check the
+ * result, and GitHub runs the tests, as for anybody's pull request. So a change can only
+ * be as sure as those tests are, and what no test covers is told to the person who
+ * decides.
  */
 export function createBuilder({ db, store, work, github, asker, tell }) {
-  const step = async (change, words, state = "now") => {
-    const row = await db.queryOne(
-      "SELECT status, steps_json FROM pm_changes WHERE id = ?",
-      [change.id],
-    );
-    if (row?.status !== "building") throw new Stopped();
-    const steps = JSON.parse(row.steps_json).map((s) =>
-      s.state === "now" ? { ...s, state: "done" } : s,
-    );
-    // Reading twenty files is one step to whoever watches.
-    if (steps.at(-1)?.text === words) steps.pop();
-    steps.push({ text: words, state });
-    await work.set(change.id, { steps_json: JSON.stringify(steps.slice(-40)) });
-    store.announce(change.productId);
-  };
+  const { step } = work;
+  const check = createChecker({ store, asker });
 
   const context = async (product, change) =>
     describeProduct({
@@ -121,21 +90,25 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
   }
 
   /** Lets the agent change the code until it says it is done. */
-  async function write({ product, change, code, task }) {
+  async function write({ product, change, code, mockup, task }) {
+    let by = "";
     const { text: summary } = await runAgent({
-      ask: (request) =>
-        asker.ask(
+      ask: async (request) => {
+        const answer = await asker.ask(
           product.id,
-          { ...request, effort: "high", maxTokens: 32_000 },
-          change.id,
-        ),
+          { ...request, role: "build", effort: "high", maxTokens: 32_000 },
+          change,
+        );
+        by = answer.modelName;
+        return answer;
+      },
       system: [RULES, BUILD_RULES].join("\n\n"),
       parts: [
         await context(product, change),
         lookHelp([code]),
         WRITE_HELP,
         planWords(change),
-        ...(await mockupWords(change)),
+        ...mockup,
         task,
       ].filter(Boolean),
       code: [code],
@@ -167,64 +140,66 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
         };
       },
     });
-    return summary;
+    return { ...summary, by };
   }
 
-  /** A second pair of eyes. It is told what was approved and not why the code came out
-      as it did, so that it has to find its own reasons. */
-  async function review({ product, change, code }) {
-    const keeps = (await store.keeps(product.id)).filter((k) => !k.droppedAt);
-    const diff = (await code.changes())
-      .map((f) => showDiff(f.path, f.before, f.after))
-      .join("\n\n");
-    const found = await runAgent({
-      ask: (request) =>
-        asker.ask(product.id, { ...request, effort: "high" }, change.id),
-      system: REVIEW_RULES,
-      parts: [
-        `# What the product must keep\n${keeps.map((k) => `[${k.id}] ${k.text} (${k.place})`).join("\n") || "Nothing is written down yet"}`,
-        planWords(change),
-        lookHelp([code]),
-        `# The changed lines\n${diff.slice(0, MOST_DIFF)}${diff.length > MOST_DIFF ? "\n(the rest is too long to show)" : ""}`,
-      ],
-      code: [code],
-      mostTurns: 12,
-      finish: (answer) => {
-        const [block] = readBlocks(answer, ["review"]);
-        if (!block) return null;
-        if (block.open) throw new ProductError("The review was cut off");
-        return { blocks: readBlocks(block.body, ["problem", "keep"]) };
-      },
-    });
-    const ids = new Map(keeps.map((k) => [k.id, k]));
-    return {
-      problems: found.blocks
-        .filter((b) => b.tag === "problem" && b.body.trim())
-        .map(
-          (b) => `${b.body.trim()}${b.attrs.file ? ` (${b.attrs.file})` : ""}`,
-        ),
-      keeps: found.blocks
-        .filter((b) => b.tag === "keep" && ids.has(b.attrs.id))
-        .map((b) => ({
-          id: `keep:${b.attrs.id}`,
-          text: ids.get(b.attrs.id).text,
-          detail: b.body.trim(),
-          state: ["ok", "problem"].includes(b.attrs.state)
-            ? b.attrs.state
-            : "unknown",
-        })),
-    };
+  /**
+   * Has it written, checked and put right until a check finds nothing, or for as many
+   * rounds as there are.
+   *
+   * What was checked last is kept. When a later round cannot go on, because the money is
+   * used up or a model stays away, a person gets that with what is wrong with it. It
+   * used to be thrown away, and pressing Go on paid for all of it again.
+   */
+  async function writeAndCheck({ product, change, code, task: first }) {
+    const mockup = await mockupWords(change);
+    const checking = change.deep
+      ? "Three agents check it"
+      : "A second agent checks it";
+    const found = [];
+    let task = first;
+    let last = null;
+    for (let round = 1; ; round++) {
+      try {
+        const summary = await write({ product, change, code, mockup, task });
+        await step(change, checking);
+        const { checks, wrong } = await check({
+          product,
+          change,
+          code,
+          mockup,
+          found,
+          step: () => step(change, checking),
+        });
+        last = { summary, checks, files: await code.changes() };
+        if (
+          !wrong.length ||
+          round === (change.deep ? ROUNDS.deep : ROUNDS.usual)
+        )
+          return last;
+        found.push(...wrong);
+        await step(change, "Putting right what the check found");
+        task = `The change is written. These are its lines so far:\n${await changedLines(code)}\n\nA check found this. Put right what is really wrong, and leave alone what is not:\n${wrong.map((p) => `- ${p}`).join("\n")}`;
+      } catch (err) {
+        if (!last || err instanceof Stopped || err instanceof GaveUp) throw err;
+        if (!err.statusCode) console.error("[products]", err);
+        return {
+          ...last,
+          checks: [
+            ...last.checks,
+            {
+              id: "rounds",
+              text: "Putting right what the check found",
+              detail: err.statusCode
+                ? err.message
+                : "Something went wrong in HQ",
+              state: "problem",
+            },
+          ],
+        };
+      }
+    }
   }
-
-  const reviewChecks = ({ problems, keeps }) => [
-    {
-      id: "review",
-      text: "Checked by a second agent",
-      detail: problems.join("\n") || "It found nothing wrong",
-      state: problems.length ? "problem" : "ok",
-    },
-    ...keeps,
-  ];
 
   /** Takes a change back without a model, when nothing else touched its files since.
       null when that is not so. */
@@ -266,7 +241,7 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
       summary.how && `## Try it\n${summary.how}`,
       `## Checks\n${checks.map((c) => `- ${{ ok: "OK", problem: "Problem", unknown: "Not checked" }[c.state]}: ${c.text}${c.detail ? `. ${c.detail.replaceAll("\n", " ")}` : ""}`).join("\n")}`,
       bug?.source === "github" && `Fixes ${bug.externalId}`,
-      `Built by @${product.handle}, a product manager in Bolster HQ. Only a person can merge it.`,
+      `Built by @${product.handle}, a product manager in Bolster HQ${summary.by ? `, with ${summary.by}` : ""}. Only a person can merge it.`,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -339,36 +314,14 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
           : newest
             ? await joinTask(client, change)
             : change.task;
-      summary = await write({ product, change, code, task: undoing });
-      await step(change, "A second agent checks it");
-      let found = await review({ product, change, code });
-      const wrong = [
-        ...found.problems,
-        ...found.keeps
-          .filter((k) => k.state === "problem")
-          .map((k) => `Must-keep "${k.text}": ${k.detail}`),
-      ];
-      if (wrong.length) {
-        await step(change, "Putting right what the check found");
-        summary = await write({
-          product,
-          change,
-          code,
-          task: `The change is written. These are its lines so far:\n${(
-            await code.changes()
-          )
-            .map((f) => showDiff(f.path, f.before, f.after))
-            .join("\n\n")
-            .slice(
-              0,
-              MOST_DIFF,
-            )}\n\nAn agent that checked it found this. Put right what is really wrong, and leave alone what is not:\n${wrong.map((p) => `- ${p}`).join("\n")}`,
-        });
-        await step(change, "A second agent checks it");
-        found = await review({ product, change, code });
-      }
-      checks = reviewChecks(found);
-      files = (await code.changes()).map((f) => ({
+      const made = await writeAndCheck({
+        product,
+        change,
+        code,
+        task: undoing,
+      });
+      ({ summary, checks } = made);
+      files = made.files.map((f) => ({
         path: f.path,
         mode: f.mode,
         text: f.after,
@@ -390,6 +343,8 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
         ? `${change.title}: another round`
         : `${change.title}\n\n${summary.seen}`,
     });
+    // The whole pull request and not only this round of it, as GitHub shows it.
+    const { files: changed } = await client.compare(repo.baseBranch, sha);
     const bug = change.bugId
       ? (await store.bugs(product.id)).find((b) => b.id === change.bugId)
       : null;
@@ -405,15 +360,14 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
             "@\u200b",
           ),
         });
-    // The whole pull request and not only this round of it, as GitHub shows it.
-    const { files: changed } = await client.compare(repo.baseBranch, sha);
-    await work.set(change.id, {
+    const kept = await work.sent(change, {
       repo: repo.repo,
       branch,
       sha,
       pr_number: pull.number,
       pr_url: pull.html_url,
-      task: "",
+      // Whoever goes on after a Stop in this moment does not check it all again.
+      checks_json: JSON.stringify(checks),
       files_json: JSON.stringify(
         changed.map((f) => ({
           path: f.filename,
@@ -425,11 +379,16 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
         ? {}
         : { solution: change.solution || summary.seen.slice(0, 1_000) }),
     });
+    if (!kept) {
+      // Left open, somebody could merge what was dropped.
+      if (!again) await client.closePull(pull.number);
+      throw new Stopped();
+    }
     await waitForTests(change, checks);
   }
 
-  async function waitForTests(change, checks) {
-    await work.set(change.id, {
+  const waitForTests = (change, checks) =>
+    step(change, "GitHub runs the tests", {
       checks_json: JSON.stringify([
         { id: "tests", text: "Tests on GitHub", detail: "", state: "waiting" },
         ...checks.filter((c) => c.id !== "tests"),
@@ -438,15 +397,14 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
       // When the wait began, for giving up on tests that never come.
       heartbeat_at: nowIso(),
     });
-    await step(change, "GitHub runs the tests");
-  }
 
   /** The lines of a pull request, for an agent. */
   const pullLines = async (client, number) =>
-    (await client.pullFiles(number))
-      .map((f) => `--- ${f.filename}\n${f.patch ?? "(not shown)"}`)
-      .join("\n\n")
-      .slice(0, MOST_DIFF);
+    readable(
+      (await client.pullFiles(number))
+        .map((f) => `--- ${f.filename}\n${f.patch ?? "(not shown)"}`)
+        .join("\n\n"),
+    );
 
   async function undoTask(client, change) {
     const undone = await store.change(change.undoes);
@@ -460,12 +418,12 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
     /** Builds what was claimed, to the end or until it says why it stopped. */
     async run(change) {
       try {
-        await work.keepAlive(change.id, () => build(change));
+        await work.keepAlive(change, () => build(change));
       } catch (err) {
         if (err instanceof Stopped) return;
         if (!err.statusCode) console.error("[products]", err);
-        const now = await store.change(change.id).catch(() => null);
-        if (now?.status !== "building") return;
+        const now = await work.mine(change);
+        if (!now) return;
         const stuck = await work.move(now, "stuck", {
           note: err.statusCode
             ? err.message

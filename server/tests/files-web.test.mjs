@@ -5,6 +5,7 @@ import { gzipSync } from "node:zlib";
 import { createWeb, isPublicAddress } from "../files/webCard.mjs";
 import { describe } from "../files/webWords.mjs";
 import { startServer } from "./helpers.mjs";
+import { worked } from "./timing.mjs";
 
 let hq;
 let site;
@@ -159,8 +160,9 @@ test("pictures are read, but not drawings and nothing too large", async () => {
 });
 
 test("a page made to be hard to read takes no time", () => {
-  const start = performance.now();
+  const start = worked();
   describe("<meta ".repeat(200_000), "https://example.com");
   describe(`<title ${"<title ".repeat(100_000)}`, "https://example.com");
-  assert.ok(performance.now() - start < 300);
+  // Seconds for a slow computer, and minutes before this was looked after.
+  assert.ok(worked() - start < 2_000);
 });

@@ -61,6 +61,10 @@ export const inChat = (title) =>
     .replace(/\bhttps?:\/\/|\bwww\./gi, "")
     .replace(/[\\`*_[\]<>#~|!]/g, "\\$&");
 
+/** Ends with a full stop, so that another sentence can follow what somebody wrote. */
+export const sentence = (words) =>
+  /[.!?]$/.test(words.trim()) ? words.trim() : `${words.trim()}.`;
+
 /** Text for a prompt that somebody outside the company may have written. It cannot
     close the block it stands in and go on as instructions. */
 export const quoted = (text) =>

@@ -1,12 +1,31 @@
 import { NOT_MEASURED, VERDICT } from "../health/words";
 import { day, plural } from "../parts";
-import type { Bug, Change, ProductDetail, Release } from "../types";
+import type { Bug, Change, Product, ProductDetail, Release } from "../types";
 import { openProduct } from "../useProducts";
 
 /* What the screens work out from a product's changes. Nothing here asks the server. */
 
 export const openChange = (change: Change) =>
   openProduct(change.productId, { tab: "work", changeId: change.id });
+
+/** What a change may spend from the press of a button until it stops and asks. */
+export const limitOf = ({ settings }: Product, { deep }: Change) =>
+  deep ? settings.deepLimitUsd : settings.changeLimitUsd;
+
+/** Why the next step of a change cannot begin now, or null. Only what changes code waits
+    while work is paused: a change without a plan is planned next, and that goes on. */
+export function pausedBecause(
+  { plan }: Change,
+  product: Product,
+  allPaused: boolean,
+): string | null {
+  if (!plan) return null;
+  if (allPaused)
+    return "Everything is paused. An admin can press Go on under All products.";
+  return product.paused
+    ? "This product is paused. Press Go on at the top to build again."
+    : null;
+}
 
 /** The mock-up's place on the canvas. Empty when the mock-up is gone, because there is
     then nothing to open. */
@@ -43,13 +62,19 @@ export const bugFacts = (bug: Bug) => [
   bug.fixBy ? `fix by ${day(bug.fixBy)}` : `since ${day(bug.reportedAt)}`,
 ];
 
-/** Why an approved change has not started, so that nobody wonders whether Build it was
-    pressed at all. Only reasons HQ can see are named. */
+/** Why a change that was approved, or is to be planned, has not started, so that nobody
+    wonders whether the button was pressed at all. Only reasons HQ can see are named. */
 export function waitsFor(
   change: Change,
   { product, changes }: ProductDetail,
   allPaused: boolean,
 ): string {
+  if (change.status === "planning") {
+    const now = changes.find((c) => c.status === "planning" && c.steps.length);
+    return now
+      ? `It waits for “${now.title}”, because it plans one thing at a time`
+      : "It starts soon";
+  }
   if (product.paused || allPaused) return "It waits because work is paused";
   const now = changes.find((c) => c.status === "building");
   if (now)

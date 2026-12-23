@@ -9,6 +9,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callHqServer, openExternalUrl } from "../../platform/bridge";
+import type { ModelProvider } from "../../models/types";
+import { useModels } from "../../models/useModels";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { HqPerson } from "../../types";
 import { AllProducts } from "../AllProducts";
@@ -53,6 +55,8 @@ const product = (over: Partial<Product> = {}): Product => ({
     changeLimitUsd: 10,
     monthLimitUsd: 150,
     designSystemId: "s1",
+    deepLimitUsd: 40,
+    agents: {},
   },
   spec: {
     purpose: "",
@@ -118,6 +122,8 @@ const change = (over: Partial<Change> = {}): Change => ({
   createdAt: NOW,
   updatedAt: NOW,
   mockupId: null,
+  deep: false,
+  agents: {},
   ...over,
 });
 
@@ -235,6 +241,23 @@ const sent = () =>
       path.replace("/api/v1/products", ""),
       body,
     ]);
+
+/** An AI account as HQ lists it, connected and with one model. */
+const account = (id: string, name: string): ModelProvider => {
+  const model = { id: `${id}-1`, name, retiring: false, preview: false };
+  return {
+    id,
+    label: id,
+    connected: true,
+    checkedAt: null,
+    error: null,
+    models: [model],
+    automatic: model,
+    picked: null,
+    missing: false,
+    using: { ...model, retiresAt: null },
+  };
+};
 
 const person = (over: Partial<HqPerson>) => over as HqPerson;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -492,6 +515,35 @@ describe("the chat", () => {
     expect(screen.getByText("The key ran out")).toHaveStyle({
       color: "var(--b-danger-ink)",
     });
+  });
+
+  it("does not show a new plan under the answer that brought an earlier one", () => {
+    const at = (minute: number) => `2026-12-01T09:0${minute}:00.000Z`;
+    const plan = {
+      why: "",
+      what: "Tides on a page of their own",
+      mustStay: [],
+      workedIf: "",
+      writtenAt: at(2),
+    };
+    render(
+      <ChatTab
+        detail={detail({
+          changes: [change({ plan, approvedBy: "ada", approvedAt: at(4) })],
+          messages: [
+            message({ changeId: "c1", createdAt: at(1) }),
+            message({ id: "m2", changeId: "c1", createdAt: at(3) }),
+            message({ id: "m3", changeId: "c1", createdAt: at(5) }),
+          ],
+        })}
+      />,
+    );
+    const [first, second, newest] = screen.getAllByRole("article");
+    expect(first).toHaveTextContent("This plan was replaced");
+    expect(first).not.toHaveTextContent(/page of their own|Build it pressed/);
+    expect(second).toHaveTextContent("Tides on a page of their own");
+    expect(second).toHaveTextContent("Build it pressed by Ada Brook");
+    expect(newest).toHaveTextContent("Tides on a page of their own");
   });
 
   it("offers questions that send themselves while it is empty", async () => {
@@ -790,5 +842,248 @@ describe("one change in full", () => {
     render(<ReviewPage detail={detail()} change={change()} />);
     expect(button("Build it")).toBeInTheDocument();
     expect(screen.queryByText("Your call")).not.toBeInTheDocument();
+  });
+});
+
+describe("how a change is made", () => {
+  beforeEach(() =>
+    useModels.setState({
+      providers: [
+        account("harbour", "Harbour One"),
+        account("quay", "Quay One"),
+        { ...account("dock", "Dock One"), connected: false },
+      ],
+      agents: {},
+    }),
+  );
+
+  it("sends what was chosen before it starts, and only that", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <PlanCard change={change()} detail={detail()} />,
+    );
+    await user.click(button("Options"));
+    await user.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Build it",
+      }),
+    );
+    expect(sent()).toEqual([["POST", "/changes/c1/build", {}]]);
+
+    vi.mocked(callHqServer).mockClear();
+    rerender(
+      <PlanCard
+        change={change({
+          // Gone since: sent back, it would be refused.
+          agents: {
+            check: {
+              provider: "dock",
+              model: { id: "dock-1", name: "Dock One" },
+            },
+          },
+        })}
+        detail={detail()}
+      />,
+    );
+    await user.click(button("Options"));
+    expect(screen.getByText(/Dock One is no longer available/)).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: /^Deep/ }));
+    expect(screen.getByText(/One agent wrote the plan/)).toBeVisible();
+    await user.selectOptions(screen.getByLabelText("Builds"), "Quay One");
+    await user.click(button("Make a new plan"));
+    expect(sent()).toEqual([
+      [
+        "PATCH",
+        "/changes/c1",
+        {
+          deep: true,
+          agents: { build: { provider: "quay", model: "quay-1" } },
+        },
+      ],
+      ["POST", "/changes/c1/plan", {}],
+    ]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("says what each way costs, and offers only connected accounts", async () => {
+    const user = userEvent.setup();
+    render(
+      <PlanCard
+        change={change()}
+        detail={detail({ product: product({ paused: true }) })}
+      />,
+    );
+    await user.click(button("Options"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/After \$10 it stops and asks/)).toBeVisible();
+    expect(dialog.getByText(/after \$40 it stops and asks/)).toBeVisible();
+    expect(
+      within(dialog.getByLabelText("Checks"))
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["As usual (Harbour One)", "Harbour One", "Quay One"]);
+    // Paused means that nothing is built. A plan builds nothing.
+    expect(dialog.getByRole("button", { name: "Build it" })).toBeDisabled();
+    expect(dialog.getByText(/This product is paused/)).toBeVisible();
+    await user.click(dialog.getByRole("radio", { name: /^Deep/ }));
+    expect(dialog.getByText(/One agent wrote the plan/)).not.toHaveTextContent(
+      "Build it",
+    );
+    expect(
+      dialog.getByRole("button", { name: "Make a new plan" }),
+    ).toBeEnabled();
+  });
+
+  it("is for people who may decide", () => {
+    render(
+      <PlanCard
+        change={change()}
+        detail={detail({ product: product({ mayDecide: false }) })}
+      />,
+    );
+    noButton("Options");
+  });
+
+  it("shows several agents at work, what they turned down and a way to stop", async () => {
+    const user = userEvent.setup();
+    const planning = change({
+      status: "planning",
+      deep: true,
+      steps: [{ text: "Three agents each write a plan", state: "now" }],
+    });
+    const { rerender } = render(
+      <PlanCard change={planning} detail={detail()} />,
+    );
+    expect(screen.getByText("Three agents each write a plan")).toBeVisible();
+    expect(screen.getByText("Deep")).toBeVisible();
+    await user.click(button("Stop"));
+    expect(sent()).toEqual([["POST", "/changes/c1/stop", {}]]);
+
+    rerender(
+      <PlanCard
+        change={change({
+          plan: {
+            why: "",
+            what: "",
+            mustStay: [],
+            workedIf: "",
+            deep: true,
+            others: ["A page of its own: nobody would find it", "A banner"],
+          },
+        })}
+        detail={detail()}
+      />,
+    );
+    expect(screen.getByText("Decided against")).toBeVisible();
+    expect(
+      screen.getByText("A page of its own: nobody would find it. A banner."),
+    ).toBeVisible();
+  });
+
+  it("says what a plan waits for that has not begun", () => {
+    const waiting = change({ status: "planning", plan: null });
+    const first = change({
+      id: "c0",
+      title: "Show the wind",
+      status: "planning",
+      steps: [{ text: "One agent writes the plan", state: "now" }],
+    });
+    const { rerender } = render(
+      <PlanCard
+        change={waiting}
+        detail={detail({ changes: [waiting, first] })}
+      />,
+    );
+    expect(screen.getByText(/It waits for “Show the wind”/)).toBeVisible();
+    rerender(
+      <PlanCard change={waiting} detail={detail({ changes: [waiting] })} />,
+    );
+    expect(screen.getByText("It starts soon")).toBeVisible();
+  });
+
+  it("says what Deep leaves alone once there is a plan", async () => {
+    const user = userEvent.setup();
+    render(<PlanCard change={change({ status: "stuck" })} detail={detail()} />);
+    await user.click(button("Options"));
+    const note = /The plan stays as it is/;
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: /^Deep/ }));
+    expect(screen.getByText(note)).toBeVisible();
+    // It is not planned again, so there is nothing to pick for that.
+    expect(screen.queryByLabelText("Plans")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Builds")).toBeVisible();
+  });
+
+  it("names no model that is gone, also when the product picked it", async () => {
+    const user = userEvent.setup();
+    const { settings } = product();
+    const gone = {
+      provider: "dock",
+      model: { id: "dock-1", name: "Dock One" },
+    };
+    render(
+      <PlanCard
+        change={change()}
+        detail={detail({
+          product: product({
+            settings: { ...settings, agents: { check: gone } },
+          }),
+        })}
+      />,
+    );
+    await user.click(button("Options"));
+    expect(screen.getByLabelText("Checks")).toHaveDisplayValue("As usual");
+    expect(screen.getByText(/Dock One is no longer available/)).toBeVisible();
+    expect(screen.getByLabelText("Builds")).toHaveDisplayValue(
+      "As usual (Harbour One)",
+    );
+  });
+
+  it("goes on planning while work is paused, but not building", async () => {
+    const user = userEvent.setup();
+    const paused = detail({ product: product({ paused: true }) });
+    const { rerender } = render(
+      <PlanCard change={change({ status: "stuck" })} detail={paused} />,
+    );
+    expect(button("Go on")).toBeDisabled();
+    rerender(
+      <PlanCard
+        change={change({ status: "stuck", plan: null })}
+        detail={paused}
+      />,
+    );
+    expect(button("Go on")).toBeEnabled();
+    expect(screen.queryByText(/is paused/)).not.toBeInTheDocument();
+    await user.click(button("Options"));
+    expect(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Go on" }),
+    ).toBeEnabled();
+  });
+
+  it("works with the answer of an older server during an update", async () => {
+    const user = userEvent.setup();
+    const { deep: _d, agents: _a, ...old } = change();
+    const { settings, ...rest } = product();
+    const { deepLimitUsd: _l, agents: _p, ...before } = settings;
+    vi.mocked(callHqServer).mockResolvedValue({
+      ...detail(),
+      product: { ...rest, settings: before },
+      changes: [old],
+    });
+    await act(() => useProducts.getState().refresh("boats"));
+    const read = useProducts.getState().details.boats;
+    render(<PlanCard change={read.changes[0]} detail={read} />);
+    await user.click(button("Options"));
+    expect(screen.getByText(/after \$40 it stops and asks/)).toBeVisible();
+  });
+
+  it("goes on with the limit of its own kind", () => {
+    render(
+      <PlanCard
+        change={change({ status: "stuck", deep: true })}
+        detail={detail()}
+      />,
+    );
+    expect(screen.getByText(/up to \$40 more/)).toBeVisible();
   });
 });

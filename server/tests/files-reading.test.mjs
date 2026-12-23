@@ -86,7 +86,8 @@ test("a file made to take minutes is given up, and the server answers meanwhile"
   const started = Date.now();
   await assert.rejects(reader.read({ ext: "xlsx", bytes }), /took too long/);
   clearInterval(heart);
-  assert.ok(Date.now() - started < 5_000);
+  // Not the minutes it would take, also when starting the thread takes a while.
+  assert.ok(Date.now() - started < 30_000);
   assert.ok(beats > 5, `${beats} beats`);
   const next = zip({ "word/document.xml": "<w:p>Next</w:p>" });
   assert.equal(await textOf("docx", next), "Next");

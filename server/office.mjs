@@ -2,6 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { keepIdle } from "./idleConnections.mjs";
 import { serveFile } from "./staticFiles.mjs";
 
 /* The editors for documents, spreadsheets and slides, on an address of their own.
@@ -13,8 +14,11 @@ import { serveFile } from "./staticFiles.mjs";
    for everyone, and nobody has to sign in for it.
 
    It is another port on the same host, unless BOLSTER_HQ_OFFICE_ORIGIN names an
-   address. Without the editors in BOLSTER_HQ_OFFICE_DIR, HQ works as before and
-   offers such files as a download. See office/README.md for where they come from. */
+   address. Behind a load balancer or another proxy only that setting counts: such a port
+   is closed there as a rule, and a browser that asks for it hears nothing at all.
+   Without an address, or without the editors in BOLSTER_HQ_OFFICE_DIR, HQ works as
+   before and offers such files as a download. See office/README.md for where they come
+   from. */
 
 const HOST_PAGE = "host.html";
 
@@ -33,6 +37,9 @@ const POLICY = [
   "form-action 'none'",
   "object-src 'none'",
 ].join("; ");
+
+/** What a proxy adds to a request. */
+const PROXY_SAYS = ["x-forwarded-proto", "x-forwarded-for", "forwarded"];
 
 /* The build puts everything but the first page in a folder named after its version. */
 const caching = (filePath) =>
@@ -63,6 +70,7 @@ export function createOffice({ dir, port, origin }) {
     // HQ itself goes on.
     console.error(`[office] cannot use port ${port}: ${err.message}`);
   });
+  keepIdle(server);
 
   return {
     listen(host) {
@@ -77,16 +85,14 @@ export function createOffice({ dir, port, origin }) {
     close: () => new Promise((resolve) => server.close(resolve)),
 
     /** Where the editors are for someone who reached HQ this way, or null when there
-        are none. */
+        are none, or none that they could reach. It used to name the port in front of a
+        load balancer too, where whoever opened a document waited for minutes. */
     addressFor(req) {
       if (!isListening || !fs.existsSync(path.join(dir, HOST_PAGE)))
         return null;
       if (origin) return origin;
-      const forwarded = req.headers["x-forwarded-proto"];
-      const protocol = String(forwarded ?? "http")
-        .split(",")[0]
-        .trim();
-      const url = new URL(`${protocol}://${req.headers.host}`);
+      if (PROXY_SAYS.some((name) => name in req.headers)) return null;
+      const url = new URL(`http://${req.headers.host}`);
       url.port = String(server.address().port);
       return url.origin;
     },

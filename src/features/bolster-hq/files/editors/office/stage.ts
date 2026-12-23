@@ -12,6 +12,9 @@ const ABOVE_THE_FILE = "1";
 const ALLOWED =
   "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads";
 const ROOT = ".bolster-hq-root";
+/** Their first page is a few kilobytes. An address where a firewall says nothing kept
+    people waiting for as long as their browser had patience, which is minutes. */
+const LONGEST_MS = 20_000;
 
 export const hqRoot = () =>
   document.querySelector<HTMLElement>(ROOT) ?? document.body;
@@ -45,7 +48,7 @@ export function createStage(title: string) {
 
   return {
     over,
-    /** Adds a frame and waits until its page is there. */
+    /** Adds a frame and waits until its page is there. Throws when it does not come. */
     async load(address: string) {
       const frame = document.createElement("iframe");
       frame.title = title;
@@ -61,8 +64,19 @@ export function createStage(title: string) {
         height: "100%",
         border: "0",
       });
-      await new Promise((resolve) => {
-        frame.addEventListener("load", resolve, { once: true });
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          frame.remove();
+          reject(new Error("The editor could not be reached."));
+        }, LONGEST_MS);
+        frame.addEventListener(
+          "load",
+          () => {
+            clearTimeout(timer);
+            resolve(null);
+          },
+          { once: true },
+        );
         box.insertBefore(frame, over);
       });
       return frame;

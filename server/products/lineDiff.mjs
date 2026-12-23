@@ -4,6 +4,7 @@
 /** Above this many comparisons a rewritten part is shown whole, not line by line. */
 const MOST = 4_000_000;
 const CONTEXT = 3;
+const MOST_READ = 250_000;
 
 /** What follows the last line break is a line only when something is there. */
 const linesOf = (text) =>
@@ -60,6 +61,13 @@ function middle(a, b) {
   while (j < b.length) out.push(`+${b[j++]}`);
   return out;
 }
+
+/** As much of a diff as an agent can read next to everything else it is given. It is
+    told when there is more, so that it does not take the part for the whole. */
+export const readable = (diff) =>
+  diff.length > MOST_READ
+    ? `${diff.slice(0, MOST_READ)}\n(the rest is too long to show)`
+    : diff;
 
 /** The diff as people know it, with a few lines around each change. */
 export function showDiff(path, before, after) {

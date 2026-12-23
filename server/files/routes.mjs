@@ -15,19 +15,18 @@ const RESERVED = ["search", "upload", "inbox", "web", "office", "play"];
 /** Asked by a video player, which cannot sign in. See playing.mjs. */
 const PLAY = `${PREFIX}/play/`;
 async function playPart(files, ticket, range) {
-  const { file, status, contentRange, data } = await files.playing.read(
+  const { file, contentRange, ...content } = await files.playing.read(
     ticket,
     range,
   );
   return {
-    status,
+    ...content,
     headers: {
       "Accept-Ranges": "bytes",
       "Cache-Control": "private, no-store",
       ...(contentRange && { "Content-Range": contentRange }),
     },
     file: { name: filename(file), mime: file.mime },
-    data,
   };
 }
 
@@ -235,12 +234,12 @@ async function answer({
       return ok(tree.request(userId, id, (await readBody()).message));
 
     case "GET /:id/content": {
-      const { file, version, data } = await content.read(
+      const { file, version, size, pieces } = await content.send(
         userId,
         id,
         query.get("version"),
       );
-      if (!data)
+      if (!pieces)
         return ok({
           doc: JSON.parse(version.doc),
           blame: JSON.parse(version.blame ?? "null"),
@@ -248,7 +247,8 @@ async function answer({
       return {
         status: 200,
         file: { name: filename(file), mime: file.mime },
-        data,
+        size,
+        pieces,
       };
     }
     case "POST /:id/play": {
