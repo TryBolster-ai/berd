@@ -191,17 +191,21 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       }
     }
     void hydrate();
-    const disconnectSse = connectRealtimeEvents();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     return () => {
-      disconnectSse();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, [connectRealtimeEvents, hydrate, setNetworkOnline]);
+  }, [hydrate, setNetworkOnline]);
+
+  // Re-establish authenticated SSE stream whenever sign-in completes or active user changes
+  useEffect(() => {
+    if (needsCompanySetup || !currentUserId) return;
+    return connectRealtimeEvents();
+  }, [connectRealtimeEvents, needsCompanySetup, currentUserId]);
 
   // Global FAANG-grade keyboard shortcuts (⌘K, ⌘B, ⌘\, ⌘⇧D)
   useEffect(() => {

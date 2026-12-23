@@ -525,7 +525,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const startEpoch = get().mutationEpoch;
     const [idbSnap, nativeSnap, queued, stats] = await Promise.all([
       loadCachedSnapshot(),
-      loadNativeWorkspace(),
+      loadNativeWorkspace(get().controlPlaneUrl),
       loadOutboxQueue(),
       fetchDbStats(get().controlPlaneUrl),
     ]);
@@ -557,20 +557,25 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       return;
     }
 
-    // Pick the freshest snapshot between IndexedDB and Native Disk / Backend DB
+    // Authenticated remote workspace snapshot takes precedence over local IDB cache;
+    // otherwise pick the freshest snapshot between IndexedDB and Native Disk.
     const candidates = [idbSnap, nativeSnap].filter((x): x is PersistedHqData =>
       Boolean(x && x.version === 1),
     );
     candidates.sort((a, b) =>
       (b.updatedAt || "").localeCompare(a.updatedAt || ""),
     );
-    const freshest = candidates[0];
+    const freshest =
+      getStoredAuthToken() && nativeSnap && nativeSnap.version === 1
+        ? nativeSnap
+        : candidates[0];
 
     if (freshest) {
       set({
         ...freshest,
         companyName: freshest.companyName || "Bolster HQ",
         activePersonId: freshest.currentUserId,
+        serverAuthenticated: Boolean(getStoredAuthToken()),
         outbox: queued,
         hydrated: true,
         needsCompanySetup: false,
