@@ -1,6 +1,7 @@
 import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { FilesInbox } from "../panels/inbox/FilesInbox";
+import { NewTemplate } from "../templates/NewTemplate";
 import { canDo, type HqFile, titleOf } from "../types";
 import { FoldedSteps, foldPath } from "../ui/FoldedSteps";
 import { useWidth } from "../ui/useWidth";
@@ -47,7 +48,17 @@ export function DriveHeader({
           className={`flex items-center gap-2 w-full @3xl:w-auto ${folder ? "" : "@lg:w-auto"}`}
         >
           <FilesInbox />
-          <SearchBox />
+          <SearchBox place={folder ? null : place} />
+          {place === "templates" && !folder && (
+            <NewTemplate>
+              <button type="button" className="b-btn b-btn-bolster shrink-0">
+                <FaIcon name="plus" className="w-3.5 h-3.5" />
+                <span>
+                  New <span className="max-sm:hidden">template</span>
+                </span>
+              </button>
+            </NewTemplate>
+          )}
           {to && (
             <NewMenu to={to}>
               <button type="button" className="b-btn b-btn-bolster shrink-0">

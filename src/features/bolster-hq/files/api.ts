@@ -7,6 +7,7 @@ import {
 } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { dated } from "./freshness";
+import { passing } from "./passing";
 import type {
   AgentRequest,
   FileAccess,
@@ -122,6 +123,8 @@ export const fileApi = {
       text: string;
       threadId?: string;
       anchor?: unknown;
+      /** The same again for the same comment, which is there once then. */
+      key?: string;
     },
   ) => call<{ id: string }>("POST", `${at(id)}/comments`, input),
   changeComment: (
@@ -229,20 +232,20 @@ export const fileApi = {
   /** An address that a video or sound can be played from, for some hours. Anyone who
       has it can play the file, so it is never shown or stored. */
   async playAddress(id: string, versionId?: string) {
+    if (!versionId) passing.tell({ id, data: null });
     const { path } = await call<{ path: string }>("POST", `${at(id)}/play`, {
       versionId,
     });
     return `${resolveControlPlaneBaseUrl(serverUrl())}${path}`;
   },
   /** The bytes of anything that is not a page. */
-  async bytes(id: string, versionId?: string, signal?: AbortSignal) {
-    const res = await requestHqServer(
-      `${ROOT}${at(id)}/content${query({ version: versionId })}`,
-      { signal },
-      serverUrl(),
+  bytes(id: string, versionId?: string, signal?: AbortSignal) {
+    const data = receive(
+      `${at(id)}/content${query({ version: versionId })}`,
+      signal,
     );
-    if (!res.ok) throw await refusal(res);
-    return res.blob();
+    if (!versionId) passing.tell({ id, data });
+    return data;
   },
   /**
    * Saves the bytes of anything that is not a page. `rev` is the one they were
@@ -274,6 +277,12 @@ export const fileApi = {
     options?: SendOptions,
   ) => send("POST", `/upload${query({ ...to })}`, data, options),
 };
+
+async function receive(path: string, signal?: AbortSignal) {
+  const res = await requestHqServer(`${ROOT}${path}`, { signal }, serverUrl());
+  if (!res.ok) throw await refusal(res);
+  return res.blob();
+}
 
 const refusal = async (res: Response) =>
   new HqServerError(
@@ -307,15 +316,19 @@ function send(
     req.upload.onprogress = (e) => {
       if (e.lengthComputable) onProgress?.(e.loaded / e.total);
     };
-    req.onload = () =>
-      req.status < 300 && req.response?.file
-        ? resolve(req.response.file)
-        : reject(
-            new HqServerError(
-              req.response?.error || "The HQ server could not do that",
-              req.status,
-            ),
-          );
+    req.onload = () => {
+      const file: HqFile | undefined = req.response?.file;
+      if (req.status < 300 && file) {
+        passing.tell({ file, data });
+        return resolve(file);
+      }
+      reject(
+        new HqServerError(
+          req.response?.error || "The HQ server could not do that",
+          req.status,
+        ),
+      );
+    };
     req.onerror = () => reject(new Error("The HQ server could not be reached"));
     req.onabort = () => reject(new DOMException("Stopped", "AbortError"));
     signal?.addEventListener("abort", () => req.abort(), { once: true });

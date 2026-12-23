@@ -1,6 +1,7 @@
 import { atLeast, createAccess } from "./access.mjs";
 import { FileError, notFound } from "./errors.mjs";
 import { COLLECTIONS, loadCollection } from "../workspace/collections.mjs";
+import { isTemplate } from "./templates/marker.mjs";
 
 /* UNION and not UNION ALL, so that a loop in the data ends. */
 const UP = `WITH RECURSIVE up AS (
@@ -35,8 +36,8 @@ export function createLookup({ db, admins }) {
   };
 
   const lookup = {
-    /** Every file, for the lists. `inTrash` also knows what is in a folder that is
-        in the trash. */
+    /** Every file, for the lists. `inTrash` and `inTemplate` also know what is in a
+        folder that is in the trash, or in a page that is a template. */
     async all() {
       const files = await db.queryAll("SELECT * FROM hq_files");
       const members = await db.queryAll("SELECT * FROM hq_file_members");
@@ -48,12 +49,20 @@ export function createLookup({ db, admins }) {
         isAdmin: await admins(),
       });
       const byId = new Map(files.map((f) => [f.id, f]));
-      const inTrash = (f, seen = new Set()) =>
-        Boolean(f) &&
-        !seen.has(f.id) &&
-        (Boolean(f.trashed_at) ||
-          inTrash(byId.get(f.parent_id), seen.add(f.id)));
-      return { files, access, inTrash };
+      const inSome = (ids) => {
+        const isIn = (f, seen = new Set()) =>
+          Boolean(f) &&
+          !seen.has(f.id) &&
+          (ids.has(f.id) || isIn(byId.get(f.parent_id), seen.add(f.id)));
+        return (f) => isIn(f);
+      };
+      const those = (is) => new Set(files.filter(is).map((f) => f.id));
+      return {
+        files,
+        access,
+        inTrash: inSome(those((f) => f.trashed_at)),
+        inTemplate: inSome(those(isTemplate)),
+      };
     },
 
     /** The file first, then everything it is in. */

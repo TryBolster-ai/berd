@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { onceId } from "./onceId.mjs";
 
 const MAX_SHOWN = 100;
 
@@ -28,15 +29,18 @@ export function createNotices({ db, broadcast, now, lookup }) {
 
   return {
     /** Leaves out people who left. They are still the owners of files and the authors
-        of comments, and nobody would ever read what they were sent. */
+        of comments, and nobody would ever read what they were sent.
+
+        About one comment everyone hears once in each way, however often it is sent. */
     async send(fromId, fileId, userIds, kind, detail = {}) {
       const here = await lookup.people();
+      const about = detail.commentId && `${kind}:${detail.commentId}`;
       for (const userId of new Set(userIds)) {
         if (userId === fromId || !here.has(userId)) continue;
-        await db.exec(
-          "INSERT INTO hq_file_notices (id, user_id, file_id, kind, from_id, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        const [isNew] = await db.queryAll(
+          "INSERT INTO hq_file_notices (id, user_id, file_id, kind, from_id, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
           [
-            `not-${crypto.randomUUID()}`,
+            onceId("not", about, userId) ?? `not-${crypto.randomUUID()}`,
             userId,
             fileId,
             kind,
@@ -45,6 +49,7 @@ export function createNotices({ db, broadcast, now, lookup }) {
             now(),
           ],
         );
+        if (!isNew) continue;
         if (kind === "shared") await settle(fileId, userId);
         tell(userId, fileId, kind);
       }

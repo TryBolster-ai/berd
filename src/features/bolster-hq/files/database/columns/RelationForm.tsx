@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isListed } from "../../drive/tree";
 import { FileIcon } from "../../FileIcon";
 import { titleOf } from "../../types";
 import { useFiles } from "../../useFiles";
@@ -32,7 +33,9 @@ export function RelationForm({
         label="Database"
         placeholder="Link to which database?"
         items={Object.values(files)
-          .filter((f) => f.kind === "database" && !f.trashed && !f.onlyAsAdmin)
+          .filter(
+            (f) => f.kind === "database" && isListed(files, f, databaseId),
+          )
           .sort((a, b) => titleOf(a).localeCompare(titleOf(b)))
           .map((f) => ({
             id: f.id,

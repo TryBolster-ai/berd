@@ -22,6 +22,7 @@ export const fileWith = (change: Partial<HqFile> & { id: string }): HqFile => ({
   versionId: null,
   rev: 1,
   size: 0,
+  preview: null,
   brain: null,
   createdBy: "ben",
   createdAt: "2026-12-01T10:00:00.000Z",

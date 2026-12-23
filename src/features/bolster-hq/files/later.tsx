@@ -19,13 +19,13 @@ import { Notice } from "./ui/Notice";
  * @param waiting shows while its code is on its way
  * @param Missing shows when that does not arrive. Without it all of HQ would stop.
  */
-function later<P extends object>(
+export function later<P extends object>(
   get: () => Promise<ComponentType<P>>,
   waiting: ReactNode,
-  Missing: ComponentType,
+  Missing: ComponentType<P>,
 ) {
   const Part = lazy(async () => ({
-    default: await loadTwice(get).catch(() => Missing as ComponentType<P>),
+    default: await loadTwice(get).catch(() => Missing),
   }));
   return (props: ComponentProps<typeof Part>) => (
     <Suspense fallback={waiting}>
@@ -83,6 +83,11 @@ export const MoveDialog = later(
 );
 export const RenameDialog = later(
   async () => (await import("./drive/RenameDialog")).RenameDialog,
+  null,
+  NoDialog,
+);
+export const TemplatesDialog = later(
+  async () => (await import("./templates/TemplatesDialog")).TemplatesDialog,
   null,
   NoDialog,
 );

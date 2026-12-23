@@ -13,6 +13,12 @@ export interface Draft {
   on: FileSelection | null;
   /** Why they did not arrive, when they were sent. */
   problem: string | null;
+  /**
+   * Under which these very words were sent. The server may have them, only its answer was
+   * lost, and with the same key they are there once. They used to be there twice. Words
+   * that someone changed are another comment.
+   */
+  sentAs?: string;
 }
 
 /* What someone was writing, by the box they were writing it in. Kept outside the
@@ -69,16 +75,17 @@ export async function sendDraft(
   file: HqFile,
   key: string,
   draft: Omit<Draft, "problem">,
-  send: (text: string) => Promise<unknown>,
+  send: (text: string, sentAs: string) => Promise<unknown>,
 ) {
-  keepDraft(key, { ...draft, problem: null });
+  const sentAs = draft.sentAs ?? crypto.randomUUID();
+  keepDraft(key, { ...draft, sentAs, problem: null });
   emptyBox(key);
   try {
-    await send(draft.text);
+    await send(draft.text, sentAs);
     // Unless they began another one meanwhile.
     if (!useDrafts.getState()[key]) onThisDevice.remove(key);
   } catch (err) {
-    giveBack(file, key, { ...draft, problem: (err as Error).message });
+    giveBack(file, key, { ...draft, sentAs, problem: (err as Error).message });
   }
 }
 
@@ -86,8 +93,12 @@ export async function sendDraft(
     there since. */
 export function giveBack(file: HqFile, key: string, draft: Draft) {
   const since = useDrafts.getState()[key]?.text;
-  const text = since ? `${draft.text}\n\n${since}` : draft.text;
-  keepDraft(key, { ...draft, text });
+  keepDraft(
+    key,
+    since
+      ? { ...draft, text: `${draft.text}\n\n${since}`, sentAs: undefined }
+      : draft,
+  );
   const { fileId, panel } = useOpenFile.getState();
   if (fileId === file.id && panel === "comments") return;
   // They went on to something else and do not see the box.

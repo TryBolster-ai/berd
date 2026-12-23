@@ -19,8 +19,7 @@
   background: var(--b-hover-wash);
 }
 .b-db-item:focus-visible {
-  outline: 2px solid var(--b-focus);
-  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px var(--b-focus);
 }
 .b-db-item > .b-db-grip {
   position: absolute;

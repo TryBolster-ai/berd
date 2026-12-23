@@ -4,8 +4,10 @@ import {
   audienceDiffers,
   GIVEN_ROLES,
   makesOwner,
+  onlyFor,
   ownSetting,
 } from "./access.mjs";
+import { wordsIn } from "./bodies.mjs";
 import { FileError } from "./errors.mjs";
 import { logEvents } from "./events.mjs";
 import { NEW_KINDS } from "./kinds.mjs";
@@ -44,12 +46,12 @@ const propsJson = (props) => {
   return json;
 };
 
-/** What a file keeps in its `props` that only server/files/database changes, which
-    checks it and tells everyone: what a row says in its columns, and the columns and
-    views of a database. */
+/** What a file keeps in its `props` that only HQ changes: what a row says in its columns
+    and the columns and views of a database, which server/files/database checks, and
+    whether it is a template, see templates/marker.mjs. */
 const KEPT = {
   page: ["values", "number", "template"],
-  database: ["columns", "views", "removed", "next"],
+  database: ["columns", "views", "removed", "next", "template"],
 };
 
 /** Someone's props with those as they are now. Without this, choosing small text on a
@@ -71,15 +73,17 @@ export function createTree({
   lookup,
   announce,
   versions,
+  previews,
   brain,
   live,
   notices,
+  steps,
   now,
 }) {
   const log = (tx, userId, fileId, kind, detail) =>
     logEvents(tx, userId, now(), [{ fileId, kind, detail }]);
 
-  const describe = (file, access, userId, mark, trashed) => {
+  const describe = (file, access, userId, mark, trashed, preview) => {
     const { everyone } = access.audience(file.id);
     const role = access.roleOf(userId, file.id);
     return {
@@ -109,6 +113,8 @@ export function createTree({
       versionId: file.version_id,
       rev: file.rev,
       size: file.size_bytes,
+      // A small picture of it, which `previews` has. Another one when it looks different.
+      preview,
       brain: file.brain_path
         ? { repoId: file.brain_repo_id, path: file.brain_path }
         : null,
@@ -165,16 +171,24 @@ export function createTree({
     );
 
   const tree = {
-    log,
-
     /** Everything this person may see, in the trash or not. */
     async list(userId) {
       await brain.adopt();
       const { files, access, inTrash } = await lookup.all();
       const marks = await marksOf(userId);
+      const pictures = await previews.all();
       return files
         .filter((f) => access.canSee(f.id)(userId))
-        .map((f) => describe(f, access, userId, marks.get(f.id), inTrash(f)));
+        .map((f) =>
+          describe(
+            f,
+            access,
+            userId,
+            marks.get(f.id),
+            inTrash(f),
+            pictures.get(f.id) ?? null,
+          ),
+        );
     },
 
     async get(userId, id) {
@@ -183,7 +197,8 @@ export function createTree({
         "SELECT * FROM hq_file_marks WHERE file_id = ? AND user_id = ?",
         [file.id, userId],
       );
-      return describe(file, access, userId, m, trashed);
+      const preview = await previews.ofFile(file);
+      return describe(file, access, userId, m, trashed, preview);
     },
 
     /** Who can use a file, for the sharing screen. */
@@ -204,7 +219,8 @@ export function createTree({
         throw new FileError("HQ cannot make that kind of file");
       const parentId = input.parentId || null;
       // Both set by HQ itself, never by a browser: for documents from the brain, and an
-      // id for what may be asked for twice.
+      // id for what may be asked for twice. The same for the `step` of a database that
+      // it is one of the new rows of.
       const { trusted, newId } = input;
       if (parentId && !trusted) await lookup.open(userId, parentId, "editor");
       if (input.access != null && !["public", "private"].includes(input.access))
@@ -212,6 +228,9 @@ export function createTree({
       const id = newId ?? `file-${crypto.randomUUID()}`;
       const at = now();
       await db.transaction(async (tx) => {
+        const step = await steps.begin(tx, userId, [parentId], {
+          number: input.step,
+        });
         await tx.exec(
           `INSERT INTO hq_files (id, kind, title, ext, mime, icon, cover, parent_id, position, owner_id, access, props_json, brain_repo_id, brain_path, created_by, created_at, updated_by, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -221,8 +240,8 @@ export function createTree({
             cleanTitle(input.title),
             input.ext ?? NEW_KINDS[kind] ?? "",
             input.mime ?? "",
-            input.icon ?? null,
-            input.cover ?? null,
+            wordsIn(input.icon),
+            wordsIn(input.cover),
             parentId,
             Number.isFinite(input.position)
               ? input.position
@@ -238,8 +257,15 @@ export function createTree({
             at,
           ],
         );
-        await log(tx, userId, id, input.uploaded ? "uploaded" : "created");
+        if (kind === "page") step.replaced(parentId, id, { in: false });
+        step.happened(
+          id,
+          input.uploaded ? "uploaded" : "created",
+          {},
+          parentId,
+        );
         await fill(tx, id);
+        await step.end();
       });
       await announce(id, { within: [parentId] });
       return id;
@@ -249,59 +275,61 @@ export function createTree({
     async update(userId, id, change) {
       const { file, access } = await lookup.open(userId, id, "editor");
       const set = {};
-      const events = [];
-      if ("title" in change) {
-        set.title = cleanTitle(change.title);
-        if (set.title !== file.title)
-          events.push(["renamed", { from: file.title, to: set.title }]);
-      }
+      if ("title" in change) set.title = cleanTitle(change.title);
+      const renames = "title" in set && set.title !== file.title;
       for (const field of ["icon", "cover"])
-        if (field in change)
-          set[field] = change[field]
-            ? String(change[field]).slice(0, 2_000)
-            : null;
+        if (field in change) set[field] = wordsIn(change[field]);
       if (Number.isFinite(change.position)) set.position = change.position;
       const moves =
         "parentId" in change &&
         (change.parentId || null) !== (file.parent_id || null);
-      const before = access.canSee(file.id);
+      const before = access.firstSeen([file.id]);
       let staysAsItIs = false;
       if (moves) {
         const place = await tree.checkMove(userId, file, access, change);
         set.parent_id = place.parentId;
         staysAsItIs = place.staysAsItIs;
         set.position ??= await nextPosition(db, set.parent_id);
-        events.push(["moved", { from: file.parent_id, to: set.parent_id }]);
       }
       const dressed = "props" in change;
       if (Object.keys(set).length === 0 && !dressed) return;
-      const renamedOrMoved = events.length > 0;
       await db.transaction(async (tx) => {
-        if (dressed) {
-          const current = await tx.queryOne(
-            `SELECT kind, props_json FROM hq_files WHERE id = ?${tx.rowLock ?? ""}`,
-            [file.id],
-          );
-          set.props_json = withKept(current, change.props);
-        }
+        const step = await steps.begin(tx, userId, [
+          file.parent_id,
+          set.parent_id,
+        ]);
+        const current = await step.file(file.id);
+        if (dressed) set.props_json = withKept(current, change.props);
+        step.changed(current, set);
         const columns = Object.keys(set);
         await tx.exec(
           `UPDATE hq_files SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
           [...Object.values(set), file.id],
         );
         if (staysAsItIs) await keepAudience(tx, file, access.audience(file.id));
-        for (const [kind, detail] of events)
-          await log(tx, userId, file.id, kind, detail);
+        const { title: name, parent_id: place } = current;
+        const isIn = moves ? set.parent_id : place;
+        if (renames)
+          step.happened(
+            file.id,
+            "renamed",
+            { from: name, to: set.title },
+            isIn,
+          );
+        if (moves)
+          step.happened(file.id, "moved", { from: place, to: isIn }, isIn);
+        await step.end();
       });
       await announce(file.id, {
         tree: moves,
         before,
-        within: renamedOrMoved
-          ? [file.parent_id, moves ? set.parent_id : null]
-          : [],
+        within:
+          renames || moves
+            ? [file.parent_id, moves ? set.parent_id : null]
+            : [],
       });
       if (moves) await brain.settle(await lookup.withContents(file.id));
-      if (renamedOrMoved && file.brain_path) await brain.renamed(file.id);
+      if ((renames || moves) && file.brain_path) await brain.renamed(file.id);
     },
 
     /**
@@ -346,7 +374,7 @@ export function createTree({
       { access: setting, everyone, people = {}, ownerId },
     ) {
       const { file, access } = await lookup.open(userId, id, "owner");
-      const before = access.canSee(file.id);
+      const before = access.firstSeen([file.id]);
       if (
         setting !== undefined &&
         ![null, "public", "private"].includes(setting)
@@ -447,11 +475,15 @@ export function createTree({
     async trash(userId, id) {
       const { file } = await lookup.open(userId, id, "editor");
       await db.transaction(async (tx) => {
+        const step = await steps.begin(tx, userId, [file.parent_id]);
+        const current = await step.file(file.id);
         await tx.exec(
           "UPDATE hq_files SET trashed_at = ?, trashed_by = ? WHERE id = ?",
-          [now(), userId, file.id],
+          [step.at, userId, file.id],
         );
-        await log(tx, userId, file.id, "trashed");
+        step.changed(current, { trashed_at: step.at });
+        step.happened(file.id, "trashed", {}, current.parent_id);
+        await step.end();
       });
       await announce(file.id, { tree: true, within: [file.parent_id] });
       await brain.removed(await lookup.withContents(file.id));
@@ -465,15 +497,20 @@ export function createTree({
       const goesToTop = parents.slice(1).some((p) => p.trashed_at);
       const here = (await lookup.accessTo(parents)).audience(file.id);
       const top = await lookup.accessTo([{ ...file, parent_id: null }]);
+      const parentId = goesToTop ? null : file.parent_id;
       await db.transaction(async (tx) => {
+        const step = await steps.begin(tx, userId, [file.parent_id]);
+        const current = await step.file(file.id);
         await tx.exec(
           "UPDATE hq_files SET trashed_at = NULL, trashed_by = NULL, parent_id = ? WHERE id = ?",
-          [goesToTop ? null : file.parent_id, file.id],
+          [parentId, file.id],
         );
+        step.changed(current, { trashed_at: null, parent_id: parentId });
         // At the top everyone may edit, and that folder may have been for fewer.
         if (goesToTop && audienceDiffers(top.audience(file.id), here))
           await keepAudience(tx, file, here);
-        await log(tx, userId, file.id, "untrashed");
+        step.happened(file.id, "untrashed", {}, parentId);
+        await step.end();
       });
       await announce(file.id, { tree: true, within: [file.parent_id] });
       await brain.settle(await lookup.withContents(file.id));
@@ -482,7 +519,7 @@ export function createTree({
     /**
      * What goes when a file is deleted, and what stays: files in it with a setting
      * of their own that this person has no say over. Those move to the top, where
-     * their own setting still decides who sees them.
+     * their own setting still decides who sees them. `inside` says who that was.
      */
     async split(userId, file) {
       const contents = await lookup.withContents(file.id);
@@ -497,7 +534,7 @@ export function createTree({
           if (child.parent_id === f.id) visit(child);
       };
       visit(contents.find((f) => f.id === file.id));
-      return { gone, kept };
+      return { gone, kept, inside: access };
     },
 
     /** Cannot be undone, so only from the trash and only by its owner or an admin. */
@@ -506,9 +543,9 @@ export function createTree({
         inTrash: true,
       });
       if (!trashed) throw new FileError("Move it to the trash first");
-      const before = access.canSee(file.id);
-      const { gone, kept } = await tree.split(userId, file);
+      const { gone, kept, inside } = await tree.split(userId, file);
       const ids = gone.map((f) => f.id);
+      const before = inside.firstSeen([...ids, ...kept.map((f) => f.id)]);
       for (const goneId of ids) await live.end(goneId);
       const list = ids.map(() => "?").join(",");
       const blobs = await db.transaction(async (tx) => {
@@ -516,6 +553,9 @@ export function createTree({
           `SELECT DISTINCT blob_id FROM hq_file_versions WHERE file_id IN (${list}) AND blob_id IS NOT NULL`,
           ids,
         );
+        const around = file.parent_id && access.audience(file.parent_id);
+        const people = around && onlyFor(access.audience(file.id), around);
+        await steps.lose(tx, userId, file, ids, people);
         for (const table of OF_FILE)
           await tx.exec(`DELETE FROM ${table} WHERE file_id IN (${list})`, ids);
         await tx.exec(`DELETE FROM hq_files WHERE id IN (${list})`, ids);

@@ -255,6 +255,28 @@ test("a picture inside a line gets a line of its own", () => {
   assert.equal(picture.attrs.src, "a.png");
 });
 
+test("a link inside a link, and bold inside bold, become one", () => {
+  for (const text of [
+    "[outer [inner](https://b.co) text](https://a.co)",
+    "[outer <https://b.co> text](https://a.co)",
+    "> - [outer [inner](https://b.co) text](https://a.co)",
+  ]) {
+    const page = JSON.stringify(markdownToPage(text));
+    assert.match(page, /"href":"https:\/\/a.co"/, text);
+    assert.doesNotMatch(page, /"href":"https:\/\/b.co"/, text);
+  }
+  assert.equal(
+    pageToMarkdown(
+      markdownToPage("[outer [inner](https://b.co) text](https://a.co)"),
+    ),
+    "[outer inner text](https://a.co)",
+  );
+  assert.match(
+    JSON.stringify(markdownToPage("**a *b **c** d* e**")),
+    /"text":"b c d"/,
+  );
+});
+
 test("columns that cannot stand beside each other keep what is in them", () => {
   const columns = (count) =>
     `::::columns\n\n${Array.from(

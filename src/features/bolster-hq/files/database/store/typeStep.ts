@@ -1,4 +1,5 @@
-import type { HqFile } from "../../types";
+import { tell } from "../../drive/tell";
+import { canDo, type HqFile } from "../../types";
 import type { RowEdit } from "../api";
 import {
   type CellValue,
@@ -12,9 +13,12 @@ import {
 import { same } from "./cellsStep";
 import { today } from "./clock";
 import { finder } from "./find";
+import { leftOutSaid } from "./leftOut";
 import { sendChanges, sendConversion, sendEdits } from "./send";
 import { type Database, databaseNow, worldNow } from "./snapshot";
 import type { Step } from "./undo";
+
+const LONG_ENOUGH_TO_READ = 12_000;
 
 /**
  * Another type for a column. Taking it back brings the old values back too, except where
@@ -36,11 +40,14 @@ export function typeStep(
   let left = new Map<string, CellValue>();
   return {
     redo: async () => {
-      const isDone = await sendConversion(file.id, {
-        do: "column.type",
-        id,
-        to,
-      });
+      const isDone = await sendConversion(
+        file.id,
+        { do: "column.type", id, to },
+        (leftOut) => {
+          const said = leftOutSaid(column, leftOut);
+          if (said) tell(said, { duration: LONG_ENOUGH_TO_READ });
+        },
+      );
       left = new Map(pagesNow().map((r) => [r.id, inCell(r)]));
       return isDone;
     },
@@ -58,7 +65,10 @@ export function typeStep(
         finder(world, today()),
       );
       const values = new Map([...old, ...read.values]);
-      const edits = pages.flatMap((r): RowEdit[] => {
+      // The others are read back by the server. One of them among these, and none of
+      // all the rows got its old value.
+      const theirs = pages.filter((r) => canDo(r, "editor"));
+      const edits = theirs.flatMap((r): RowEdit[] => {
         const value = values.get(r.id) ?? null;
         return same(value, inCell(r))
           ? []

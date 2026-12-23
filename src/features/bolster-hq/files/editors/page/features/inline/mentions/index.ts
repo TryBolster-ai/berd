@@ -63,7 +63,7 @@ export const mentions: PageFeature = {
       icon: "calendar",
       group: "In the text",
       aliases: ["today", "day", "tomorrow", "calendar"],
-      run: (editor) => insertToday(editor),
+      run: insertToday,
     },
   ],
 };

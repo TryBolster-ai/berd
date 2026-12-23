@@ -8,12 +8,16 @@ interface Peeking {
   frame: string | null;
   id: string | null;
   how: "side" | "center";
+  /** Where the comments, the history and the agent of the row go when it lies over the
+      file behind it. Null when it is beside it, where they have their usual place. */
+  panelPlace: HTMLElement | null;
 }
 
 export const usePeek = create<Peeking>(() => ({
   frame: null,
   id: null,
   how: "side",
+  panelPlace: null,
 }));
 
 export const peekActions = {
@@ -22,5 +26,8 @@ export const peekActions = {
   /** Another row in the same place. */
   show: (id: string) => usePeek.setState({ id }),
   setHow: (how: "side" | "center") => usePeek.setState({ how }),
+  /** A ref for the element. */
+  setPanelPlace: (panelPlace: HTMLElement | null) =>
+    usePeek.setState({ panelPlace }),
   close: () => usePeek.setState({ frame: null, id: null }),
 };

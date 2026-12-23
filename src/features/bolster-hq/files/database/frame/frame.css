@@ -224,67 +224,6 @@
   font-size: 13px;
 }
 
-/* The page of a row. */
-.b-db-peek {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--b-page);
-  outline: none;
-}
-.b-db-peek.is-side {
-  width: clamp(360px, 48%, 760px);
-  flex-shrink: 0;
-  border-left: 1px solid var(--b-line-card);
-}
-.b-db-peek.is-over {
-  position: fixed;
-  inset: 0 0 0 auto;
-  z-index: 40;
-  width: min(100vw, clamp(420px, 48vw, 760px));
-  box-shadow: var(--b-shadow-md);
-}
-.b-db-peek.is-center {
-  position: relative;
-  width: min(100%, 60rem);
-  height: min(100%, 56rem);
-  overflow: hidden;
-  border: 1px solid var(--b-line-card);
-  border-radius: var(--b-radius);
-  box-shadow: var(--b-shadow-md);
-}
-.b-db-peek-over {
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgba(20, 18, 19, 0.45);
-}
-.b-db-peek-bar {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 6px 10px;
-}
-/* It starts under a bar already. */
-.b-db-peek .b-page-sheet {
-  padding-top: 1.5rem;
-}
-@media (max-width: 767px) {
-  .b-db-peek.is-side {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    width: auto;
-    border-left: 0;
-  }
-  .b-db-peek-over {
-    padding: 0;
-  }
-}
-
 /* The name of a database that fills the screen. */
 .b-db-name {
   padding-top: 1.25rem;

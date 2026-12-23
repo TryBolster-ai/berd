@@ -282,11 +282,20 @@ export function createPages({
     });
   };
 
+  /** A page that a mod or a script made up. */
+  const readDoc = (doc) => {
+    try {
+      return readPage(doc);
+    } catch (err) {
+      throw new FileError(`HQ cannot read that page: ${err.message}`);
+    }
+  };
+
   const pages = {
     /** @param input as for any file, with `markdown` or `doc` to start from */
     async create(userId, { markdown, doc, ...input }) {
       const content = doc
-        ? readPage(doc)
+        ? readDoc(doc)
         : markdown
           ? await readMarkdown(markdown)
           : emptyPage();

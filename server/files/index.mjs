@@ -2,10 +2,13 @@ import { createChanges } from "./agent/changes.mjs";
 import { createFileChats } from "./agent/chat.mjs";
 import { createRelated } from "./agent/related.mjs";
 import { fileAgentTools } from "./agent/tools.mjs";
+import { createAnnounce } from "./announcing.mjs";
 import { createBrain } from "./brain.mjs";
 import { createComments } from "./comments.mjs";
 import { createContent } from "./content.mjs";
+import { createCopying } from "./copying.mjs";
 import { createDatabases } from "./database/index.mjs";
+import { createSteps } from "./database/steps.mjs";
 import { createFilesForMods } from "./forMods.mjs";
 import { createHistory } from "./history.mjs";
 import { createLeaving } from "./leaving.mjs";
@@ -16,7 +19,10 @@ import { createNotices } from "./notices.mjs";
 import { createPlaying } from "./playing.mjs";
 import { createPages } from "./pages.mjs";
 import { createPresence } from "./presence.mjs";
+import { createPreviews } from "./previews/index.mjs";
+import { createPreviewStore } from "./previews/store.mjs";
 import { createSearch } from "./search.mjs";
+import { createTemplates } from "./templates/index.mjs";
 import { createTree } from "./tree.mjs";
 import { createVersions } from "./versions.mjs";
 
@@ -52,33 +58,20 @@ export function createFiles({
   });
   const live = createLive({ db, blobs, lookup, presence });
 
-  /**
-   * Tells the browsers of everyone who can see a file that something about it
-   * changed. They ask for it again, because what they may see of it differs.
-   *
-   * @param tree the change may also concern what is in the file, or who sees it
-   * @param before who could see it until now, so that it disappears for them
-   * @param within the ids of what it is in, and was in until now, when its name, its
-   *   place or its people changed
-   */
-  const announce = async (
-    fileId,
-    { tree = false, before, within = [] } = {},
-  ) => {
-    const parents = await lookup.withParents(fileId);
-    const access = parents.length ? await lookup.accessTo(parents) : null;
-    const canSee = access ? access.canSee(fileId) : () => false;
-    broadcast(
-      "file_changed",
-      { fileId, tree },
-      (userId) => canSee(userId) || Boolean(before?.(userId)),
-    );
-    if (tree) await presence.recheck(lookup);
-    for (const id of new Set(within.filter(Boolean)))
-      await databases.rowsChanged(id, { atOnce: tree });
+  /** People may no longer see what they have open, or what an agent does for them. */
+  const recheck = async () => {
+    await presence.recheck(lookup);
+    await chats.recheck();
   };
+  const announce = createAnnounce({
+    lookup,
+    broadcast,
+    recheck,
+    rowsChanged: (...change) => databases.rowsChanged(...change),
+  });
 
-  const versions = createVersions({ db, blobs });
+  const pictures = createPreviewStore({ db, blobs, now });
+  const versions = createVersions({ db, blobs, previews: pictures });
   /** For what changed outside Files, or was left waiting: by a server that died, by the
       old one that goes on for some minutes after this one started, or by an error. */
   const catchUp = async () => {
@@ -92,14 +85,17 @@ export function createFiles({
   const search = createSearch({ db, lookup });
   const notices = createNotices({ db, broadcast, now, lookup });
   const links = createLinks({ db, lookup, notices });
+  const steps = createSteps({ now });
   const tree = createTree({
     db,
     lookup,
     announce,
     versions,
+    previews: pictures,
     brain,
     live,
     notices,
+    steps,
     now,
   });
   const pages = createPages({
@@ -120,11 +116,21 @@ export function createFiles({
     blobs,
     lookup,
     versions,
+    previews: pictures,
     tree,
     pages,
     live,
     search,
     announce,
+  });
+  const copying = createCopying({ lookup, tree, pages, content });
+  const templates = createTemplates({
+    db,
+    lookup,
+    copying,
+    tree,
+    pages,
+    links,
   });
 
   const databases = createDatabases({
@@ -138,11 +144,20 @@ export function createFiles({
     links,
     presence,
     pages,
-    content,
+    copying,
     announce,
+    steps,
     now,
   });
 
+  const changes = createChanges({
+    pages,
+    content,
+    versions,
+    lookup,
+    databases,
+    templates,
+  });
   const chats = createFileChats({
     db,
     lookup,
@@ -151,7 +166,8 @@ export function createFiles({
     content,
     search,
     databases,
-    changes: createChanges({ pages, content, versions, lookup, databases }),
+    changes,
+    templates,
     broadcast,
     complete,
     personaOf,
@@ -166,6 +182,7 @@ export function createFiles({
   let searching = Promise.resolve();
   return {
     chats,
+    changes,
     related: createRelated({ db, lookup }),
     agentTools: fileAgentTools({
       tree,
@@ -174,6 +191,7 @@ export function createFiles({
       search,
       lookup,
       databases,
+      templates,
     }),
     lookup,
     links,
@@ -185,6 +203,8 @@ export function createFiles({
     tree,
     pages,
     content,
+    copying,
+    templates,
     databases,
     history: createHistory({ db, lookup, versions, databases }),
     comments: createComments({
@@ -196,9 +216,17 @@ export function createFiles({
     }),
     notices,
     playing,
+    previews: createPreviews({
+      db,
+      blobs,
+      lookup,
+      versions,
+      store: pictures,
+      announce,
+    }),
     /** Someone is no admin any more, or no longer in a brain: what they have open may
         not be theirs to see now. A change to a file itself comes by `announce`. */
-    peopleChanged: () => presence.recheck(lookup),
+    peopleChanged: recheck,
     forgetPerson: createLeaving({
       db,
       lookup,

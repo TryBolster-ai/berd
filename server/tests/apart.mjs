@@ -4,6 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { UnifiedDbAdapter } from "../db/adapter.mjs";
+import { emptyDatabase } from "./emptyDatabase.mjs";
 
 const PROGRAM = path.join(import.meta.dirname, "apartProgram.mjs");
 
@@ -63,6 +64,7 @@ export async function startApart(people) {
     await ended;
   };
 
+  await emptyDatabase(env.DATABASE_URL);
   const tokens = JSON.parse(await start({ HQ_NEW_PEOPLE: people.join(",") }));
   const db = new UnifiedDbAdapter({
     databaseUrl: env.DATABASE_URL,

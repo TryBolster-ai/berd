@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { hasFileServer } from "../../files/api";
-import { makeNew } from "../../files/drive/actions";
 import { isOver, useDrag } from "../../files/drive/drag";
 import { FilesLayer } from "../../files/drive/FilesLayer";
 import { fileEntries } from "../../files/drive/fileEntries";
+import { NewMenu } from "../../files/drive/NewMenu";
 import { SidebarFile } from "../../files/drive/SidebarFile";
 import { SidebarTree } from "../../files/drive/SidebarTree";
 import { useHeldMenu } from "../../files/drive/touch";
@@ -16,6 +16,8 @@ import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { FaIcon } from "../FaIcon";
 import { NavRow } from "./NavRow";
 import { SidebarSection } from "./SidebarSection";
+
+const TOP = { parentId: null };
 
 /* Files, one click away: this person's favourites, then the company's folders and
    pages. Other files are in the Drive, because thousands of them would bury the
@@ -31,16 +33,19 @@ export function SidebarFiles({ title }: { title: string }) {
           hasFileServer() && (
             <span className="flex items-center gap-2.5">
               <SidebarInbox inSidebar />
-              <button
-                type="button"
-                onClick={() => void makeNew("page", { parentId: null })}
-                className="p-0.5 rounded-(--b-radius) b-hover-btn"
-                style={{ color: "var(--b-pitch-600)" }}
-                title="New page"
-                aria-label="New page"
-              >
-                <FaIcon name="plus" className="w-4 h-4" />
-              </button>
+              {/* The same as in the Drive, with a page first. It used to make a page at
+                  once, and nothing else could be made from here. */}
+              <NewMenu to={TOP} align="start">
+                <button
+                  type="button"
+                  className="p-0.5 rounded-(--b-radius) b-hover-btn"
+                  style={{ color: "var(--b-pitch-600)" }}
+                  title="New"
+                  aria-label="New file"
+                >
+                  <FaIcon name="plus" className="w-4 h-4" />
+                </button>
+              </NewMenu>
             </span>
           )
         }

@@ -37,6 +37,7 @@ export function DatabaseBlock({
         {page.readOnly ? null : (
           <PickDatabase
             editor={editor}
+            pageId={page.id}
             blockId={blockId}
             onPick={async (picked) => {
               // Its own views, so that filters here change nothing where it lives.

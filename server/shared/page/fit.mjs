@@ -20,6 +20,16 @@ const holdings = (schema) =>
     }),
   );
 
+/** A link in a link, or bold in bold. Text here can be one of them once, and the outer
+    one counts: it holds all of the words. The parser puts it last. */
+const markedOnce = (node) =>
+  node.marks
+    ? {
+        ...node,
+        marks: [...new Map(node.marks.map((m) => [m.type, m])).values()],
+      }
+    : node;
+
 const PARAGRAPH = "paragraph";
 const isPicture = (node) => node.type === "image";
 /** Formatting is for words, and a picture in a page is no link. */
@@ -110,8 +120,9 @@ export function fitting(schema) {
     if (!node.content) return [node];
     const type = typeOf(node);
     if (type.isTextblock) {
-      if (!node.content.some(isPicture)) return [node];
-      return mayCut && node.type === PARAGRAPH ? apart(node) : pulledOut(node);
+      const line = { ...node, content: node.content.map(markedOnce) };
+      if (!line.content.some(isPicture)) return [line];
+      return mayCut && line.type === PARAGRAPH ? apart(line) : pulledOut(line);
     }
     const kinds = holds.get(node.type);
     const inside = inLines(node.content).flatMap((n) =>

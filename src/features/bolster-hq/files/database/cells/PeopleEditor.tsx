@@ -1,18 +1,35 @@
 import { Face, useNames } from "../../panels/people";
-import { ListPicker } from "../ui/ListPicker";
+import { STAND_INS } from "../../templates/standIns";
+import { useInTemplate } from "../../templates/useInTemplate";
+import { ListPicker, type PickItem } from "../ui/ListPicker";
 import { Chosen } from "./Chosen";
 import type { CellEditorProps } from "./types";
 
+const { me: whoeverUses } = STAND_INS;
+const WHOEVER_USES: PickItem = {
+  id: whoeverUses.id,
+  text: whoeverUses.name,
+  look: (
+    <>
+      <Face id={whoeverUses.id} size={20} />
+      <span className="truncate">{whoeverUses.name}</span>
+      <span className="b-db-quiet truncate">{whoeverUses.about}</span>
+    </>
+  ),
+};
+
 /** Chooses people. Whoever looks comes first, because people most often choose
-    themselves. */
+    themselves. In a template that is whoever uses it. */
 export function PeopleEditor({
   column,
+  row,
   value,
   start,
   onSave,
   onClose,
 }: CellEditorProps) {
   const { people, me, nameOf } = useNames();
+  const inTemplate = useInTemplate(row);
   const chosen = (value ?? []) as string[];
   const set = (ids: string[]) => {
     onSave(ids.length ? ids : null);
@@ -27,17 +44,20 @@ export function PeopleEditor({
       label={column.name}
       placeholder={chosen.length ? "" : "Find someone"}
       start={start}
-      items={sorted.map((p) => ({
-        id: p.id,
-        text: p.name,
-        look: (
-          <>
-            <Face id={p.id} size={20} />
-            <span className="truncate">{p.name}</span>
-            {p.id === me && <span className="b-db-quiet">You</span>}
-          </>
-        ),
-      }))}
+      items={[
+        ...(inTemplate ? [WHOEVER_USES] : []),
+        ...sorted.map((p) => ({
+          id: p.id,
+          text: p.name,
+          look: (
+            <>
+              <Face id={p.id} size={20} />
+              <span className="truncate">{p.name}</span>
+              {p.id === me && <span className="b-db-quiet">You</span>}
+            </>
+          ),
+        })),
+      ]}
       chosen={chosen}
       onPick={(id) => {
         const rest = chosen.filter((c) => c !== id);

@@ -226,6 +226,91 @@ describe("a page that is open", () => {
     page.close();
   });
 
+  describe("when a colleague moves the paragraph they are in", () => {
+    const pageIn = (doc: Y.Doc) => doc.getXmlFragment("default");
+    const wordsOf = (doc: Y.Doc) =>
+      pageIn(doc)
+        .toString()
+        .replace(/<paragraph[^>]*>/g, "")
+        .replaceAll("</paragraph>", "|");
+    const block = (id: string, words: string) => {
+      const paragraph = new Y.XmlElement("paragraph");
+      paragraph.setAttribute("blockId", id);
+      paragraph.insert(0, [new Y.XmlText(words)]);
+      return paragraph;
+    };
+    /** To the top, as it is in HQ by then. The news of it is to be told later. */
+    const move = () => {
+      const page = pageIn(hq.doc);
+      const words = page
+        .get(1)
+        .toString()
+        .replace(/<[^>]*>/g, "");
+      const before = Y.encodeStateVector(hq.doc);
+      page.delete(1, 1);
+      page.insert(0, [block("b", words)]);
+      hq.seq++;
+      const { seq } = hq;
+      const update = toBase64(Y.encodeStateAsUpdate(hq.doc, before));
+      return () =>
+        emitRealtime(
+          "file_update",
+          JSON.stringify({ fileId: "p", clientId: "x", seq, update }),
+        );
+    };
+    /** What HQ does with the words, in place of taking them in and saying so. */
+    const words = async (arrive: (take: () => { seq: number }) => unknown) => {
+      pageIn(hq.doc).insert(0, [block("a", "one"), block("b", "two")]);
+      const page = open();
+      await page.ready;
+      await vi.advanceTimersByTimeAsync(200);
+      vi.mocked(fileApi.sync).mockImplementationOnce(async (_id, body) => {
+        const take = () => {
+          Y.applyUpdate(hq.doc, fromBase64(body.update ?? ""));
+          hq.seq++;
+          return { seq: hq.seq, known: "", update: null };
+        };
+        return arrive(take) as Awaited<ReturnType<typeof fileApi.sync>>;
+      });
+      const text = (pageIn(page.doc).get(1) as Y.XmlElement).get(0);
+      (text as Y.XmlText).insert(3, " more");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(wordsOf(page.doc)).toBe(wordsOf(hq.doc));
+      page.close();
+      return wordsOf(hq.doc);
+    };
+    const cutOff = () => {
+      throw new TypeError("Failed to fetch");
+    };
+
+    it("takes them along when HQ got them too late, and could not say so", async () => {
+      const page = await words((take) => {
+        move();
+        take();
+        cutOff();
+      });
+      expect(page).toBe("two more|one|");
+    });
+
+    it("takes them along when HQ says so before the news of it is here", async () => {
+      const page = await words((take) => {
+        const tell = move();
+        setTimeout(tell, 20);
+        return take();
+      });
+      expect(page).toBe("two more|one|");
+    });
+
+    it("has them once when they were there in time", async () => {
+      const page = await words((take) => {
+        take();
+        move();
+        cutOff();
+      });
+      expect(page).toBe("two more|one|");
+    });
+  });
+
   it("sends the last words when the tab is closed", async () => {
     const page = open();
     await page.ready;

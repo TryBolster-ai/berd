@@ -101,6 +101,8 @@ export const driveActions = {
       filter or a list about something else, such as Recent, would hide it. */
   nameNew: (id: string, to: Destination) =>
     useDrive.setState((s) => ({
+      // Or `enter` would end the naming, when the list was not open.
+      folderId: to.parentId,
       place: to.parentId ? s.place : to.onlyMine ? "private" : "all",
       query: "",
       filters: NO_FILTERS,

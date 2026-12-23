@@ -58,6 +58,17 @@
   color: var(--b-pitch-500);
   font-size: 14px;
 }
+/* Shows after a moment only. A database that was made together with its place in the
+   page, as from a template, is in the list of files a little later, and used to flash
+   "No access" until then. */
+p.b-db-gone {
+  animation: b-db-gone 0s 700ms backwards;
+}
+@keyframes b-db-gone {
+  from {
+    visibility: hidden;
+  }
+}
 .b-db-restore {
   margin-left: auto;
   padding: 4px 8px;

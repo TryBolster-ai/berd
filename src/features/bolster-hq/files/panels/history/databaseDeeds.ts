@@ -1,13 +1,15 @@
+import type { ColumnDeed } from "../../database/api";
 import { TYPES } from "../../database/ui/icons";
 import {
   type CellValue,
   cleanValue,
   type Column,
-  type ColumnType,
   type Names,
   valueText,
 } from "../../database/model";
 import { listOf } from "../people";
+import { momentOf } from "../when";
+import { type Counts, howMuch } from "./goBackWords";
 
 /* What people changed in a database, in words. The server keeps what cells held, and
    the words are found here, so a tag that got another name since has that name, and a
@@ -18,10 +20,6 @@ export interface CellChange {
   from: CellValue;
   to: CellValue;
 }
-export type ColumnChange =
-  | { did: "added" | "removed"; name: string }
-  | { did: "renamed"; from: string; to: string }
-  | { did: "type"; name: string; from: ColumnType; to: ColumnType };
 
 export interface DatabaseWords {
   /** Also those that someone removed. */
@@ -73,7 +71,7 @@ export function cellsDeed(
 const columnsNamed = (names: string[]) =>
   `the ${names.length === 1 ? "column" : "columns"} ${listOf(names.map((n) => `“${n}”`))}`;
 
-export function columnsDeed(changes: ColumnChange[]) {
+export function columnsDeed(changes: ColumnDeed[]) {
   const names = (did: "added" | "removed") =>
     changes.flatMap((c) => (c.did === did ? [c.name] : []));
   const deeds = (["added", "removed"] as const)
@@ -89,3 +87,32 @@ export function columnsDeed(changes: ColumnChange[]) {
   }
   return listOf(deeds);
 }
+
+/** What going back did to one row. */
+export interface RowPutBack {
+  before: string;
+  cells: CellChange[];
+  title?: { from: string; to: string };
+  /** Only when it came back, or went. */
+  isThere?: boolean;
+}
+
+/** On the page of a row, where only that row matters. */
+export function rowPutBackDeed(
+  { before, cells, title, isThere }: RowPutBack,
+  data?: DatabaseWords,
+) {
+  const deeds = [
+    ...(isThere === undefined
+      ? []
+      : [isThere ? "brought this back" : "took this out again"]),
+    ...(title ? [`renamed it to “${title.to || "Untitled"}”`] : []),
+    ...(cells.length > 0 ? [cellsDeed(cells, null, data)] : []),
+  ];
+  const all = `put the database back to how it was ${momentOf(before)}`;
+  return deeds.length > 0 ? `${all}, which ${listOf(deeds)}` : all;
+}
+
+/** In the history of the database, where it is one thing that happened. */
+export const putBackDeed = (detail: Counts & { before: string }) =>
+  `put everything back to how it was ${momentOf(detail.before)}: ${howMuch(detail)}`;

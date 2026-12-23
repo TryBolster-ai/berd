@@ -1,3 +1,4 @@
+import { isPlainText } from "./kinds.mjs";
 import { isReadable } from "./reading/office.mjs";
 import { createReader } from "./reading/thread.mjs";
 
@@ -11,8 +12,7 @@ import { createReader } from "./reading/thread.mjs";
 const reader = createReader({ longestMs: 15_000 });
 
 export async function extractText({ kind, ext }, buffer) {
-  if (kind === "text" || ext === "csv" || ext === "tsv")
-    return buffer.toString("utf8");
+  if (isPlainText({ kind, ext })) return buffer.toString("utf8");
   if (ext !== "pdf" && !isReadable(ext)) return "";
   return reader.read({ ext, bytes: buffer });
 }

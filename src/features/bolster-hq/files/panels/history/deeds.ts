@@ -6,13 +6,17 @@ import {
   titleOf,
 } from "../../types";
 import { listOf } from "../people";
+import type { ColumnDeed } from "../../database/api";
 import {
   type CellChange,
-  type ColumnChange,
   cellsDeed,
   columnsDeed,
   type DatabaseWords,
+  putBackDeed,
+  type RowPutBack,
+  rowPutBackDeed,
 } from "./databaseDeeds";
+import type { Counts } from "./goBackWords";
 
 interface Shared {
   access?: FileAccess | null;
@@ -59,7 +63,11 @@ export function deedOf(
     case "cells":
       return cellsDeed(detail.cells as CellChange[], isRow ? it : null, data);
     case "columns":
-      return columnsDeed(detail.columns as ColumnChange[]);
+      return columnsDeed(detail.columns as ColumnDeed[]);
+    case "putBack":
+      return "rows" in detail
+        ? putBackDeed(detail as unknown as Counts & { before: string })
+        : rowPutBackDeed(detail as unknown as RowPutBack, data);
     case "renamed":
       if (isRow)
         return detail.from

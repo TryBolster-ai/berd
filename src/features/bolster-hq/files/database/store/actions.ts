@@ -1,9 +1,10 @@
 import { tellProblem } from "../../drive/tell";
 import { fileActions } from "../../useFiles";
-import type { NewRow, RowEdit } from "../api";
+import type { Moment, NewRow, RowEdit } from "../api";
 import type { Change, NewColumn } from "../model";
 import { cellsStep } from "./cellsStep";
 import type { HowToAdd } from "./drafts";
+import { momentStep } from "./momentStep";
 import { propsWith } from "./pending";
 import { databaseNow } from "./snapshot";
 import { copyStep, rowsStep, settingsStep, together, trashStep } from "./steps";
@@ -69,6 +70,15 @@ export const databaseActions = {
     const now = databaseNow(databaseId);
     const column = now?.props.columns.find((c) => c.id === id);
     if (now && column) await perform(databaseId, typeStep(now, column, to));
+  },
+
+  /** Everything as it was before an entry of the history.
+      @returns takes it back, or null when the server refused */
+  async putBack(databaseId: string, moment: Moment) {
+    const step = momentStep(databaseId, moment);
+    return (await perform(databaseId, step))
+      ? () => void takeBack(databaseId, step)
+      : null;
   },
 
   duplicate: (databaseId: string, ids: string[]) =>

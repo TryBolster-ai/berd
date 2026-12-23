@@ -16,6 +16,7 @@ import { useDesktopDrops, useFileDrops } from "./fileDrops";
 import { hasFilters } from "./filters";
 import { PlaceTabs } from "./PlaceTabs";
 import { Preview } from "./Preview";
+import { TemplatesPlace } from "../templates/TemplatesPlace";
 import { PLACES } from "./places";
 import { SelectionBar } from "./SelectionBar";
 import { still } from "./selection";
@@ -120,6 +121,18 @@ export function Drive({ folderId }: { folderId: string | null }) {
       to={place === "all" || place === "private" ? to : null}
     />
   );
+
+  if (place === "templates" && !folder)
+    return (
+      <div data-file-drop className="h-full flex flex-col min-h-0">
+        <div className="shrink-0 px-3 sm:px-6 pt-5 pb-1 space-y-3">
+          <DriveHeader folder={null} place={place} to={null} />
+          <PlaceTabs place={place} />
+        </div>
+        <TemplatesPlace />
+        <FilesLayer />
+      </div>
+    );
 
   return (
     <div

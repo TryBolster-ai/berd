@@ -90,7 +90,7 @@ export function ThreadCard({
         e.preventDefault();
         act();
       }}
-      className="p-3 space-y-3 rounded-(--b-radius) outline-none focus-visible:outline-2 focus-visible:outline-(--b-focus) cursor-default scroll-my-3"
+      className="p-3 space-y-3 rounded-(--b-radius) cursor-default scroll-my-3"
       style={{
         border: `1px solid ${active ? "var(--b-focus)" : "var(--b-line-card)"}`,
         background: active ? "var(--b-white)" : undefined,
@@ -180,9 +180,12 @@ export function ThreadCard({
             focusFor={replying}
             onLeave={endReply}
             onCancel={endReply}
-            onSend={(text) => {
+            onSend={(text, key) => {
               endReply();
-              return commentActions.add(file.id, text, { threadId: thread.id });
+              return commentActions.add(file.id, text, {
+                threadId: thread.id,
+                key,
+              });
             }}
           />
         ) : (

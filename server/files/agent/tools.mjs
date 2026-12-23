@@ -1,5 +1,6 @@
 import { databaseTools } from "../database/tools.mjs";
 import { KIND_NAMES } from "./kindNames.mjs";
+import { templateTools } from "./templateTools.mjs";
 import { writtenPage } from "./written.mjs";
 
 const MAX_TEXT = 100_000;
@@ -20,6 +21,7 @@ export function fileAgentTools({
   search,
   lookup,
   databases,
+  templates,
 }) {
   const tool = (name, description, properties, required, run) => ({
     name,
@@ -113,6 +115,7 @@ export function fileAgentTools({
         return { fileId };
       },
     ),
+    ...templateTools({ tool, templates, tree, pages }),
     ...databaseTools({ databases }),
   ];
 }

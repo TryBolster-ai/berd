@@ -4,6 +4,7 @@ import path from "node:path";
 import { UnifiedDbAdapter } from "../db/adapter.mjs";
 import { ensureAdmin } from "../auth/permissions.mjs";
 import { createHqServer } from "../hq-server.mjs";
+import { emptyDatabase } from "./emptyDatabase.mjs";
 
 export const person = (id) => ({
   id,
@@ -42,6 +43,8 @@ export async function clearFiles(db) {
     "hq_files",
     "hq_file_members",
     "hq_file_versions",
+    "hq_file_events",
+    "hq_database_past",
     "hq_page_docs",
     "hq_page_updates",
     "hq_brain_waiting",
@@ -53,26 +56,17 @@ export async function clearFiles(db) {
 
 /**
  * A real server with sign-in enforced, on a temporary SQLite database. Set
- * HQ_TEST_DATABASE_URL to an empty Postgres database to test what production runs,
- * never to a real one: messages and files in it are deleted.
+ * HQ_TEST_DATABASE_URL to a Postgres database to test what production runs, never to a
+ * real one: everything in it is deleted.
  */
 export async function startServer(options = {}) {
   const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hq-test-"));
+  await emptyDatabase(process.env.HQ_TEST_DATABASE_URL);
   const db = new UnifiedDbAdapter({
     databaseUrl: process.env.HQ_TEST_DATABASE_URL,
     sqlitePath: path.join(dataRoot, "hq.db"),
   });
   await db.init();
-  // Test files share the Postgres database, and must not see each other's messages.
-  await db.exec("DELETE FROM messages");
-  await db.exec("DELETE FROM blob_objects");
-  await db.exec("DELETE FROM brain_docs");
-  await clearFiles(db);
-  await db.exec("DELETE FROM removed_people");
-  // Nor their people: a colleague one file made an admin, or invited, was still there
-  // for the next one, which counts on Ana being the only admin.
-  await db.exec("DELETE FROM users");
-  await db.exec("DELETE FROM wf_claims").catch(() => {}); // not there on a first run
   await db.upsertUser(person("ana"));
   await db.upsertUser(person("ben"));
   await db.upsertChannel(channel("bugs"));

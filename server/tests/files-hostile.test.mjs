@@ -211,6 +211,13 @@ test("a change made by hand cannot spoil a page for everyone", async () => {
       page.insert(0, [block("heading", { level: -1 })]),
     "a cell wider than a screen": (page) =>
       page.insert(0, [block("tableCell", { colspan: 1_000_000_000 })]),
+    // Nobody could read the page after these.
+    "a cell with a width that is a word": (page) =>
+      page.insert(0, [block("tableCell", { colwidth: "wide" })]),
+    "a cell with widths that are none": (page) =>
+      page.insert(0, [block("tableCell", { colwidth: [null, -5] })]),
+    "a cell a light year wide": (page) =>
+      page.insert(0, [block("tableCell", { colwidth: [1e99] })]),
     "words in no paragraph": (page) => page.insert(0, [new Y.XmlText("x")]),
   })) {
     const { status, body } = await send(make);
@@ -232,6 +239,78 @@ test("a change made by hand cannot spoil a page for everyone", async () => {
   );
   assert.equal(status, 200);
   assert.match(await markdownOf(file.id), /^## x$/m);
+});
+
+test("a request that is no request is answered with what is wrong with it", async () => {
+  const { file } = (await create({ kind: "page", title: "Plan" })).body;
+  const table = (await create({ kind: "database", title: "Jobs" })).body.file;
+  const at = `/files/${file.id}`;
+  const rows = `/files/${table.id}/database`;
+  for (const [method, path] of [
+    ["POST", "/files"],
+    ["PATCH", at],
+    ["POST", `${at}/people`],
+    ["POST", `${at}/comments`],
+    ["POST", `${at}/sync`],
+    ["POST", `${at}/presence`],
+    ["POST", `${at}/agent`],
+    ["POST", `${at}/suggest`],
+    ["POST", rows],
+    ["PATCH", `${rows}/rows`],
+  ])
+    for (const body of [null, 3, "words", true, [], [null]]) {
+      const res = await hq.call(method, path, { as: "ben", body });
+      const say = `${method} ${path} ${JSON.stringify(body)}`;
+      assert.equal(res.status, 400, say);
+      assert.match(res.body.error, /^HQ expected/, say);
+    }
+  for (const [method, path, body] of [
+    ["POST", "/files", { kind: "page", icon: {} }],
+    ["PATCH", at, { cover: [] }],
+    ["PATCH", `${rows}/rows`, { rows: [null] }],
+    ["POST", `${rows}/trash`, { ids: 3 }],
+    ["POST", `${rows}/duplicate`, { ids: "all" }],
+    ...[3, [], {}, { type: "doc", content: 3 }].map((doc) => [
+      "POST",
+      "/files",
+      { kind: "page", doc },
+    ]),
+  ]) {
+    const res = await hq.call(method, path, { as: "ben", body });
+    assert.equal(res.status, 400, JSON.stringify(body));
+  }
+  const cell = (colwidth) => ({
+    type: "doc",
+    content: [
+      {
+        type: "table",
+        content: [
+          {
+            type: "tableRow",
+            content: [
+              {
+                type: "tableCell",
+                attrs: { colwidth },
+                content: [{ type: "paragraph" }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  for (const width of ["wide", 3, [null], [-1], [{}], [1e99]])
+    assert.equal(
+      (await create({ kind: "page", doc: cell(width) })).status,
+      400,
+      JSON.stringify(width),
+    );
+  for (const width of [null, [120], [0]])
+    assert.equal(
+      (await create({ kind: "page", doc: cell(width) })).status,
+      200,
+      JSON.stringify(width),
+    );
 });
 
 test("slow formulas in many rows do not keep everyone waiting", async () => {

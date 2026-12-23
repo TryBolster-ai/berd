@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { isListed } from "../../drive/tree";
 import { type HqFile, titleOf } from "../../types";
 import { useFiles } from "../../useFiles";
 
@@ -18,7 +19,8 @@ export function namingAt(text: string, caret: number): Naming | null {
   return found && { query: found[1], from: caret - found[1].length - 1 };
 }
 
-/** Every word they typed begins a word in the name. What they opened last is first. */
+/** Every word they typed begins a word in the name. What they opened last is first.
+    @param files those in their lists */
 export function filesNamed(
   files: HqFile[],
   query: string,
@@ -27,7 +29,7 @@ export function filesNamed(
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   return files
     .filter((f) => {
-      if (f.kind === "folder" || f.trashed || f.onlyAsAdmin) return false;
+      if (f.kind === "folder") return false;
       if (without.includes(f.id)) return false;
       const name = ` ${titleOf(f).toLowerCase()}`;
       return words.every((w) => name.includes(` ${w}`));
@@ -44,7 +46,11 @@ export function useFilesNamed(naming: Naming | null, without: string[]) {
     () =>
       query === undefined
         ? []
-        : filesNamed(Object.values(files), query, left.split(" ")),
+        : filesNamed(
+            Object.values(files).filter((f) => isListed(files, f)),
+            query,
+            left.split(" "),
+          ),
     [files, query, left],
   );
 }

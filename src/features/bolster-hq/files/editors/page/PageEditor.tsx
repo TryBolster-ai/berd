@@ -1,5 +1,6 @@
 import { EditorContent } from "@tiptap/react";
 import { FaIcon } from "../../../components/FaIcon";
+import { StartLine } from "../../templates/StartLine";
 import { Notice } from "../../ui/Notice";
 import type { EditorProps } from "../registry";
 import { FEATURES } from "./features";
@@ -47,6 +48,7 @@ function LivePage({ file, readOnly }: Omit<EditorProps, "version">) {
         {state.is === "open" ? (
           <div className="relative">
             <EditorContent editor={state.editor} />
+            <StartLine file={file} editor={state.editor} page={state.page} />
             {FEATURES.map(({ Overlay }, i) =>
               Overlay ? (
                 <Overlay

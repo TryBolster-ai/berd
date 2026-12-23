@@ -19,8 +19,9 @@ const LETTERS_OF_ONE = 200;
 
 const time = (ms) => new Date(ms).toISOString();
 
-/** The history of what is in a file. Nothing here checks who is asking. */
-export function createVersions({ db, blobs, clock = Date.now }) {
+/** The history of what is in a file. Nothing here checks who is asking.
+    @param previews the small pictures of what is in them, which go when that goes */
+export function createVersions({ db, blobs, previews, clock = Date.now }) {
   const load = (row) =>
     row && {
       id: row.id,
@@ -175,7 +176,9 @@ export function createVersions({ db, blobs, clock = Date.now }) {
             "SELECT id FROM hq_file_versions WHERE blob_id = ? LIMIT 1",
             [id],
           );
-          if (!used) await blobs.deleteBlob(id);
+          if (used) continue;
+          await blobs.deleteBlob(id);
+          await previews.forget(id);
         } catch (err) {
           console.error("[files]", err.message);
         }

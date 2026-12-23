@@ -116,11 +116,12 @@ const now = () => new Date().toISOString();
 const me = () => useBolsterHqStore.getState().currentUserId;
 
 export const commentActions = {
-  /** Returns the id of the thread it is in. */
+  /** Returns the id of the thread it is in.
+      @param to with a `key` that is the same when it is sent again */
   async add(
     fileId: string,
     text: string,
-    to: { threadId?: string; anchor?: unknown },
+    to: { threadId?: string; anchor?: unknown; key?: string },
   ) {
     const id = unsentId();
     const comment: FileComment = {
@@ -134,6 +135,7 @@ export const commentActions = {
       resolvedBy: null,
       resolvedAt: null,
     };
+    let sentId = "";
     const made = await attempt(
       fileId,
       // An answer opens a settled thread again. See server/files/comments.mjs.
@@ -141,11 +143,13 @@ export const commentActions = {
         ...all.map((c) =>
           c.id === to.threadId ? { ...c, resolvedAt: null } : c,
         ),
-        comment,
+        // The server had it already when only its answer got lost the time before.
+        ...(all.some((c) => c.id === sentId) ? [] : [comment]),
       ],
       async () => {
         const sent = await fileApi.comment(fileId, { ...to, text });
         firstIds.set(sent.id, id);
+        sentId = sent.id;
         return sent;
       },
     );

@@ -86,9 +86,11 @@ function Panel({
   const [problem, setProblem] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const files = way.kinds
-    ? findFiles(text, { most: 6, kinds: way.kinds }).filter(
-        (f) => f.id !== page.id,
-      )
+    ? findFiles(text, {
+        most: 6,
+        kinds: way.kinds,
+        from: page.id,
+      }).filter((f) => f.id !== page.id)
     : [];
 
   const close = () => {

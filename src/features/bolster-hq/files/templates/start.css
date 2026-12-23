@@ -1,0 +1,46 @@
+/* The templates an empty page offers, under its first line. */
+.b-start {
+  position: absolute;
+  top: 2.5rem;
+  /* So that the words of a button, and not its edge, stand under the text. */
+  left: -7px;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  color: var(--b-pitch-500);
+  font-size: 14px;
+  animation: b-start 160ms both;
+}
+@keyframes b-start {
+  from {
+    opacity: 0;
+  }
+}
+.b-start > span {
+  padding: 0 2px 0 7px;
+}
+.b-start > button {
+  display: inline-flex;
+  max-width: 15rem;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 7px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-600);
+}
+.b-start > button:hover {
+  background: var(--b-hover-wash);
+  color: var(--b-pitch);
+}
+@media (pointer: coarse) {
+  .b-start > button {
+    padding-block: 7px;
+  }
+}
+@media print {
+  .b-start {
+    display: none;
+  }
+}

@@ -50,8 +50,7 @@
 .b-page .ProseMirror-selectednode:is(.b-page-picture) .b-page-picture-frame,
 .b-page
   .ProseMirror-selectednode:is(.b-file-block, .b-embed, .b-bookmark-block) {
-  outline: 2px solid var(--b-focus);
-  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--b-focus);
   border-radius: var(--b-radius);
 }
 .b-page .ProseMirror-selectednode:is(.b-page-link, .b-formula, .b-contents) {

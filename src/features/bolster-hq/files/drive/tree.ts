@@ -1,3 +1,4 @@
+import { isTemplate } from "../templates/marker";
 import type { HqFile } from "../types";
 
 export type Files = Record<string, HqFile>;
@@ -39,31 +40,60 @@ function treeOf(files: Files): Tree {
   return tree;
 }
 
-/** In the trash itself, or in something that is. The server says so too, but only
-    a moment after a folder with much in it was put there. */
-export function inTrash(files: Files, file: HqFile): boolean {
+/** The outermost of the file itself and what it is in that is like this. */
+function outermostOf(
+  files: Files,
+  file: HqFile,
+  isLikeThis: (file: HqFile) => boolean,
+): HqFile | null {
   const seen = new Set<HqFile>();
+  let found: HqFile | null = null;
   for (
     let at: HqFile | undefined = file;
     at && !seen.has(at);
     at = files[at.parentId ?? ""]
   ) {
-    if (at.trashed) return true;
+    if (isLikeThis(at)) found = at;
     seen.add(at);
   }
-  return false;
+  return found;
 }
 
-/** Whether it belongs in someone's own lists: not what is in the trash, and not
-    what they can only see because they are an admin. */
-export const isListed = (files: Files, file: HqFile) =>
+/** In the trash itself, or in something that is. The server says so too, but only
+    a moment after a folder with much in it was put there. */
+export const inTrash = (files: Files, file: HqFile) =>
+  outermostOf(files, file, (f) => f.trashed) !== null;
+
+/** The template that a file is, or is a part of. */
+export const templateOf = (files: Files, file: HqFile) =>
+  outermostOf(files, file, isTemplate);
+
+/** Neither in the trash, nor something they only see because they are an admin. */
+const isTheirs = (files: Files, file: HqFile) =>
   !file.onlyAsAdmin && !inTrash(files, file);
+
+/**
+ * Whether it belongs in someone's own lists, in what they search and in what they
+ * choose from. Not what is in the trash, what they can only see because they are an
+ * admin, or a template: those have a place of their own, see templates/, and would pass
+ * for the real thing.
+ *
+ * @param from the file someone is working in. When that is in a template, what else is
+ *   in the same one counts too, because each copy of it gets its own
+ */
+export function isListed(files: Files, file: HqFile, from?: string) {
+  if (!isTheirs(files, file)) return false;
+  const template = templateOf(files, file);
+  if (!template) return true;
+  const here = files[from ?? ""];
+  return Boolean(here) && templateOf(files, here) === template;
+}
 
 /** The file it shows in. One in a folder that this person does not see themselves
     shows at the top. */
 export function shownIn(files: Files, id: string): string | null {
   const parent = files[files[id]?.parentId ?? ""];
-  return parent && isListed(files, parent) ? parent.id : null;
+  return parent && isTheirs(files, parent) ? parent.id : null;
 }
 
 /** What shows in a file, or at the top. */

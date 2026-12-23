@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { isComposing } from "../../../chat/composing";
+import { STAND_INS } from "../../templates/standIns";
+import { useInTemplate } from "../../templates/useInTemplate";
 import {
   asDate,
   atClock,
@@ -8,6 +10,7 @@ import {
   dayOf,
   isTime,
   readDate,
+  TODAY,
 } from "../model";
 import { locale, today } from "../store/clock";
 import { MonthGrid } from "../ui/MonthGrid";
@@ -23,9 +26,11 @@ const at = (day: string, clock: string) =>
   atClock(day, clock.split(":").map(Number) as [number, number]);
 
 /** A day, with a time or an end when someone wants one. Can be typed the way people say
-    it: "tomorrow", "24 dec 14:30". */
+    it: "tomorrow", "24 dec 14:30". In a template it can also be the day the template is
+    used, which has no time or end. */
 export function DateEditor({
   column,
+  row,
   value,
   start,
   isOver,
@@ -38,6 +43,8 @@ export function DateEditor({
   /** The first day of a span was picked and the last one comes next. */
   const [isOpenEnded, setOpenEnded] = useState(false);
   const hasClock = Boolean(now && isTime(now.start));
+  const inTemplate = useInTemplate(row);
+  const isDayOfUse = now?.start === TODAY;
 
   const withClock = (day: string, from?: string) =>
     from && isTime(from) ? at(day, clockOf(from)) : day;
@@ -57,7 +64,13 @@ export function DateEditor({
     }
   };
 
-  const said = typed ? readDate(typed, { today: today() }) : null;
+  // The day it is written says nothing in a template, so "today" is the day it is used.
+  const said =
+    inTemplate && typed.trim().toLowerCase() === "today"
+      ? { start: TODAY }
+      : typed
+        ? readDate(typed, { today: today() })
+        : null;
   const save = () => {
     if (said) onSave(said);
     return Boolean(said) || !typed;
@@ -96,7 +109,7 @@ export function DateEditor({
         </p>
       )}
       <MonthGrid
-        from={shown ? dayOf(shown.start) : null}
+        from={shown && shown.start !== TODAY ? dayOf(shown.start) : null}
         to={shown?.end ? dayOf(shown.end) : null}
         onPick={pick}
       />
@@ -123,8 +136,21 @@ export function DateEditor({
         className="mt-2 space-y-0.5 pt-1.5"
         style={{ borderTop: "1px solid var(--b-line-card)" }}
       >
+        {inTemplate && (
+          <Switch
+            label={STAND_INS.today.about}
+            on={isDayOfUse}
+            onChange={(on) => {
+              setTyped("");
+              setSpans(false);
+              setOpenEnded(false);
+              onSave(on ? { start: TODAY } : null);
+            }}
+          />
+        )}
         <Switch
           label="End date"
+          disabled={isDayOfUse}
           on={spans}
           onChange={(on) => {
             setSpans(on);
@@ -135,7 +161,7 @@ export function DateEditor({
         <Switch
           label="Time"
           on={hasClock}
-          disabled={!now}
+          disabled={!now || isDayOfUse}
           onChange={(on) => {
             if (!now) return;
             const change = (moment: string) =>

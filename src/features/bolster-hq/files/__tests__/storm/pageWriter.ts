@@ -2,6 +2,7 @@ import { ySyncPluginKey } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 import type { Browser } from "./browser";
 import type { Chance } from "./chance";
+import { PEOPLE } from "./stage";
 
 /** What everyone did with words, to look for them at the end. */
 export interface Ledger {
@@ -22,7 +23,10 @@ export const newLedger = (): Ledger => ({
   broughtBack: new Set(),
 });
 
-const WORD = /[a-z]+\d+/g;
+/* Also when others changed the word before it at the same moment, and what is left of
+   that stands against it. That is not nice to read, but no word is lost. It used to count
+   as one, and this test failed now and then. */
+const WORD = new RegExp(`(?:${PEOPLE.join("|")})\\d+`, "g");
 export const wordsIn = (text: string) => text.match(WORD) ?? [];
 
 let made = 0;
@@ -76,9 +80,9 @@ export function writeIn(
   const erase = () => {
     const block = from(blocks());
     const text = block && textOf(block);
-    const found = text && from([...text.toString().matchAll(/[a-z]+\d+ /g)]);
+    const found = text && from([...text.toString().matchAll(/\S+ /g)]);
     if (!text || !found) return;
-    ledger.erased.add(found[0].trim());
+    for (const word of wordsIn(found[0])) ledger.erased.add(word);
     text.delete(found.index, found[0].length);
   };
   const dropBlock = () => {

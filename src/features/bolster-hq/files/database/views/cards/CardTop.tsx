@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 import { cn } from "@/shared/lib/cn";
-import { paperLines } from "../../../drive/paper";
-import { useThumb } from "../../../drive/thumbs";
 import { showPicture } from "../../../editors/page/features/inline/common/pictures";
 import { readCover } from "../../../editors/page/header/cover/cover";
-import { FileIcon } from "../../../FileIcon";
+import { PageLook } from "../../../previews/looks/PageLook";
+import { PreviewLook } from "../../../previews/PreviewLook";
+import { usePreview } from "../../../previews/usePreview";
 import type { HqFile } from "../../../types";
 import { useFile } from "../../../useFiles";
 import type { Column, World } from "../../model";
@@ -57,36 +57,17 @@ function Picture({ src, y }: { src: string; y: number }) {
   );
 }
 
+/** How the page begins. Its name is under it already. */
 function Paper({ file }: { file: HqFile }) {
-  const thumb = useThumb(file);
-  if (!thumb || !("text" in thumb)) return null;
-  return (
-    <div className="b-db-paper">
-      {paperLines(thumb.text).map((line, i) => (
-        <p
-          // biome-ignore lint/suspicious/noArrayIndexKey: lines of a picture of a page
-          key={i}
-          className={line.look === "heading" ? "font-medium" : undefined}
-        >
-          {line.text}
-        </p>
-      ))}
+  const preview = usePreview(file);
+  return preview?.is === "page" ? (
+    <div className="b-look">
+      <PageLook file={file} lines={preview.lines} onlyText />
     </div>
-  );
+  ) : null;
 }
 
 function Attached({ id }: { id: string }) {
   const file = useFile(id);
-  return file ? <Thumb file={file} /> : null;
-}
-
-function Thumb({ file }: { file: HqFile }) {
-  const thumb = useThumb(file);
-  if (thumb && "image" in thumb)
-    return <img src={thumb.image} alt="" draggable={false} />;
-  return (
-    <div className="grid h-full place-items-center">
-      <FileIcon file={file} className="h-8 w-8 text-3xl" />
-    </div>
-  );
+  return file ? <PreviewLook file={file} /> : null;
 }

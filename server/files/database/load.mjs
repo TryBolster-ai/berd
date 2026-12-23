@@ -1,6 +1,6 @@
-import { atLeast } from "../access.mjs";
+import { atLeast, showsMore } from "../access.mjs";
 import { FileError } from "../errors.mjs";
-import { createWorld, readProps } from "./shared/index.mjs";
+import { createWorld, ME, readProps } from "./shared/index.mjs";
 
 /* Databases and their rows as shared/ works with them. A row is a page in the
    database, and what it says in the columns is in its `props`. */
@@ -41,6 +41,18 @@ export const inChunks = (list, size = AT_ONCE) =>
   );
 
 export function createLoader({ db, lookup }) {
+  /** Those of some files that `fits` says yes to.
+      @param around everything they are in, which decides who they are for */
+  const filterBy = async (files, around, tx, fits) => {
+    const out = [];
+    // A database engine takes only so many ids in one question.
+    for (const some of inChunks(files, MOST_IDS)) {
+      const access = await lookup.accessTo([...some, ...around], tx);
+      out.push(...some.filter((f) => fits(access, f.id)));
+    }
+    return out;
+  };
+
   const loader = {
     /** The database, when this person may do what `needed` says. */
     async open(userId, id, needed = "viewer", tx = db) {
@@ -50,33 +62,38 @@ export function createLoader({ db, lookup }) {
       return { ...found, props: propsOf(found.file) };
     },
 
-    /** Its rows, in the order people put them, as rows of hq_files. */
-    rows: (databaseId, tx = db) =>
+    /** Its rows, in the order people put them, as rows of hq_files.
+        @param trashed those in the trash instead, which can come back */
+    rows: (databaseId, tx = db, { trashed = false } = {}) =>
       tx.queryAll(
-        "SELECT * FROM hq_files WHERE parent_id = ? AND kind = 'page' AND trashed_at IS NULL ORDER BY position ASC, created_at ASC",
+        `SELECT * FROM hq_files WHERE parent_id = ? AND kind = 'page' AND trashed_at IS ${trashed ? "NOT NULL" : "NULL"} ORDER BY position ASC, created_at ASC`,
         [databaseId],
       ),
 
     /** Those of some files that this person may do that with. */
-    async allowed(userId, files, parents, needed, tx = db) {
-      const out = [];
-      // A database engine takes only so many ids in one question.
-      for (const some of inChunks(files, MOST_IDS)) {
-        const access = await lookup.accessTo([...some, ...parents], tx);
-        out.push(
-          ...some.filter((f) => atLeast(access.roleOf(userId, f.id), needed)),
-        );
-      }
-      return out;
-    },
+    allowed: (userId, files, parents, needed, tx = db) =>
+      filterBy(files, parents, tx, (access, id) =>
+        atLeast(access.roleOf(userId, id), needed),
+      ),
+
+    /** Those of some files that everyone with this audience may see, see access.mjs. */
+    openTo: (audience, files, parents, tx = db) =>
+      filterBy(
+        files,
+        parents,
+        tx,
+        (access, id) => !showsMore(access.audience(id), audience),
+      ),
 
     /**
      * Everything the cells of a database depend on, as far as this person may see it.
      *
      * @param userId null for the search index, which everyone who can open the
      *   database finds. It has nothing from elsewhere and no private rows.
+     * @param audience leaves out what not everyone may see who this is for. For words
+     *   that will be there for all of them
      */
-    async world(userId, databaseId, tx = db) {
+    async world(userId, databaseId, tx = db, { audience = null } = {}) {
       const databases = new Map();
       const visit = async (id, hops) => {
         if (databases.has(id) || hops > MAX_HOPS) return;
@@ -97,6 +114,8 @@ export function createLoader({ db, lookup }) {
             .open(userId, id, "viewer", tx)
             .catch(() => null);
           if (!opened) return;
+          if (audience && showsMore(opened.access.audience(id), audience))
+            return;
           props = opened.props;
           files = await loader.allowed(
             userId,
@@ -105,6 +124,8 @@ export function createLoader({ db, lookup }) {
             "viewer",
             tx,
           );
+          if (audience)
+            files = await loader.openTo(audience, files, opened.parents, tx);
         }
         databases.set(id, {
           columns: props.columns,
@@ -122,10 +143,11 @@ export function createLoader({ db, lookup }) {
           p.name,
         ]),
       );
-      const files = await fileNames(userId, databases, tx);
+      const files = await fileNames(userId, databases, audience, tx);
       return createWorld({
         databases,
-        people: (id) => people.get(id) ?? "Someone who left",
+        people: (id) =>
+          people.get(id) ?? (id === ME ? "Me" : "Someone who left"),
         files: (id) => files.get(id) ?? "",
         allowance: ALLOWANCE,
       });
@@ -133,7 +155,7 @@ export function createLoader({ db, lookup }) {
   };
 
   /** Some files, with everything they are in when `up` is set. */
-  const filesBy = async (ids, tx, up = false) => {
+  const filesBy = async (ids, tx, { up = false } = {}) => {
     const found = new Map();
     let wanted = [...ids];
     while (wanted.length > 0) {
@@ -156,7 +178,7 @@ export function createLoader({ db, lookup }) {
    * What the rows and the files in cells are called. A cell can hold any file, also one
    * that whoever reads it may not open, and then it has no name.
    */
-  const fileNames = async (userId, databases, tx) => {
+  const fileNames = async (userId, databases, audience, tx) => {
     const names = new Map();
     const wanted = new Set();
     for (const { columns, rows } of databases.values()) {
@@ -169,23 +191,21 @@ export function createLoader({ db, lookup }) {
     // Most were added to the row itself, and are for whoever sees the row.
     const isInRow = (f) => !f.access && names.has(f.parent_id);
     const others = files.filter((f) => !isInRow(f));
-    const seen =
-      userId === null || others.length === 0
-        ? []
-        : await loader.allowed(
-            userId,
-            others,
-            await filesBy(new Set(others.map((f) => f.parent_id)), tx, true),
-            "viewer",
-            tx,
-          );
+    let seen = [];
+    if (userId !== null && others.length > 0) {
+      const ids = new Set(others.map((f) => f.parent_id));
+      const around = await filesBy(ids, tx, { up: true });
+      seen = await loader.allowed(userId, others, around, "viewer", tx);
+      if (audience) seen = await loader.openTo(audience, seen, around, tx);
+    }
     for (const f of [...files.filter(isInRow), ...seen])
       names.set(f.id, f.ext ? `${f.title}.${f.ext}` : f.title);
     return names;
   };
 
-  /** Some files as rows of hq_files, whoever may see them. */
-  loader.byIds = (ids) => filesBy(ids, db);
+  /** Some files as rows of hq_files, whoever may see them.
+      @param more `{ up: true }` for everything they are in, too */
+  loader.byIds = (ids, tx = db, more = {}) => filesBy(ids, tx, more);
 
   /** Finds people and rows by what they are called, for text that comes in. */
   loader.finder = async (userId, world, tx = db) => {

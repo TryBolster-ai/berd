@@ -81,6 +81,7 @@ export function specialOf(version: FileVersion, versions: FileVersion[]) {
   if (version.kind === "upload")
     return version.seq === 1 ? "Uploaded" : "Replaced by an upload";
   if (version.kind === "agent") return "Edited by an agent";
+  if (version.kind === "template") return "Started from a template";
   if (version.kind === "restore") {
     const from = versions.find((v) => v.id === version.restoredFrom);
     return from ? `Went back to ${versionNamed(from)}` : "Went back";

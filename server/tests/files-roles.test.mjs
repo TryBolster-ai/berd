@@ -151,6 +151,16 @@ const row = async ({ id }) =>
       rows: [{ title: "One" }],
     })
   ).files[0].id;
+/** An entry that all of a database can go back to before, with what is read first. */
+const moment = async ({ id }) => {
+  await row({ id });
+  const { events } = await done("GET", `/${id}/history`, "owner");
+  const eventId = events.find((e) => e.canGoBack).id;
+  const look = await done("POST", `/${id}/database/before`, "owner", {
+    eventId,
+  });
+  return { eventId, state: look.state };
+};
 
 const OF_ONE_FILE = [
   ["GET /:id", "viewer", ""],
@@ -159,6 +169,24 @@ const OF_ONE_FILE = [
   ["POST /:id/trash", "editor", "/trash"],
   ["POST /:id/untrash", "editor", "/untrash"],
   ["POST /:id/copy", "viewer", "/copy", { parentId: null }],
+  ["template POST ", "viewer", "/template"],
+  ["template POST ", "viewer", "/template", undefined, { on: "database" }],
+  // There is something in it, which only someone who may fill it is told.
+  [
+    "template POST start",
+    "editor",
+    "/template/start",
+    { template: "ready-meeting-notes" },
+    { answers: 409 },
+  ],
+  // Those are no versions of it.
+  [
+    "template POST undo",
+    "editor",
+    "/template/undo",
+    { before: "x", after: "y" },
+    { answers: 404 },
+  ],
   ["POST /:id/star", "viewer", "/star", { on: true }],
   ["POST /:id/opened", "viewer", "/opened"],
   ["GET /:id/people", "viewer", "/people"],
@@ -240,6 +268,18 @@ const OF_ONE_FILE = [
     (_id, c) => `/comments/${c}`,
     undefined,
     { of: comment },
+  ],
+
+  ["preview GET ", "viewer", "/preview"],
+  ["preview GET ", "viewer", "/preview", undefined, { on: "text" }],
+  ["preview GET ", "viewer", "/preview", undefined, { on: "film" }],
+  // A picture of one dot.
+  [
+    "preview PUT ",
+    "editor",
+    "/preview?rev=1",
+    Buffer.from("ffd8ffc0000b080001000101011100", "hex"),
+    { on: "film" },
   ],
 
   ["agent GET ", "viewer", "/agent"],
@@ -348,6 +388,20 @@ const OF_ONE_FILE = [
     (id) => ({ ids: [id] }),
     { on: "database", of: row },
   ],
+  [
+    "database POST before",
+    "editor",
+    "/database/before",
+    (about) => about,
+    { on: "database", of: moment },
+  ],
+  [
+    "database POST back",
+    "editor",
+    "/database/back",
+    (about) => about,
+    { on: "database", of: moment },
+  ],
 ];
 /** Not about one file somebody names, so each has a test of its own further down. */
 const OTHERS = [
@@ -360,6 +414,9 @@ const OTHERS = [
   "GET /inbox",
   "POST /inbox",
   "POST /:id/request",
+  // In files-templates.test.mjs.
+  "template GET all",
+  "template POST all",
 ];
 
 /** Everything HQ keeps about files. */
@@ -377,6 +434,8 @@ const TABLES = [
   "hq_page_updates",
   "hq_page_clients",
   "hq_live_media",
+  "hq_file_previews",
+  "hq_database_past",
 ];
 const everything = async () => {
   // Or the history of a page someone wrote in before is saved in between.
@@ -407,6 +466,8 @@ test("the table below has every address there is", () => {
       ...cases("routes.mjs").map((c) => c.replace(/^ {2}/, "")),
       ...cases("agent/routes.mjs", "agent "),
       ...cases("liveRoutes.mjs", "live "),
+      ...cases("previews/routes.mjs", "preview "),
+      ...cases("templates/routes.mjs", "template "),
       ...cases("database/routes.mjs", "database "),
     ].sort(),
   );
@@ -588,6 +649,7 @@ test("a file is made only in a place where one may change things", async () => {
       ["POST", `/upload?name=in.txt&parentId=${parentId}`, Buffer.from("In")],
       ["POST", `/upload?name=in.md&parentId=${parentId}`, Buffer.from("In")],
       ["POST", `/${elsewhere.file.id}/copy`, { parentId }],
+      ["POST", "/templates", { template: "ready-meeting-notes", parentId }],
       ["PATCH", `/${elsewhere.file.id}`, { parentId }],
     ]) {
       const { status, text } = await ask(method, path, who, body);

@@ -15,6 +15,7 @@ import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
 import { FilesView } from "./files/later";
 import { FilesLayer } from "./files/drive/FilesLayer";
+import { connectPreviews } from "./files/previews/connect";
 import { connectFiles } from "./files/useFiles";
 import { useFileLinks } from "./files/links";
 import { HqCanvasView } from "./components/HqCanvasView";
@@ -252,6 +253,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectModels = connectModels();
     const disconnectFiles = connectFiles();
     const disconnectProducts = connectProducts();
+    const disconnectPreviews = connectPreviews();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
@@ -263,6 +265,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectModels();
       disconnectFiles();
       disconnectProducts();
+      disconnectPreviews();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };

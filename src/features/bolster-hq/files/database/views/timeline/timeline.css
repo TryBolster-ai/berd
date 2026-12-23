@@ -116,8 +116,7 @@
   box-shadow: var(--b-shadow-md);
 }
 .b-db-span:focus-visible {
-  outline: 2px solid var(--b-focus);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 2px var(--b-focus);
 }
 .b-db-span-text {
   display: flex;

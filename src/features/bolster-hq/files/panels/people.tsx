@@ -4,6 +4,7 @@ import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { HqPerson } from "../../types";
 import { colorOf } from "../screen/presence";
+import { STAND_INS } from "../templates/standIns";
 
 /** Owns documents that came from a company brain. See server/files/brain.mjs. */
 export const HQ_ITSELF = "hq";
@@ -12,7 +13,7 @@ export interface Names {
   me: string;
   people: HqPerson[];
   find: (id: string) => HqPerson | undefined;
-  /** Also for HQ itself and for people who left. */
+  /** Also for HQ itself, for people who left and for whoever uses a template. */
   nameOf: (id: string) => string;
 }
 
@@ -26,7 +27,9 @@ export function useNames(): Names {
       people,
       find: (id) => byId.get(id),
       nameOf: (id) =>
-        byId.get(id)?.name ?? (id === HQ_ITSELF ? "HQ" : "Someone who left"),
+        byId.get(id)?.name ??
+        { [HQ_ITSELF]: "HQ", [STAND_INS.me.id]: STAND_INS.me.name }[id] ??
+        "Someone who left",
     };
   }, [people, me]);
 }

@@ -162,10 +162,12 @@ export const openInNewTab = (file: HqFile) => {
 };
 
 /** Makes something new and opens it. A folder is given back instead, for the list
-    to ask for its name in place. */
+    to ask for its name in place.
+    @param props what HQ remembers of it, such as that it is a template */
 export async function makeNew(
   kind: NewFileKind,
   to: Destination,
+  props?: Record<string, unknown>,
 ): Promise<HqFile | null> {
   try {
     const file = await fileActions.create({
@@ -173,6 +175,7 @@ export async function makeNew(
       title: kind === "folder" ? "New folder" : "",
       parentId: to.parentId,
       access: accessAt(to),
+      props,
     });
     if (kind !== "folder") useBolsterHqStore.getState().openFile(file.id);
     return file;

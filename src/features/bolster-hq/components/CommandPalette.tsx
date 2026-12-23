@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { hasFileServer } from "../files/api";
 import { makeNew } from "../files/drive/actions";
+import { openDialog } from "../files/drive/dialogs";
 import { usePaletteFiles } from "../files/drive/paletteFiles";
 import { FileIcon } from "../files/FileIcon";
 import { type HqFile, titleOf } from "../files/types";
+import { afterMenu } from "../files/ui/Menu";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
@@ -83,6 +85,16 @@ export function CommandPalette() {
               meta: "Opens ready to type",
               icon: "action" as const,
               onSelect: () => void makeNew("page", { parentId: null }),
+            },
+            {
+              id: "act-from-template",
+              group: "Actions",
+              label: "New from a template",
+              meta: "A page or database that is set up already",
+              icon: "action" as const,
+              onSelect: afterMenu(() =>
+                openDialog({ kind: "templates", to: { parentId: null } }),
+              ),
             },
           ]
         : []),

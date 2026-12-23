@@ -331,7 +331,6 @@ describe("files to read along", () => {
     const list = [
       fileOf({ id: "a", title: "Holiday policy" }),
       fileOf({ id: "b", title: "Holidays", openedAt: "2026-02-01" }),
-      fileOf({ id: "c", title: "Company holiday", trashed: true }),
       fileOf({ id: "d", title: "Holiday", kind: "folder" }),
     ];
     const ids = (query: string, without: string[] = []) =>

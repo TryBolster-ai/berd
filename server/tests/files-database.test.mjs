@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { createDatabases } from "../files/database/index.mjs";
+import { createSteps } from "../files/database/steps.mjs";
 import { databaseTools } from "../files/database/tools.mjs";
 import { clearFiles, startServer } from "./helpers.mjs";
 
@@ -13,10 +14,12 @@ let told;
 before(async () => {
   hq = await startServer();
   const { files } = hq.server;
+  const now = () => new Date().toISOString();
   files.databases = createDatabases({
     ...files,
     db: hq.db,
-    now: () => new Date().toISOString(),
+    steps: createSteps({ now }),
+    now,
     announce: async (fileId, { tree = false } = {}) =>
       told.push([fileId, tree]),
   });

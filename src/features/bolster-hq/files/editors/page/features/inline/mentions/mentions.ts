@@ -1,7 +1,13 @@
 import type { Editor, Range } from "@tiptap/core";
 import { KIND_LOOKS } from "@/features/bolster-hq/files/kinds";
 import type { HqFile } from "@/features/bolster-hq/files/types";
-import { fileActions, fileOf } from "@/features/bolster-hq/files/useFiles";
+import { templateOf } from "@/features/bolster-hq/files/drive/tree";
+import { STAND_INS } from "@/features/bolster-hq/files/templates/standIns";
+import {
+  fileActions,
+  fileOf,
+  useFiles,
+} from "@/features/bolster-hq/files/useFiles";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import type { HqPerson } from "@/features/bolster-hq/types";
 import type { OpenPage } from "../../types";
@@ -60,10 +66,27 @@ export function insertMention(
   if (!next.startsWith(" ")) ownSpace(editor);
 }
 
-export function insertToday(editor: Editor) {
+/** Whoever uses the template and the day they do, in its text. */
+export const mentionInTemplate = (which: "me" | "today"): MentionAttrs => ({
+  kind: which === "me" ? "person" : "date",
+  id: STAND_INS[which].id,
+  label: STAND_INS[which].name,
+});
+
+/** In a template it is the day someone uses it: the day it was written says nothing. */
+export function insertToday(editor: Editor, page: OpenPage) {
   const { from, to } = editor.state.selection;
-  insertMention(editor, { from, to }, mentionOfDay(dayOf(new Date())));
+  insertMention(
+    editor,
+    { from, to },
+    isInTemplate(page)
+      ? mentionInTemplate("today")
+      : mentionOfDay(dayOf(new Date())),
+  );
 }
+
+export const isInTemplate = (page: OpenPage) =>
+  templateOf(useFiles.getState().files, page.file()) !== null;
 
 /** Makes a page inside this one and mentions it here. They go on writing meanwhile.
     When that fails, for example without a connection, what they typed is put back. */

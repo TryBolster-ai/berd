@@ -1,4 +1,5 @@
 import { isRow, rowOf } from "./database/load.mjs";
+import { past } from "./database/past.mjs";
 
 /** How far back the list of a database goes. The page of a row has all of its own. */
 const MOST_OF_ROWS = 500;
@@ -19,18 +20,8 @@ export function createHistory({ db, lookup, versions, databases }) {
     createdAt: event.created_at,
   });
 
-  /**
-   * What happened to the rows of a database, which has nothing written in itself. It
-   * used to say that there was nothing in its history, whatever people changed.
-   */
-  const ofRows = async (userId, databaseId) => {
-    const { parents } = await lookup.open(userId, databaseId, "viewer", {
-      inTrash: true,
-    });
-    const events = await db.queryAll(
-      `SELECT * FROM hq_file_events WHERE file_id IN (SELECT id FROM hq_files WHERE parent_id = ? AND kind = 'page') ${NEWEST_FIRST} LIMIT ${MOST_OF_ROWS}`,
-      [databaseId],
-    );
+  /** The rows that some entries are about, by id, as far as this person may see them. */
+  const seenRows = async (userId, events, parents) => {
     const files = await databases.loader.byIds(
       new Set(events.map((e) => e.file_id)),
     );
@@ -40,12 +31,60 @@ export function createHistory({ db, lookup, versions, databases }) {
       parents,
       "viewer",
     );
-    const rows = new Map(
-      seen.filter((f) => isRow(rowOf(f))).map((f) => [f.id, f]),
+    return new Map(seen.filter((f) => isRow(rowOf(f))).map((f) => [f.id, f]));
+  };
+
+  /** How many rows went back in each step that put everything back. Nobody hears of
+      those that are not for them, so two people can read two numbers. */
+  const rowsPutBack = async (userId, databaseId, parents) => {
+    const events = await db.queryAll(
+      "SELECT file_id, step FROM hq_file_events WHERE database_id = ? AND file_id <> ? AND kind = 'putBack'",
+      [databaseId, databaseId],
     );
-    return events
-      .filter((e) => rows.has(e.file_id))
-      .map((e) => shown(e, rows.get(e.file_id)));
+    const rows = await seenRows(userId, events, parents);
+    return Map.groupBy(
+      events.filter((e) => rows.has(e.file_id)),
+      (e) => e.step,
+    );
+  };
+
+  /**
+   * What happened to a database and its rows. It has nothing written in itself, and used
+   * to say that there was nothing in its history, whatever people changed.
+   *
+   * Entries that everything can go back to before say so, see database/goBack.mjs. Those
+   * from before HQ kept what that takes cannot, nor what happened to a row while it was
+   * in another database.
+   */
+  const ofDatabase = async (userId, file, own) => {
+    const { parents } = await lookup.open(userId, file.id, "viewer", {
+      inTrash: true,
+    });
+    const events = await db.queryAll(
+      // Where everything went back, the database has one entry for all rows.
+      `SELECT * FROM hq_file_events WHERE file_id IN (SELECT id FROM hq_files WHERE parent_id = ? AND kind = 'page') AND kind <> 'putBack' ${NEWEST_FIRST} LIMIT ${MOST_OF_ROWS}`,
+      [file.id],
+    );
+    const rows = await seenRows(userId, events, parents);
+    const putBack = own.some((e) => e.kind === "putBack")
+      ? await rowsPutBack(userId, file.id, parents)
+      : new Map();
+    const oldest = await past.oldest(db, file.id);
+    const canGoBack = (e) =>
+      e.database_id === file.id && oldest !== null && e.step >= oldest;
+    return [...events.filter((e) => rows.has(e.file_id)), ...own]
+      .sort(
+        (a, b) =>
+          b.created_at.localeCompare(a.created_at) ||
+          (b.step ?? 0) - (a.step ?? 0),
+      )
+      .slice(0, MOST_OF_ROWS)
+      .map((e) => {
+        const entry = shown(e, rows.get(e.file_id));
+        if (e.kind === "putBack")
+          entry.detail.rows = putBack.get(e.step)?.length ?? 0;
+        return { ...entry, canGoBack: canGoBack(e) };
+      });
   };
 
   return {
@@ -53,22 +92,17 @@ export function createHistory({ db, lookup, versions, databases }) {
       const { file } = await lookup.open(userId, fileId, "editor", {
         inTrash: true,
       });
-      const own = (
-        await db.queryAll(
-          `SELECT * FROM hq_file_events WHERE file_id = ? ${NEWEST_FIRST}`,
-          [file.id],
-        )
-      ).map((e) => shown(e));
-      const events =
-        file.kind === "database"
-          ? [...(await ofRows(userId, file.id)), ...own]
-              .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-              .slice(0, MOST_OF_ROWS)
-          : own;
+      const own = await db.queryAll(
+        `SELECT * FROM hq_file_events WHERE file_id = ? ${NEWEST_FIRST}`,
+        [file.id],
+      );
       return {
         current: file.version_id,
         versions: await versions.list(file.id),
-        events,
+        events:
+          file.kind === "database"
+            ? await ofDatabase(userId, file, own)
+            : own.map((e) => shown(e)),
       };
     },
     async name(userId, fileId, versionId, name) {

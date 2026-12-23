@@ -60,6 +60,9 @@ export interface HqFile {
   /** Goes up with every save. Send it along so nobody saves over someone else. */
   rev: number;
   size: number;
+  /** Which small picture of it there is, or null. Another one when it looks different.
+      Pages, text files and databases need none, see previews/. */
+  preview: string | null;
   /** Set for pages that are documents of a company brain. */
   brain: { repoId: string; path: string } | null;
   createdBy: string;
@@ -89,7 +92,7 @@ export interface ShareChange {
 export interface FileVersion {
   id: string;
   seq: number;
-  kind: "create" | "edit" | "upload" | "agent" | "restore";
+  kind: "create" | "edit" | "upload" | "agent" | "restore" | "template";
   name: string | null;
   authors: string[];
   size: number;
@@ -110,7 +113,9 @@ export interface FileEvent {
     | "untrashed"
     /** What cells of a row said, and what happened to the columns of a database. */
     | "cells"
-    | "columns";
+    | "columns"
+    /** All of a database went back to before a moment. */
+    | "putBack";
   userId: string;
   /** The file itself, or one of the rows of a database. */
   fileId: string;
@@ -118,6 +123,8 @@ export interface FileEvent {
   title?: string;
   detail: Record<string, unknown>;
   createdAt: string;
+  /** In the history of a database: whether all of it can go back to before this. */
+  canGoBack?: boolean;
 }
 
 export interface FileHistory {

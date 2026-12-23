@@ -1,5 +1,5 @@
 import { isOption } from "./columns.mjs";
-import { cleanDate } from "./dates.mjs";
+import { cleanDate, TODAY } from "./dates.mjs";
 
 /* What is kept in one cell. An empty cell is null and takes no room in the row.
 
@@ -23,9 +23,8 @@ const ids = (value, keep = () => true) => {
   return list.length ? [...new Set(list)].slice(0, MAX_LIST) : null;
 };
 
-/** Filled in when a row is made from a template, by who makes it and when. */
+/** In a template, whoever uses it. Filled in when they do, as TODAY is. */
 export const ME = "me";
-export const TODAY = "today";
 
 /**
  * The value as this column keeps it, or null when it is empty or means nothing here.

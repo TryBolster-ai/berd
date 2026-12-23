@@ -149,6 +149,21 @@ describe("what someone wrote while others deleted the part it is in", () => {
       expect(shown(page)).toBe(`<paragraph*>${both}|one|`);
     });
 
+    // Going back to a version does that, from when nothing was in it yet.
+    it("goes along when there is no text in it any more", () => {
+      const page = apart(
+        [paragraph("one"), block("two")],
+        (p) => textIn(p, 1).insert(3, " more"),
+        (p) => {
+          p.delete(1, 1);
+          const empty = element("paragraph");
+          empty.setAttribute("blockId", "b1");
+          p.insert(0, [empty]);
+        },
+      );
+      expect(shown(page)).toBe("<paragraph*> more|one|");
+    });
+
     it("is beside it when they made something else of it", () => {
       const page = apart(
         [paragraph("one"), block("two")],

@@ -45,8 +45,9 @@ export const partialReply = (text) =>
 
 /**
  * @returns `reply` for the person, `look` for what the model wants to read before it
- *   answers, and the changes: `blocks` for pages, `swaps` for text, `rewrite` for
- *   either, `operations` for files that only their open editor can change
+ *   answers, `start` for the template it chose, and the changes: `blocks` for pages,
+ *   `swaps` for text, `rewrite` for either, `operations` for files that only their open
+ *   editor can change
  */
 export function readAnswer(text) {
   for (const tag of ["reply", ...CHANGES])
@@ -62,7 +63,9 @@ export function readAnswer(text) {
     ...all(text, "open").map((o) => ({ open: o.body.trim() })),
   ].filter((l) => Object.values(l)[0]);
   const reply = inner(text, "reply")?.trim() ?? "";
-  if (!reply && look.length === 0) throw new FileError("Start with a <reply>");
+  const start = inner(text, "start_from")?.trim() || null;
+  if (!reply && !start && look.length === 0)
+    throw new FileError("Start with a <reply>");
 
   const operations = inner(text, "operations");
   let list = null;
@@ -78,6 +81,7 @@ export function readAnswer(text) {
   return {
     reply,
     look,
+    start,
     title: inner(text, "title")?.trim() || null,
     rewrite: inner(text, "rewrite") ?? null,
     blocks: [

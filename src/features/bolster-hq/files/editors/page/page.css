@@ -192,8 +192,7 @@
   border: 0;
 }
 .b-caret-block {
-  outline: 2px solid var(--caret);
-  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--caret);
 }
 .b-caret-name {
   position: absolute;

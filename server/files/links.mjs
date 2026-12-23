@@ -1,5 +1,7 @@
 import * as Y from "yjs";
+import { ME } from "./database/shared/index.mjs";
 import { fileIn, fileLinked } from "./pageLinks.mjs";
+import { isTemplate } from "./templates/marker.mjs";
 
 const MAX_TEXT = 200;
 
@@ -20,8 +22,10 @@ function pointers(doc) {
     const text = node.content?.some((n) => n.type === "text") ? node : around;
     const file = fileIn(node) ?? fileLinked(node);
     if (file) add("file", file, id, "");
-    if (node.type === "mention" && node.attrs.kind === "person")
-      add("person", node.attrs.id, id, textOf(text).slice(0, MAX_TEXT));
+    const { kind, id: whom } = node.type === "mention" ? node.attrs : {};
+    // In a template: whoever will use it, who is nobody yet.
+    if (kind === "person" && whom !== ME)
+      add("person", whom, id, textOf(text).slice(0, MAX_TEXT));
     for (const n of node.content ?? []) walk(n, id, text);
   };
   walk(doc, "", doc);
@@ -96,7 +100,8 @@ export function createLinks({ db, lookup, notices }) {
           });
     },
 
-    /** The pages that point to a file, of those this person may open. */
+    /** The pages that point to a file, of those this person may open. Not templates,
+        which lists leave out too. */
     async to(userId, id) {
       const { file } = await lookup.open(userId, id);
       const rows = await db.queryAll(
@@ -108,7 +113,12 @@ export function createLinks({ db, lookup, notices }) {
         // The page it is in is already in its path.
         if (page === file.id || page === file.parent_id) continue;
         const found = await lookup.open(userId, page).catch(() => null);
-        if (found && !found.trashed && !found.access.onlyAsAdmin(userId, page))
+        if (
+          found &&
+          !found.trashed &&
+          !found.access.onlyAsAdmin(userId, page) &&
+          !found.parents.some(isTemplate)
+        )
           out.push(page);
       }
       return out;
