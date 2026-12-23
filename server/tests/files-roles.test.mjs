@@ -311,6 +311,13 @@ const OF_ONE_FILE = [
     { on: "word", of: live, answers: 409 },
   ],
   [
+    "live POST still-writing",
+    "editor",
+    "/live/still-writing",
+    (session) => ({ ...HERE, session }),
+    { on: "word", of: live, answers: 409 },
+  ],
+  [
     "live POST done-writing",
     "editor",
     "/live/done-writing",

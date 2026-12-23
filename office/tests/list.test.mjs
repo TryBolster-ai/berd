@@ -156,6 +156,36 @@ test("nobody writes who has not seen everything", async () => {
   assert.equal(told("saveLock").at(-1).saveLock, false);
 });
 
+test("whoever lost the turn does not count what others wrote since", async () => {
+  const { bridge, entry, told, toHq } = tab();
+  entry("join", YOU);
+  const first = entry("changes", YOU, changes(["one"]));
+  await bridge.fromEditor({ type: "isSaveLock", syncChangesIndex: 1 });
+  assert.equal(told("saveLock").at(-1).saveLock, false);
+  // The editor still loads a picture. HQ took this tab for gone meanwhile.
+  entry("changes", YOU, changes(["two"]));
+  const save = { type: "saveChanges", changes: '["mine"]' };
+  const part = (startSaveChanges, endSaveChanges) =>
+    bridge.fromEditor({ ...save, startSaveChanges, endSaveChanges });
+  part(true, false);
+  part(false, true);
+  const seen = toHq.filter((m) => m.kind === "changes").map((m) => m.seen);
+  assert.deepEqual(seen, [first, first]);
+});
+
+test("a turn is no good when somebody wrote before its answer was here", async () => {
+  const { bridge, entry, told } = tab("sheet", {
+    granted: new Promise((resolve) => setTimeout(resolve, 5, true)),
+  });
+  entry("join", YOU);
+  const asked = bridge.fromEditor({ type: "isSaveLock", syncChangesIndex: 0 });
+  entry("changes", YOU, changes(["one"]));
+  await asked;
+  assert.equal(told("saveLock").at(-1).saveLock, true);
+  await bridge.fromEditor({ type: "isSaveLock", syncChangesIndex: 1 });
+  assert.equal(told("saveLock").at(-1).saveLock, false);
+});
+
 test("somebody alone can take back what was sent, and nobody else can", () => {
   const { bridge, entry, isBehind } = tab();
   entry("changes", ME, changes(["one", "two"]));

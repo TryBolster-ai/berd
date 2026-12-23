@@ -1,6 +1,7 @@
 import { HqServerError } from "../../../../platform/bridge";
 import { onRealtime } from "../../../../platform/realtime";
 import { createPauses, isRefusal } from "../../refusal";
+import { createWritingTurn } from "../../writingTurn";
 import type { LiveApi, LiveEntry, LiveStart } from "./liveApi";
 
 /* This tab's side of the list in server/files/live.mjs: takes in what others changed,
@@ -62,6 +63,10 @@ export function createLiveList({
   let catching: Promise<unknown> | null = null;
   /** The other tabs, and whether they may write the file. */
   const others = new Map<string, boolean>();
+
+  const writing = createWritingTurn(
+    async () => session && api.stillWriting(session),
+  );
 
   const over = () => {
     if (!session) return;
@@ -191,7 +196,9 @@ export function createLiveList({
       await turn();
       sent += 1;
       const n = sent;
-      const { seq } = await reach((s) => api.send(s, n, changed, body));
+      const { seq } = await reach((s) =>
+        writing.during(api.send(s, n, changed, body)),
+      ).finally(writing.end);
       // Its own event only comes a moment later.
       if (seq === last + 1) last = changed = seq;
       if (session) void api.doneWriting(session).catch(() => {});

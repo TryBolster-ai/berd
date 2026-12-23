@@ -12,6 +12,7 @@ export function fakeLiveServer() {
     entries: [] as LiveEntry[],
     heard: new Map<string, number>(),
     writer: null as string | null,
+    stillWriting: 0,
     base: "ready" as "ready" | "make" | "wait" | "alone",
     files: [] as number[],
     /** Tabs whose connection is broken get no events. */
@@ -72,6 +73,9 @@ export function fakeLiveServer() {
       if (seen !== server.newest()) return false;
       server.writer = clientId;
       return true;
+    },
+    async stillWriting() {
+      server.stillWriting += 1;
     },
     async doneWriting() {
       if (server.writer === clientId) server.writer = null;
