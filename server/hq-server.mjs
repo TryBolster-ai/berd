@@ -59,7 +59,6 @@ import { VaultService } from "./services/vaultService.mjs";
 import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
-import { isModKey } from "./mods/backend/keys.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
@@ -405,7 +404,6 @@ function listCommits(repoId, limit = 12) {
  *   default owner so local preview works seamlessly while still supporting full login.
  * - In production (`NODE_ENV=production`), unauthenticated protected requests receive 401.
  */
-const NOT_HERE = { error: "This key belongs to a mod" };
 
 async function resolveRequestUser(adapter, req, url, snapshot, requireAuth) {
   const token = extractBearerToken(req, url);
@@ -449,7 +447,9 @@ export function createHqServer(adapter = db, options = {}) {
       canUserAccessChannel(channel, uid),
     );
   };
-  const vault = new VaultService(adapter, dataRoot);
+  const vault = new VaultService(adapter, dataRoot, {
+    allowLoopback: !requireAuth,
+  });
   const blobStore = new BlobStoreService(adapter, vault, dataRoot);
   const modelCatalog = createModelCatalog({
     db: adapter,
@@ -1628,16 +1628,12 @@ export function createHqServer(adapter = db, options = {}) {
       // ---------- Milestone 2: Zero-Context AES-256-GCM Credential Vault ----------
       if (req.method === "GET" && pathname === "/api/v1/vault/secrets") {
         return sendJson(res, 200, {
-          secrets: (await vault.listSecrets()).filter(
-            (s) => !isModKey(s.handle),
-          ),
+          secrets: await vault.listSecrets(),
         });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/vault/secrets") {
         const body = await readJsonBody(req);
-        // A mod's keys are entered with the mod, by whoever may set them.
-        if (isModKey(body.handle)) return sendJson(res, 403, NOT_HERE);
         const saved = await vault.setSecret({
           ...body,
           actorId: auth.userId || "system",
@@ -1647,14 +1643,12 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "DELETE" && pathname === "/api/v1/vault/secrets") {
         const handle = url.searchParams.get("handle") || "";
-        if (isModKey(handle)) return sendJson(res, 403, NOT_HERE);
         await vault.deleteSecret(handle, auth.userId || "system");
         return sendJson(res, 200, { ok: true, handle });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/vault/proxy") {
         const body = await readJsonBody(req);
-        if (isModKey(body.handle)) return sendJson(res, 403, NOT_HERE);
         const proxied = await vault.proxyRequest({
           ...body,
           actorId: auth.userId || "system",
@@ -1893,7 +1887,10 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "POST" && pathname === "/api/v1/git/sync") {
         const body = await readJsonBody(req);
-        const result = await ingestion.syncGitRepo(body);
+        const result = await ingestion.syncGitRepo(
+          body,
+          auth.userId || "system",
+        );
         return sendJson(res, 200, { ok: true, ...result });
       }
 

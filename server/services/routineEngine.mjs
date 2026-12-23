@@ -1,56 +1,5 @@
 import crypto from "node:crypto";
-
-function matchCronField(expr, value, max) {
-  const clean = String(expr || "*").trim();
-  if (clean === "*") return true;
-  for (const part of clean.split(",")) {
-    const stepSplit = part.split("/");
-    const base = stepSplit[0];
-    const step = stepSplit[1] ? Number(stepSplit[1]) : 1;
-    if (!Number.isFinite(step) || step <= 0) continue;
-
-    if (base === "*") {
-      if (value % step === 0) return true;
-      continue;
-    }
-    if (base.includes("-")) {
-      const [loStr, hiStr] = base.split("-");
-      const lo = Number(loStr);
-      const hi = Number(hiStr);
-      if (
-        Number.isFinite(lo) &&
-        Number.isFinite(hi) &&
-        value >= lo &&
-        value <= Math.min(hi, max) &&
-        (value - lo) % step === 0
-      ) {
-        return true;
-      }
-      continue;
-    }
-    const exact = Number(base);
-    if (Number.isFinite(exact) && exact === value) return true;
-  }
-  return false;
-}
-
-/**
- * Standard 5-field cron expression matcher (`minute hour dayOfMonth month dayOfWeek`).
- */
-export function matchesCron(cronExpr, date = new Date()) {
-  const fields = String(cronExpr || "")
-    .trim()
-    .split(/\s+/);
-  if (fields.length !== 5) return false;
-  const [min, hour, dom, mon, dow] = fields;
-  return (
-    matchCronField(min, date.getMinutes(), 59) &&
-    matchCronField(hour, date.getHours(), 23) &&
-    matchCronField(dom, date.getDate(), 31) &&
-    matchCronField(mon, date.getMonth() + 1, 12) &&
-    matchCronField(dow, date.getDay(), 7)
-  );
-}
+import { matchesCron } from "./cron.mjs";
 
 /**
  * Real Cron Scheduler & Routines Execution Engine.

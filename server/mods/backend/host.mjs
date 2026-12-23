@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { ModError } from "../errors.mjs";
 import { checkRequest, sendRequest } from "./egress.mjs";
 
+/** For an answer to a request that carried no key. */
+const UNCHANGED = { text: (v) => v, json: (v) => v };
 const MAX_AI = 5;
 const MAX_POSTS = 10;
 const MAX_FETCHES = 50;
@@ -195,24 +197,26 @@ export function createHost({
         if (!isText) headers["content-type"] ??= "application/json";
       }
       if (body) headers["content-length"] = Buffer.byteLength(body);
-      if (request.key !== undefined)
-        Object.assign(
-          headers,
-          await keys.headersFor(space, keySpecs, request.key, url.hostname),
-        );
+      const key =
+        request.key === undefined
+          ? null
+          : await keys.forRequest(space, keySpecs, request.key, url.hostname);
+      Object.assign(headers, key?.headers);
       const res = await sendRequest({ url, method, headers, body });
+      const { text: clean, json: cleanJson } = key?.redact ?? UNCHANGED;
       let json = null;
       try {
         json = JSON.parse(res.text);
       } catch {
         // Not JSON. The text says what it is.
       }
+      const { location } = res.headers;
       return {
         status: res.status,
         ok: res.status >= 200 && res.status < 300,
-        location: res.headers.location ?? null,
-        text: json === null ? res.text : "",
-        json,
+        location: location === undefined ? null : clean(location),
+        text: json === null ? clean(res.text) : "",
+        json: cleanJson(json),
       };
     },
 
@@ -221,9 +225,17 @@ export function createHost({
       need("storage");
       return storage.all(space);
     },
+    "storage.get": (key) => {
+      need("storage");
+      return storage.get(space, key);
+    },
     "storage.set": (key, value) => {
       need("storage");
       return storage.set(space, key, value);
+    },
+    "storage.add": (key, by) => {
+      need("storage");
+      return storage.add(space, key, by);
     },
     "storage.delete": (key) => {
       need("storage");

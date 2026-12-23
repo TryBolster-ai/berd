@@ -13,6 +13,13 @@ const MEMORY_BYTES = 64 * 1024 * 1024;
 const STACK_BYTES = 512 * 1024;
 /** Without waiting for anything in between. */
 const BUSY_MS = 5_000;
+const MAX_CALLS = 300;
+/** Asked of HQ at the same time. The rest wait here: what HQ reads to answer
+    them takes memory that everyone's HQ needs. */
+const CALLS_AT_ONCE = 4;
+const MAX_MESSAGE = 1_000_000;
+const MAX_LOG = 4_000;
+const MAX_ERROR = 500;
 
 const PRELUDE = `(() => {
   const send = __send;
@@ -45,8 +52,9 @@ const PRELUDE = `(() => {
     hmac: (key, text) => call("hmac", key, text),
     storage: Object.freeze({
       all: () => call("storage.all"),
-      get: async (key) => (await call("storage.all"))[key],
+      get: async (key) => (await call("storage.get", key)) ?? undefined,
       set: (key, value) => call("storage.set", key, value),
+      add: (key, n = 1) => call("storage.add", key, n),
       delete: (key) => call("storage.delete", key),
     }),
   });
@@ -86,11 +94,73 @@ let busyUntil = 0;
 runtime.setInterruptHandler(() => Date.now() > busyUntil);
 const vm = runtime.newContext();
 
-/** The engine stops busy code with this word, inside a promise as well. */
-const explain = (message) =>
-  message.error === "interrupted"
-    ? { ...message, error: "It worked for too long without a pause" }
-    : message;
+let settled = false;
+let calls = 0;
+let logged = 0;
+/** Asked by the mod and not answered yet, and those of them HQ has. */
+let unanswered = 0;
+let asked = 0;
+const waiting = [];
+
+const settle = (message) => {
+  if (settled) return;
+  settled = true;
+  parentPort.postMessage(message);
+};
+const giveUp = (reason) =>
+  settle({
+    kind: "failed",
+    error:
+      // What the engine says when it stops busy code, inside a promise as well.
+      reason === "interrupted"
+        ? "It worked for too long without a pause"
+        : String(reason).slice(0, MAX_ERROR),
+  });
+const askHq = () => {
+  while (asked < CALLS_AT_ONCE && waiting.length > 0) {
+    asked += 1;
+    parentPort.postMessage(waiting.shift());
+  }
+};
+
+/**
+ * One message from the mod. The mod can change JSON and everything else PRELUDE
+ * builds on, so a message may hold anything at all. Only what is checked here
+ * goes on to HQ: a message of an unexpected shape used to stop the whole server.
+ */
+const receive = (text) => {
+  if (settled) return;
+  if (text.length > MAX_MESSAGE) return giveUp("It hands HQ too much at once");
+  let message;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    // Handled as any other message of no known kind.
+  }
+  switch (message?.kind) {
+    case "log": {
+      const line = `${message.text}\n`.slice(0, MAX_LOG - logged);
+      logged += line.length;
+      if (line) parentPort.postMessage({ kind: "log", text: line });
+      return;
+    }
+    case "call": {
+      const { id, op, args } = message;
+      if (!Number.isInteger(id) || typeof op !== "string") break;
+      if (!Array.isArray(args)) break;
+      calls += 1;
+      if (calls > MAX_CALLS) return giveUp("It asks HQ for too much");
+      unanswered += 1;
+      waiting.push({ kind: "call", id, op, args });
+      return askHq();
+    }
+    case "done":
+      return settle({ kind: "done", value: message.value ?? null });
+    case "failed":
+      return giveUp(message.error);
+  }
+  giveUp("It sent HQ something it does not understand");
+};
 const fail = (handle) => {
   const err = vm.dump(handle);
   handle.dispose();
@@ -108,15 +178,21 @@ const enter = (work) => {
 };
 const report = (work) => {
   try {
-    return work();
+    work();
   } catch (err) {
-    parentPort.postMessage(explain({ kind: "failed", error: err.message }));
+    giveUp(err.message);
   }
+};
+/** With nothing left to run and nothing on its way, no answer will ever come. It
+    used to hold its place until the minute was over. */
+const checkStuck = () => {
+  if (unanswered === 0)
+    giveUp("It never finished: it waits for something that will not happen");
 };
 
 report(() => {
   const send = vm.newFunction("send", (text) => {
-    parentPort.postMessage(explain(JSON.parse(vm.getString(text))));
+    receive(vm.getString(text));
   });
   vm.setProp(vm.global, "__send", send);
   const api = enter(() => vm.evalCode(PRELUDE));
@@ -132,7 +208,14 @@ report(() => {
   const [server, hq] = ["server", "hq"].map((name) => vm.getProp(api, name));
   enter(() => vm.callFunction(load, vm.undefined, server, hq)).dispose();
   parentPort.on("message", (reply) =>
-    report(() => call("reply", JSON.stringify(reply))),
+    report(() => {
+      asked -= 1;
+      unanswered -= 1;
+      askHq();
+      call("reply", JSON.stringify(reply));
+      checkStuck();
+    }),
   );
   call("run", fn, JSON.stringify({ input, context }));
+  checkStuck();
 });

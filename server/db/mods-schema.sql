@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS hq_mod_storage (
 );
 
 -- When a mod's server code ran and how that went. mod_id is a mod, or a person's
--- draft of it. The last 50 of each are kept.
+-- draft of it. The last 50 that pages asked for are kept, and the last 50 that ran by
+-- themselves.
 CREATE TABLE IF NOT EXISTS hq_mod_runs (
   id TEXT PRIMARY KEY,
   mod_id TEXT NOT NULL,

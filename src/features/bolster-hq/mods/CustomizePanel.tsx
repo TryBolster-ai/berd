@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
+import { useMay } from "../lib/permissions";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ErrorText, errorMessage } from "../workflows/fields";
 import { ModBackend } from "./ModBackend";
@@ -30,7 +31,8 @@ function Panel() {
   const end = useRef<HTMLDivElement>(null);
 
   const mod = mods.find((m) => m.id === panelModId) ?? null;
-  const problem = mod ? problems[mod.id] : undefined;
+  const problem = mod ? problems[mod.id]?.message : undefined;
+  const mayPublish = useMay("mods.install");
   const chatLength = mod?.chat.length ?? 0;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls when the chat grows
@@ -75,7 +77,7 @@ function Panel() {
       ref={panel}
       data-mod-safe
       aria-label="Customize"
-      className="fixed inset-0 z-40 lg:static lg:z-auto w-full lg:w-96 shrink-0 flex flex-col min-h-0"
+      className="b-own-colors fixed inset-0 z-40 lg:static lg:z-auto w-full lg:w-96 shrink-0 flex flex-col min-h-0"
       style={{
         background: "var(--b-page)",
         borderLeft: "1px solid var(--b-cement-300)",
@@ -158,7 +160,8 @@ function Panel() {
           </div>
         )}
         {mod?.draft?.server && !mod.writing && (
-          <ModBackend id={mod.id} isDraft />
+          // Another mod is another form, so a key typed for one is never sent to it.
+          <ModBackend key={mod.id} id={mod.id} isDraft />
         )}
         <div ref={end} />
       </div>
@@ -169,7 +172,9 @@ function Panel() {
             className="text-xs mr-auto"
             style={{ color: "var(--b-pitch-500)" }}
           >
-            Only you can see this
+            {mayPublish
+              ? "Only you can see this"
+              : "Only you can see this. Ask an admin to let you publish mods"}
           </span>
           <button
             type="button"
@@ -178,13 +183,15 @@ function Panel() {
           >
             Discard
           </button>
-          <button
-            type="button"
-            onClick={() => setPublishing(true)}
-            className="b-btn b-btn-bolster"
-          >
-            Publish
-          </button>
+          {mayPublish && (
+            <button
+              type="button"
+              onClick={() => setPublishing(true)}
+              className="b-btn b-btn-bolster"
+            >
+              Publish
+            </button>
+          )}
         </div>
       )}
       <form

@@ -1,8 +1,8 @@
 /* Several mods can add to the same spot, and all of them show. Only taking a spot
    over is for one: the newest mod wins, and people are told about the others. */
 
-/** What a mod takes over, as `spot -> name of the spot`. */
-const takes = (manifest) => [
+/** The spots a mod takes over: anchors, and screens one of its pages replaces. */
+export const takes = (manifest) => [
   ...manifest.inject
     .filter((i) => i.position === "replace")
     .map((i) => i.anchor),

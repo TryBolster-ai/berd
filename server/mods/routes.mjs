@@ -75,7 +75,11 @@ export async function handleModRoute({
     return ok(mods.ask(userId, await readBody()));
   if (!action && req.method === "DELETE") return ok(mods.remove(userId, id));
   if (action === "storage" && req.method === "GET")
-    return ok({ values: await mods.storage.all(userId, id, isDraft) });
+    return query.has("key")
+      ? ok({
+          value: await mods.storage.get(userId, id, query.get("key"), isDraft),
+        })
+      : ok({ values: await mods.storage.all(userId, id, isDraft) });
   if (action === "backend" && req.method === "GET") {
     const { hookToken, ...rest } = await mods.backend(userId, id, isDraft);
     const hookUrl = hookToken && `${origin}${HOOKS}${hookToken}`;
@@ -108,6 +112,12 @@ export async function handleModRoute({
     case "enabled":
       return ok(mods.setEnabled(userId, id, body.enabled));
     case "storage":
+      if ("add" in body)
+        return ok(
+          mods.storage
+            .add(userId, id, body.key, body.add, isDraft)
+            .then((value) => ({ value })),
+        );
       return ok(
         "value" in body
           ? mods.storage.set(userId, id, body.key, body.value, isDraft)

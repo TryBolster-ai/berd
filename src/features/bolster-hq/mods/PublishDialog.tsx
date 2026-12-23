@@ -139,6 +139,9 @@ export function PublishDialog({
             </ul>
           </>
         )}
+        {review && review.takes.length > 0 && (
+          <p>Takes the place of {review.takes.map(spotName).join(", ")}.</p>
+        )}
         {review?.clashes.map(({ spot, mod: other }) => (
           <p key={`${spot}/${other}`}>
             {other} also takes over {spotName(spot)}. Only the newer of the two

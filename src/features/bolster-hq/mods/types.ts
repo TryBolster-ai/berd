@@ -94,6 +94,8 @@ export interface HqMod {
 
 export interface ModReview {
   findings: { level: "stop" | "note"; text: string }[];
+  /** The spots it takes over, by the names `spotName` knows. */
+  takes: string[];
   clashes: HqMod["clashes"];
   replacesNewer: boolean;
 }
@@ -103,6 +105,8 @@ export interface ModBackendState {
     name: string;
     label: string;
     host: string;
+    /** Empty when it is sent the usual way, as a bearer token. */
+    header: string;
     entered: boolean;
   }[];
   schedules: { name: string; cron: string }[];
@@ -116,6 +120,17 @@ export interface ModBackendState {
     startedAt: string;
   }[];
 }
+
+/** What went wrong in a running mod. */
+export interface ModProblem {
+  message: string;
+  /** What cannot be shown because of it. HQ puts its own screens back there. After
+      any other error, such as a request that failed, the mod goes on. */
+  broken: "all" | string[];
+}
+export const isBroken = (problem: ModProblem | undefined, component: string) =>
+  problem !== undefined &&
+  (problem.broken === "all" || problem.broken.includes(component));
 
 /** One mod as it runs for this person: their own draft wins over the live one. */
 export interface RunningMod {

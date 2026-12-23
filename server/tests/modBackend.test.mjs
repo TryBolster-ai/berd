@@ -138,7 +138,14 @@ test("requests go only to named hosts on the public internet", () => {
 
 test("a manifest names everything its server code does", () => {
   const f = (body) => `server.fn("f", async () => { ${body} });`;
-  assert.ok(checkManifest(make(f("return 1;"))).server);
+  const fine = checkManifest(
+    make(f("return 1;"), {
+      hosts: ["a.test"],
+      keys: [{ name: "k", host: "a.test", header: "X-Api-Key" }],
+      schedules: [{ name: "a", cron: "0,15,30 9 * * mon-fri", fn: "f" }],
+    }),
+  );
+  assert.equal(fine.server.keys[0].header, "X-Api-Key");
   for (const bad of [
     make(f("return hq.fetch({ url: 'https://a.test' });")),
     make(f("return hq.post({});")),
@@ -155,6 +162,13 @@ test("a manifest names everything its server code does", () => {
     make(f("return 1;"), { hosts: ["localhost"] }),
     make(f("return 1;"), { hosts: ["10.0.0.1"] }),
     make(f("return 1;"), { keys: [{ name: "k", host: "other.test" }] }),
+    make(f("return 1;"), {
+      hosts: ["a.test"],
+      keys: [{ name: "k", host: "a.test", header: "Referer" }],
+    }),
+    ...["0 9 30 2 *", "0 25 * * *", "0 9 * * someday", "0 9 * *"].map((cron) =>
+      make(f("return 1;"), { schedules: [{ name: "a", cron, fn: "f" }] }),
+    ),
     make("", { webhook: "f" }),
     { ...make(f("return 1;")), code: `${CODE} hq.server("missing");` },
   ])
@@ -298,6 +312,12 @@ test("a key is entered, used and never shown", async () => {
     (await backendOf(id)).keys.map((k) => k.entered),
     [false, true],
   );
+  // Going back finds the key of that version again.
+  await post("ana", `${id}/undo`);
+  assert.deepEqual(
+    (await backendOf(id)).keys.map((k) => k.entered),
+    [true, true],
+  );
   await hq.call("DELETE", `/mods/${id}`, { as: "ana" });
   assert.deepEqual(
     await hq.db.queryAll(
@@ -346,6 +366,94 @@ test("schedules run once however many servers look, and stop after failing", asy
   assert.equal(state.runs[0].log, "trying\n");
   await post("ana", `${id}/enabled`, { enabled: true });
   assert.equal((await backendOf(id)).paused, null);
+  // One more failure is the first again, not the sixth.
+  await at(8, "09:30");
+  await mods.idle();
+  assert.equal((await backendOf(id)).paused, null);
+});
+
+test("going back to a version that works starts a mod that stopped", async () => {
+  const hook = (body) =>
+    make(`server.fn("got", () => { ${body} });`, { webhook: "got" });
+  const id = await draft("ana", hook("return 1;"));
+  await publish("ana", id);
+  const { hookUrl } = await backendOf(id);
+  await draft("ana", hook('throw new Error("broken");'), id);
+  await publish("ana", id);
+  const send = async () =>
+    (await realFetch(hookUrl, { method: "POST", body: "{}" })).status;
+  for (let i = 0; i < 5; i += 1) assert.equal(await send(), 202);
+  await hq.server.mods.idle();
+  assert.match((await backendOf(id)).paused, /broken/);
+  assert.equal(await send(), 503);
+
+  await post("ana", `${id}/undo`);
+  const back = await backendOf(id);
+  assert.equal(back.paused, null);
+  assert.equal(back.hookUrl, hookUrl);
+  assert.equal(await send(), 202);
+  await hq.server.mods.idle();
+  assert.equal((await backendOf(id)).runs[0].error, null);
+});
+
+test("a burst of deliveries loses nothing and pauses nothing", async () => {
+  // Reads, waits and writes: two at once would lose one of them.
+  const id = await draft(
+    "ana",
+    make(
+      `server.fn("got", async () => {
+        const n = (await hq.storage.get("n")) ?? 0;
+        await hq.read("people");
+        await hq.storage.set("n", n + 1);
+      });`,
+      { webhook: "got" },
+      ["storage", "read:people"],
+    ),
+  );
+  await publish("ana", id);
+  const { hookUrl } = await backendOf(id);
+  const sent = await Promise.all(
+    Array.from({ length: 30 }, () =>
+      realFetch(hookUrl, { method: "POST", body: "{}" }),
+    ),
+  );
+  assert.ok(sent.every((r) => r.status === 202));
+  await hq.server.mods.idle();
+  const { values } = (
+    await hq.call("GET", `/mods/${id}/storage`, { as: "ana" })
+  ).body;
+  assert.equal(values.n, 30);
+  assert.equal((await backendOf(id)).paused, null);
+});
+
+test("what a mod stores has a limit, and counting loses nothing", async () => {
+  const id = await draft(
+    "ana",
+    make(
+      `server.fn("fill", async () => {
+        for (let i = 0; i < 60; i += 1)
+          await hq.storage.set("k" + i, "x".repeat(99000));
+      });
+      server.fn("count", () => hq.storage.add("n"));`,
+      {},
+      ["storage"],
+    ),
+  );
+  const storage = (body) => post("ana", `${id}/storage?draft=1`, body);
+  await Promise.all(
+    Array.from({ length: 10 }, () => storage({ key: "n", add: 2 })),
+  );
+  assert.equal(await answer("ana", id, "count", {}, true), 21);
+  const one = await hq.call("GET", `/mods/${id}/storage?draft=1&key=n`, {
+    as: "ana",
+  });
+  assert.equal(one.body.value, 21);
+  await storage({ key: "word", value: "a" });
+  assert.equal((await storage({ key: "word", add: 1 })).status, 400);
+  assert.equal((await storage({ key: "n", add: "1" })).status, 400);
+  const full = await answer("ana", id, "fill", {}, true);
+  assert.match(full.body.error, /as much as it can/);
+  await post("ana", `${id}/discard`);
 });
 
 test("other tools reach a mod at its own address", async () => {
@@ -402,8 +510,49 @@ test("what the check finds is shown before a mod reaches everyone", async () => 
   reviewed = "not json";
   const again = await post("ana", `${id}/review`);
   assert.match(again.body.findings[0].text, /could not run/);
-  assert.equal((await post("ana", `${id}/publish`)).status, 200);
+  // A check that did not run is tried again, and holds nobody up.
   reviewed = '{"findings":[]}';
+  assert.deepEqual((await post("ana", `${id}/review`)).body.findings, []);
+  assert.equal((await post("ana", `${id}/publish`)).status, 200);
+});
+
+test("a mod that only draws is checked as well", async () => {
+  const { name, permissions, pages, code } = make("");
+  const id = await draft("ana", { name, permissions, pages, code });
+  assert.equal((await post("ana", `${id}/publish`)).status, 409);
+  reviewed = '{"findings":[{"level":"stop","text":"It fakes a sign-in."}]}';
+  const { body } = await post("ana", `${id}/review`);
+  assert.equal(body.findings[0].level, "stop");
+  assert.equal((await post("ana", `${id}/publish`)).status, 409);
+  reviewed = '{"findings":[]}';
+});
+
+test("a mod saved before positions existed still has its places", async () => {
+  const id = await draft("ana", {
+    name: "Old",
+    permissions: [],
+    inject: [
+      { anchor: "page.top", component: "P" },
+      { anchor: "channel.composer", component: "P" },
+    ],
+    code: CODE,
+  });
+  await publish("ana", id);
+  const row = await hq.db.queryOne(
+    "SELECT id, manifest_json FROM hq_mod_versions WHERE mod_id = ?",
+    [id],
+  );
+  const old = JSON.parse(row.manifest_json);
+  for (const i of old.inject) delete i.position;
+  await hq.db.exec(
+    "UPDATE hq_mod_versions SET manifest_json = ? WHERE id = ?",
+    [JSON.stringify(old), row.id],
+  );
+  const { mods } = (await hq.call("GET", "/mods", { as: "ben" })).body;
+  assert.deepEqual(
+    mods.find((m) => m.id === id).live.manifest.inject.map((i) => i.position),
+    ["append", "before"],
+  );
 });
 
 test("mods that take over the same spot are named", async () => {
@@ -419,6 +568,7 @@ test("mods that take over the same spot are named", async () => {
   const first = await draft("ana", over("First"));
   await publish("ana", first);
   const second = await draft("ana", over("Second"));
-  const { clashes } = (await post("ana", `${second}/review`)).body;
+  const { clashes, takes } = (await post("ana", `${second}/review`)).body;
   assert.deepEqual(clashes, [{ spot: "sidebar.files", mod: "First" }]);
+  assert.deepEqual(takes, ["sidebar.files"]);
 });

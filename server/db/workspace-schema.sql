@@ -7,13 +7,14 @@ CREATE TABLE IF NOT EXISTS workspace_changes (
 );
 
 -- What the company changed about its sidebar, and the apps added to it. What HQ
--- and mods show by themselves is not stored until someone moves or renames it.
+-- and mods show by themselves is not stored until someone moves or renames it, and
+-- then without a position until it is moved.
 CREATE TABLE IF NOT EXISTS sidebar_items (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
   title TEXT NOT NULL DEFAULT '',
   url TEXT,
   app_id TEXT,
-  position DOUBLE PRECISION NOT NULL DEFAULT 0,
+  position DOUBLE PRECISION,
   hidden INTEGER NOT NULL DEFAULT 0
 );

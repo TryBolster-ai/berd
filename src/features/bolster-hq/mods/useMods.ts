@@ -2,7 +2,13 @@ import { create } from "zustand";
 import { callHqServer } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
-import type { HqMod, ModBackendState, ModReview, RunningMod } from "./types";
+import type {
+  HqMod,
+  ModBackendState,
+  ModProblem,
+  ModReview,
+  RunningMod,
+} from "./types";
 
 const call = <T>(method: string, path: string, body?: unknown) =>
   callHqServer<T>(
@@ -17,18 +23,24 @@ interface ModState {
   /** What each permission lets a mod do, in words, from the server. */
   permissions: Record<string, string>;
   /** The last thing that went wrong in each running mod. */
-  problems: Record<string, string>;
+  problems: Record<string, ModProblem>;
   /** The CSS variables each running mod has set with `hq.style`. */
   styles: Record<string, Record<string, string>>;
   panelOpen: boolean;
   /** The mod being talked about, or null for a new one. */
   panelModId: string | null;
   refresh: () => Promise<void>;
-  setProblem: (modId: string, problem: string | null) => void;
+  /** `broken` is the component that cannot be shown, or all of them. */
+  addProblem: (modId: string, message: string, broken?: string) => void;
+  clearProblem: (modId: string) => void;
   setStyle: (modId: string, style: Record<string, string>) => void;
   openPanel: (modId: string | null) => void;
   closePanel: () => void;
 }
+
+/** For `addProblem`, when nothing of the mod can be shown. No component can have
+    this name. */
+export const ALL_BROKEN = "*";
 
 export const useMods = create<ModState>((set) => ({
   mods: [],
@@ -43,10 +55,24 @@ export const useMods = create<ModState>((set) => ({
     >("GET", "");
     set({ mods, permissions });
   },
-  setProblem: (modId, problem) =>
+  addProblem: (modId, message, broken) =>
     set((s) => {
-      const { [modId]: _old, ...rest } = s.problems;
-      return { problems: problem ? { ...rest, [modId]: problem } : rest };
+      const was = s.problems[modId];
+      const had = was?.broken ?? [];
+      const now =
+        had === "all" || broken === ALL_BROKEN
+          ? ("all" as const)
+          : [...new Set([...had, ...(broken ? [broken] : [])])];
+      // Why something is missing matters more than what went wrong since.
+      const shown = was && had.length > 0 && !broken ? was.message : message;
+      return {
+        problems: { ...s.problems, [modId]: { message: shown, broken: now } },
+      };
+    }),
+  clearProblem: (modId) =>
+    set((s) => {
+      const { [modId]: _old, ...problems } = s.problems;
+      return { problems };
     }),
   setStyle: (modId, style) =>
     set((s) => ({ styles: { ...s.styles, [modId]: style } })),
@@ -136,7 +162,14 @@ const own = <T>(
   { id, isDraft }: RunningMod,
   path: string,
   body?: unknown,
-) => call<T>(method, `/${id}/${path}${draftQuery(isDraft)}`, body);
+  query: Record<string, string> = {},
+) => {
+  const search = new URLSearchParams({
+    ...query,
+    ...(isDraft ? { draft: "1" } : {}),
+  }).toString();
+  return call<T>(method, `/${id}/${path}${search ? `?${search}` : ""}`, body);
+};
 
 export const modServer = {
   call: async (mod: RunningMod, fn: string, input: unknown) =>
@@ -150,6 +183,12 @@ export const modServer = {
     all: async (mod: RunningMod) =>
       (await own<{ values: Record<string, unknown> }>("GET", mod, "storage"))
         .values,
+    get: async (mod: RunningMod, key: string) =>
+      (await own<{ value: unknown }>("GET", mod, "storage", undefined, { key }))
+        .value,
+    add: async (mod: RunningMod, key: string, by: unknown) =>
+      (await own<{ value: number }>("POST", mod, "storage", { key, add: by }))
+        .value,
     set: async (mod: RunningMod, key: string, value: unknown) => {
       await own("POST", mod, "storage", { key, value: value ?? null });
     },

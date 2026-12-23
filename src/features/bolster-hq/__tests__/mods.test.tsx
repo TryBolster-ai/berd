@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 import * as catalog from "../../../../server/mods/catalog.mjs";
 import { FaIcon } from "../components/FaIcon";
 import { renderTree } from "../mods/runtime/renderTree";
-import { actions, reads } from "../mods/runtime/sdk";
+import { actions, maySee, reads } from "../mods/runtime/sdk";
+import workerSource from "../mods/runtime/worker.js?raw";
 import type { HqMod, ModManifest, ModNode } from "../mods/types";
-import { MOD_ANCHORS, MOD_POSITIONS, winner } from "../mods/types";
-import { runningMods } from "../mods/useMods";
+import { isBroken, MOD_ANCHORS, MOD_POSITIONS, winner } from "../mods/types";
+import { ALL_BROKEN, runningMods, useMods } from "../mods/useMods";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
 const el = (
@@ -142,6 +143,25 @@ describe("which mods run", () => {
       ),
     ).toThrow("not available");
   });
+  it("draws in a private channel, or hears of it, only by the same rule", () => {
+    const run = (isAuthor: boolean) => ({
+      id: "m",
+      manifest: manifest("x"),
+      isAuthor,
+      isDraft: false,
+    });
+    useBolsterHqStore.setState({ view: "channel", activeChannelId: "secret" });
+    expect(maySee(run(true), { channelId: "secret" })).toBe(true);
+    expect(maySee(run(false), { channelId: "secret" })).toBe(false);
+    expect(maySee(run(false), { channelId: "open" })).toBe(true);
+    expect(maySee(run(false), { channelId: "dm:person:a:b" })).toBe(false);
+    expect(maySee(run(false), {})).toBe(true);
+    expect(reads.where(run(true), {})).toMatchObject({ channelId: "secret" });
+    expect(reads.where(run(false), {})).toEqual({
+      view: "channel",
+      channelId: null,
+    });
+  });
 });
 
 describe("what a mod changes in tasks and files", () => {
@@ -210,5 +230,100 @@ describe("what a mod changes in tasks and files", () => {
     expect(() =>
       actions.saveFile(mod, { path: doc.path, text: "gone" }),
     ).toThrow("not available");
+  });
+  it("leaves pages in a private space alone in the same way", () => {
+    const { connectedRepos, brainDocs, currentUserId } =
+      useBolsterHqStore.getState();
+    const [path] = Object.keys(brainDocs);
+    useBolsterHqStore.setState({
+      connectedRepos: [
+        { ...connectedRepos[0], private: true, memberIds: [currentUserId] },
+      ],
+      brainDocs: { [path]: { ...brainDocs[path], restricted: false } },
+    });
+    const own = { ...mod, isAuthor: true };
+    expect(reads.files(own, {})).toHaveLength(1);
+    expect(reads.files(mod, {})).toEqual([]);
+    expect(reads.file(mod, { path })).toBeNull();
+    expect(maySee(mod, { filePath: path })).toBe(false);
+    expect(maySee(own, { filePath: path })).toBe(true);
+  });
+});
+
+describe("when a mod goes wrong", () => {
+  /** Runs a mod's code the way its sandbox does, and returns what it says. */
+  const sandbox = (code: string) => {
+    const said: Record<string, unknown>[] = [];
+    let hear = (_: { data: unknown }) => {};
+    const scope = {
+      postMessage: (message: Record<string, unknown>) => said.push(message),
+      addEventListener: (type: string, fn: typeof hear) => {
+        if (type === "message") hear = fn;
+      },
+    };
+    new Function(
+      "self",
+      workerSource.replace("/* MOD CODE */", () => code),
+    )(scope);
+    return {
+      send: (data: unknown) => hear({ data }),
+      errors: async () => {
+        await new Promise((r) => setTimeout(r));
+        return said.filter((m) => m.kind === "error");
+      },
+      said,
+    };
+  };
+  const mount = (component: string) => ({
+    kind: "mount",
+    mountId: 7,
+    component,
+    props: {},
+  });
+
+  it("says which part cannot be shown, and only then", async () => {
+    const code = `
+      mod.component("Setup", () => { throw new Error("setup"); });
+      mod.component("Draw", () => () => { throw new Error("draw"); });
+      mod.component("Fine", () => () => h("button", {
+        onClick: () => { throw new Error("click"); },
+      }));
+      mod.component("Late", () => {
+        hq.read("tasks").then(() => { throw new Error("late"); });
+        return () => "ok";
+      });`;
+    for (const name of ["Setup", "Draw", "Missing"]) {
+      const { send, errors } = sandbox(code);
+      send(mount(name));
+      expect(await errors(), name).toMatchObject([{ mountId: 7 }]);
+    }
+    const { send, errors } = sandbox(code);
+    send(mount("Fine"));
+    send({ kind: "event", mountId: 7, handler: 0, detail: {} });
+    const [clicked, ...more] = await errors();
+    expect(more).toEqual([]);
+    expect(clicked).toMatchObject({ message: "click" });
+    expect(clicked).not.toHaveProperty("mountId");
+    expect(await sandbox('throw new Error("top");').errors()).toMatchObject([
+      { message: "top", starting: true },
+    ]);
+  });
+
+  it("gives back only what broke, and keeps saying why", () => {
+    const { addProblem, clearProblem } = useMods.getState();
+    const now = () => useMods.getState().problems.m;
+    const broken = () =>
+      ["A", "B"].filter((component) => isBroken(now(), component));
+    addProblem("m", "a request failed");
+    expect(now().message).toBe("a request failed");
+    expect(broken()).toEqual([]);
+    addProblem("m", "A cannot draw", "A");
+    addProblem("m", "another request failed");
+    expect(now().message).toBe("A cannot draw");
+    expect(broken()).toEqual(["A"]);
+    addProblem("m", "It stopped responding", ALL_BROKEN);
+    expect(broken()).toEqual(["A", "B"]);
+    clearProblem("m");
+    expect(broken()).toEqual([]);
   });
 });

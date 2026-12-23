@@ -7,7 +7,7 @@ import {
 import { useWorkflows, workflowApi } from "../../workflows/useWorkflows";
 import { savePage } from "../../lib/savePage";
 import type { TaskStatus } from "../../types";
-import type { RunningMod } from "../types";
+import type { ModProps, RunningMod } from "../types";
 
 type Args = Record<string, unknown>;
 
@@ -39,11 +39,20 @@ const visibleLists = (mod: RunningMod) => {
 
 const visibleFiles = (mod: RunningMod) => {
   const s = useBolsterHqStore.getState();
-  const repos = getAuthorizedBrainRepoIds(s);
+  const mine = getAuthorizedBrainRepoIds(s);
+  const repos = s.connectedRepos
+    .filter((r) => mine.includes(r.id) && (!r.private || mod.isAuthor))
+    .map((r) => r.id);
   return Object.values(s.brainDocs).filter(
     (d) => repos.includes(d.repoId) && (!d.restricted || mod.isAuthor),
   );
 };
+
+/** Whether a mod may be told about the channel or file that `props` names. What it
+    is told and where it draws follow the same rule as what it reads. */
+export const maySee = (mod: RunningMod, { channelId, filePath }: ModProps) =>
+  (!channelId || visibleChannels(mod).some((c) => c.id === channelId)) &&
+  (!filePath || visibleFiles(mod).some((d) => d.path === filePath));
 
 const requireTask = (mod: RunningMod, id: unknown) => {
   const seen = reads.tasks(mod, {}) as { id: string }[];
@@ -179,12 +188,10 @@ export const reads: Record<string, (mod: RunningMod, query: Args) => unknown> =
           isForm: w.definition.trigger.type === "form.submitted",
         }));
     },
-    where: () => {
-      const s = useBolsterHqStore.getState();
-      return {
-        view: s.view,
-        channelId: s.view === "channel" ? s.activeChannelId : null,
-      };
+    where: (mod) => {
+      const { view, activeChannelId: channelId } = useBolsterHqStore.getState();
+      const known = view === "channel" && maySee(mod, { channelId });
+      return { view, channelId: known ? channelId : null };
     },
   };
 

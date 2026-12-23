@@ -1,11 +1,19 @@
 import crypto from "node:crypto";
-import { matchesCron } from "../../services/routineEngine.mjs";
+import { matchesCron } from "../../services/cron.mjs";
 import { ModError } from "../errors.mjs";
 import { createHost } from "./host.mjs";
+import { createJobs } from "./jobs.mjs";
 import { createKeys } from "./keys.mjs";
 import { runInSandbox } from "./sandbox.mjs";
+import { createTurns } from "./turns.mjs";
 
 const KEPT_RUNS = 50;
+const SHOWN_RUNS = 8;
+/** Runs a person set off on a page, and those that happen by themselves. */
+const ALIKE = {
+  page: "trigger_kind = 'page'",
+  alone: "trigger_kind <> 'page'",
+};
 const FAILURES_TO_PAUSE = 5;
 const CALLS_PER_MINUTE = 60;
 const HOOKS_PER_MINUTE = 120;
@@ -32,6 +40,8 @@ export function createBackend({
   announce,
 }) {
   const keys = createKeys({ vault });
+  const takeTurn = createTurns();
+  const jobs = createJobs();
   const active = new Set();
   const now = () => new Date().toISOString();
 
@@ -63,52 +73,75 @@ export function createBackend({
         Date.now() - startedAt,
       ],
     );
+    // Counted apart, so that a page in use does not push out what went wrong at
+    // night, when nobody was there to see it.
+    const alike = trigger === "page" ? ALIKE.page : ALIKE.alone;
     await db.exec(
-      `DELETE FROM hq_mod_runs WHERE mod_id = ? AND id NOT IN (
-         SELECT id FROM hq_mod_runs WHERE mod_id = ? ORDER BY started_at DESC, id DESC LIMIT ${KEPT_RUNS})`,
+      `DELETE FROM hq_mod_runs WHERE mod_id = ? AND ${alike} AND id NOT IN (
+         SELECT id FROM hq_mod_runs WHERE mod_id = ? AND ${alike}
+         ORDER BY started_at DESC, id DESC LIMIT ${KEPT_RUNS})`,
       [modId, modId],
     );
   };
-  const runsOf = async (modId, limit) =>
+  /** The last of each kind, newest first. */
+  const runsOf = async (modId) =>
     (
-      await db.queryAll(
-        `SELECT * FROM hq_mod_runs WHERE mod_id = ? ORDER BY started_at DESC, id DESC LIMIT ${Number(limit)}`,
-        [modId],
+      await Promise.all(
+        Object.values(ALIKE).map((alike) =>
+          db.queryAll(
+            `SELECT * FROM hq_mod_runs WHERE mod_id = ? AND ${alike}
+             ORDER BY started_at DESC, id DESC LIMIT ${SHOWN_RUNS}`,
+            [modId],
+          ),
+        ),
       )
-    ).map((r) => ({
-      id: r.id,
-      trigger: r.trigger_kind,
-      fn: r.fn,
-      error: r.error,
-      log: r.log,
-      startedAt: r.started_at,
-      ms: r.ms,
-    }));
+    )
+      .flat()
+      .sort((a, b) => b.started_at.localeCompare(a.started_at))
+      .map((r) => ({
+        id: r.id,
+        trigger: r.trigger_kind,
+        fn: r.fn,
+        error: r.error,
+        log: r.log,
+        startedAt: r.started_at,
+        ms: r.ms,
+      }));
 
-  const run = async ({ manifest, space, fn, input, trigger, user, userId }) => {
+  const run = async ({
+    manifest,
+    space,
+    lane,
+    isDraft,
+    fn,
+    input,
+    trigger,
+    user,
+    userId,
+  }) => {
     if (!manifest.server?.functions.includes(fn))
       throw new ModError(`The mod has no server function "${fn}"`, 404);
+    // Being told to come back later is HQ's doing. It is not kept as a run.
+    const leave = await takeTurn(lane, { isDraft });
     const startedAt = Date.now();
-    const work = runInSandbox({
-      code: manifest.server.code,
-      fn,
-      input: input ?? null,
-      context: { user: user ?? null, trigger, now: now() },
-      host: createHost({
-        db,
-        broadcast,
-        complete,
-        lists,
-        keys,
-        storage,
-        manifest,
-        space,
-        userId,
-      }),
-    });
-    active.add(work);
     try {
-      const { value, log } = await work;
+      const { value, log } = await runInSandbox({
+        code: manifest.server.code,
+        fn,
+        input: input ?? null,
+        context: { user: user ?? null, trigger, now: now() },
+        host: createHost({
+          db,
+          broadcast,
+          complete,
+          lists,
+          keys,
+          storage,
+          manifest,
+          space,
+          userId,
+        }),
+      });
       await record(space, { trigger, fn, startedAt, log });
       return value;
     } catch (err) {
@@ -121,63 +154,82 @@ export function createBackend({
       });
       throw err;
     } finally {
-      active.delete(work);
+      leave();
     }
   };
 
   /* Nobody waits for these, so what goes wrong is kept with the mod. One that
-     keeps failing stops by itself. */
-  const runAlone = async (
-    { mod, manifest, publishedBy },
-    fn,
-    trigger,
-    input,
-  ) => {
-    try {
-      await run({
-        manifest,
-        space: mod.id,
-        fn,
-        input,
-        trigger,
-        userId: publishedBy,
-      });
-    } catch (err) {
-      const last = (await runsOf(mod.id, KEPT_RUNS))
-        .filter((r) => r.trigger !== "page")
-        .slice(0, FAILURES_TO_PAUSE);
-      if (last.length === FAILURES_TO_PAUSE && last.every((r) => r.error)) {
-        await db.exec("UPDATE hq_mods SET paused_reason = ? WHERE id = ?", [
-          `It failed ${FAILURES_TO_PAUSE} times in a row: ${err.message}`,
-          mod.id,
-        ]);
-        announce(mod.id);
+     fails several times in a row stops by itself. Only the version that ran is
+     counted and paused: a newer one starts with a clean slate. */
+  const countFailure = async (mod, message) => {
+    const paused = await db.queryOne(
+      `UPDATE hq_mods SET failures = failures + 1,
+         paused_reason = CASE WHEN failures + 1 >= ${FAILURES_TO_PAUSE} THEN ? ELSE NULL END
+       WHERE id = ? AND live_version_id = ? AND paused_reason IS NULL
+       RETURNING paused_reason`,
+      [
+        `It failed ${FAILURES_TO_PAUSE} times in a row: ${message}`,
+        mod.id,
+        mod.live_version_id,
+      ],
+    );
+    if (paused?.paused_reason) announce(mod.id);
+  };
+
+  /**
+   * Has a mod run something by itself, when its turn comes. `pick` finds the
+   * function in what is live by then: the mod may be off, paused or another version
+   * after waiting. Returns false when too much is waiting.
+   */
+  const runAlone = (modId, trigger, pick, input) =>
+    jobs.add(modId, async () => {
+      const live = await findLive(modId);
+      const fn = live?.manifest.server && pick(live.manifest.server);
+      if (!fn || live.mod.paused_reason) return;
+      try {
+        await run({
+          manifest: live.manifest,
+          space: modId,
+          // Apart from what pages call, so a busy page cannot turn it away.
+          lane: `alone:${modId}`,
+          fn,
+          input,
+          trigger,
+          userId: live.publishedBy,
+        });
+      } catch (err) {
+        return countFailure(live.mod, err.message);
       }
-    }
-  };
-  const track = (work) => {
-    active.add(work);
-    work
-      .catch((err) => console.error("[mods]", err.message))
-      .finally(() => active.delete(work));
-  };
+      await db.exec(
+        "UPDATE hq_mods SET failures = 0 WHERE id = ? AND live_version_id = ? AND failures > 0",
+        [modId, live.mod.live_version_id],
+      );
+    });
 
   let timer = null;
   return {
     keys,
 
     /** A page's `hq.server(fn, input)`. */
-    async call({ manifest, space, fn, input, user }) {
+    async call({ manifest, space, isDraft, fn, input, user }) {
       allow(`call:${space}:${user.id}`, CALLS_PER_MINUTE);
-      return run({
+      const work = run({
         manifest,
         space,
+        lane: isDraft ? `drafts:${user.id}` : space,
+        isDraft,
         fn: String(fn),
         input,
         trigger: "page",
         user,
         userId: user.id,
       });
+      active.add(work);
+      try {
+        return await work;
+      } finally {
+        active.delete(work);
+      }
     },
 
     /**
@@ -190,11 +242,11 @@ export function createBackend({
         [token],
       );
       const live = row && (await findLive(row.id));
-      const fn = live?.manifest.server?.webhook;
-      if (!fn) return false;
+      if (!live?.manifest.server?.webhook) return false;
       allow(`hook:${row.id}`, HOOKS_PER_MINUTE);
       if (live.mod.paused_reason) throw new ModError("This mod is paused", 503);
-      track(runAlone(live, fn, "webhook", delivery));
+      if (!runAlone(row.id, "webhook", (server) => server.webhook, delivery))
+        throw new ModError("This mod has too much waiting", 503);
       return true;
     },
 
@@ -206,14 +258,17 @@ export function createBackend({
         "SELECT id FROM hq_mods WHERE enabled = 1 AND live_version_id IS NOT NULL AND paused_reason IS NULL",
       )) {
         const live = await findLive(id);
-        for (const { name, cron, fn } of live?.manifest.server?.schedules ??
-          []) {
+        for (const { name, cron } of live?.manifest.server?.schedules ?? []) {
           if (!matchesCron(cron, utc)) continue;
           const mine = await db.queryOne(
             "INSERT INTO wf_claims (id, created_at) VALUES (?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
             [`mod:${id}:${name}:${minute}`, now()],
           );
-          if (mine) track(runAlone(live, fn, "schedule", { schedule: name }));
+          if (!mine) continue;
+          const pick = ({ schedules }) =>
+            schedules.find((s) => s.name === name)?.fn;
+          if (!runAlone(id, "schedule", pick, { schedule: name }))
+            console.error(`[mods] ${id} has too much waiting to run "${name}"`);
         }
       }
     },
@@ -225,16 +280,9 @@ export function createBackend({
         schedules: server?.schedules ?? [],
         hookToken: !isDraft && server?.webhook ? mod.hook_token : null,
         paused: isDraft ? null : (mod.paused_reason ?? null),
-        runs: await runsOf(space, 10),
+        runs: await runsOf(space),
       };
     },
-
-    /** The web address is made once, so it stays the same over new versions. */
-    prepare: (modId) =>
-      db.exec(
-        "UPDATE hq_mods SET paused_reason = NULL, hook_token = COALESCE(hook_token, ?) WHERE id = ?",
-        [crypto.randomBytes(20).toString("hex"), modId],
-      ),
 
     async forget(space, actorId) {
       await keys.forget(space, actorId);
@@ -251,6 +299,7 @@ export function createBackend({
     stop: () => clearInterval(timer),
     async idle() {
       while (active.size > 0) await Promise.allSettled([...active]);
+      await jobs.idle();
     },
   };
 }

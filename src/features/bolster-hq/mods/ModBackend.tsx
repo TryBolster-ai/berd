@@ -101,17 +101,17 @@ function KeyForm({
   spec: ModBackendState["keys"][number];
   onSave: (value: string) => Promise<void>;
 }) {
-  const [editing, setEditing] = useState(!spec.entered);
+  const [replacing, setReplacing] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
-  if (!editing)
+  if (spec.entered && !replacing)
     return (
       <div className="flex items-center gap-2">
         <FaIcon name="check" className="w-3.5 h-3.5" />
         <span className="mr-auto">{spec.label} is saved</span>
         <button
           type="button"
-          onClick={() => setEditing(true)}
+          onClick={() => setReplacing(true)}
           className="b-btn b-btn-ghost"
         >
           Replace
@@ -127,7 +127,7 @@ function KeyForm({
           .then(() => {
             setValue("");
             setError("");
-            setEditing(false);
+            setReplacing(false);
           })
           .catch((err) => setError(errorMessage(err)));
       }}
@@ -147,7 +147,9 @@ function KeyForm({
           className="text-xs mr-auto"
           style={{ color: "var(--b-pitch-500)" }}
         >
-          {spec.host ? `Only ever sent to ${spec.host}` : "Never sent anywhere"}
+          {spec.host
+            ? `Only ever sent to ${spec.host}${spec.header ? `, as ${spec.header}` : ""}`
+            : "Never sent anywhere"}
         </span>
         <button
           type="submit"

@@ -1,7 +1,51 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+/** Without waiting on it, so a slow Git host does not stop HQ for everyone. */
+const git = async (args, options = {}) =>
+  (await run("git", args, { encoding: "utf8", ...options })).stdout.trim();
+
+async function describeCheckout(cwd) {
+  const branch = await git(["branch", "--show-current"], { cwd });
+  const log = await git(["log", "-n", "5", "--pretty=format:%h|%an|%cr|%s"], {
+    cwd,
+  });
+  const commits = log
+    ? log.split("\n").map((line) => {
+        const [hash, author, when, message] = line.split("|");
+        return { hash, author, when, message };
+      })
+    : [];
+  return { branch, commits };
+}
+
+/**
+ * Git settings that send a header to one host only. They go through the
+ * environment, because other programs can read a command's arguments, and Git's
+ * own error messages repeat them. Redirects are off: the header would follow one
+ * to a host the secret is not for.
+ */
+function gitWithHeader(url, header) {
+  const settings = [
+    ["http.followRedirects", "false"],
+    ...(header ? [[`http.${url.origin}/.extraHeader`, header]] : []),
+  ];
+  return {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_COUNT: String(settings.length),
+    ...Object.fromEntries(
+      settings.flatMap(([key, value], i) => [
+        [`GIT_CONFIG_KEY_${i}`, key],
+        [`GIT_CONFIG_VALUE_${i}`, value],
+      ]),
+    ),
+  };
+}
 
 function extractActionItems(text) {
   const lines = String(text || "").split(/\r?\n/);
@@ -312,80 +356,67 @@ export class IngestionService {
 
   /**
    * Real local / remote Git repo sync & inspection (never leaks Vault PATs into args/logs).
+   *
+   * Only over https, and a secret only goes to the hosts it was entered for. Any
+   * address and any secret used to be accepted, so whoever was signed in could
+   * have one sent to a server of their own.
    */
-  async syncGitRepo({ repoId, remoteUrl, vaultHandle }) {
+  async syncGitRepo({ repoId, remoteUrl, vaultHandle }, actorId = "system") {
     const safeId = String(repoId || "workspace")
       .replace(/[^a-zA-Z0-9._-]/g, "_")
       .slice(0, 80);
     const localDir = path.join(this.reposRoot, safeId);
 
     // If no remote URL provided, inspect the current workspace git repo cleanly
-    if (!remoteUrl) {
-      const cwd = process.cwd();
-      const branch = execFileSync("git", ["branch", "--show-current"], {
-        cwd,
-        encoding: "utf8",
-      }).trim();
-      const logRaw = execFileSync(
-        "git",
-        ["log", "-n", "5", "--pretty=format:%h|%an|%cr|%s"],
-        { cwd, encoding: "utf8" },
-      ).trim();
-      const commits = logRaw
-        ? logRaw.split("\n").map((line) => {
-            const [hash, author, when, message] = line.split("|");
-            return { hash, author, when, message };
-          })
-        : [];
-      return { synced: true, repoId: safeId, branch, commits, mode: "local" };
-    }
+    if (!remoteUrl)
+      return {
+        synced: true,
+        repoId: safeId,
+        ...(await describeCheckout(process.cwd())),
+        mode: "local",
+      };
 
-    const extraArgs = [];
-    if (vaultHandle) {
-      const entry = await this.vault.getDecryptedSecretInternal(vaultHandle);
-      if (entry?.secret) {
-        const basic = Buffer.from(`x-access-token:${entry.secret}`).toString(
-          "base64",
-        );
-        extraArgs.push("-c", `http.extraHeader=Authorization: Basic ${basic}`);
-      }
-    }
-
-    if (!fs.existsSync(path.join(localDir, ".git"))) {
-      execFileSync(
-        "git",
-        [...extraArgs, "clone", "--depth", "20", remoteUrl, localDir],
-        { stdio: "pipe", timeout: 30_000 },
+    const url = URL.canParse(String(remoteUrl))
+      ? new URL(String(remoteUrl))
+      : null;
+    if (url?.protocol !== "https:" || url.username || url.password)
+      throw new Error(
+        "Give the repository's https address, without a password",
       );
-    } else {
-      execFileSync("git", [...extraArgs, "pull", "--ff-only"], {
-        cwd: localDir,
-        stdio: "pipe",
-        timeout: 30_000,
-      });
+    let header = null;
+    if (vaultHandle) {
+      const { secret } = await this.vault.secretFor(
+        vaultHandle,
+        url.href,
+        actorId,
+      );
+      header = `Authorization: Basic ${Buffer.from(`x-access-token:${secret}`).toString("base64")}`;
     }
 
-    const branch = execFileSync("git", ["branch", "--show-current"], {
-      cwd: localDir,
-      encoding: "utf8",
-    }).trim();
-    const logRaw = execFileSync(
-      "git",
-      ["log", "-n", "5", "--pretty=format:%h|%an|%cr|%s"],
-      { cwd: localDir, encoding: "utf8" },
-    ).trim();
-    const commits = logRaw
-      ? logRaw.split("\n").map((line) => {
-          const [hash, author, when, message] = line.split("|");
-          return { hash, author, when, message };
-        })
-      : [];
-
+    const options = { env: gitWithHeader(url, header), timeout: 30_000 };
+    try {
+      // Named again when pulling: the folder may hold a checkout from elsewhere.
+      if (fs.existsSync(path.join(localDir, ".git")))
+        await git(["pull", "--ff-only", "--", url.href], {
+          ...options,
+          cwd: localDir,
+        });
+      else
+        await git(
+          ["clone", "--depth", "20", "--", url.href, localDir],
+          options,
+        );
+    } catch (err) {
+      // Git's own words name folders on this server, so they stay here.
+      console.error("[git]", header ? err.code : err.message);
+      throw new Error(
+        "Git could not get that repository. Check its address and key",
+      );
+    }
     return {
       synced: true,
       repoId: safeId,
-      branch,
-      commits,
+      ...(await describeCheckout(localDir)),
       localDir,
       mode: "remote",
     };

@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import { createBackend } from "./backend/index.mjs";
 import { PERMISSIONS } from "./catalog.mjs";
-import { clashes } from "./conflicts.mjs";
+import { clashes, takes } from "./conflicts.mjs";
 import { ModError } from "./errors.mjs";
-import { checkManifest } from "./manifest.mjs";
+import { checkManifest, readManifest } from "./manifest.mjs";
 import { MOD_GUIDE } from "./prompt.mjs";
-import { fingerprint, needsReview, reviewMod } from "./review.mjs";
+import { fingerprint, reviewMod } from "./review.mjs";
 import { createStorage } from "./storage.mjs";
 import { writeMod } from "./writer.mjs";
 
@@ -47,7 +47,7 @@ export function createMods({
     const v = id
       ? await db.queryOne("SELECT * FROM hq_mod_versions WHERE id = ?", [id])
       : null;
-    return v && { ...v, manifest: JSON.parse(v.manifest_json) };
+    return v && { ...v, manifest: readManifest(v.manifest_json) };
   };
   const draft = async (modId, ownerId) => {
     const d = await db.queryOne(
@@ -56,7 +56,7 @@ export function createMods({
     );
     return (
       d && {
-        manifest: d.manifest_json ? JSON.parse(d.manifest_json) : null,
+        manifest: d.manifest_json ? readManifest(d.manifest_json) : null,
         baseVersionId: d.base_version_id,
         chat: JSON.parse(d.chat_json),
         writing: Boolean(d.writing),
@@ -90,7 +90,7 @@ export function createMods({
 
   const NEEDED = {
     "mods.build": "Ask an admin to let you build mods",
-    "mods.install": "Ask an admin to publish this or change it for everyone",
+    "mods.install": "Ask an admin to let you publish mods",
   };
   const needs = async (userId, permission) => {
     if (!(await may(userId, permission)))
@@ -155,6 +155,18 @@ export function createMods({
     if (!live || !mod.enabled) throw new ModError("That mod is off", 404);
     return { mod, manifest: live.manifest, space: mod.id };
   };
+  /**
+   * Turns a version on for everyone. It starts with a clean slate, whatever the
+   * one before it did: a mod that had stopped itself used to stay stopped after
+   * going back to a version that works. The web address is made once, so other
+   * tools keep reaching the mod over new versions.
+   */
+  const goLive = (modId, versionId) =>
+    db.exec(
+      `UPDATE hq_mods SET live_version_id = ?, paused_reason = NULL, failures = 0,
+         hook_token = COALESCE(hook_token, ?) WHERE id = ?`,
+      [versionId, crypto.randomBytes(20).toString("hex"), modId],
+    );
   const othersOf = async (id) => {
     const out = [];
     for (const mod of await db.queryAll(
@@ -323,27 +335,29 @@ export function createMods({
     },
 
     /**
-     * What to know before publishing a draft: what an AI reviewer sees in it, and
-     * which mods want the same spots. Kept, so publishing knows it was shown.
+     * What to know before publishing a draft: what an AI reviewer sees in it, what
+     * it takes the place of, and which mods want the same spots. Kept, so publishing
+     * knows it was shown. A check that could not run is tried again next time.
      */
     async review(userId, id) {
       const { mod, mine } = await open(userId, id);
       if (!mine?.manifest) throw new ModError("There is nothing to publish");
       await needs(userId, "mods.build");
       const print = fingerprint(mine.manifest);
-      const known = mine.review?.print === print ? mine.review.findings : null;
-      const findings =
-        known ??
-        (needsReview(mine.manifest)
-          ? await reviewMod({ complete, manifest: mine.manifest, userId })
-          : []);
-      if (!known)
+      let { review } = mine;
+      if (review?.print !== print || !review.ran) {
+        review = {
+          print,
+          ...(await reviewMod({ complete, manifest: mine.manifest, userId })),
+        };
         await db.exec(
           "UPDATE hq_mod_drafts SET review_json = ? WHERE mod_id = ? AND owner_id = ?",
-          [JSON.stringify({ print, findings }), mod.id, userId],
+          [JSON.stringify(review), mod.id, userId],
         );
+      }
       return {
-        findings,
+        findings: review.findings,
+        takes: takes(mine.manifest),
         clashes: clashes(mine.manifest, await othersOf(mod.id)),
         replacesNewer: replacesNewer(mod, mine),
       };
@@ -369,7 +383,7 @@ export function createMods({
           409,
         );
       const { print, findings } = mine.review ?? {};
-      if (needsReview(mine.manifest) && print !== fingerprint(mine.manifest))
+      if (print !== fingerprint(mine.manifest))
         throw new ModError("Look at what the check found first", 409);
       if (!acceptFindings && findings?.some((f) => f.level === "stop"))
         throw new ModError("The check found something serious", 409);
@@ -385,16 +399,12 @@ export function createMods({
           now(),
         ],
       );
-      await db.exec(
-        "UPDATE hq_mods SET live_version_id = ?, enabled = 1 WHERE id = ?",
-        [versionId, mod.id],
-      );
       const { server } = mine.manifest;
       const space = draftSpace(mod.id, userId);
-      if (server) {
-        await backend.prepare(mod.id);
-        await backend.keys.move(space, mod.id, server.keys, userId);
-      }
+      // Before it runs for anyone, so its first run finds its keys.
+      if (server) await backend.keys.move(space, mod.id, server.keys, userId);
+      await goLive(mod.id, versionId);
+      await db.exec("UPDATE hq_mods SET enabled = 1 WHERE id = ?", [mod.id]);
       await backend.forget(space, userId);
       await saveDraft(mod.id, userId, { ...mine, manifest: null });
       announce(mod.id);
@@ -419,10 +429,7 @@ export function createMods({
       await needs(userId, "mods.install");
       if (!live?.previous_id)
         throw new ModError("There is no earlier version to go back to");
-      await db.exec("UPDATE hq_mods SET live_version_id = ? WHERE id = ?", [
-        live.previous_id,
-        mod.id,
-      ]);
+      await goLive(mod.id, live.previous_id);
       announce(mod.id);
     },
 
@@ -431,7 +438,7 @@ export function createMods({
       await needs(userId, "mods.install");
       // Turning it on again is also how a mod that paused itself starts again.
       await db.exec(
-        "UPDATE hq_mods SET enabled = ?, paused_reason = NULL WHERE id = ?",
+        "UPDATE hq_mods SET enabled = ?, paused_reason = NULL, failures = 0 WHERE id = ?",
         [enabled ? 1 : 0, mod.id],
       );
       announce(mod.id);
@@ -450,9 +457,16 @@ export function createMods({
       async all(userId, id, isDraft) {
         return storage.all((await running(userId, id, isDraft)).space);
       },
+      async get(userId, id, key, isDraft) {
+        return storage.get((await running(userId, id, isDraft)).space, key);
+      },
       async set(userId, id, key, value, isDraft) {
         const { space } = await running(userId, id, isDraft);
         await storage.set(space, key, value);
+      },
+      async add(userId, id, key, by, isDraft) {
+        const { space } = await running(userId, id, isDraft);
+        return storage.add(space, key, by);
       },
       async delete(userId, id, key, isDraft) {
         await storage.delete((await running(userId, id, isDraft)).space, key);
@@ -468,6 +482,7 @@ export function createMods({
       const value = await backend.call({
         manifest,
         space,
+        isDraft,
         fn,
         input,
         user: { id: userId, name: person?.name ?? "" },

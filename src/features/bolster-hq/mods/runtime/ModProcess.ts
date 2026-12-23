@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import type { ModNode, ModProps, RunningMod } from "../types";
-import { modServer, useMods } from "../useMods";
+import { ALL_BROKEN, modServer, useMods } from "../useMods";
 import { actions, onDataChange, reads } from "./sdk";
 import workerSource from "./worker.js?raw";
 
@@ -47,7 +47,8 @@ export class ModProcess {
 
   constructor(
     private mod: RunningMod,
-    private onProblem: (message: string) => void,
+    /** `broken` is the component that cannot be shown, or ALL_BROKEN. */
+    private onProblem: (message: string, broken?: string) => void,
   ) {
     this.frame = document.createElement("iframe");
     this.frame.setAttribute("sandbox", "allow-scripts");
@@ -100,7 +101,7 @@ export class ModProcess {
 
   private fail(message: string) {
     this.stop();
-    this.onProblem(message);
+    this.onProblem(message, ALL_BROKEN);
   }
 
   private send(message: unknown) {
@@ -138,9 +139,12 @@ export class ModProcess {
       case "pong":
         this.unansweredSince = null;
         break;
-      case "error":
-        this.onProblem(String(data.message).slice(0, 500));
+      case "error": {
+        const message = String(data.message).slice(0, 500);
+        if (data.starting) this.fail(message);
+        else this.onProblem(message, this.mounts.get(data.mountId)?.component);
         break;
+      }
     }
   };
 
@@ -196,6 +200,12 @@ export class ModProcess {
       case "storage.all":
         this.need("storage");
         return modServer.storage.all(mod);
+      case "storage.get":
+        this.need("storage");
+        return modServer.storage.get(mod, name);
+      case "storage.add":
+        this.need("storage");
+        return modServer.storage.add(mod, name, second);
       case "storage.set":
         this.need("storage");
         return modServer.storage.set(mod, name, second);

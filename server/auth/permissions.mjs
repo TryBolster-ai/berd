@@ -28,11 +28,21 @@ export const may = (person, permission) => {
  * Makes the first person who joined the admin when there is none, so that a
  * workspace from before permissions existed is not left with nobody who can give
  * them out.
+ *
+ * When someone first signed in counts too. Older versions saved everyone again
+ * with each change, which gave all people the same day of joining, and the admin
+ * would have been whoever comes first in the alphabet.
  */
 export async function ensureAdmin(db) {
-  const people = await db.queryAll(
-    "SELECT id, permissions_json FROM users ORDER BY created_at ASC, id ASC",
-  );
+  const joined = (p) =>
+    [p.created_at, p.signed_in_at].filter(Boolean).sort()[0];
+  const people = (
+    await db.queryAll(
+      `SELECT id, permissions_json, created_at,
+         (SELECT MIN(created_at) FROM sso_identities WHERE user_id = users.id) AS signed_in_at
+       FROM users ORDER BY id ASC`,
+    )
+  ).sort((a, b) => (joined(a) ?? "~").localeCompare(joined(b) ?? "~"));
   if (people.length === 0) return;
   const of = (p) =>
     p.permissions_json ? JSON.parse(p.permissions_json) : FIRST_PERMISSIONS;

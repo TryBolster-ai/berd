@@ -30,28 +30,34 @@ export function sidebarProblem({ kind, url }) {
     : null;
 }
 
+const NOT_THE_SIDEBAR = "Only people who may change the sidebar can do this";
+
 /** Why this person may not make this change, or null when they may. */
-export function refusal(change, person) {
-  const { collection } = change;
-  const given = { ...change.value, ...change.set };
-  const arranges =
-    collection === "sidebarItems" ||
-    (collection === "channels" && given.position != null);
-  if (arranges && !may(person, "sidebar"))
-    return "Only people who may change the sidebar can do this";
-  if (collection === "people" && change.lists?.permissions)
-    if (!may(person, "admin")) return "Only an admin can change permissions";
+export function refusal({ collection, op, lists }, person) {
+  if (collection === "sidebarItems" && !may(person, "sidebar"))
+    return NOT_THE_SIDEBAR;
+  if (collection === "people" && !may(person, "admin")) {
+    if (lists?.permissions) return "Only an admin can change permissions";
+    // It signs them out and takes them off everything. Anyone could do this.
+    if (op === "delete") return "Only an admin can remove people";
+  }
   return null;
 }
 
 /**
- * Why a change would leave the company without an admin, or take one away by
- * someone who is not one. Null when it would not.
+ * Why a channel may not be where a change has put it. Looks at the outcome: a
+ * place can be taken away as well as given, and only a real move counts.
  */
-export function adminRefusal({ change, before, after }, actor, people) {
+export function moveRefusal({ change, before, after }, person) {
+  if (change.collection !== "channels" || !after) return null;
+  const moved = (before?.position ?? null) !== (after.position ?? null);
+  return moved && !may(person, "sidebar") ? NOT_THE_SIDEBAR : null;
+}
+
+/** Why a change would leave the company without an admin, or null. */
+export function adminRefusal({ change, before, after }, people) {
   if (change.collection !== "people" || !may(before, "admin")) return null;
   if (may(after, "admin")) return null;
-  if (!may(actor, "admin")) return "Only an admin can remove an admin";
   return people.some((p) => p.id !== before.id && may(p, "admin"))
     ? null
     : "Someone has to be admin. Make another person admin first";

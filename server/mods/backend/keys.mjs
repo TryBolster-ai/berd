@@ -1,15 +1,12 @@
 import crypto from "node:crypto";
+import { createRedactor, MIN_SECRET } from "../../services/redact.mjs";
+import { VAULT_OWNERS } from "../../services/vaultService.mjs";
 import { ModError } from "../errors.mjs";
 
-const PREFIX = "vault://mods/";
 const MAX_KEY = 8_000;
 
-/** Kept from everything that lists or uses the vault by handle. */
-export const isModKey = (handle) =>
-  String(handle ?? "")
-    .trim()
-    .replace(/^vault:\/\//, "")
-    .startsWith("mods/");
+const short = (text, length) =>
+  crypto.createHash("sha256").update(text).digest("hex").slice(0, length);
 
 /**
  * The keys a mod needs for outside services. A person types each one once. Mods
@@ -18,23 +15,33 @@ export const isModKey = (handle) =>
  *
  * `space` is a mod, or one person's draft of it, which has keys of its own.
  */
-export function createKeys({ vault }) {
+export function createKeys({ vault: wholeVault }) {
+  const vault = wholeVault.ownedBy(VAULT_OWNERS.mods);
   // Hashed, because the vault allows neither the length nor every character of it.
-  const handleOf = (space, name) =>
-    `${PREFIX}${crypto.createHash("sha256").update(space).digest("hex").slice(0, 40)}/${name}`;
-  /* What the key was entered for. A version that sends it somewhere else has to
-     ask again. */
+  const folderOf = (space) =>
+    `vault://${VAULT_OWNERS.mods}${short(space, 40)}/`;
+  /* Where a key goes is part of its name. A version that sends it somewhere else
+     has to ask for one, and going back to the version before still finds its own. */
   const boundTo = ({ host = "", header = "" }) => [host, header].join(" ");
+  const handleOf = (space, spec) =>
+    `${folderOf(space)}${short(boundTo(spec), 8)}/${spec.name}`;
 
-  const stored = async (space, spec) => {
-    const found = await vault.getDecryptedSecretInternal(
-      handleOf(space, spec.name),
-    );
-    return found?.scope === boundTo(spec) ? found.secret : null;
+  const stored = async (space, spec) =>
+    (await vault.getDecryptedSecretInternal(handleOf(space, spec)))?.secret ??
+    null;
+  /** The key a mod means by `name`. */
+  const find = async (space, specs, name, host) => {
+    const spec = specs.find((s) => s.name === name);
+    if (!spec) throw new ModError(`There is no key "${name}"`);
+    if (host !== undefined && spec.host !== host)
+      throw new ModError(`The key "${name}" is not for ${host}`);
+    const secret = await stored(space, spec);
+    if (!secret) throw new ModError(`Enter the key "${spec.label}" first`);
+    return { spec, secret };
   };
   const set = (space, spec, value, actorId) =>
     vault.setSecret({
-      handle: handleOf(space, spec.name),
+      handle: handleOf(space, spec),
       label: `Mod: ${spec.label}`,
       provider: "mod",
       scope: boundTo(spec),
@@ -61,27 +68,28 @@ export function createKeys({ vault }) {
       const text = String(value ?? "").trim();
       if (!text || text.length > MAX_KEY || /[\r\n]/.test(text))
         throw new ModError("Enter the key on one line");
+      // It could not be told apart from other text in an answer.
+      if (text.length < MIN_SECRET)
+        throw new ModError("That is too short to be a key");
       await set(space, spec, text, actorId);
     },
 
-    /** The headers that carry a key to its host. */
-    async headersFor(space, specs, name, host) {
-      const spec = specs.find((s) => s.name === name);
-      if (!spec) throw new ModError(`There is no key "${name}"`);
-      if (spec.host !== host)
-        throw new ModError(`The key "${name}" is not for ${host}`);
-      const secret = await stored(space, spec);
-      if (!secret) throw new ModError(`Enter the key "${spec.label}" first`);
-      return spec.header
-        ? { [spec.header.toLowerCase()]: secret }
-        : { authorization: `Bearer ${secret}` };
+    /**
+     * The headers that carry a key to its host, and `redact` to take the key out of
+     * the answer: some services repeat what they were sent.
+     */
+    async forRequest(space, specs, name, host) {
+      const { spec, secret } = await find(space, specs, name, host);
+      return {
+        headers: spec.header
+          ? { [spec.header.toLowerCase()]: secret }
+          : { authorization: `Bearer ${secret}` },
+        redact: createRedactor(secret),
+      };
     },
 
     async sign(space, specs, name, text) {
-      const spec = specs.find((s) => s.name === name);
-      if (!spec) throw new ModError(`There is no key "${name}"`);
-      const secret = await stored(space, spec);
-      if (!secret) throw new ModError(`Enter the key "${spec.label}" first`);
+      const { secret } = await find(space, specs, name);
       return crypto
         .createHmac("sha256", secret)
         .update(String(text))
@@ -100,7 +108,7 @@ export function createKeys({ vault }) {
 
     async forget(space, actorId) {
       for (const { handle } of await vault.listSecrets())
-        if (handle.startsWith(handleOf(space, "")))
+        if (handle.startsWith(folderOf(space)))
           await vault.deleteSecret(handle, actorId);
     },
   };

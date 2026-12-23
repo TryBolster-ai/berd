@@ -74,7 +74,7 @@ function ModRow({
   onEdit: () => void;
 }) {
   const people = useBolsterHqStore((s) => s.people);
-  const problem = useMods((s) => s.problems[mod.id]);
+  const problem = useMods((s) => s.problems[mod.id]?.message);
   const [confirming, setConfirming] = useState(false);
   const mayInstall = useMay("mods.install");
   const manifest = mod.draft ?? mod.live?.manifest;
@@ -103,7 +103,7 @@ function ModRow({
         <ModBackend id={mod.id} isDraft={false} />
       )}
       <div className="flex flex-wrap gap-2">
-        {mod.live && (
+        {mod.live && mayInstall && (
           <button
             type="button"
             role="switch"
@@ -121,7 +121,7 @@ function ModRow({
         >
           Change
         </button>
-        {mod.canUndo && (
+        {mod.canUndo && mayInstall && (
           <button
             type="button"
             onClick={() => run(modApi.undo(mod.id))}
@@ -130,17 +130,23 @@ function ModRow({
             Go back a version
           </button>
         )}
-        <button
-          type="button"
-          onClick={() =>
-            confirming ? run(modApi.remove(mod.id)) : setConfirming(true)
-          }
-          onBlur={() => setConfirming(false)}
-          className="b-btn b-btn-ghost"
-          style={{ color: "var(--b-danger-ink)" }}
-        >
-          {confirming ? "Delete for everyone?" : "Delete"}
-        </button>
+        {(!mod.live || mayInstall) && (
+          <button
+            type="button"
+            onClick={() =>
+              confirming ? run(modApi.remove(mod.id)) : setConfirming(true)
+            }
+            onBlur={() => setConfirming(false)}
+            className="b-btn b-btn-ghost"
+            style={{ color: "var(--b-danger-ink)" }}
+          >
+            {!confirming
+              ? "Delete"
+              : mod.live
+                ? "Delete for everyone?"
+                : "Delete your draft?"}
+          </button>
+        )}
       </div>
     </section>
   );

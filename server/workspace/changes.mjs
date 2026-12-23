@@ -10,7 +10,12 @@ import {
   updateItem,
 } from "./collections.mjs";
 import { isUnusedPersonId } from "./directMessages.mjs";
-import { adminRefusal, refusal, sidebarProblem } from "./rights.mjs";
+import {
+  adminRefusal,
+  moveRefusal,
+  refusal,
+  sidebarProblem,
+} from "./rights.mjs";
 
 /* Applies one person's change to shared data. A change names one item and only
    what is different about it, so whatever else is stored stays as it is.
@@ -332,8 +337,8 @@ async function applyIfAllowed(db, tx, change, userId, signInRequired) {
   const reason = refusal(change, actor);
   if (reason) throw new Refused(reason);
   const done = await apply(db, tx, change, userId);
-  const takesAdmin = adminRefusal(done, actor, people);
-  if (takesAdmin) throw new Refused(takesAdmin);
+  const undone = moveRefusal(done, actor) ?? adminRefusal(done, people);
+  if (undone) throw new Refused(undone);
   return done;
 }
 

@@ -11,6 +11,7 @@ import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ModProcess } from "./runtime/ModProcess";
 import { renderTree } from "./runtime/renderTree";
 import {
+  isBroken,
   type ModNode,
   type ModPageSpec,
   type ModProps,
@@ -49,11 +50,13 @@ export function ModHost({ children }: { children: ReactNode }) {
       keep.add(key);
       const existing = running.get(key);
       if (existing) return existing;
-      const { setProblem } = useMods.getState();
-      setProblem(mod.id, null);
+      const { addProblem, clearProblem } = useMods.getState();
+      clearProblem(mod.id);
       const started = {
         ...mod,
-        process: new ModProcess(mod, (problem) => setProblem(mod.id, problem)),
+        process: new ModProcess(mod, (message, broken) =>
+          addProblem(mod.id, message, broken),
+        ),
       };
       running.set(key, started);
       return started;
@@ -83,7 +86,8 @@ export function ModHost({ children }: { children: ReactNode }) {
 }
 
 /* The server has already refused anything that loads or leaves its scope. The
-   parts of HQ that control mods stay out of reach of a restyle. */
+   parts of HQ that control mods stay out of reach of a restyle: `data-mod-safe`
+   keeps its rules out, and `b-own-colors` the variables it changes. */
 function ModStyles({ mod: { id, manifest } }: { mod: RunningMod }) {
   const variables = Object.entries(useMods((s) => s.styles[id]) ?? {});
   return (
@@ -198,7 +202,8 @@ export function ReplaceableView({
   // The built-in screen comes back when the mod breaks.
   const found = winner(
     useModPages().filter(
-      ({ page, mod }) => page.replaces === view && !problems[mod.id],
+      ({ page, mod }) =>
+        page.replaces === view && !isBroken(problems[mod.id], page.component),
     ),
   );
   if (!found) return children;

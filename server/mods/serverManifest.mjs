@@ -1,14 +1,14 @@
 import vm from "node:vm";
-import { matchesCron } from "../services/routineEngine.mjs";
+import { cronProblem, readCron } from "../services/cron.mjs";
 import { SERVER_READS } from "./backend/host.mjs";
 import { ModError } from "./errors.mjs";
 
 const HOST = /^([a-z0-9-]+\.)+[a-z]{2,}$/;
 const KEY_NAME = /^[a-z][a-zA-Z0-9]{0,39}$/;
-const HEADER = /^[A-Za-z0-9-]{1,60}$/;
-/** Set by HQ itself, or able to change where a request goes. */
-const HEADERS_NOT_FOR_KEYS =
-  /^(host|cookie|content-length|transfer-encoding|connection)$/i;
+/** Headers made for a key. In any other, such as Referer or User-Agent, services
+    write it into their logs and pages. */
+const KEY_HEADER =
+  /^(?=[A-Za-z0-9-]{1,60}$)(authorization|.*(key|token|auth|secret).*)$/i;
 const MIN_GAP_MINUTES = 15;
 
 const text = (v) => (typeof v === "string" ? v.trim() : "");
@@ -72,8 +72,10 @@ export function checkServer(raw, code) {
     if (host && !hosts.includes(host))
       fail(`Key "${name}" is for "${host}", which is not in "server.hosts"`);
     const header = text(k.header);
-    if (header && (!HEADER.test(header) || HEADERS_NOT_FOR_KEYS.test(header)))
-      fail(`"${header}" cannot carry a key`);
+    if (header && !KEY_HEADER.test(header))
+      fail(
+        `"${header}" cannot carry a key. Use a header with key, token, auth or secret in its name`,
+      );
     return {
       name,
       label: text(k.label).slice(0, 80) || name,
@@ -89,10 +91,7 @@ export function checkServer(raw, code) {
     if (!name || names.has(name)) fail("Each schedule needs its own name");
     names.add(name);
     const cron = text(s.cron);
-    if (cron.split(/\s+/).length !== 5)
-      fail(`"${cron}" is not a schedule. Use five fields, like "0 9 * * 1-5"`);
-    if (tooOften(cron))
-      fail(`"${name}" may run at most every ${MIN_GAP_MINUTES} minutes`);
+    checkCron(cron, name);
     return { name, cron, fn: known(s.fn, `Schedule "${name}"`) };
   });
 
@@ -106,15 +105,17 @@ export function checkServer(raw, code) {
   };
 }
 
-/** Whether the minutes of a schedule come closer together than allowed. */
-function tooOften(cron) {
-  const [minutes] = cron.split(/\s+/);
-  const at = [];
-  for (let m = 0; m < 60; m += 1)
-    if (matchesCron(`${minutes} * * * *`, new Date(2026, 0, 1, 0, m)))
-      at.push(m);
-  if (at.length === 0) fail(`"${cron}" never runs`);
-  return at.some(
-    (m, i) => (i ? m - at[i - 1] : m + 60 - at.at(-1)) < MIN_GAP_MINUTES,
+/**
+ * Reads a schedule, and refuses one that never runs or runs too often. Only the
+ * minutes decide how often: an hour, day or month left out makes it rarer.
+ */
+function checkCron(cron, name) {
+  const problem = cronProblem(cron);
+  if (problem) fail(problem);
+  const { minutes } = readCron(cron);
+  const close = minutes.some(
+    (m, i) =>
+      (i ? m - minutes[i - 1] : m + 60 - minutes.at(-1)) < MIN_GAP_MINUTES,
   );
+  if (close) fail(`"${name}" may run at most every ${MIN_GAP_MINUTES} minutes`);
 }

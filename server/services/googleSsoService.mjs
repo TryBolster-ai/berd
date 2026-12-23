@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { ensureAdmin } from "../auth/permissions.mjs";
+import { COLLECTIONS, fromRow } from "../workspace/collections.mjs";
 import { isUnusedPersonId } from "../workspace/directMessages.mjs";
+import { VAULT_OWNERS } from "./vaultService.mjs";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -9,7 +11,7 @@ const GOOGLE_USERINFO_ENDPOINT =
 const GOOGLE_TOKENINFO_ENDPOINT = "https://oauth2.googleapis.com/tokeninfo";
 
 const DEFAULT_ALLOWED_DOMAINS = ["bolsterbuilt.com"];
-const CLIENT_SECRET_VAULT_HANDLE = "vault://google_oauth_client_secret";
+const CLIENT_SECRET_VAULT_HANDLE = `vault://${VAULT_OWNERS.googleSignIn}`;
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 export function buildDefaultCompanyAgents(ownerIds = []) {
@@ -256,7 +258,7 @@ function returnAddress(asked, own) {
 export class GoogleSsoService {
   constructor({ db, vault, broadcastEvent, fetchImpl }) {
     this.db = db;
-    this.vault = vault;
+    this.vault = vault?.ownedBy(VAULT_OWNERS.googleSignIn);
     this.broadcastEvent = broadcastEvent;
     this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
     this.pendingStates = new Map();
@@ -714,7 +716,8 @@ export class GoogleSsoService {
 
       if (this.broadcastEvent) {
         this.broadcastEvent("user_upserted", {
-          user: newPerson,
+          // As stored, so that it says what this person may do.
+          user: fromRow(COLLECTIONS.people, user),
           db: await this.db.getStats(),
         });
       }

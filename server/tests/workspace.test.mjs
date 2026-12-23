@@ -181,8 +181,11 @@ test("a removed person loses access, and nobody inherits it", async () => {
       message: { id: "dm-eve", author: "ana", text: "Hi" },
     },
   });
-  await change("ben", { collection: "people", key: "eve", op: "delete" });
+  // One that the admin who removes them cannot see.
+  await newChannel("ben", "bens", { private: true, memberIds: ["ben", "eve"] });
+  await change("ana", { collection: "people", key: "eve", op: "delete" });
   assert.deepEqual((await channelOf("ana", "eves")).memberIds, ["ana"]);
+  assert.deepEqual((await channelOf("ben", "bens")).memberIds, ["ben"]);
   const again = await change("ben", {
     collection: "people",
     key: "eve",

@@ -61,8 +61,14 @@ const addPerson = (key, value) =>
   });
 
 test("someone new can sign in and is in every open channel", async () => {
+  const ana = await hq.listen("ana");
   const user = await whoIs(await signIn("nora"));
   assert.equal(user.id, "nora");
+  // Others hear what the new person may do, not only that they are here.
+  const joined = (await ana.stop())
+    .split("\n")
+    .find((line) => line.includes("mods.build") && line.includes('"nora"'));
+  assert.ok(joined);
   assert.equal((await whoIs(await signIn("nora"))).id, "nora");
   assert.ok((await hq.db.getChannel("bugs")).memberIds.includes("nora"));
 });

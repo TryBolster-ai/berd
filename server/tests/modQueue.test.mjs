@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createJobs } from "../mods/backend/jobs.mjs";
+import { runInSandbox } from "../mods/backend/sandbox.mjs";
+import { createTurns } from "../mods/backend/turns.mjs";
+
+const soon = () => new Promise((r) => setTimeout(r, 1));
+
+test("places are shared out, and drafts never take the last one", async () => {
+  const take = createTurns({ atOnce: 4, perLane: 2, mayWait: 3 });
+  const inside = [];
+  const enter = async (name, lane, isDraft) => {
+    const leave = await take(lane, { isDraft });
+    inside.push(name);
+    return () => {
+      inside.splice(inside.indexOf(name), 1);
+      leave();
+      leave();
+    };
+  };
+  const ana = await Promise.all([1, 2].map((n) => enter(`a${n}`, "a", true)));
+  const third = enter("a3", "a", true);
+  const ben = await enter("b1", "b", true);
+  const other = enter("c1", "c", true);
+  await soon();
+  // Two for each person, and three drafts in all.
+  assert.deepEqual(inside, ["a1", "a2", "b1"]);
+  const live = await enter("live", "mod");
+  const more = enter("live2", "mod");
+  await soon();
+  assert.deepEqual(inside, ["a1", "a2", "b1", "live"]);
+
+  // A free place goes to whoever may have one: "a" has its two already, and the
+  // one a draft leaves goes to a draft only while a place is left for mods.
+  ben();
+  await soon();
+  assert.deepEqual(inside, ["a1", "a2", "live", "c1"]);
+  live();
+  await soon();
+  assert.deepEqual(inside, ["a1", "a2", "c1", "live2"]);
+  ana[0]();
+  await soon();
+  assert.deepEqual(inside, ["a2", "c1", "live2", "a3"]);
+  for (const leave of [ana[1], await other, await more, await third]) leave();
+  assert.deepEqual(inside, []);
+
+  // Everything is free again, and one lane that asks for too much is told so.
+  const mine = [take("x"), take("x"), take("x"), take("x"), take("x")];
+  await assert.rejects(take("x"), { statusCode: 503 });
+  await take("y");
+  for (const place of mine) (await place)();
+});
+
+test("jobs of one mod run in order, one at a time, and too many are refused", async () => {
+  const jobs = createJobs({ mayWait: 2 });
+  const seen = [];
+  const job = (name) => async () => {
+    seen.push(`${name} starts`);
+    await soon();
+    seen.push(`${name} ends`);
+    if (name === "a") throw new Error("does not stop the rest");
+  };
+  assert.deepEqual(
+    ["a", "b", "c", "d"].map((name) => jobs.add("m", job(name))),
+    [true, true, true, false],
+  );
+  assert.equal(jobs.add("other", job("o")), true);
+  await jobs.idle();
+  assert.deepEqual(
+    seen.filter((s) => !s.startsWith("o")),
+    ["a starts", "a ends", "b starts", "b ends", "c starts", "c ends"],
+  );
+});
+
+const run = (code, host = async () => null) =>
+  runInSandbox({
+    code: `server.fn("f", async () => { ${code} });`,
+    fn: "f",
+    input: null,
+    context: {},
+    host,
+  }).then(
+    ({ value, log }) => ({ value, log }),
+    (err) => ({ error: err.message, status: err.statusCode }),
+  );
+
+test("whatever a mod sends, only its own run fails", async () => {
+  const lie = (message) =>
+    `JSON.stringify = () => ${JSON.stringify(JSON.stringify(message))}; await hq.ai("x");`;
+  const results = await Promise.all(
+    [
+      lie({ kind: "log", text: { a: 1 } }),
+      lie({ kind: "call", id: 1, op: "x", args: null }),
+      lie({ kind: "call", id: "x", op: "x", args: [] }),
+      lie({ kind: "call", id: 1, op: { a: 1 }, args: [] }),
+      lie({ kind: "failed", error: { a: 1 } }),
+      lie({ kind: "nothing" }),
+      lie(null),
+      `JSON.stringify = () => "{"; await hq.ai("x");`,
+      `JSON.stringify = () => undefined; await hq.ai("x");`,
+      `await hq.ai("x".repeat(2e6));`,
+    ].map((code) => run(code)),
+  );
+  for (const [i, result] of results.entries()) {
+    assert.ok(result.error, `${i}: ${JSON.stringify(result)}`);
+    assert.equal(result.status, 400);
+  }
+});
+
+test("a run that can never end is ended at once", async () => {
+  const started = Date.now();
+  const [stuck, late] = await Promise.all([
+    run("await new Promise(() => {});"),
+    run("await hq.ai('x'); await new Promise(() => {});"),
+  ]);
+  assert.match(stuck.error, /never finished/);
+  assert.match(late.error, /never finished/);
+  assert.ok(Date.now() - started < 10_000);
+});
+
+test("a run asks a few things at a time and not without end", async () => {
+  let now = 0;
+  let most = 0;
+  const host = async () => {
+    now += 1;
+    most = Math.max(most, now);
+    await soon();
+    now -= 1;
+    return 1;
+  };
+  const all = "await Promise.all(Array.from({ length: N }, () => hq.ai('x')))";
+  const fine = await run(`return (${all.replace("N", "40")}).length;`, host);
+  assert.equal(fine.value, 40);
+  assert.equal(most, 4);
+  const greedy = await run(`${all.replace("N", "400")};`, host);
+  assert.match(greedy.error, /too much/);
+  const chatty = await run(
+    "for (let i = 0; i < 9999; i += 1) console.log('0123456789');",
+  );
+  assert.equal(chatty.log.length, 4_000);
+});

@@ -73,7 +73,8 @@ Doing (await hq.do(action, args), which rejects with a reason to show):
 ${lines(Object.entries(ACTIONS).map(([k, v]) => `"${k}" ${v.args}: ${v.label}`))}
 These work only within 10 seconds of the person clicking or typing in the mod. Something that has to happen by itself belongs in server code or a workflow.
 hq.toast("Saved") shows a short note.
-Storage is shared by everyone using the mod: await hq.storage.get(key), set(key, value), delete(key), all(). A draft has storage of its own, which starts empty.
+Storage is shared by everyone using the mod: await hq.storage.get(key), set(key, value), delete(key), all(), and add(key, number), which adds to a number and returns the sum. A draft has storage of its own, which starts empty.
+Two people can save at the same moment, and the last one wins. So keep each thing under a key of its own, like "note:" + id, and read them with all(). Never keep a list under one key and save it back with one more in it. Count with add. A value holds up to 100,000 characters, a mod up to 1,000 values and 5 million characters.
 hq.style.set({ "--b-yellow": "#0af" }) changes HQ's color and size variables while the mod runs, and hq.style.clear() puts them back. For something fixed use app_css instead.
 await hq.server("name", input) runs one of the mod's server functions and returns its answer. Show that it is loading, and show the message when it rejects.
 
@@ -88,14 +89,14 @@ server.fn("rates", async (input, context) => {
 });
 - input and answers are plain JSON data. context is { user: { id, name } or null, trigger: "page", "schedule" or "webhook", now }.
 - await hq.fetch({ url, method, headers, body, key }) returns { status, ok, json or null, text, location }. Only https and only server.hosts. Redirects are not followed.
-- keys: a person enters each one in HQ, and the code never sees it. With "host" it is sent to that host by hq.fetch({ key }), as "Authorization: Bearer …" or in "header". Without "host" it only signs: await hq.hmac("name", text) gives the hex HMAC-SHA256. Never put a key in code, storage or a page.
+- keys: a person enters each one in HQ, and the code never sees it. With "host" it is sent to that host by hq.fetch({ key }), as "Authorization: Bearer …" or in "header", which has key, token, auth or secret in its name. Without "host" it only signs: await hq.hmac("name", text) gives the hex HMAC-SHA256. Never put a key in code, storage or a page.
 - await hq.read(what, query): ${SERVER_READS.join(", ")}. Open channels only.
 - await hq.post({ channelId, text }) posts in an open channel under the mod's name. Needs "server:post".
 - await hq.ai(prompt) returns the text of an AI's answer. Needs "server:ai". It costs money, so keep the answer in storage instead of asking again.
 - hq.storage is the same storage as the page's. console.log shows up in the mod's runs.
-- schedules: cron in UTC, at least 15 minutes apart. The function gets { schedule: name }.
+- schedules: cron in UTC, at least 15 minutes apart. A day and a weekday together both have to fit. The function gets { schedule: name }.
 - webhook: HQ gives the mod a private address after publishing. The function gets { body, raw, headers, query } for each thing sent there. When the sender signs, check it with hq.hmac before trusting the body.
-- One run may take a minute. It is not repeated when it fails, and a mod whose schedule or webhook fails 5 times in a row is paused.
+- One run may take a minute. It is not repeated when it fails, and a mod whose schedule or webhook fails 5 times in a row is paused. Schedules and webhooks of a mod run one after the other, but its pages can call the server at the same time.
 - Schedules and the webhook work only after publishing. A draft's page can call its server functions at once.
 
 # Style

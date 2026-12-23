@@ -60,6 +60,9 @@ interface Collection {
   lists?: Record<string, "start" | "end">;
   /** Where a new item is shown. */
   place?: "start";
+  /** A new item may hold only some fields. The rest stay as a colleague, who was
+      first to add the same one, left them. The server does the same. */
+  partial?: boolean;
 }
 
 const members = { memberIds: "end" } as const;
@@ -83,7 +86,7 @@ const COLLECTIONS = {
       memory: "start",
     },
   },
-  sidebarItems: { key: "id" },
+  sidebarItems: { key: "id", partial: true },
   agents: { key: "id", lists: members },
   connectedRepos: { key: "id", lists: members },
   canvasWidgets: { key: "id" },
@@ -348,7 +351,7 @@ export function withChange(data: SharedData, change: NewChange): SharedData {
   const now = items.find((i) => i[spec.key] === key);
 
   if (op === "create") {
-    const value = { ...change.value };
+    const value = { ...(spec.partial ? now : {}), ...change.value };
     for (const field of spec.local ?? [])
       value[field] = now?.[field] ?? value[field];
     if (now)

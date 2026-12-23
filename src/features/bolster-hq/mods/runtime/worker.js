@@ -15,15 +15,18 @@
   const stops = [];
   let nextId = 1;
 
-  const report = (err) =>
-    post({ kind: "error", message: String(err?.message ?? err) });
-  const guard = (fn) => {
+  /* `about` says what the error keeps from being shown: a mount, or everything
+     when the mod could not start. Without it, HQ keeps showing the mod. */
+  const report = (err, about) =>
+    post({ kind: "error", message: String(err?.message ?? err), ...about });
+  const guard = (fn, about) => {
     try {
       const result = fn();
-      if (typeof result?.then === "function") result.then(undefined, report);
+      if (typeof result?.then === "function")
+        result.then(undefined, (err) => report(err));
       return result;
     } catch (err) {
-      report(err);
+      report(err, about);
     }
   };
   scope.addEventListener("unhandledrejection", (e) => report(e.reason));
@@ -61,12 +64,15 @@
   };
 
   const draw = (mount) =>
-    guard(() => {
-      const handlers = [];
-      const tree = toData(mount.render?.(), handlers);
-      mount.handlers = handlers;
-      post({ kind: "tree", mountId: mount.id, tree });
-    });
+    guard(
+      () => {
+        const handlers = [];
+        const tree = toData(mount.render?.(), handlers);
+        mount.handlers = handlers;
+        post({ kind: "tree", mountId: mount.id, tree });
+      },
+      { mountId: mount.id },
+    );
 
   const call = (op, ...args) =>
     new Promise((resolve, reject) => {
@@ -95,7 +101,8 @@
     },
     storage: {
       all: () => call("storage.all"),
-      get: async (key) => (await call("storage.all"))[key],
+      get: async (key) => (await call("storage.get", key)) ?? undefined,
+      add: (key, n = 1) => call("storage.add", key, n),
       set: (key, value) => call("storage.set", key, value),
       delete: (key) => call("storage.delete", key),
     },
@@ -121,15 +128,18 @@
     mount({ mountId, component, props }) {
       const mount = { id: mountId, props: { ...props }, handlers: [] };
       mounts.set(mountId, mount);
-      guard(() => {
-        const setup = components.get(component);
-        if (!setup) throw new Error(`There is no component "${component}"`);
-        mount.render = setup(mount.props);
-        if (typeof mount.render !== "function")
-          throw new Error(
-            `"${component}" must return a function that draws it`,
-          );
-      });
+      guard(
+        () => {
+          const setup = components.get(component);
+          if (!setup) throw new Error(`There is no component "${component}"`);
+          mount.render = setup(mount.props);
+          if (typeof mount.render !== "function")
+            throw new Error(
+              `"${component}" must return a function that draws it`,
+            );
+        },
+        { mountId },
+      );
       if (mount.render) draw(mount);
     },
     props({ mountId, props }) {
@@ -162,7 +172,7 @@
   };
   scope.addEventListener("message", ({ data }) => receive[data.kind]?.(data));
 
-  guard(() => run(h, hq, mod));
+  guard(() => run(h, hq, mod), { starting: true });
   post({ kind: "started" });
   // biome-ignore lint/correctness/noUnusedFunctionParameters: used by the mod's code
 })(self, (h, hq, mod) => {

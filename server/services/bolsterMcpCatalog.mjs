@@ -1,4 +1,3 @@
-import { isModKey } from "../mods/backend/keys.mjs";
 import crypto from "node:crypto";
 import {
   canUserAccessAgent,
@@ -458,9 +457,7 @@ export class BolsterMcpCatalog {
     }
 
     if (name === "list_vault_handles") {
-      const secrets = (await this.vault.listSecrets()).filter(
-        (s) => !isModKey(s.handle),
-      );
+      const secrets = await this.vault.listSecrets();
       return {
         handles: secrets.map((s) => ({
           handle: s.handle,

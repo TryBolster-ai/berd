@@ -18,6 +18,25 @@ const NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
 const PAGE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const HOST = /^([a-z0-9-]+\.)+[a-z]{2,}$/;
 
+/** Where in its anchor something goes when the mod does not say. */
+const defaultPosition = (anchor) => ANCHORS[anchor]?.position ?? "append";
+
+/**
+ * A saved mod as today's HQ expects it. Mods saved before positions existed have
+ * none. Reading does not check a mod again: one that ran yesterday has to run
+ * today, even when what may be saved has become stricter.
+ */
+export const readManifest = (json) => {
+  const manifest = JSON.parse(json);
+  return {
+    ...manifest,
+    inject: manifest.inject.map((i) => ({
+      ...i,
+      position: i.position ?? defaultPosition(i.anchor),
+    })),
+  };
+};
+
 /**
  * Checks a mod and returns only the parts HQ knows. Every message says what to
  * change, because the writing agent corrects itself from them.
@@ -66,7 +85,7 @@ export function checkManifest(raw) {
       fail(
         `"${i?.anchor}" is not an anchor. Use one of: ${Object.keys(ANCHORS).join(", ")}`,
       );
-    const position = i.position ?? ANCHORS[i.anchor].position ?? "append";
+    const position = i.position ?? defaultPosition(i.anchor);
     if (!POSITIONS.includes(position))
       fail(`"position" is one of: ${POSITIONS.join(", ")}`);
     return {

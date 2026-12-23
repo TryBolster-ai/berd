@@ -171,12 +171,13 @@ export const COLLECTIONS = {
       },
       url: optional("url"),
       appId: optional("app_id"),
-      position: number("position"),
+      position: place("position"),
       hidden: flag("hidden"),
     },
     editable: ["title", "position", "hidden"],
     removable: true,
-    // Two people can both be the first to move the same built-in item.
+    // Two people can both be the first to change the same built-in item. What the
+    // second one sends is added to what is there.
     createAgain: true,
   },
   tasks: {

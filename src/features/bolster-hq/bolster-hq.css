@@ -37,7 +37,10 @@
   src: url("/assets/fonts/cera-pro/Cera-Pro-Medium.woff2") format("woff2");
 }
 
-.bolster-hq-root {
+/* `.b-own-colors` sets every variable again on one part of HQ. A mod changes them on
+   the root, and what controls mods has to stay readable whatever it does there. */
+.bolster-hq-root,
+.b-own-colors {
   --b-header-bg: #1c1a1b;
   --b-header-surface: rgba(255, 255, 255, 0.1);
   --b-header-border: rgba(255, 255, 255, 0.15);
@@ -130,6 +133,9 @@
 
   font-family: var(--b-font-body);
   color: var(--b-body);
+}
+
+.bolster-hq-root {
   background-color: var(--b-page);
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -141,7 +147,9 @@
    #242123, raised controls #363335. Cards are flat with a 1px #443f41 outline
    and no shadow; only popovers cast one. Earlier values were invented for HQ
    and put cards darker than the app does. */
-.bolster-hq-root.bolster-dark {
+.bolster-hq-root.bolster-dark,
+.b-own-colors.bolster-dark,
+.bolster-dark .b-own-colors {
   color-scheme: dark;
   --b-header-bg: #1c1a1b;
   --b-header-surface: rgba(255, 255, 255, 0.1);

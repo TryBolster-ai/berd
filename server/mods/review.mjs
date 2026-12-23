@@ -19,18 +19,23 @@ Answer with JSON only: {"findings":[{"level":"stop"|"note","text":"one plain sen
 export const fingerprint = (manifest) =>
   crypto.createHash("sha256").update(JSON.stringify(manifest)).digest("hex");
 
-/** A mod that only shows things cannot send or change anything by itself. */
-export const needsReview = ({ server, linkHosts, permissions }) =>
-  Boolean(server) ||
-  linkHosts.length > 0 ||
-  permissions.some((p) => p.startsWith("do:"));
-
-const NOT_CHECKED = "The automatic check could not run, so look it over first";
+const NOT_CHECKED = {
+  ran: false,
+  findings: [
+    {
+      level: "note",
+      text: "The automatic check could not run, so look it over first",
+    },
+  ],
+};
 
 /**
- * What an AI reviewer sees wrong with a mod, as `[{ level, text }]`. A check that
- * could not run says so in a note and does not hold anyone up: people decide, and
- * the server's own limits do not depend on it.
+ * What an AI reviewer sees wrong with a mod, as `{ ran, findings }` with findings
+ * of `{ level, text }`. A check that could not run says so in a note and does not
+ * hold anyone up: people decide, and the server's own limits do not depend on it.
+ *
+ * Every mod is checked. Those without server code or actions used to be left out,
+ * but one of those can still draw a false sign-in or hide what people need.
  */
 export async function reviewMod({ complete, manifest, userId }) {
   try {
@@ -40,14 +45,17 @@ export async function reviewMod({ complete, manifest, userId }) {
       maxTokens: 4_000,
       userId,
     });
-    if (!result.live) return [{ level: "note", text: NOT_CHECKED }];
+    if (!result.live) return NOT_CHECKED;
     const { findings } = JSON.parse(result.text.match(/\{[\s\S]*\}/)[0]);
-    return findings.slice(0, MAX_FINDINGS).map(({ level, text }) => ({
-      level: level === "stop" ? "stop" : "note",
-      text: String(text).slice(0, 400),
-    }));
+    return {
+      ran: true,
+      findings: findings.slice(0, MAX_FINDINGS).map(({ level, text }) => ({
+        level: level === "stop" ? "stop" : "note",
+        text: String(text).slice(0, 400),
+      })),
+    };
   } catch (err) {
     console.error("[mods]", err.message);
-    return [{ level: "note", text: NOT_CHECKED }];
+    return NOT_CHECKED;
   }
 }
