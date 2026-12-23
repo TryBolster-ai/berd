@@ -14,7 +14,11 @@ describe("sidebar sections and files", () => {
     window.localStorage.clear();
     await act(async () => {
       await useBolsterHqStore.getState().resetWorkspaceData();
-      useBolsterHqStore.setState({ view: "canvas", activeFilePath: null });
+      useBolsterHqStore.setState({
+        hydrated: true,
+        view: "canvas",
+        activeFilePath: null,
+      });
     });
   });
 

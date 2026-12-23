@@ -32,7 +32,7 @@ COPY public ./public
 COPY --from=brand /brand ./
 RUN node ./scripts/check-brand-assets.mjs
 
-RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build
+RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build && node ./scripts/compress-dist.mjs
 
 # =============================================================================
 # Stage 2: Minimal Non-Root Production Runtime (Web SPA + Control Plane API)

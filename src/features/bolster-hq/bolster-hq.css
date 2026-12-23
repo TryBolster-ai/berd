@@ -5,8 +5,8 @@
 
 /* Cera Pro is a licensed font and this repository is public, so the files are
    never committed. `pnpm brand:assets` copies them into public/ (gitignored)
-   before a build. A build without them still works: text falls back to Inter.
-   Weights stop at 500 because body text is never bold in the design system. */
+   before a build. A build without them still works: text falls back to the computer's
+   own font. Weights stop at 500 because body text is never bold in the design system. */
 @font-face {
   font-family: "Cera Pro";
   font-style: normal;
@@ -126,9 +126,10 @@
 
   --b-font-header:
     "Space Grotesk Variable", "Cera Pro", ui-sans-serif, system-ui, sans-serif;
+  /* Next is the computer's own font. It was Berd's Inter, which browsers fetched just to
+     bridge the moment before Cera Pro arrived, and it is bigger than all of HQ. */
   --b-font-body:
-    "Cera Pro", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
+    "Cera Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --b-font-mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
   font-family: var(--b-font-body);

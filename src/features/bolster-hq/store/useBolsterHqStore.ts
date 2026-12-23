@@ -841,6 +841,11 @@ const storedSnapshot = readSyncWarmSnapshot();
 const warmSnapshot = upgraded(storedSnapshot ?? createSeedWorkspace());
 let closeEvents = () => {};
 
+/** Whether HQ is still finding out whose workspace to show, with no copy of it on this
+    device. What it holds until then is the sample company, whose people and messages
+    used to be on screen for a moment before the sign-in page. */
+export const isOpening = (s: BolsterHqState) => !s.hydrated && !storedSnapshot;
+
 export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   ...warmSnapshot,
   hydrated: false,

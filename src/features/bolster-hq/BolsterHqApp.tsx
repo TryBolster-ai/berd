@@ -14,7 +14,9 @@ import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
 import { FileView } from "./components/files/FileView";
 import { HqCanvasView } from "./components/HqCanvasView";
+import { HqMark } from "./components/HqMark";
 import { MyDayView } from "./components/MyDayView";
+import { OpeningScreen } from "./components/OpeningScreen";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SettingsView } from "./components/SettingsView";
 import { WorkspaceSidebar } from "./components/sidebar/WorkspaceSidebar";
@@ -25,7 +27,7 @@ import {
   useVoiceTranscription,
 } from "./hooks/useVoiceTranscription";
 import { detectRuntimePlatform, setStoredAuthToken } from "./platform/bridge";
-import { useBolsterHqStore } from "./store/useBolsterHqStore";
+import { isOpening, useBolsterHqStore } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
 import { readDraft, threadDraftKey, writeDraftBody } from "./chat/drafts";
 import { splitFiles } from "./chat/files";
@@ -130,6 +132,7 @@ const SETTINGS_NAV: Array<{
 
 function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const companyName = useBolsterHqStore((s) => s.companyName);
+  const opening = useBolsterHqStore(isOpening);
   const needsCompanySetup = useBolsterHqStore((s) => s.needsCompanySetup);
   const theme = useBolsterHqStore((s) => s.theme);
   const view = useBolsterHqStore((s) => s.view);
@@ -304,6 +307,10 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     }
   };
 
+  if (opening) {
+    return <OpeningScreen />;
+  }
+
   if (needsCompanySetup) {
     return <CompanySetupScreen />;
   }
@@ -350,17 +357,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               title="Go to HQ canvas"
               aria-label="Go to HQ canvas"
             >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 512 512"
-                aria-hidden="true"
-              >
-                <path
-                  fill="#1c1a1b"
-                  d="M61 10h383v258H330v234H61zm89 82v349h83V170h131V92z"
-                />
-              </svg>
+              <HqMark size={18} />
             </button>
             <span
               className="font-medium text-sm leading-tight truncate cursor-default"
