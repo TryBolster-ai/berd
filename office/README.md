@@ -79,7 +79,8 @@ the editors apart from HQ.
 - Check that it works with `GET /host.html`, which answers 200.
 - Keep a browser on one container while a new version goes out, for example with sticky
   sessions of an hour. `host.html` names the folder of its own version, and a container
-  with another version does not have that folder.
+  with another version does not have that folder. A file that is opening in that moment is
+  loaded again by itself, for half a minute.
 
 A CDN may keep everything for good except `host.html`. That is worth it: a browser needs
 14 to 20 MB for the first file, about 7 of them for the converter. HQ fetches most of that
@@ -115,6 +116,7 @@ The browser runs these files as they are. There is no bundler.
    `undoAndCells.js`, `typing.js`, `cells.js`, `heldKeys.js`, `write.js` and `clipboard.js`
    mend, and in a document `keepOthers.js`, `lockedLine.js`, `chartData.js`, `writeOn.js`
    and `plainLooks.js`. These use names from the inside of the editors, like `engine.js`.
-   The build cannot check those.
+   The build cannot check those. Also stop HQ for some seconds while a file opens. It has
+   to open by itself once HQ is back, see `missing.js`.
 5. Open one of each on a phone, make a PDF of it there, and click a comment. That is what
    `narrow.js`, `pages.js` and `src/places/` do.

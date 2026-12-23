@@ -10,7 +10,8 @@ const LOOK_MS = 1_000;
 
     It says so in two ways: after a mistake of its own it only lets people look. And a font
     that cannot be fetched it goes on waiting for. That happens after an update of HQ, when
-    the files of the version that is still open here are gone.
+    the files of the version that is still open here are gone, and then it is not the file
+    that stops it. Other parts that do not come are noticed in missing.js.
 
     There is a third way of which it says nothing: it stands still, and what somebody types
     waits for good, see heldKeys.js. They would work on for nothing. Now the file is loaded
@@ -21,15 +22,16 @@ const LOOK_MS = 1_000;
     @param frame the window that the editor runs in
     @param firstWaiting the key that has waited longest, or null. Also null when it is right
     that keys wait, as while HQ cannot be reached
-    @param onStopped is called once */
+    @param onStopped is called once, with whether it is because a font did not come
+    @returns stops it now, for somebody else who knows that it cannot go on */
 export function noticeStop({ core, frame, firstWaiting, onStopped }) {
   let isStopped = false;
-  const stop = () => {
+  const stop = ({ isUnreached = false } = {}) => {
     if (isStopped) return;
     isStopped = true;
     clearInterval(looking);
     frame.document.body.classList.add("hq-stopped");
-    onStopped();
+    onStopped({ isUnreached });
   };
   const setViewMode = core.asc_setViewMode;
   core.asc_setViewMode = (on) => {
@@ -38,7 +40,7 @@ export function noticeStop({ core, frame, firstWaiting, onStopped }) {
   };
   const { LoadingFontError } = frame.Asc.c_oAscError.ID;
   core.asc_registerCallback("asc_onError", (id) => {
-    if (id === LoadingFontError) stop();
+    if (id === LoadingFontError) stop({ isUnreached: true });
   });
 
   let waiting = null;
@@ -49,4 +51,5 @@ export function noticeStop({ core, frame, firstWaiting, onStopped }) {
     waiting = first;
     if (looks >= MOST_LOOKS) stop();
   }, LOOK_MS);
+  return stop;
 }

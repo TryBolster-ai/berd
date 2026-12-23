@@ -107,6 +107,8 @@ async function editable(kind, { bytes, hidden }) {
   try {
     return await toBin(bytes, hidden);
   } catch (err) {
+    // Not because of a drawing. Everybody would get the file without them.
+    if (err instanceof OfficeError) throw err;
     const parts = readZip(bytes);
     const drawings = await hideMetafiles(parts);
     if (drawings.size === 0) throw err;

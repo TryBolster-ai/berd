@@ -201,7 +201,11 @@ export async function openFile(what, hq, onOpening) {
     pictures,
     openLink: (url) => hq.tell("openLink", String(url)),
     onProblem: (problem) => hq.tell("problem", problem),
-    onStopped: () => hq.tell("problem", { code: "stopped", text: "" }),
+    onStopped: ({ isUnreached }) =>
+      hq.tell("problem", {
+        code: isUnreached ? "unreached" : "stopped",
+        text: "",
+      }),
   });
   file.setTheme(look);
   if (readOnly) file.setReadOnly(true);

@@ -28,7 +28,9 @@ const orders = ({ from, to, fonts, password }) =>
   ].join("");
 
 async function start(base) {
-  const wasmBinary = await (await fetch(`${base}x2t.wasm`)).arrayBuffer();
+  const answer = await fetch(`${base}x2t.wasm`);
+  if (!answer.ok) throw new Error(`x2t.wasm answered ${answer.status}`);
+  const wasmBinary = await answer.arrayBuffer();
   await new Promise((resolve, reject) => {
     self.Module = {
       wasmBinary,
@@ -44,8 +46,15 @@ async function start(base) {
 }
 
 self.onmessage = async ({ data: job }) => {
+  let converter;
   try {
-    const converter = await start(job.base);
+    converter = await start(job.base);
+  } catch (err) {
+    // It has not looked at the file yet. HQ said that such a file may be damaged.
+    console.error("[office]", err);
+    return self.postMessage({ isMissing: true });
+  }
+  try {
     const { FS } = converter;
     for (const folder of ["", "/media", "/fonts", "/themes"])
       if (!FS.analyzePath(ROOT + folder).exists) FS.mkdir(ROOT + folder);

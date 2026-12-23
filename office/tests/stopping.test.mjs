@@ -6,17 +6,25 @@ const A_MINUTE = 61_000;
 
 function editor(t) {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const now = { first: null, stops: 0 };
-  const core = { asc_setViewMode() {}, asc_registerCallback() {} };
+  const now = { first: null, stops: 0, isUnreached: null, report: null };
+  const core = {
+    asc_setViewMode() {},
+    asc_registerCallback(_name, report) {
+      now.report = report;
+    },
+  };
   const frame = {
     document: { body: { classList: { add() {} } } },
-    Asc: { c_oAscError: { ID: {} } },
+    Asc: { c_oAscError: { ID: { LoadingFontError: -26 } } },
   };
   noticeStop({
     core,
     frame,
     firstWaiting: () => now.first,
-    onStopped: () => now.stops++,
+    onStopped({ isUnreached }) {
+      now.stops++;
+      now.isUnreached = isUnreached;
+    },
   });
   return { now, core, wait: (ms) => t.mock.timers.tick(ms) };
 }
@@ -52,4 +60,14 @@ test("an editor that only lets people look any more has stopped", (t) => {
   core.asc_setViewMode(true);
   core.asc_setViewMode(true);
   assert.equal(now.stops, 1);
+  assert.equal(now.isUnreached, false);
+});
+
+test("a font that does not come stops it too, and that is not because of the file", (t) => {
+  const { now } = editor(t);
+  now.report(-1);
+  assert.equal(now.stops, 0);
+  now.report(-26);
+  assert.equal(now.stops, 1);
+  assert.equal(now.isUnreached, true);
 });

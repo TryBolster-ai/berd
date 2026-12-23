@@ -1,4 +1,4 @@
-import { OfficeError } from "../conversation.js";
+import { OfficeError, unreached } from "../conversation.js";
 import { noPicture } from "../files/drawing.js";
 import { pickPicture } from "../files/pictures.js";
 import { mendCopying, mendPasting } from "./clipboard.js";
@@ -6,6 +6,7 @@ import { addPicture, createEngine } from "./engine.js";
 import { mendIcons } from "./icons.js";
 import { handOnLinks } from "./links.js";
 import { dress, themeId } from "./look.js";
+import { noticeMissing } from "./missing.js";
 import { stopPrograms } from "./programs.js";
 
 /* Starts one of the three editors in this page. CryptPad's `api.js` makes a frame for it
@@ -103,7 +104,8 @@ const helpers = ({ pictures, onProblem }) => {
 
 /**
  * @param text the file in the editor's own form
- * @returns the engine, once the first page is on screen
+ * @returns the engine, once the first page is on screen. Throws `unreached` as soon as a
+ *          part of the editor does not come. It used to wait for a minute and a half then
  */
 export async function openEditor({
   kind,
@@ -122,13 +124,23 @@ export async function openEditor({
   forgetSettings();
   Object.assign(window.APP, helpers({ pictures, onProblem }));
   let editor;
+  let engine;
   await new Promise((resolve, reject) => {
     const slow = setTimeout(
       () => reject(new OfficeError("failed", "The editor did not start.")),
       SLOW_MS,
     );
+    const parts = noticeMissing({
+      app: window.APP,
+      document,
+      onMissing() {
+        reject(unreached());
+        engine?.giveUp();
+      },
+    });
     const onReady = () => {
       clearTimeout(slow);
+      parts.opened();
       resolve();
     };
     editor = new window.DocsAPI.DocEditor("editor", {
@@ -169,8 +181,15 @@ export async function openEditor({
         onDocumentReady: onReady,
         onError: ({ data }) => {
           console.error("[office] the editor reports", JSON.stringify(data));
+          const { Asc } = editor.getIframe().contentWindow;
           reject(
-            new OfficeError("damaged", "The editor could not open this file."),
+            // It has asked for a font three times by then.
+            data.errorCode === Asc?.c_oAscError.ID.LoadingFontError
+              ? unreached()
+              : new OfficeError(
+                  "damaged",
+                  "The editor could not open this file.",
+                ),
           );
         },
         onWarning: ({ data }) =>
@@ -191,7 +210,7 @@ export async function openEditor({
       onMessage: bridge.fromEditor,
     });
   });
-  const engine = createEngine({
+  engine = createEngine({
     kind,
     canEdit,
     frame: editor.getIframe().contentWindow,

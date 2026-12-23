@@ -66,6 +66,12 @@ const ABOUT = [
 
 export const PATCHES = [
   {
+    why: "The page around the editor hears when a script or something else that it needs does not come. Without this a file was opening for a minute and a half, and then did not open. It has to come before the first script, see src/editor/missing.js.",
+    files: PAGES,
+    find: "<head>",
+    replace: "<head><script>parent.APP.watchParts(window)</script>",
+  },
+  {
     why: "The editors look like a part of HQ, see src/editor/look.css.",
     files: PAGES,
     find: "</head>",

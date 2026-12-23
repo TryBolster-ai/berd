@@ -20,6 +20,7 @@ import { createShow } from "./show";
 import { placeIn } from "./spots";
 import { createStage } from "./stage";
 import { withPictures } from "./stepPictures";
+import { createPatience, isUnreached, reaching, unreached } from "./unreached";
 
 /* One office file that is open in this tab, from the first moment to the last. It
    does not belong to a screen, because it has to outlive it, see openFiles.ts. */
@@ -61,6 +62,8 @@ const WHY: Record<WhyOver, string> = {
   away: "HQ could not be reached for a while, so this file was loaded again.",
   refused: "HQ did not take your last change, so this file was loaded again.",
   stopped: "The editor had a problem, so this file was loaded again.",
+  unreached:
+    "A part of the editor could not be reached, so this file was loaded again.",
 };
 /** An editor that stops this soon most likely stops at something in the file, and would
     do so every time. */
@@ -112,10 +115,18 @@ export function createSession({
   let openedAt = 0;
   /** How often in a row it had to be loaded again right after it was. */
   let quickly = 0;
+  /** For HQ, while something does not come that the file needs. */
+  const patience = createPatience();
   /** Kept for as long as the file is open here, in case it has to be loaded again. */
   let password: string | undefined;
   /** While it starts, something said that it has to start once more. */
   let once: { more: WhyOver | undefined } | null = null;
+
+  /** What to say when HQ can be reached. While a file is loaded again, the old editor is still
+      on screen and takes nothing any more. When HQ had been away meanwhile, that was said
+      no more once it was back, and what somebody typed then was gone. */
+  const usual = () =>
+    isStarting && view.getState().phase === "open" ? "loading" : null;
 
   const drop = (old: typeof run) => {
     if (!old) return;
@@ -128,8 +139,9 @@ export function createSession({
       the file. */
   async function start() {
     const before = run;
+    view.setState({ canGoBack: false });
     await after;
-    const address = await officeAddress();
+    const address = await reaching(officeAddress());
     if (isOver()) return;
     if (!address) return view.setState({ phase: "missing" });
     const element = await stage.load(`${address}/host.html`);
@@ -150,7 +162,7 @@ export function createSession({
         address,
         events: {
           onOver: (why) => void again(why),
-          onCutOff: (on) => view.setState({ notice: on ? "cut off" : null }),
+          onCutOff: (on) => view.setState({ notice: on ? "cut off" : usual() }),
           onLink: (link) => view.setState({ link }),
           onPresenting: (on) => on || show.over(),
         },
@@ -162,7 +174,7 @@ export function createSession({
     try {
       view.setState(await now.open());
     } catch (err) {
-      view.setState({ canGoBack: now.isFromList() });
+      view.setState({ canGoBack: now.isFromList() && !isUnreached(err) });
       drop(now);
       if (run === now) run = before;
       throw err;
@@ -175,7 +187,8 @@ export function createSession({
     showSaving();
   }
 
-  /** Tries until the file is open, or cannot be opened. */
+  /** Tries until the file is open, or cannot be opened. What does not come may come a moment
+      later, and nobody has to hear of that: it goes on opening. */
   async function open() {
     isStarting = true;
     try {
@@ -184,8 +197,12 @@ export function createSession({
         try {
           return await start();
         } catch (err) {
-          // Somebody replaced it in the very moment it was being opened.
-          if (!(err instanceof ListOver)) throw err;
+          // Somebody replaced it in the very moment it was being opened, or HQ was gone.
+          if (!(err instanceof ListOver) && !isUnreached(err)) throw err;
+          // The one that did not open may have said that HQ cannot be reached.
+          view.setState({ notice: usual() });
+          if (!(await patience.next())) throw unreached();
+          if (isOver()) return;
         }
       }
     } catch (err) {
@@ -233,12 +250,13 @@ export function createSession({
     isStarting = true;
     view.setState({ notice: "loading" });
     quickly = Date.now() - openedAt < SOON_MS ? quickly + 1 : 0;
+    if (quickly === 0) patience.renew();
     const isHopeless =
       (why === "stopped" && quickly > 0) ||
       (why === "behind" && quickly >= MOST_IN_A_ROW);
     try {
       // The list still takes what the editor gave it before it stopped.
-      if (why === "stopped") await run?.list?.settled();
+      if (why === "stopped" || why === "unreached") await run?.list?.settled();
       await run?.saver?.rescue(why === "replaced");
     } catch (err) {
       console.error("[files]", err);
@@ -249,6 +267,10 @@ export function createSession({
       isStarting = false;
       view.setState({ canGoBack: true });
       return fail("The editor stops when it shows this file.");
+    }
+    if (why === "unreached" && !(await patience.next())) {
+      isStarting = false;
+      return fail(unreached().message);
     }
     await open();
     if (why && !isOver() && view.getState().phase === "open") toast(WHY[why]);
@@ -298,6 +320,7 @@ export function createSession({
     readOnly,
     /** After it could not be opened, or to give up what could not be kept. */
     retry() {
+      patience.renew();
       view.setState({ problem: null, notice: null });
       if (view.getState().phase !== "open") view.setState({ phase: "opening" });
       void open();
