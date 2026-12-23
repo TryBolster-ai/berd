@@ -37,6 +37,7 @@ export interface ModManifest {
 export const MOD_ANCHORS = [
   "topbar.actions",
   "sidebar.top",
+  "sidebar.products",
   "sidebar.channels",
   "sidebar.files",
   "sidebar.directMessages",
@@ -62,6 +63,7 @@ export type ModPosition = (typeof MOD_POSITIONS)[number];
 const SPOT_NAMES: Record<string, string> = {
   canvas: "HQ Canvas",
   myday: "My Day",
+  "sidebar.products": "Products in the sidebar",
   "sidebar.channels": "Channels in the sidebar",
   "sidebar.files": "Files in the sidebar",
   "sidebar.directMessages": "Direct messages in the sidebar",

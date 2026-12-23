@@ -1,6 +1,7 @@
 import {
   Component,
   type ErrorInfo,
+  lazy,
   type ReactNode,
   useEffect,
   useState,
@@ -34,11 +35,18 @@ import { splitFiles } from "./chat/files";
 import { dmThreadKey } from "./lib/directMessages";
 import { connectModels } from "./models/useModels";
 import { CustomizePanel } from "./mods/CustomizePanel";
+import { OpensLater } from "./components/OpensLater";
 import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { ModSlot } from "./mods/ModSlot";
 import { connectMods, useMods } from "./mods/useMods";
+import { connectProducts } from "./products/useProducts";
 import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
+
+// Fetched when someone opens a product, so that opening HQ does not wait for it.
+const ProductsView = lazy(() =>
+  import("./products/ProductsView").then((m) => ({ default: m.ProductsView })),
+);
 
 interface BolsterHqAppProps {
   onSwitchToClassicBerd?: () => void;
@@ -236,6 +244,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectWorkflows = connectWorkflows();
     const disconnectMods = connectMods();
     const disconnectModels = connectModels();
+    const disconnectProducts = connectProducts();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
@@ -245,6 +254,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectWorkflows();
       disconnectMods();
       disconnectModels();
+      disconnectProducts();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -679,6 +689,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 />
               )}
               {view === "file" && <FileView />}
+              {view === "product" && (
+                <OpensLater>
+                  <ProductsView />
+                </OpensLater>
+              )}
               {view === "apps" && <AppsView />}
               {view === "settings" && (
                 <SettingsView onSwitchToClassicBerd={onSwitchToClassicBerd} />

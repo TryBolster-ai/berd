@@ -1,0 +1,166 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { lazy } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { OpensLater } from "../../components/OpensLater";
+import { callHqServer } from "../../platform/bridge";
+import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { clearSent, editDraft, useDrafts } from "../drafts";
+import { ProductsView } from "../ProductsView";
+import type { Product, ProductDetail, ProductsHome } from "../types";
+import { openProduct, productApi, useProducts } from "../useProducts";
+
+vi.mock("../../platform/bridge", async (original) => ({
+  ...(await original<typeof import("../../platform/bridge")>()),
+  callHqServer: vi.fn(),
+}));
+const server = vi.mocked(callHqServer);
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const noButton = (name: string | RegExp) =>
+  expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+
+/** Opens a product as somebody would from the sidebar. */
+function open(own: Partial<Product>, home: Partial<ProductsHome> = {}) {
+  const product = {
+    id: "p1",
+    name: "Visits",
+    handle: "visits",
+    stage: "on",
+    paused: false,
+    responsibleId: null,
+    settings: { designSystemId: "s1" },
+    spec: { northStar: null },
+    repos: [],
+    needsYou: 0,
+    nextCheckAt: "2026-01-05T06:00:00Z",
+    mayDecide: true,
+    ...own,
+  } as unknown as Product;
+  const detail = {
+    product,
+    messages: [],
+    changes: [],
+    screens: [],
+    mockups: [],
+    keeps: [],
+    busy: null,
+    setup: {
+      repos: false,
+      northStar: false,
+      count: "todo",
+      countChangeId: null,
+      baseline: "todo",
+      left: ["Tie a repo"],
+    },
+  } as unknown as ProductDetail;
+  server.mockImplementation(async (_method, path) =>
+    path.endsWith("/p1") ? detail : useProducts.getState().home,
+  );
+  useProducts.setState({
+    home: {
+      products: [product],
+      systems: [],
+      github: [],
+      allPaused: false,
+      aiConnected: true,
+      ...home,
+    } as unknown as ProductsHome,
+    details: { p1: detail },
+    place: { page: "all" },
+  });
+  openProduct("p1");
+  render(<ProductsView />);
+}
+
+beforeEach(() => {
+  server.mockReset();
+  useDrafts.setState({}, true);
+  useBolsterHqStore.setState({ serverAuthenticated: false, people: [] });
+});
+
+describe("the pages of a product", () => {
+  it("open on the setup until it is on, with the chat beside it", async () => {
+    const user = userEvent.setup();
+    open({ stage: "setup" });
+    expect(button("Set up")).toHaveAttribute("aria-current", "page");
+    await user.click(button("Chat"));
+    expect(screen.getByRole("log", { name: "Messages" })).toBeInTheDocument();
+    expect(screen.getByText(/builds nothing you ask for/)).toBeInTheDocument();
+  });
+
+  it("open on the chat once it is on", () => {
+    open({});
+    noButton("Set up");
+    expect(button("Chat")).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText(/Next check/)).toBeInTheDocument();
+  });
+
+  it("promise no check while everything is paused", () => {
+    open({}, { allPaused: true });
+    expect(screen.getByText(/Everything is paused/)).toBeInTheDocument();
+    expect(screen.queryByText(/Next check/)).not.toBeInTheDocument();
+    noButton("Pause");
+  });
+
+  it("keep what somebody has written while they look at another one", async () => {
+    const user = userEvent.setup();
+    open({});
+    await user.type(screen.getByLabelText(/Ask @visits/), "Show the tide");
+    await user.click(button("Design"));
+    await user.click(button("Chat"));
+    expect(screen.getByLabelText(/Ask @visits/)).toHaveValue("Show the tide");
+  });
+});
+
+describe("a draft", () => {
+  it("loses only what was sent", () => {
+    const sent = { text: "Fix it ", pictureId: "one", marks: [] };
+    editDraft("k", () => sent);
+    editDraft("k", (now) => ({ text: `${now.text}and more` }));
+    clearSent("k", sent);
+    expect(useDrafts.getState().k).toMatchObject({
+      text: "and more",
+      pictureId: null,
+    });
+    editDraft("k", () => ({ text: "Something else", pictureId: "two" }));
+    clearSent("k", sent);
+    expect(useDrafts.getState().k).toMatchObject({
+      text: "Something else",
+      pictureId: "two",
+    });
+  });
+});
+
+describe("what somebody does on the server", () => {
+  it("counts as done when only the reading after it fails", async () => {
+    server.mockImplementation(async (method) => {
+      if (method === "POST") return { key: "made-up-key" };
+      throw new Error("The server is restarting");
+    });
+    await expect(productApi.createDataKey("Server")).resolves.toEqual({
+      key: "made-up-key",
+    });
+  });
+});
+
+describe("a part that is fetched when it is opened", () => {
+  it("is missing alone when it cannot be fetched", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Gone = lazy(() => Promise.reject(new Error("404")));
+    render(
+      <>
+        <p>The rest of HQ</p>
+        <OpensLater>
+          <Gone />
+        </OpensLater>
+      </>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /could not be opened/,
+    );
+    expect(button("Reload HQ")).toBeInTheDocument();
+    expect(screen.getByText("The rest of HQ")).toBeInTheDocument();
+    quiet.mockRestore();
+  });
+});

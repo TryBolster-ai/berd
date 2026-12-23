@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { costOf } from "../models/prices.mjs";
+import { PROVIDERS } from "../models/providers.mjs";
 import { keyFetch } from "./keyFetch.mjs";
 
 const NOT_CONNECTED = {
@@ -31,8 +32,15 @@ export class ModelGatewayService {
     userId = "",
     inputTokens = 0,
     outputTokens = 0,
+    cacheRead = 0,
+    cacheWritten = 0,
+    searches = 0,
   }) {
-    const cost = costOf(model, inputTokens, outputTokens);
+    const cost = costOf(model, inputTokens, outputTokens, {
+      cacheRead,
+      cacheWritten,
+      searches,
+    });
     await this.db.exec(
       `INSERT INTO ai_usage_log
        (id, provider, model, agent_id, user_id, input_tokens, output_tokens, estimated_cost_usd, created_at)
@@ -43,7 +51,7 @@ export class ModelGatewayService {
         model,
         agentId,
         userId,
-        inputTokens,
+        inputTokens + cacheRead + cacheWritten,
         outputTokens,
         cost ?? 0,
         new Date().toISOString(),
@@ -86,12 +94,20 @@ export class ModelGatewayService {
    *
    * Always streamed, even when nobody watches: a long answer would outlast the
    * wait for one in a single piece.
+   *
+   * `prompt` is text, or a list of texts when the next request will start with the
+   * same ones. `images` are `{ mimeType, base64 }`. With `searches` the model may look
+   * things up on the web that many times, and `links` holds every page it was given.
+   * Only Anthropic can do that here, so another provider is passed over for it.
+   * `cutOff` says that the answer ended before the model was done.
    */
   async complete({
     provider: wantedProvider,
     model: wantedModel,
     systemPrompt = "",
     prompt = "",
+    images = [],
+    searches = 0,
     agentId = "",
     userId = "",
     maxTokens = 700,
@@ -101,12 +117,23 @@ export class ModelGatewayService {
     const wanted = { provider: wantedProvider, model: wantedModel, agentId };
     let target = await this.catalog.choose(wanted);
     if (!target) return { ...NOT_CONNECTED };
+    if (searches && !target.provider.searchesWeb) {
+      const searcher = PROVIDERS.find((p) => p.searchesWeb);
+      target = await this.catalog.choose({ provider: searcher.id });
+      if (!target?.provider.searchesWeb)
+        return {
+          ...NOT_CONNECTED,
+          reason: `Looking things up on the web needs an ${searcher.label} key in Settings, Vault & credentials.`,
+        };
+    }
     const send = ({ provider, apiKey, model }) => {
       const { url, headers, body } = provider.request({
         apiKey,
         model,
         systemPrompt,
         prompt,
+        images,
+        searches,
         maxTokens,
         effort,
       });
@@ -139,6 +166,10 @@ export class ModelGatewayService {
     let text = "";
     let inputTokens = 0;
     let outputTokens = 0;
+    let cutOff = false;
+    const links = new Set();
+    // Counted for everything so far in each event, so the last one is the total.
+    const counted = { cacheRead: 0, cacheWritten: 0, searches: 0 };
     for await (const event of readEvents(res.body)) {
       const part = provider.read(event);
       if (part.error) throw new Error(`${provider.label}: ${part.error}`);
@@ -146,13 +177,20 @@ export class ModelGatewayService {
         throw new Error("The model declined to answer this request.");
       if (part.inputTokens) inputTokens = Number(part.inputTokens);
       if (part.outputTokens) outputTokens = Number(part.outputTokens);
+      for (const key of Object.keys(counted))
+        if (part[key]) counted[key] = Number(part[key]);
+      for (const link of part.links ?? []) links.add(link);
+      if (part.cutOff) cutOff = true;
       if (part.text) {
         text += part.text;
         onChunk?.(part.text);
       }
     }
     // A provider that reports nothing still counts, at about 4 letters a token.
-    inputTokens ||= Math.ceil((systemPrompt.length + prompt.length) / 4);
+    if (!counted.cacheRead && !counted.cacheWritten)
+      inputTokens ||= Math.ceil(
+        (systemPrompt.length + [prompt].flat().join("").length) / 4,
+      );
     outputTokens ||= Math.ceil(text.length / 4);
     const costUsd = await this.logUsage({
       provider: provider.id,
@@ -161,12 +199,15 @@ export class ModelGatewayService {
       userId,
       inputTokens,
       outputTokens,
+      ...counted,
     });
     return {
       live: true,
       provider: provider.id,
       model: model.id,
       text: text.trim(),
+      cutOff,
+      links: [...links],
       inputTokens,
       outputTokens,
       costUsd,

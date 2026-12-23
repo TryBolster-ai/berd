@@ -79,7 +79,7 @@ export const github = {
     fields: [],
     secret: {
       label: "Access token",
-      help: "A fine-grained token with read and write access to Issues.",
+      help: "A fine-grained token with read and write access to Issues. For product managers, give it read and write access to Contents and Pull requests, and read access to Actions and Commit statuses, as well.",
       required: true,
     },
     vault: () => ({ allowedDomains: ["api.github.com"], injectMode: "bearer" }),

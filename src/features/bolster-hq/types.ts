@@ -7,6 +7,7 @@ export type HqViewId =
   | "dm"
   | "file"
   | "mod"
+  | "product"
   | "apps"
   | "settings";
 

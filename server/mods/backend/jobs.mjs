@@ -1,7 +1,7 @@
 /**
  * Work nobody waits for: schedules, and what other tools send.
  *
- * One at a time for each mod and in order, because two at once would each read
+ * One at a time for each mod, or product manager, and in order, because two at once would each read
  * what the mod stored and then overwrite the other's change. What comes meanwhile
  * waits here. `add` says no when too much is waiting, so that whoever sent it can
  * be told before it is accepted. A burst used to be accepted and then thrown away,
@@ -10,12 +10,18 @@
  * The line is in memory, so it has a limit on what it holds as well. What still waits
  * when the server stops is lost.
  */
-export function createJobs({ mayWait = 200, maySize = 10_000_000 } = {}) {
+export function createJobs({
+  mayWait = 200,
+  maySize = 10_000_000,
+  name = "mods",
+} = {}) {
   const lines = new Map();
 
   const work = async (modId, line) => {
     while (line.length > 0) {
-      await line[0].job().catch((err) => console.error("[mods]", err.message));
+      await line[0]
+        .job()
+        .catch((err) => console.error(`[${name}]`, err.message));
       line.shift();
     }
     lines.delete(modId);

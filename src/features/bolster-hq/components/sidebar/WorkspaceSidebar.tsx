@@ -6,6 +6,7 @@ import { arrangeSidebar, modItemId } from "../../lib/sidebarLayout";
 import { useModPages } from "../../mods/ModHost";
 import { ModSlot } from "../../mods/ModSlot";
 import { openExternalUrl, isTauriRuntime } from "../../platform/bridge";
+import { SidebarProducts } from "../../products/SidebarProducts";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { SidebarItem } from "../../types";
 import { FaIcon } from "../FaIcon";
@@ -83,7 +84,8 @@ export function WorkspaceSidebar() {
   );
 }
 
-const isSection = ({ id }: SidebarItem) => id === "channels" || id === "files";
+const isSection = ({ id }: SidebarItem) =>
+  id === "products" || id === "channels" || id === "files";
 
 /** Single items next to each other stay together, and sections stand apart. */
 function groups(items: SidebarItem[]): SidebarItem[][] {
@@ -104,6 +106,12 @@ function Item({ item }: { item: SidebarItem }) {
       return <CanvasRow title={item.title} />;
     case "myday":
       return <MyDayRow title={item.title} />;
+    case "products":
+      return (
+        <ModSlot name="sidebar.products">
+          <SidebarProducts title={item.title} />
+        </ModSlot>
+      );
     case "channels":
       return (
         <ModSlot name="sidebar.channels">
