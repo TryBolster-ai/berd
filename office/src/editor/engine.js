@@ -1,7 +1,7 @@
 import { createCells } from "./cells.js";
 import { createGrid } from "./grid.js";
 import { createChartData } from "./chartData.js";
-import { holdKeys, isUndo } from "./heldKeys.js";
+import { holdKeys, isClick, isUndo } from "./heldKeys.js";
 import { mendLines } from "./lines.js";
 import { waitForLine } from "./lockedLine.js";
 import { createLocking } from "./locking.js";
@@ -213,11 +213,10 @@ export function createEngine({ kind, frame, canEdit }) {
         keys = holdKeys({
           core: editor,
           frame,
+          // Only the question whose cell it is makes the editor drop a click.
           mustWait: (e) =>
-            isDeaf(e) ||
-            locking.isNew() ||
             Boolean(cell?.mustWait(e)) ||
-            isLineTaken(e),
+            (!isClick(e) && (isDeaf(e) || locking.isNew() || isLineTaken(e))),
           isRefused: cell?.isRefused,
           onWaiting: cell?.onWaiting,
         });
