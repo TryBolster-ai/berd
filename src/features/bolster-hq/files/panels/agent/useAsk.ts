@@ -1,10 +1,14 @@
 import { useState } from "react";
 import { useModes } from "../../editors/page/features/together/suggesting/mode";
-import type { HqFile } from "../../types";
+import { canDo, type FileKind, type HqFile } from "../../types";
 import { type AgentChat, askAgent, lastRequest, stopAgent } from "./agentChat";
 import { draftOf, MAX_FILES, setDraft, useDraft, useDrafts } from "./drafts";
 
 export type Ask = ReturnType<typeof useAsk>;
+
+/** Where changes can be proposed, to accept or reject one by one: in pages by HQ, and in
+    documents by their editor. The others have no such thing. */
+const WITH_SUGGESTIONS: FileKind[] = ["page", "document"];
 
 /** What is written to the agent and how it is sent. */
 export function useAsk(file: HqFile, chat: AgentChat, selected: string) {
@@ -13,7 +17,9 @@ export function useAsk(file: HqFile, chat: AgentChat, selected: string) {
   const wanted = useDrafts((s) => s.suggest);
   // Someone who suggests in the page would not expect the agent to change it for them.
   const mustSuggest = useModes((s) => s[file.id]) === "suggesting";
-  const suggest = file.kind === "page" && (wanted || mustSuggest);
+  const maySuggest =
+    WITH_SUGGESTIONS.includes(file.kind) && canDo(file, "editor");
+  const suggest = maySuggest && (wanted || mustSuggest);
   const [problem, setProblem] = useState<string | null>(null);
 
   const write = (next: string) => {
@@ -26,6 +32,7 @@ export function useAsk(file: HqFile, chat: AgentChat, selected: string) {
     text,
     files,
     problem,
+    maySuggest,
     suggest,
     mustSuggest,
     write,

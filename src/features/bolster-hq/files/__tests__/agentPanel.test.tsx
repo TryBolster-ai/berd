@@ -10,7 +10,7 @@ import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { useModes } from "../editors/page/features/together/suggesting/mode";
 import { AgentPanel } from "../panels/AgentPanel";
 import { lastRequest, loadChat, useChats } from "../panels/agent/agentChat";
-import { rememberAsked } from "../panels/agent/askedHere";
+import { rememberAsked, wasAskedHere } from "../panels/agent/askedHere";
 import { ownKey } from "../panels/agent/whose";
 import { useDrafts } from "../panels/agent/drafts";
 import { ideasFor } from "../panels/agent/ideaList";
@@ -201,8 +201,11 @@ describe("asking in the panel", () => {
     expect(screen.queryByText("two words", { selector: "button" })).toBeNull();
   });
 
-  it("offers to suggest only in a page, to someone who may change it", async () => {
-    const page = render(<AgentPanel file={fileOf()} />);
+  it.each([
+    "page",
+    "document",
+  ] as const)("offers to suggest in a %s, to someone who may change it", async (kind) => {
+    const page = render(<AgentPanel file={fileOf({ kind })} />);
     fireEvent.click(screen.getByRole("button", { name: "Suggest" }));
     write("Shorter");
     press("Enter");
@@ -210,7 +213,9 @@ describe("asking in the panel", () => {
       expect(api.ask.mock.lastCall?.[1].suggest).toBe(true),
     );
     page.unmount();
-    const reader = render(<AgentPanel file={fileOf({ role: "viewer" })} />);
+    const reader = render(
+      <AgentPanel file={fileOf({ kind, role: "viewer" })} />,
+    );
     expect(screen.queryByRole("button", { name: "Suggest" })).toBeNull();
     reader.unmount();
     render(<AgentPanel file={fileOf({ kind: "pdf" })} />);
@@ -292,15 +297,16 @@ describe("steps that only the open editor can carry out", () => {
           finish = resolve;
         }),
     );
-    void runSteps("f1", steps, apply);
-    void runSteps("f1", steps, apply);
+    const read = async () => "A page";
+    void runSteps("f1", steps, { apply, read });
+    void runSteps("f1", steps, { apply, read });
     await vi.waitFor(() => expect(apply).toHaveBeenCalled());
     finish("Done");
     await vi.waitFor(() => expect(api.carriedOut).toHaveBeenCalledTimes(1));
     expect(apply).toHaveBeenCalledTimes(1);
 
     localStorage.setItem("hq-agent-begun:m1", "earlier");
-    await runSteps("f1", steps, apply);
+    await runSteps("f1", steps, { apply, read });
     expect(apply).toHaveBeenCalledTimes(1);
     expect(api.carriedOut).toHaveBeenLastCalledWith("f1", "m1", {
       result: expect.stringMatching(/closed before/),
@@ -308,12 +314,74 @@ describe("steps that only the open editor can carry out", () => {
     });
   });
 
-  it("tells the agent why when it did not work", async () => {
-    await runSteps("f1", steps, () => Promise.reject(new Error("No page 9")));
-    expect(api.carriedOut).toHaveBeenCalledWith("f1", "m1", {
+  it("tells the agent why when it did not work, with the file as it is now", async () => {
+    const apply = () => Promise.reject(new Error("No page 9"));
+    await runSteps("f1", steps, { apply, read: async () => "8 pages" });
+    expect(api.carriedOut).toHaveBeenLastCalledWith("f1", "m1", {
+      result: "No page 9",
+      failed: true,
+      content: "8 pages",
+    });
+    // The new steps are for this window, whoever asked.
+    expect(wasAskedHere("f1")).toBe(true);
+    // It was closed in between. Then only the reason is known.
+    const read = () => Promise.reject(new Error("Closed"));
+    await runSteps("f1", says("m2", steps), { apply, read });
+    expect(api.carriedOut.mock.lastCall?.[2]).toEqual({
       result: "No page 9",
       failed: true,
     });
+  });
+
+  it("sends the file along for a formula with a mistake, and not when all is well", async () => {
+    const read = vi.fn(async () => "B1 = #REF!");
+    const outcomeOf = async (id: string, result: string) => {
+      const apply = async () => result;
+      await runSteps("f1", says(id, { operations: [{}] }), { apply, read });
+      return api.carriedOut.mock.lastCall?.[2];
+    };
+    const wrong = "Costs!B1 shows #REF!, with =A1";
+    expect(await outcomeOf("m3", wrong)).toEqual({
+      result: wrong,
+      content: "B1 = #REF!",
+    });
+    const fine = "Filled in B1 to show item #4";
+    expect(await outcomeOf("m4", fine)).toEqual({ result: fine });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that it is putting something right, and who is", async () => {
+    has(
+      [
+        asks("Add it", { agentId: "a7" }),
+        says("m1", {
+          operations: [{}],
+          applied: false,
+          result: "No sheet Cost",
+          corrected: true,
+        }),
+      ],
+      true,
+    );
+    render(<AgentPanel file={fileOf({ kind: "sheet" })} />);
+    expect(await screen.findByText("Putting it right")).toBeTruthy();
+    expect(screen.getByText("This did not work at first")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe("No sheet Cost");
+  });
+
+  it("opens the rest of a long list of what it did", async () => {
+    const lines = [1, 2, 3, 4, 5, 6].map((n) => `Did step ${n}`);
+    has([
+      asks("Do it"),
+      says("m1", { ...steps, applied: true, result: lines.join("\n") }),
+    ]);
+    render(<AgentPanel file={fileOf({ kind: "sheet" })} />);
+    const more = await screen.findByRole("button", { name: "and 2 more" });
+    expect(screen.queryByText(/Did step 5/)).toBeNull();
+    fireEvent.click(more);
+    expect(screen.getByText(/Did step 6/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(screen.queryByText(/Did step 5/)).toBeNull();
   });
 });
 
@@ -384,6 +452,7 @@ describe("ideas to start from", () => {
 
   it("fits what is there", () => {
     expect(labels("sheet", true).join()).toMatch(/formula/);
+    expect(labels("document", true).join()).toMatch(/shorter.*table.*looks/);
     expect(labels("page", true, { empty: true }).join()).toMatch(/draft/);
     expect(labels("page", true, { selected: true })).toContain("Explain this");
   });

@@ -1,8 +1,14 @@
+import crypto from "node:crypto";
 import { atLeast } from "../access.mjs";
 import { FileError } from "../errors.mjs";
 import { readAnswer } from "./answer.mjs";
 import { talkOf } from "./chatStore.mjs";
-import { checkOperations, guideFor, hasSteps } from "./operations.mjs";
+import {
+  asSuggestions,
+  checkOperations,
+  guideFor,
+  hasSteps,
+} from "./operations.mjs";
 import { createProgress } from "./progress.mjs";
 import { requestPrompt, systemPrompt } from "./prompt.mjs";
 import { offerTemplates, startFrom } from "./starting.mjs";
@@ -12,6 +18,11 @@ export const MAX_TOKENS = 32_000;
 /* Looking things up and correcting mistakes both take a round. */
 const MAX_ROUNDS = 7;
 const MAX_MISTAKES = 3;
+
+/* The time is in the id, because a suggestion has nowhere else to keep it. The editor
+   makes them the same way: see suggesting/piece.ts. */
+const newSuggestionId = () =>
+  `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
 
 /** How the agent can change a file, or why it cannot. */
 const editsFor = (file, role) => {
@@ -88,8 +99,12 @@ export function createAnswering({
       ...others.map((o) => o.text),
       ...earlier.filter((m) => m.role === "user").map((m) => m.text),
     ];
-    const { suggestion } = request;
-    let notes = "";
+    /* In a page the changes carry this. A document's editor marks them by itself, once
+       the steps ask for it. */
+    const suggestion = request.suggests
+      ? { id: newSuggestionId(), user: `agent:${userId}` }
+      : null;
+    let notes = request.notes ?? "";
     let mistakes = 0;
     for (let round = 1; round <= MAX_ROUNDS; round += 1) {
       // Read again every time, as people go on typing.
@@ -112,8 +127,8 @@ export function createAnswering({
           persona,
           kind: file.kind,
           edits,
-          guide: guideFor(file.kind),
-          suggests: Boolean(suggestion),
+          guide: guideFor(file.kind, request.suggests),
+          suggests: request.suggests,
         }),
         prompt: requestPrompt({
           today: now().slice(0, 10),
@@ -157,6 +172,8 @@ export function createAnswering({
             "\n\nYou started from a template. The page above is what it made of it. Now fill it in, in one answer.";
           continue;
         }
+        if (reply.operations && request.suggests)
+          reply.operations = asSuggestions(reply.operations);
         check(file, reply, { edits, whole, suggestion });
         job.beginChange();
         change = await changes.apply(userId, file, reply, {
@@ -198,7 +215,8 @@ export function createAnswering({
   };
 
   /**
-   * @param request what was asked, see begin() in chat.mjs
+   * @param request what was asked, see begin() in chat.mjs. With `notes` it is about
+   *   an answer that came out wrong, see correcting.mjs
    * @param earlier the conversation, with this request at its end
    * @param tell gets `{ writing, doing }` while it goes on
    */

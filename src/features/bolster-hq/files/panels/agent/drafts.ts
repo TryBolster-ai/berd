@@ -15,7 +15,8 @@ interface Drafts {
   written: Record<string, Draft>;
   /** The agent they chose last, or null for the one for files. */
   agentId: string | null;
-  /** Whether changes to a page come as suggestions. Stays as they left it. */
+  /** Whether changes come as suggestions, in files that have them. Stays as they left
+      it. */
   suggest: boolean;
 }
 

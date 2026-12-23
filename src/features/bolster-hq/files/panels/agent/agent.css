@@ -76,6 +76,20 @@
   gap: 0.5rem;
   min-height: 2.125rem;
 }
+/* The rest of a long list of what it did. */
+.b-agent-more {
+  display: block;
+  font-weight: 500;
+  color: var(--b-blueprint-600);
+}
+.b-agent-more:hover {
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .b-agent-more {
+    padding-block: 0.5rem;
+  }
+}
 .b-agent-deed .b-agent-deed {
   padding: 0;
   border: 0;

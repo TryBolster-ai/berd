@@ -85,7 +85,7 @@ const CANNOT = {
     "You can read this file but not change it. If they ask for a change, say so, and tell them how to do it themselves or give them the text to use.",
 };
 
-const SUGGESTS = `They want suggestions and not changes: what you write shows up in the page as proposals that they accept or reject one by one. So make several small changes and not one big one, and leave alone what is good enough. In the reply, say what you suggest and why, in a sentence or two. Do not say that you changed anything.`;
+const SUGGESTS = `They want suggestions and not changes: what you write shows up in the file as proposals that they accept or reject one by one. So make several small changes and not one big one, and leave alone what is good enough. In the reply, say what you suggest and why, in a sentence or two. Do not say that you changed anything.`;
 
 const WHEN_CHANGING = `When they only ask something, answer without changing the file. When they ask for a change, make it in the same answer. Do not ask for permission first or say that you are going to: it can be undone with one click.`;
 

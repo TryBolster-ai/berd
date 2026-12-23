@@ -21,6 +21,7 @@ import type {
   HqFile,
   NewFileKind,
   ShareChange,
+  StepsOutcome,
 } from "./types";
 
 const ROOT = "/api/v1/files";
@@ -148,11 +149,8 @@ export const fileApi = {
   undoAgent: (id: string, messageId: string) =>
     call<unknown>("POST", `${at(id)}/agent${at(messageId)}/undo`),
   /** Tells HQ how carrying out `operations` went. */
-  carriedOut: (
-    id: string,
-    messageId: string,
-    outcome: { result: string; failed?: boolean },
-  ) => call<unknown>("POST", `${at(id)}/agent${at(messageId)}/done`, outcome),
+  carriedOut: (id: string, messageId: string, outcome: StepsOutcome) =>
+    call<unknown>("POST", `${at(id)}/agent${at(messageId)}/done`, outcome),
   /** Text in place of other text, as the model writes it. Changes nothing itself. */
   async *suggest(
     id: string,

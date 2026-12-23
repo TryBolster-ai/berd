@@ -3,10 +3,9 @@ import { MessageText } from "../../../chat/MessageText";
 import { FaIcon, type FaIconName } from "../../../components/FaIcon";
 import { keyName } from "../../drive/keyNames";
 import { usePageSuggestions } from "../../editors/page/features/together/suggesting/pageSuggestions";
-import { useOpenFile } from "../../screen/useOpenFile";
 import type { FileChatMessage, HqFile } from "../../types";
 import { undoAgent } from "./agentChat";
-import { runSteps, waitsForSteps } from "./steps";
+import { runSteps, useStepsEditor, waitsForSteps } from "./steps";
 import { uncoverFile } from "./uncoverFile";
 import { WhoAnswers } from "./WhoAnswers";
 
@@ -174,16 +173,16 @@ function Suggested({ file, id }: { file: HqFile; id: string }) {
 
 /** For files that only their open editor can change, see steps.ts. */
 function Steps({ file, message }: { file: HqFile; message: FileChatMessage }) {
-  const apply = useOpenFile((s) => (s.version ? undefined : s.editor.apply));
+  const editor = useStepsEditor(file.id);
   if (waitsForSteps(message))
     return (
       <Deed icon="pencil" text="Not in the file yet">
-        {apply && (
+        {editor && (
           <button
             type="button"
             className="b-btn b-btn-ghost px-2"
             onClick={() =>
-              void runSteps(file.id, message, apply).catch(() => {})
+              void runSteps(file.id, message, editor).catch(() => {})
             }
           >
             Do it now
@@ -196,7 +195,9 @@ function Steps({ file, message }: { file: HqFile; message: FileChatMessage }) {
   ) : (
     <Deed
       icon="warning"
-      text="This did not work"
+      text={
+        message.corrected ? "This did not work at first" : "This did not work"
+      }
       problem={message.result || null}
     />
   );
@@ -205,20 +206,28 @@ function Steps({ file, message }: { file: HqFile; message: FileChatMessage }) {
 const MOST_LINES = 4;
 
 /** What the editor did, one line for each step. It also says what it could not do, as
-    with words to highlight that are not in the file. */
+    with words to highlight that are not in the file. The first few are enough for most
+    people, and the others open for someone who wants to check every step. */
 function Results({ said = "" }: { said?: string }) {
+  const [open, setOpen] = useState(false);
   const lines = said.split("\n").filter((line) => line.trim());
   const rest = lines.length - MOST_LINES;
   return (
     <span className="block py-2 space-y-0.5">
-      {(lines.length ? lines : ["Changed the file"])
-        .slice(0, MOST_LINES)
-        .map((line) => (
-          <span key={line} className="block">
-            {line}
-          </span>
-        ))}
-      {rest > 0 && <span className="block">and {rest} more</span>}
+      <span className="block whitespace-pre-line">
+        {lines.slice(0, open ? undefined : MOST_LINES).join("\n") ||
+          "Changed the file"}
+      </span>
+      {rest > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="b-agent-more"
+          onClick={() => setOpen(!open)}
+        >
+          {open ? "Show less" : `and ${rest} more`}
+        </button>
+      )}
       <span className="block" style={{ color: "var(--b-pitch-500)" }}>
         {keyName("Mod+Z")} in the file takes it back
       </span>
