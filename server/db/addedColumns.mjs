@@ -6,6 +6,9 @@ const ADDED = [
   ["users", "permissions_json", "TEXT"],
   // Where a channel is in the sidebar. Empty until someone arranges them.
   ["channels", "position", "DOUBLE PRECISION"],
+  // When a message is to be read for the company brain, see brains/chatReview.mjs.
+  // Empty for all there were before, and once that is done.
+  ["messages", "brain_review", "TEXT"],
   // Why a mod's server code stopped by itself, and the end of its web address.
   ["hq_mods", "paused_reason", "TEXT"],
   ["hq_mods", "hook_token", "TEXT"],

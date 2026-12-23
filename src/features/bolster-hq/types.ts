@@ -148,6 +148,8 @@ export interface MessageAttachmentCard {
   panel?: SidePanelTabKind;
   panelMode?: "product" | "marketing";
   panelLabel?: string;
+  /** A page in Files that it opens, such as what was saved to the company brain. */
+  fileId?: string;
 }
 
 export interface ChatMessage {

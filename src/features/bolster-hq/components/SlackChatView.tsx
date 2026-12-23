@@ -66,6 +66,7 @@ export function SlackChatView({
   const setActiveChannelTab = useBolsterHqStore((s) => s.setActiveChannelTab);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
   const openSidePanel = useBolsterHqStore((s) => s.openSidePanel);
+  const openFile = useBolsterHqStore((s) => s.openFile);
   const toggleReaction = useBolsterHqStore((s) => s.toggleReaction);
   const openMessageThread = useBolsterHqStore((s) => s.openMessageThread);
   const editMessage = useBolsterHqStore((s) => s.editMessage);
@@ -954,6 +955,17 @@ export function SlackChatView({
                                     {msg.card.panelLabel ?? "Open"}
                                   </button>
                                 )}
+                                {msg.card.fileId && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openFile(msg.card?.fileId ?? null)
+                                    }
+                                    className="b-btn b-btn-info-soft shrink-0"
+                                  >
+                                    Open page
+                                  </button>
+                                )}
                               </div>
                             )}
 
@@ -1434,6 +1446,17 @@ export function SlackChatView({
                         ? `${activeTypers[0].userName} is typing…`
                         : `${activeTypers.map((t) => t.userName).join(" and ")} are typing…`}
                     </span>
+                  </div>
+                )}
+                {/* Always there and not only in an empty chat: people should know
+                    what happens with their words while they write them. */}
+                {dmAgent && (
+                  <div
+                    className="mb-1.5 px-1 text-xs"
+                    style={{ color: "var(--b-pitch-500)" }}
+                  >
+                    Only you can read this chat. HQ saves what helps others to
+                    the company brain, without your name, and tells you here.
                   </div>
                 )}
                 <ConversationComposer

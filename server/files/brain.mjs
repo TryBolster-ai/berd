@@ -138,7 +138,7 @@ export function createBrain({ db, lookup, commit, remove, late }) {
 
   const add = async (repo, path, title, markdown, author) => {
     const parentId = await folderFor(repo, path);
-    await late.pages.create(author, {
+    return late.pages.create(author, {
       title,
       markdown,
       parentId,
@@ -248,7 +248,8 @@ export function createBrain({ db, lookup, commit, remove, late }) {
         );
     },
 
-    /** An agent, or a screen outside Files, wrote a document. */
+    /** An agent, or a screen outside Files, wrote a document. Returns the id of its
+        page, or nothing for a brain that is not connected. */
     async written({ repoId, relPath, title, content, author }) {
       await brain.adopt();
       const repo = (await repos()).find((r) => r.id === repoId);
@@ -263,7 +264,7 @@ export function createBrain({ db, lookup, commit, remove, late }) {
             title,
             file.id,
           ]);
-        return;
+        return file.id;
       }
       // The page there is private or in the trash. Whoever writes this does not know
       // about it, so it stays as it is, and these words get a page of their own.
@@ -272,7 +273,7 @@ export function createBrain({ db, lookup, commit, remove, late }) {
           "UPDATE hq_files SET brain_repo_id = NULL, brain_path = NULL WHERE id = ?",
           [file.id],
         );
-      await add(repo, relPath, title, content, author);
+      return add(repo, relPath, title, content, author);
     },
 
     /**
