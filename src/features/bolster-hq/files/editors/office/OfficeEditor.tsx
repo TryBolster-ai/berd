@@ -119,6 +119,11 @@ function Over({
           HQ cannot be reached. You can go on editing when it is back.
         </Notice>
       )}
+      {notice === "loading" && (
+        <Notice icon="refresh">
+          This file is being loaded again. You can go on in a moment.
+        </Notice>
+      )}
       {notice === "stranded" && (
         <Notice icon="warning">
           This file changed elsewhere, and your last changes could not be saved.

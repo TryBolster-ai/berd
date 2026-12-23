@@ -31,6 +31,8 @@ export async function openFile(what, hq, onOpening) {
   let show = null;
   let look = theme;
   let readOnly = false;
+  /** What is in here went into a copy, and HQ loads the file again. */
+  let isGivenUp = false;
   let narrow = false;
 
   const bridge = createBridge({
@@ -62,6 +64,15 @@ export async function openFile(what, hq, onOpening) {
     mustBeOpen();
     if (engine.isStopped())
       throw new OfficeError("stopped", "The editor stopped.");
+  };
+  /** The editor would leave out every step without a word, and the agent would say that it
+      was done. */
+  const mayChange = () => {
+    if (readOnly)
+      throw new OfficeError(
+        "readonly",
+        "The file cannot be changed right now. Try again in a moment.",
+      );
   };
   const inTurn = (work, waitFor) => {
     mustBeOpen();
@@ -107,10 +118,19 @@ export async function openFile(what, hq, onOpening) {
       return { bytes: written, ext: NEW_FORMAT[kind], seq };
     },
     async rescue(isAll) {
-      if (!engine || !(isAll || engine.hasUnsent() || bridge.isSending()))
-        return null;
-      engine.sendNow({ atOnce: true });
-      return writeFile({ kind, text: engine.text(), pictures });
+      let text = null;
+      try {
+        if (engine && (isAll || engine.hasUnsent() || bridge.isSending())) {
+          engine.sendNow({ atOnce: true });
+          text = engine.text();
+        }
+      } finally {
+        // In the same moment, and for good. What somebody types from now on, or an agent
+        // does, would neither be in the copy nor in the file.
+        isGivenUp = true;
+        file.setReadOnly(true);
+      }
+      return text && writeFile({ kind, text, pictures });
     },
     /** Laid out by the editor, with what the person is typing in it. */
     async pdf() {
@@ -123,15 +143,13 @@ export async function openFile(what, hq, onOpening) {
       return writePdf({ ...made, pictures });
     },
     run(steps) {
-      // The editor would leave out every step without a word, and the agent would say that
-      // it was done.
-      if (readOnly)
-        throw new OfficeError(
-          "readonly",
-          "The file cannot be changed right now. Try again in a moment.",
-        );
+      mayChange();
       engine?.endTyping({ ifAway: true });
-      return inTurn(() => runSteps({ kind, engine, pictures, canEdit }, steps));
+      return inTurn(() => {
+        // It can have waited for seconds.
+        mayChange();
+        return runSteps({ kind, engine, pictures, canEdit }, steps);
+      });
     },
     read: () => inTurn(() => readAll({ kind, engine })),
     undo: () => inTurn(() => engine.undo()),
@@ -147,8 +165,8 @@ export async function openFile(what, hq, onOpening) {
       engine.setTheme(themeId(next));
     },
     setReadOnly(on) {
-      readOnly = on;
-      engine?.setReadOnly(on || !canEdit);
+      readOnly = on || isGivenUp;
+      engine?.setReadOnly(readOnly || !canEdit);
     },
     setNarrow(on) {
       narrow = on;
