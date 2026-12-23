@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -121,4 +122,62 @@ test("a deployment can name the address", async () => {
     "https://office.test",
   );
   await named.close();
+});
+
+test("a load balancer can send that address to HQ's own port", async () => {
+  const named = createOffice({ dir, port: 0, origin: "https://office.test" });
+  const both = await startServer({ office: named });
+  // fetch does not let anyone choose the name that is asked for.
+  const ask = (host, file, method = "GET") =>
+    new Promise((resolve, reject) => {
+      const { port } = both.server.address();
+      http
+        .request({ port, path: file, method, headers: { host } })
+        .on("error", reject)
+        .on("response", async (res) =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            text: (await res.toArray()).join(""),
+          }),
+        )
+        .end();
+    });
+
+  const page = await ask("office.test", "/host.html");
+  assert.equal(page.text, "<p>Editor</p>");
+  assert.match(page.headers["content-security-policy"], /connect-src 'self'/);
+  assert.equal((await ask("Office.Test", "/v1/app.js")).text, program);
+
+  // The browser lets the editors read all that is under their name. So nothing of HQ is.
+  for (const file of [
+    "/api/v1/health",
+    "/api/v1/files",
+    "/",
+    "/index.html",
+    "//",
+  ]) {
+    const res = await ask("office.test", file);
+    assert.equal(res.status, 404, file);
+    assert.equal(res.headers["access-control-allow-origin"], undefined, file);
+  }
+  assert.equal(
+    (await ask("office.test", "/api/v1/auth/login", "POST")).status,
+    404,
+  );
+  assert.equal(
+    (await ask("office.test", "/api/v1/files", "OPTIONS")).status,
+    404,
+  );
+
+  // And HQ is as it was under any other name, without the editors.
+  for (const host of ["hq.test", "10.0.0.1:4152", "office.test.evil.test"]) {
+    assert.equal((await ask(host, "/api/v1/health")).status, 200, host);
+    assert.notEqual(
+      (await ask(host, "/host.html")).text,
+      "<p>Editor</p>",
+      host,
+    );
+  }
+  await both.close();
 });

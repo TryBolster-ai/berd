@@ -941,6 +941,7 @@ export function createHqServer(adapter = db, options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    if (options.office?.answer(req, res)) return;
     setCors(res);
     if (req.method === "OPTIONS") {
       res.writeHead(204);

@@ -60,15 +60,17 @@ folder changes. In the image the editors are in `/app/office/dist`, on port 4153
 
 ## Behind a load balancer
 
-HQ is on port 4152 and the editors are on 4153 of the same container. A load balancer in
-front has to do this for the second one:
+The editors need a host name of their own there, such as `office.example.com`, with HTTPS
+when HQ has it. A path below HQ's name will not do: only another host name or port keeps
+the editors apart from HQ.
 
-- Give it a host name of its own, such as `office.example.com`, with HTTPS when HQ has it.
-  A path below HQ's name will not do: only another host name or port keeps the editors
-  apart from HQ.
-- Send that host name to port 4153 and set `BOLSTER_HQ_OFFICE_ORIGIN` to it. Without
-  that, HQ tells browsers to use its own host name with port 4153, so that port has to be
-  open to them.
+- Set `BOLSTER_HQ_OFFICE_ORIGIN` to it, for example `https://office.example.com`. Without
+  that, HQ says behind a load balancer that it has no editors.
+- Send that name to port 4152, where HQ is, and leave the `Host` header as it is. HQ goes
+  by it: under this name it gives out the editors and nothing else. Port 4153 has the
+  editors too, under any name, and need not be open.
+- Do not let the name arrive before a version of HQ that knows the setting. An older one
+  shows HQ itself there.
 - Pass everything on as it comes. `Content-Security-Policy` keeps in what a harmful file
   could find out, and `Content-Encoding` says how the files are packed. Do not add
   `X-Frame-Options`, or HQ cannot show the editors.
