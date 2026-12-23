@@ -22,19 +22,49 @@ export async function prepare(cacheDir) {
   if (fs.existsSync(target)) return target;
   const editors = await fetchArchive(SOURCES.editors, cacheDir);
   const converter = await fetchArchive(SOURCES.converter, cacheDir);
-  for (const old of fs.readdirSync(cacheDir))
-    if (old.startsWith("prepared-") || old === "preparing")
-      fs.rmSync(path.join(cacheDir, old), { recursive: true });
 
   console.log("Preparing the editors. This takes a few minutes.");
-  const unfinished = path.join(cacheDir, "preparing");
+  const unfinished = path.join(cacheDir, `${UNFINISHED}${process.pid}`);
+  fs.rmSync(unfinished, { recursive: true, force: true });
   const folder = createFolder(unfinished);
   await addEditors(folder, editors);
   await addConverter(folder, converter);
   await folder.compress();
   folder.keepList();
-  fs.renameSync(unfinished, target);
+  // Another build may have made the same meanwhile. Then that one is used.
+  if (fs.existsSync(target)) fs.rmSync(unfinished, { recursive: true });
+  else fs.renameSync(unfinished, target);
+  tidyUp(cacheDir, target);
   return target;
+}
+
+/** With the number of the build that fills it. Two that ran at the same time in one folder
+    left files out of it, and the result was then kept as if it were whole. */
+const UNFINISHED = "preparing-";
+const OF_A_BUILD = /^preparing-(\d+)$|\.(\d+)\.part$/;
+
+/** Removes what earlier versions left, and builds that were stopped. One that still runs
+    keeps its folder. */
+export function tidyUp(cacheDir, target) {
+  for (const name of fs.readdirSync(cacheDir)) {
+    // What a build fills, or a download of its own, see archive.mjs.
+    const [, folder, download] = OF_A_BUILD.exec(name) ?? [];
+    const builder = folder ?? download;
+    const isLeft = builder
+      ? !isRunning(Number(builder))
+      : name.startsWith("prepared-") && name !== path.basename(target);
+    if (isLeft) fs.rmSync(path.join(cacheDir, name), { recursive: true });
+  }
+}
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    // It runs, and belongs to somebody else.
+    return err.code === "EPERM";
+  }
 }
 
 /** Changes with anything that decides how the result looks. */

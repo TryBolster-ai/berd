@@ -1,10 +1,29 @@
 import { convert } from "../converter/convert.js";
 import { checkWritten, NEW_FORMAT } from "./formats.js";
+import { mendLevels } from "./levels.js";
+import { mendNames } from "./names.js";
 import { putBack } from "./putBack.js";
 import { withStandIns } from "./standIns.js";
+import { isWhole } from "./whole.js";
 import { unpack, writeZip } from "./zip.js";
 
 /* From the open editor back to a file. */
+
+/** @param laidOut {pages, fonts}, see editor/pages.js
+    @returns the file as a PDF */
+export async function writePdf({ text, pictures, laidOut }) {
+  const { bytes } = await convert({
+    from: "bin",
+    to: "pdf",
+    bytes: text,
+    media: withStandIns(pictures.all()),
+    ...laidOut,
+  });
+  if (!startsAsPdf(bytes)) throw new Error("The PDF came out empty");
+  return bytes;
+}
+const startsAsPdf = (bytes) =>
+  new TextDecoder("latin1").decode(bytes.subarray(0, 5)) === "%PDF-";
 
 const PICTURE = /Target="[^"]*media\/([^"/]+)"/g;
 
@@ -34,6 +53,10 @@ export async function writeFile({ kind, text, pictures }) {
     const { bytes } = await convert({ from: "bin", to, bytes: text, media });
     const parts = checkWritten(to, bytes);
     await putBack(parts, all);
+    if (kind === "sheet") await mendNames(parts);
+    if (kind === "document") await mendLevels(parts);
+    // It could not be opened again.
+    if (!(await isWhole(parts))) throw new Error("The file came out damaged");
     return { parts, missing: await missingPictures(parts) };
   };
   const first = await attempt();

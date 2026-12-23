@@ -30,6 +30,14 @@ const PANELS: { id: FilePanel; icon: FaIconName; label: string }[] = [
   { id: "agent", icon: "sparkles", label: "Ask an agent" },
 ];
 
+function togglePanel(id: FilePanel) {
+  const { panel, editor } = useOpenFile.getState();
+  if (panel === id) return openFileActions.setPanel(null);
+  // With something selected in the file, the button is for a comment on that.
+  if (id === "comments" && editor.comment?.()) return;
+  openFileActions.setPanel(id);
+}
+
 /** What everything but the folders needs: the name, whether it is saved, who is here
     and the buttons. */
 const ROOM_FOR_THE_REST = 640;
@@ -75,9 +83,10 @@ export function FileHeader({
             icon={icon}
             label={label}
             on={panel === id}
-            onClick={() => openFileActions.setPanel(panel === id ? null : id)}
+            onClick={() => togglePanel(id)}
           />
         ))}
+        <Present />
         <button
           type="button"
           className="b-btn b-btn-secondary"
@@ -225,6 +234,25 @@ function Saved() {
     >
       {problem ?? SAVE_TEXT[save]}
     </span>
+  );
+}
+
+/** For slides, also for whoever may only look: they present a deck as often as its author
+    does. On a phone it is only the sign, as there is no room for the word. */
+function Present() {
+  const present = useOpenFile((s) => s.editor.present);
+  if (!present) return null;
+  return (
+    <button
+      type="button"
+      className="b-btn b-btn-secondary"
+      onClick={present}
+      title="Present from this slide"
+      aria-label="Present"
+    >
+      <FaIcon name="play" className="w-3.5 h-3.5" />
+      <span className="max-sm:hidden">Present</span>
+    </button>
   );
 }
 

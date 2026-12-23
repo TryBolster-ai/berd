@@ -162,9 +162,8 @@ export function createContent({
       await content.write(userId, file, buffer, {
         rev,
         kind,
-        authors: [userId],
+        inPlace: (put) => live.replace(file.id, () => put([userId])),
       });
-      await live.end(file.id);
       return tree.get(userId, file.id);
     },
 
@@ -172,38 +171,43 @@ export function createContent({
         who typed since the last time is its author.
         @param at `{ clientId, session, seq }`: what is in it, see live.mjs */
     async saveLive(userId, id, buffer, at) {
-      const authors = await live.writersOf(userId, id, at);
-      if (!authors) return;
+      if (!(await live.writersOf(userId, id, at))) return;
       const { file } = await lookup.open(userId, id, "editor");
       await content.write(userId, file, buffer, {
         rev: null,
         kind: "edit",
-        authors,
+        inPlace: (put) => live.save(userId, file.id, at, put),
       });
-      await live.saved(file.id, at);
     },
 
-    async write(userId, file, buffer, { rev, kind, authors }) {
+    /** @param inPlace calls what it gets, with the authors, at a moment when nothing
+        else happens to the list of an open file. It gives null when the file has
+        something newer by then, and nothing is stored. */
+    async write(userId, file, buffer, { rev, kind, inPlace }) {
       if (buffer.length === 0) throw new FileError("There is nothing to save");
       const blob = await store(userId, file, buffer);
-      let left;
-      try {
-        left = await db.transaction(async (tx) => {
+      const put = (authors) =>
+        db.transaction(async (tx) => {
           const now = await row(tx, file.id);
           if (rev !== null && rev !== now.rev)
             throw new FileError("Someone else saved this file since", 409);
-          return versions.record(tx, now, {
+          const left = await versions.record(tx, now, {
             kind,
             authors,
             blobId: blob.id,
             size: buffer.length,
           });
+          return { left };
         });
+      let stored;
+      try {
+        stored = await inPlace(put);
       } catch (err) {
         await versions.dropBlobs([blob.id]);
         throw err;
       }
-      await versions.dropBlobs([left]);
+      if (!stored) return versions.dropBlobs([blob.id]);
+      await versions.dropBlobs([stored.left]);
       await index(file, buffer);
       await announce(file.id);
     },
@@ -247,22 +251,23 @@ export function createContent({
           restoredFrom: version.id,
         });
       } else {
-        const version = await db.transaction(async (tx) => {
-          const now = await row(tx, file.id);
-          // Read in here, because the newest entry gets another blob with every save.
-          const then = await versions.read(file, versionId, tx);
-          await versions.record(tx, now, {
-            kind: "restore",
-            authors: [userId],
-            blobId: then.blobId,
-            size: then.size,
-            restoredFrom: then.id,
-          });
-          return then;
-        });
+        const version = await live.replace(file.id, () =>
+          db.transaction(async (tx) => {
+            const now = await row(tx, file.id);
+            // Read in here, because the newest entry gets another blob with every save.
+            const then = await versions.read(file, versionId, tx);
+            await versions.record(tx, now, {
+              kind: "restore",
+              authors: [userId],
+              blobId: then.blobId,
+              size: then.size,
+              restoredFrom: then.id,
+            });
+            return then;
+          }),
+        );
         const blob = await blobs.getBlob(version.blobId);
         if (blob) await index(file, blob.data);
-        await live.end(file.id);
       }
       await announce(file.id);
     },

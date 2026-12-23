@@ -5,7 +5,9 @@
    The editors are a program by others under another licence, on an address of their own.
    HQ knows them only by what is in this file. It never reaches into the frame, and
    whatever comes out of it is treated as the file's own content: shown or handed on, and
-   never trusted to be anything else. */
+   never trusted to be anything else, see fromFrame.ts. */
+
+import { isAnswerTo, mayBeSaid } from "./fromFrame";
 
 export type OfficeKind = "document" | "sheet" | "slides";
 
@@ -51,6 +53,15 @@ export interface LiveItem {
     selected, takes `{person: clientId}` for where somebody is, and those in spots.ts. */
 export type Place = unknown;
 
+export interface Selected {
+  /** Empty when nothing is selected. */
+  text: string;
+  /** What a comment there is about: the text, or the paragraph, the empty cell or the
+      picture that the cursor is on. */
+  about: string;
+  place: Place;
+}
+
 export interface Opening {
   kind: OfficeKind;
   ext: string;
@@ -59,11 +70,19 @@ export interface Opening {
   /** The file itself, or what somebody's frame made of it. One of the two. */
   bytes?: ArrayBuffer;
   base?: ArrayBuffer;
+  /** Of the file, when it has one. Without the right one it says "protected". */
+  password?: string;
   entries: LiveEntry[];
   /** Whether there is a list to follow. */
   live: boolean;
   canEdit: boolean;
   theme: OfficeTheme;
+}
+
+export interface Opened {
+  /** What the file has and will not have any more once it is saved here, as in "it loses
+      its sections". */
+  losses: string[];
 }
 
 export interface Written {
@@ -73,29 +92,37 @@ export interface Written {
   seq: number;
 }
 
-/** Which state of the file to write: what is in the list, the same after what the person
-    is typing went there, or what is on screen when the list went on without this tab. */
-export type WhatToWrite = "listed" | "typed" | "shown";
-
-/** One step of an agent, as server/files/agent/operations.mjs checked it. */
+/** One step of an agent, as server/files/agent/operations.mjs checked it. Where that says
+    which file in HQ is the `picture`, the frame gets the picture itself, as a Blob. */
 export type OfficeStep = { do: string } & Record<string, unknown>;
 
 /** What HQ can ask, with the answers. */
-interface Asks {
+export interface Asks {
   hello(): void;
-  open(opening: Opening): void;
-  exportFile(what: WhatToWrite): Written;
+  /** For a frame that only fetches the editors, see warm.ts. */
+  warm(kinds: OfficeKind[]): void;
+  open(opening: Opening): Opened;
+  /** Resolves when everything the person did in there is in the list. */
+  handOver(): void;
+  exportFile(): Written;
+  /** What is on screen, when the list went on without this tab. Null when the list has
+      all of it, unless `isAll`. */
+  rescue(isAll: boolean): Uint8Array<ArrayBuffer> | null;
   run(steps: OfficeStep[]): string[];
   read(): string;
   undo(): void;
+  /** Whether it is still in the file. */
+  goTo(place: Place): boolean;
+  pdf(): Uint8Array<ArrayBuffer>;
 }
 /** What HQ tells, without an answer. */
 interface Tells {
   entry(entry: LiveEntry): void;
   cursor(where: { clientId: string; at: string | null }): void;
-  goTo(place: Place): void;
   setTheme(theme: OfficeTheme): void;
   setReadOnly(on: boolean): void;
+  setNarrow(on: boolean): void;
+  present(on: boolean): void;
   focus(): void;
 }
 
@@ -112,7 +139,9 @@ export interface FrameSays {
   doneWriting(): void;
   unsent(on: boolean): void;
   cursor(at: string): void;
-  selection(selected: { text: string; place: Place } | null): void;
+  selection(selected: Selected | null): void;
+  comment(): void;
+  presenting(on: boolean): void;
   openLink(url: string): void;
   press(key: string): void;
   problem(problem: { code: string; text: string }): void;
@@ -136,22 +165,35 @@ interface Message {
   error?: { code: string; message: string };
 }
 
+const STRANGE = "The editor did something unexpected. Load the page again.";
+
 export type OfficeFrame = ReturnType<typeof talkTo>;
 
 /** Hands the frame one end of a channel and talks over the other. */
-export function talkTo(target: Window, address: string, answers: FrameSays) {
+/** @param answers all of them, except for a frame that opens no file */
+export function talkTo(
+  target: Window,
+  address: string,
+  answers: Partial<FrameSays>,
+) {
   const { port1: port, port2 } = new MessageChannel();
   const waiting = new Map<
     number,
-    { resolve: (value: unknown) => void; reject: (err: Error) => void }
+    {
+      say: keyof Asks;
+      resolve: (value: unknown) => void;
+      reject: (err: Error) => void;
+    }
   >();
   let count = 0;
+  let isClosed = false;
+  const closed = () => new OfficeProblem("closed", "The editor was closed");
 
   const answer = async ({ id, say, what }: Message) => {
     const reply: Message = { id };
     try {
-      if (!Object.hasOwn(answers, say ?? ""))
-        throw new Error(`Nobody answers ${say}`);
+      if (!mayBeSaid(String(say), what))
+        throw new Error("The editor said something that makes no sense");
       const respond = answers[say as keyof FrameSays] as (
         what: unknown,
       ) => unknown;
@@ -164,21 +206,28 @@ export function talkTo(target: Window, address: string, answers: FrameSays) {
     if (id) port.postMessage(reply);
   };
 
-  port.onmessage = ({ data }: MessageEvent<Message>) => {
-    if (data.say) return void answer(data);
-    const asked = waiting.get(data.id ?? 0);
+  port.onmessage = ({ data }: MessageEvent<Message | null>) => {
+    if (data?.say) return void answer(data);
+    const asked = waiting.get(data?.id ?? 0);
+    if (!data || !asked) return;
     waiting.delete(data.id ?? 0);
-    if (data.error)
-      asked?.reject(new OfficeProblem(data.error.code, data.error.message));
-    else asked?.resolve(data.answer);
+    const { error } = data;
+    if (error)
+      asked.reject(
+        new OfficeProblem(String(error.code), String(error.message)),
+      );
+    else if (isAnswerTo(asked.say, data.answer)) asked.resolve(data.answer);
+    else asked.reject(new OfficeProblem("failed", STRANGE));
   };
   target.postMessage({ office: 1 }, address, [port2]);
 
   return {
     ask: <K extends keyof Asks>(say: K, ...[what]: Parameters<Asks[K]>) =>
       new Promise<ReturnType<Asks[K]>>((resolve, reject) => {
+        if (isClosed) return reject(closed());
         const id = ++count;
         waiting.set(id, {
+          say,
           resolve: resolve as (value: unknown) => void,
           reject,
         });
@@ -188,9 +237,9 @@ export function talkTo(target: Window, address: string, answers: FrameSays) {
       port.postMessage({ say, what }),
     /** Whoever still waits for an answer hears that there will be none. */
     close() {
+      isClosed = true;
       port.close();
-      for (const { reject } of waiting.values())
-        reject(new OfficeProblem("closed", "The editor was closed"));
+      for (const { reject } of waiting.values()) reject(closed());
       waiting.clear();
     },
   };

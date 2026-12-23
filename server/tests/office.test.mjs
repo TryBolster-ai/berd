@@ -47,6 +47,17 @@ test("they may not talk to anything, HQ included", async () => {
   }
 });
 
+test("only the handlers that the editors come with can run from a tag", async () => {
+  const res = await fetch(`${await address()}/host.html`);
+  const policy = res.headers.get("content-security-policy").split("; ");
+  const handlers = policy.find((one) => one.startsWith("script-src-attr "));
+  assert.match(handlers, /^script-src-attr 'unsafe-hashes'( 'sha256-[^']+')+$/);
+  // As a browser works them out.
+  assert.ok(handlers.includes("MhtPZXr7+LpJUY5qtMutB+qWfQtMaPccfe7QXtCcEYc="));
+  assert.ok(!handlers.includes("unsafe-inline"));
+  await res.arrayBuffer();
+});
+
 test("only the first page is asked for each time", async () => {
   const at = await address();
   const page = await fetch(`${at}/host.html`);

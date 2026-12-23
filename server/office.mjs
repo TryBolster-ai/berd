@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -18,11 +19,23 @@ import { serveFile } from "./staticFiles.mjs";
 
 const HOST_PAGE = "host.html";
 
+/* The little code that the program has inside its own tags. Any other there comes from a
+   file, or from the name of a person or a sheet, in a place that forgot to treat it as
+   text. That is how such names usually get to run something, so none of it does. */
+const OWN_HANDLERS = [
+  "this.media='all'",
+  "event.stopPropagation();",
+  "_private_on_ih_click(event)",
+];
+const hashOf = (code) =>
+  `'sha256-${crypto.createHash("sha256").update(code).digest("base64")}'`;
+
 /* The program makes code from text in places, which is why it may. Nothing may leave
    it: a file made to do harm has nowhere to send what it finds. */
 const POLICY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
+  `script-src-attr 'unsafe-hashes' ${OWN_HANDLERS.map(hashOf).join(" ")}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
@@ -32,6 +45,7 @@ const POLICY = [
   "frame-src 'self' blob:",
   "form-action 'none'",
   "object-src 'none'",
+  "base-uri 'self'",
 ].join("; ");
 
 /* The build puts everything but the first page in a folder named after its version. */

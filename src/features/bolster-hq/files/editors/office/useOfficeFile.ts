@@ -1,10 +1,12 @@
 import { type RefObject, useEffect, useLayoutEffect, useState } from "react";
 import { followSpots } from "../../links";
 import { type EditorHandle, openFileActions } from "../../screen/useOpenFile";
+import type { HqFile } from "../../types";
 import type { EditorProps } from "../registry";
 import { placeOf } from "./cursors";
-import { showFile } from "./openFiles";
-import type { OfficeSession } from "./session";
+import { listenForKeys } from "./keys";
+import { flushFile, showFile } from "./openFiles";
+import { isOldFormat, type OfficeSession } from "./session";
 
 /** Opens the file in `place`. Null until the place is on the page. */
 export function useOfficeFile(
@@ -26,28 +28,37 @@ export function useOfficeFile(
 /** What the panels beside the file can ask of it. */
 export function useOfficeHandle(
   session: OfficeSession,
-  fileId: string,
+  file: HqFile,
   isOpen: boolean,
 ) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new name is not another file
   useEffect(() => {
     if (!isOpen) return;
     const handle: EditorHandle = {
       selection: session.selection,
       read: session.read,
-      goTo: session.goTo,
+      goTo: (place) => void session.goTo(place),
+      focus: session.focus,
+      comment: session.comment,
+      pdf: session.pdf,
       follow(visitor) {
         const at = placeOf(visitor);
-        if (at) session.goTo({ person: visitor.clientId });
+        if (at) void session.goTo({ person: visitor.clientId });
       },
     };
-    if (session.isLive) handle.flush = session.flush;
-    if (session.isLive && !session.readOnly) handle.apply = session.apply;
+    const { present } = session;
+    if (present) handle.present = () => void present();
+    if (!isOldFormat(file)) handle.flush = () => flushFile(file.id);
+    const { isLocked } = session.view.getState();
+    if (session.isLive && !session.readOnly && !isLocked)
+      handle.apply = session.apply;
     const stops = [
+      listenForKeys(file, session),
       openFileActions.register(handle),
-      followSpots(fileId, session.goToSpot),
+      followSpots(file.id, session.goToSpot),
     ];
     return () => {
       for (const stop of stops) stop();
     };
-  }, [session, fileId, isOpen]);
+  }, [session, file.id, isOpen]);
 }

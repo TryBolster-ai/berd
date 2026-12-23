@@ -5,8 +5,10 @@
    beside the file, and bad for whoever is writing in the file at that moment: their next
    words went into the new sheet, or nowhere. They stay where they are. */
 
-/** @param core the editor, see engine.js */
-export function createWriter({ core, kind, frame }) {
+/** @param core the editor, see engine.js
+    @param within runs what it gets, with things around it that the scripts of this kind
+    of file need, see grid.js */
+export function createWriter({ core, kind, frame, within = (work) => work() }) {
   const slides = () => core().WordControl.m_oLogicDocument;
 
   /** Text and sheets do this by themselves after taking something back halfway. Slides
@@ -52,7 +54,9 @@ export function createWriter({ core, kind, frame }) {
     let result;
     editor.startGroupActions();
     try {
-      result = editor.native_callCommand(safe, JSON.stringify(args));
+      result = within(() =>
+        editor.native_callCommand(safe, JSON.stringify(args)),
+      );
     } catch (err) {
       result = { ok: false, error: String(err.message ?? err) };
     } finally {

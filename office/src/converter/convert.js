@@ -8,7 +8,7 @@ const BASE = new URL("../../converter/", import.meta.url).href;
  *            bytes
  *            media, fonts   [name, bytes] pairs that go with it
  *            pages       how the editor laid out the pages, for a PDF
- *            delimiter   what is between the values of a text table
+ *            password    of the file, if it has one
  * @returns the bytes, and the pictures when the form cannot hold them itself
  */
 export function convert(job) {

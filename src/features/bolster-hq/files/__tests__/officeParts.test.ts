@@ -69,7 +69,7 @@ test("the frame gets an answer, or hears why there is none", async () => {
 
 test("whoever waits for an editor that is closed is told so", async () => {
   const { hq } = frame({});
-  const saved = hq.ask("exportFile", "typed");
+  const saved = hq.ask("exportFile");
   hq.close();
   await expect(saved).rejects.toMatchObject({ code: "closed" });
 });
@@ -81,9 +81,9 @@ test("links to a place are understood in each kind", () => {
   });
   expect(placeIn("sheet", "B4")).toEqual({ sheet: null, range: "B4" });
   expect(placeIn("sheet", "somewhere")).toBeNull();
-  expect(placeIn("slides", "slide=3")).toEqual({ slide: 2, quote: "" });
+  expect(placeIn("slides", "slide=3")).toEqual({ slide: 2 });
   expect(placeIn("slides", "slide=0")).toBeNull();
-  expect(placeIn("document", "the roof")).toEqual({ quote: "the roof", at: 0 });
+  expect(placeIn("document", "the roof")).toEqual({ words: "the roof" });
 });
 
 const file = { id: "f1", ext: "docx" } as HqFile;

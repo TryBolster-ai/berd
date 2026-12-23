@@ -1,5 +1,6 @@
 import { createLocks } from "./locks.js";
 import { createMembers } from "./members.js";
+import { createParts } from "./parts.js";
 import { createWatch } from "./watch.js";
 
 /* Lets an editor work without the server it was made for.
@@ -27,6 +28,7 @@ export const plainUserId = ({ userId }) => `${userId}-`;
 export function createBridge({ kind, me, hq, onBehind, onCursor }) {
   const members = createMembers();
   const locks = createLocks(kind);
+  const parts = createParts();
   /** Everything anyone changed since the base, in the editor's own form. */
   const changes = [];
   /** The newest entry that was taken in, and the newest with changes. */
@@ -38,8 +40,6 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
   let lost = false;
   /** How many changes of ours are on their way to the list. */
   let sending = 0;
-  /** The editor waits until the list has a cut of ours. */
-  let isCutting = false;
   const watch = createWatch();
 
   const self = () => members.get(me);
@@ -70,26 +70,13 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
     onBehind();
   };
 
-  /** Takes back changes, when whoever asks may still do that. */
-  const cut = (member, index) => {
-    if (!isCut(index)) return true;
-    if (!member.mayCut) {
-      if (member.clientId === me && toEditor) behind();
-      return false;
-    }
-    if (index >= changes.length) return true;
-    changes.length = index;
-    // Somebody who only looks takes them back as well.
-    if (member.clientId !== me)
-      say({
-        type: "saveChanges",
-        changes: [],
-        changesIndex: index,
-        syncChangesIndex: index,
-        endSaveChanges: true,
-        locks: [],
-      });
-    return true;
+  /** How many changes stay when somebody sends more, which can take back some that are in
+      the list. Spreadsheets ask for the same twice when somebody comes in that moment, and
+      then nothing is left to do.
+      @returns null when they may not do that any more */
+  const kept = (member, cut) => {
+    if (!isCut(cut) || cut >= changes.length) return changes.length;
+    return member.mayCut ? cut : null;
   };
 
   const release = (member, at) => {
@@ -107,6 +94,7 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
       );
     },
     leave({ at }, member) {
+      parts.leave(member.clientId);
       release(member, at);
       members.leave(member.clientId);
       sayWhoIsThere(false);
@@ -120,11 +108,6 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
       say({ type: "getLock", locks: locks.all() });
     },
     release({ at, body }, member) {
-      cut(member, body.cut);
-      if (isCutting && member.clientId === me) {
-        isCutting = false;
-        letGo();
-      }
       if (body.locks) release(member, at);
       if (body.settled) members.settle(member.clientId, body.settled);
       if (body.begins) members.begin(member.clientId);
@@ -134,45 +117,50 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
       changed = entry.seq;
       const isMine = member.clientId === me && toEditor;
       if (isMine) sending--;
-      if (body.start && !cut(member, body.cut)) return;
-      const start = changes.length;
+      const all = parts.add(member.clientId, body);
+      const start = all && kept(member, all.cut);
+      if (start === null) return isMine && behind();
+      // The editor does not wait for an answer to this one, but it has to hear how many
+      // changes there are now. With the old number it may never write again.
+      const isAnswer = isMine && !body.unasked;
+      const index = body.start && !isCut(body.cut) ? start : NOTHING;
+      if (!body.end) {
+        if (isAnswer)
+          say({
+            type: "savePartChanges",
+            changesIndex: index,
+            syncChangesIndex: start + all.changes.length,
+          });
+        return;
+      }
       const user = editorUserId(member);
       const time = Math.floor(at / 1000) * 1000;
-      const added = body.changes.map((change) => ({
+      const added = all.changes.map((change) => ({
         docid: "file",
         change: JSON.stringify(change),
         time,
         user,
         useridoriginal: plainUserId(member),
       }));
-      changes.push(...added);
+      changes.length = start;
+      for (const one of added) changes.push(one);
       const total = changes.length;
-      const released = body.end && body.locks ? locks.release(user, at) : [];
+      const released = body.locks ? locks.release(user, at) : [];
       if (body.settled) members.settle(member.clientId, body.settled);
-      if (!isMine)
+      if (!isAnswer)
         return say({
           type: "saveChanges",
           changes: added,
           changesIndex: total,
           syncChangesIndex: total,
-          endSaveChanges: body.end,
+          endSaveChanges: true,
           locks: released,
           excelAdditionalInfo: body.sheet ?? undefined,
         });
-      const index = body.start && !isCut(body.cut) ? start : NOTHING;
-      if (body.end)
-        say({ type: "unSaveLock", index, time, syncChangesIndex: total });
-      else
-        say({
-          type: "savePartChanges",
-          changesIndex: index,
-          syncChangesIndex: total,
-        });
+      say({ type: "unSaveLock", index, time, syncChangesIndex: total });
     },
   };
 
-  /** Also says how many changes there are, because the editor does not count after it
-      took some back. */
   const letGo = () =>
     say({
       type: "unSaveLock",
@@ -180,6 +168,11 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
       time: NOTHING,
       syncChangesIndex: changes.length,
     });
+
+  const sendChanges = (body) => {
+    sending++;
+    hq.tell("send", { kind: "changes", seen: changed, done: body.end, body });
+  };
 
   // The editor tells its server something. What is not here needs no answer.
   const hear = {
@@ -195,38 +188,40 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
       // Sent again after a minute without an answer. HQ still has the first one.
       if (message.reSave) return;
       const end = Boolean(message.endSaveChanges);
-      sending++;
-      hq.tell("send", {
-        kind: "changes",
-        seen: changed,
-        done: end,
-        body: {
-          changes: JSON.parse(message.changes),
-          start: Boolean(message.startSaveChanges),
-          end,
-          cut: message.deleteIndex ?? null,
-          locks: Boolean(message.releaseLocks),
-          sheet: message.excelAdditionalInfo ?? null,
-          settled: message.unlock && end ? seq : null,
-        },
+      sendChanges({
+        changes: JSON.parse(message.changes),
+        start: Boolean(message.startSaveChanges),
+        end,
+        cut: message.deleteIndex ?? null,
+        locks: Boolean(message.releaseLocks),
+        sheet: message.excelAdditionalInfo ?? null,
+        settled: message.unlock && end ? seq : null,
       });
     },
     getLock: ({ block }) =>
       hq.tell("send", { kind: "lock", body: { blocks: block } }),
+    /** With a `deleteIndex` somebody comes just when the person here, who was alone, has
+        taken back something that is in the list. That changes the file, so it goes the
+        way of changes: HQ only has the file written again after those. */
     unLockDocument({ isSave, unlock, deleteIndex, releaseLocks }) {
-      if (unlock || releaseLocks || isCut(deleteIndex))
-        hq.tell("send", {
-          kind: "release",
-          body: {
-            cut: deleteIndex ?? null,
-            locks: Boolean(releaseLocks),
-            settled: unlock ? seq : null,
-          },
+      const locks = Boolean(releaseLocks);
+      const settled = unlock ? seq : null;
+      if (isCut(deleteIndex))
+        sendChanges({
+          changes: [],
+          start: true,
+          end: true,
+          cut: deleteIndex,
+          locks,
+          sheet: null,
+          settled,
+          unasked: true,
         });
+      else if (unlock || locks)
+        hq.tell("send", { kind: "release", body: { locks, settled } });
       if (!isSave) return;
       hq.tell("doneWriting");
-      isCutting = isCut(deleteIndex);
-      if (!isCutting) letGo();
+      letGo();
     },
     unSaveLock() {
       hq.tell("doneWriting");
@@ -241,7 +236,13 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
     entry(entry) {
       seq = entry.seq;
       const member = members.get(entry.clientId);
-      if (entry.kind === "join" || member) take[entry.kind]?.(entry, member);
+      try {
+        if (entry.kind === "join" || member) take[entry.kind]?.(entry, member);
+      } catch (err) {
+        // Nothing an editor sends. The list keeps it, so it would keep everybody out of
+        // the file. Now it counts for nothing, and all go on.
+        console.error("[office]", err);
+      }
       watch.look();
     },
     cursor({ clientId, at }) {
@@ -292,6 +293,8 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
     /** The newest entry the editor was told about, and how many changes that makes. */
     seq: () => seq,
     count: () => changes.length,
-    isSending: () => sending > 0,
+    /** Whether something of ours is not in the list. It never will be once this tab is
+        behind: a part of it may have come, and counts for nobody. */
+    isSending: () => sending > 0 || lost,
   };
 }

@@ -27,12 +27,23 @@ const has = (bytes, text) =>
 /** As names are written in the old format, with two bytes for a letter. */
 const wide = (text) => [...text].map((letter) => `${letter}\0`).join("");
 
-/** HQ has no place to ask for a password, and could not save the file with it again. */
-export const hasPassword = () =>
+/** HQ asks for the password when it hears this.
+    @param isWrong they gave one already */
+export const needsPassword = (isWrong) =>
   new OfficeError(
     "protected",
+    isWrong ? "That is not the password." : "This file has a password.",
+  );
+/** The converter knows the way Microsoft's programs do it, and no other. */
+const cannotUnlock = () =>
+  new OfficeError(
+    "sealed",
     "This file has a password. Take it off in the program it was made with, then upload it again.",
   );
+
+/** A new file with a password is packed like an old one, with the real one inside. */
+export const isLocked = (bytes) =>
+  startsWith(bytes, OLE) && has(bytes, wide("EncryptedPackage"));
 
 /** @returns how the converter should read these bytes */
 export function formatOf(kind, ext, bytes) {
@@ -43,10 +54,8 @@ export function formatOf(kind, ext, bytes) {
     const parts = readZip(bytes);
     if (mainPart(NEW_FORMAT[kind], parts)) return NEW_FORMAT[kind];
     if (parts.has("content.xml")) return OPEN_DOCUMENT[kind];
-    if (parts.has("encrypted-package")) throw hasPassword();
+    if (parts.has("encrypted-package")) throw cannotUnlock();
   } else if (startsWith(bytes, OLE)) {
-    // A new file with a password is packed like an old one.
-    if (has(bytes, wide("EncryptedPackage"))) throw hasPassword();
     return OLD[kind];
   } else if (kind === "document" && has(bytes.subarray(0, 8), "{\\rtf"))
     return "rtf";

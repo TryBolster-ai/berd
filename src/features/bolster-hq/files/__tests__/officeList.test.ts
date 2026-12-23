@@ -179,3 +179,57 @@ test("settled waits for the server and for what is on its way", async () => {
   expect(isSettled).toBe(true);
   expect(ana.words()).toEqual(["one"]);
 });
+
+test("what somebody adds while a tab is joining is not missed", async () => {
+  const api = live.apiFor("ana");
+  const { open: join } = api;
+  // The server's answer is on its way when Ben adds something. Nobody adds anything
+  // after that, so nothing else would tell Ana that she lacks it.
+  api.open = async (known) => {
+    const at = await join(known);
+    if (!known.session)
+      live.add({ kind: "changes", clientId: "ben", body: "b" });
+    return at;
+  };
+  const got: unknown[] = [];
+  const nothing = () => {};
+  const list = createList({
+    fileId: FILE_ID,
+    clientId: "ana",
+    api,
+    events: {
+      onEntry: (e) => void (e.kind === "changes" && got.push(e.body)),
+      onBase: nothing,
+      onSave: nothing,
+      onOver: nothing,
+      onReachable: nothing,
+    },
+  });
+  open.push(list);
+  await list.open();
+  await wait(100);
+  expect(got).toEqual(["b"]);
+});
+
+test("a tab that may no longer write does not wait for ever", async () => {
+  const ana = tab("ana", live);
+  await ana.list.open();
+  live.server.refusals = [403];
+  await expect(ana.type("a")).rejects.toThrow();
+  expect(ana.said.over).toEqual(["refused"]);
+
+  const ben = tab("ben", live);
+  await ben.list.open();
+  live.server.refusals = [403];
+  expect(await ben.list.mayWrite(1)).toBe(false);
+  expect(ben.said.over).toEqual(["refused"]);
+});
+
+test("a tab whose editor was replaced while it opened does not come back", async () => {
+  const ana = tab("ana", live);
+  const opening = ana.list.open();
+  ana.list.stop();
+  await expect(opening).rejects.toThrow();
+  expect(ana.list.isOver()).toBe(true);
+  expect(ana.said.over).toEqual([]);
+});

@@ -27,7 +27,10 @@ const isKnown = (e) =>
 /** @param core the editor, see engine.js
     @param mustWait whether the editor would drop this key now
     @param isRefused whether this key belongs to something that is not kept anyway
-    @param onWaiting called again and again while keys wait */
+    @param onWaiting called again and again while keys wait
+    @returns `isHolding`, and `letGo` for when there is no more time to wait: the file is
+    about to be closed, and what was typed goes into a copy. Without it the words that
+    somebody typed after the first cell, while HQ could not be reached, were gone. */
 export function holdKeys({
   core,
   frame,
@@ -66,4 +69,10 @@ export function holdKeys({
     },
     true,
   );
+  return {
+    isHolding: () => held.length > 0,
+    letGo() {
+      while (held.length > 0) press(held.shift());
+    },
+  };
 }

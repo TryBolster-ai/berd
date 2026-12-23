@@ -361,8 +361,10 @@ test("going back to the newest version while it is saved again", async () => {
     }),
   });
   const id = await note(files, "one");
+  // One server does the two one after the other. While a release goes out there are two.
+  const other = anotherServer({ blobs: bytesIn(blobs) });
   const save = (text) =>
-    files.content.save("ana", id, Buffer.from(text), { rev: null });
+    other.content.save("ana", id, Buffer.from(text), { rev: null });
   await save("two");
   const newest = (await files.tree.get("ana", id)).versionId;
   meanwhile = () => save("three");

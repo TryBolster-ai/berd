@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rewriteCells } from "../src/files/cells.js";
-import { checkWritten, formatOf } from "../src/files/formats.js";
+import {
+  checkWritten,
+  formatOf,
+  isLocked,
+  needsPassword,
+} from "../src/files/formats.js";
 import { rewriteRtf, writeSymbolsOut } from "../src/files/letters.js";
 import { takeOutMacros } from "../src/files/macros.js";
-import { readTable } from "../src/files/tables.js";
-import { mustBeWhole } from "../src/files/whole.js";
+import { isWhole } from "../src/files/whole.js";
 import { signOf } from "../src/files/wingdings.js";
 import { readZip, unpack, writeZip } from "../src/files/zip.js";
 import { partsOf, textIn } from "./parts.mjs";
@@ -30,6 +34,20 @@ test("a part with other bytes than were put in is an error", async () => {
   await assert.rejects(unpack(readZip(zip).get("a")), /damaged/);
 });
 
+test("a file that unpacks to more than it says, or than there is room for, is refused", async () => {
+  const part = (await partsOf({ a: "0".repeat(1_000_000) })).get("a");
+  const lying = writeZip(new Map([["a", { ...part, size: 10 }]]));
+  await assert.rejects(unpack(readZip(lying).get("a")), /damaged/);
+  const huge = { ...part, size: 0x30000000 };
+  const bomb = writeZip(
+    new Map([
+      ["a", huge],
+      ["b", huge],
+    ]),
+  );
+  assert.throws(() => readZip(bomb), /too large/);
+});
+
 test("what a file is, is found in it and not in its name", async () => {
   const word = writeZip(await partsOf({ "word/document.xml": "<a/>" }));
   assert.equal(formatOf("document", "docm", word), "docx");
@@ -51,11 +69,25 @@ test("what a file is, is found in it and not in its name", async () => {
   const locked = new Uint8Array(600);
   locked.set([0xd0, 0xcf, 0x11, 0xe0]);
   assert.equal(formatOf("sheet", "xls", locked), "xls");
+  assert.equal(isLocked(locked), false);
   locked.set(
     [..."EncryptedPackage"].flatMap((c) => [c.charCodeAt(0), 0]),
     100,
   );
-  assert.throws(() => formatOf("sheet", "xlsx", locked), /password/);
+  assert.equal(isLocked(locked), true);
+});
+
+test("a password is asked for, and a wrong one is said to be wrong", async () => {
+  // HQ shows its form for this code.
+  assert.equal(needsPassword(false).code, "protected");
+  assert.equal(needsPassword(true).code, "protected");
+  assert.match(needsPassword(true).message, /not the password/);
+  // Another way to lock a file, which the converter cannot undo. Asking would not help.
+  const odt = writeZip(await partsOf({ "encrypted-package": "x" }));
+  assert.throws(
+    () => formatOf("document", "odt", odt),
+    (err) => err.code === "sealed" && /Take it off/.test(err.message),
+  );
 });
 
 test("a file is only written when it has its main part", async () => {
@@ -64,18 +96,54 @@ test("a file is only written when it has its main part", async () => {
   assert.throws(() => checkWritten("docx", other), /without its text/);
 });
 
-test("half a file is not opened", async () => {
-  const whole = {
-    "word/document.xml":
-      '<?xml version="1.0"?>\n<w:document a="1"><w:p/></w:document>\n',
-  };
-  await mustBeWhole("document", await partsOf(whole));
-  const half = { "word/document.xml": "<w:document><w:p><w:r>" };
-  await assert.rejects(mustBeWhole("document", await partsOf(half)), /missing/);
-  await mustBeWhole(
-    "sheet",
-    await partsOf({ "xl/sharedStrings.xml": "<sst/>" }),
-  );
+const LINKS =
+  "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const linksTo = (...targets) =>
+  `<Relationships>${targets.map(([type, to]) => `<Relationship Id="r" Type="${LINKS}/${type}" Target="${to}"/>`).join("")}</Relationships>`;
+const DOCUMENT = {
+  "[Content_Types].xml": "<Types/>",
+  "_rels/.rels": linksTo(["officeDocument", "word/document.xml"]),
+  "word/document.xml":
+    '\ufeff<?xml version="1.0"?>\n<w:document a="1 > 0"><!-- a < b --><w:p/><w:t>a &amp; b</w:t></w:document>\n',
+};
+const isWholeWith = async (changes) =>
+  isWhole(await partsOf({ ...DOCUMENT, ...changes }));
+
+test("a damaged file is not opened, wherever the damage is", async () => {
+  assert.equal(await isWholeWith({}), true);
+  for (const text of [
+    "",
+    "<w:document><w:p><w:r>",
+    "<w:document><w:p></w:r></w:document>",
+    "<w:document><w:t>a & b</w:t></w:document>",
+    '<w:document a="1></w:document>',
+    "<w:document></w:document><w:document/>",
+    "<!DOCTYPE d [<!ENTITY a 'b'>]><w:document/>",
+  ])
+    assert.equal(await isWholeWith({ "word/document.xml": text }), false, text);
+  assert.equal(await isWholeWith({ "word/styles.xml": "<a>" }), false);
+  // Nothing that the editors read.
+  assert.equal(await isWholeWith({ "customXml/item1.xml": "<a>" }), true);
+});
+
+test("a file without its text, a sheet or a slide is not opened", async () => {
+  const gone = linksTo(["officeDocument", "word/other.xml"]);
+  assert.equal(await isWholeWith({ "_rels/.rels": gone }), false);
+  const book = (...links) => ({
+    "_rels/.rels": linksTo(["officeDocument", "/xl/workbook.xml"]),
+    "xl/workbook.xml": "<workbook/>",
+    "xl/_rels/workbook.xml.rels": linksTo(...links),
+    "xl/worksheets/sheet1.xml": "<worksheet/>",
+  });
+  const first = ["worksheet", "worksheets/sheet1.xml"];
+  assert.equal(await isWholeWith(book(first)), true);
+  // Many programs leave links to pictures that are gone.
+  assert.equal(await isWholeWith(book(first, ["image", "NULL"])), true);
+  // The converter writes this one itself.
+  const stray = ["officeDocument", "xl/workbook.xml"];
+  assert.equal(await isWholeWith(book(first, stray)), true);
+  const second = ["worksheet", "worksheets/sheet2.xml"];
+  assert.equal(await isWholeWith(book(first, second)), false);
 });
 
 test("programs are taken out, and nothing points to them any more", async () => {
@@ -229,15 +297,4 @@ test("RTF keeps its letters and its other bytes", () => {
     [...rewritten],
     [...bytesOf("\\u35486? \\u8364? "), 0x80, 0xe4],
   );
-});
-
-test("text tables are read with what is between their values", () => {
-  const read = (text, ext = "csv") => readTable(bytesOf(text), ext).delimiter;
-  assert.equal(read("a,b\n1,2"), ",");
-  assert.equal(read("a;b\n1,5;2"), ";");
-  assert.equal(read("a\tb\n1\t2"), "\t");
-  assert.equal(read('"x;y",2\n"z",3'), ",");
-  assert.equal(read("only one", "tsv"), "\t");
-  const old = Uint8Array.from([0x4b, 0xe4, 0x73, 0x65]);
-  assert.equal(new TextDecoder().decode(readTable(old, "csv").bytes), "Käse");
 });

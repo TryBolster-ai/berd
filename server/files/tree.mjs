@@ -509,7 +509,7 @@ export function createTree({
       const before = access.canSee(file.id);
       const { gone, kept } = await tree.split(userId, file);
       const ids = gone.map((f) => f.id);
-      for (const goneId of ids) await live.end(goneId);
+      for (const goneId of ids) await live.replace(goneId);
       const list = ids.map(() => "?").join(",");
       const blobs = await db.transaction(async (tx) => {
         const rows = await tx.queryAll(

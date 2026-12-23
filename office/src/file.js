@@ -3,11 +3,14 @@ import { run as runSteps, readAll } from "./commands/run.js";
 import { openEditor } from "./editor/open.js";
 import { dress, themeId } from "./editor/look.js";
 import { changeKeys } from "./editor/keys.js";
-import { watchPlaces } from "./editor/places.js";
+import { setUpDocument } from "./editor/document.js";
+import { setUpSheet } from "./editor/sheet.js";
+import { setUpSlides } from "./editor/slides.js";
+import { watchPlaces } from "./places/watch.js";
 import { NEW_FORMAT } from "./files/formats.js";
 import { createPictures } from "./files/pictures.js";
 import { makeBase, openBase } from "./files/reading.js";
-import { writeFile } from "./files/writing.js";
+import { writeFile, writePdf } from "./files/writing.js";
 import { createBridge, editorUserId, plainUserId } from "./list/bridge.js";
 
 /* One open file: puts the parts together. */
@@ -17,15 +20,18 @@ const PATIENCE_MS = 3_000;
 const LOOK_MS = 250;
 
 /**
- * @param what see `open` in conversation.js
+ * @param what see `open` in conversation.js, also for what comes back
  * @param onOpening gets the file as soon as it can take in news
  */
 export async function openFile(what, hq, onOpening) {
-  const { kind, ext, title, me, bytes, entries, live, canEdit, theme } = what;
+  const { kind, ext, title, me, bytes, password, entries } = what;
+  const { live, canEdit, theme } = what;
   let engine = null;
   let places = null;
+  let show = null;
   let look = theme;
   let readOnly = false;
+  let narrow = false;
 
   const bridge = createBridge({
     kind,
@@ -50,6 +56,12 @@ export async function openFile(what, hq, onOpening) {
   let queue = Promise.resolve();
   const mustBeOpen = () => {
     if (!engine) throw new OfficeError("early", "The file is still opening.");
+  };
+  /** What an editor that gave up has on screen may be half of the file. */
+  const mustRun = () => {
+    mustBeOpen();
+    if (engine.isStopped())
+      throw new OfficeError("stopped", "The editor stopped.");
   };
   const inTurn = (work, waitFor) => {
     mustBeOpen();
@@ -77,30 +89,57 @@ export async function openFile(what, hq, onOpening) {
       bridge.cursor({ clientId, at: where.cursor });
       places?.moved(clientId, where);
     },
-    async exportFile(how = "listed") {
-      mustBeOpen();
-      if (engine.isStopped() && how !== "shown")
-        throw new OfficeError("stopped", "The editor stopped.");
-      if (how !== "listed") engine.sendNow({ atOnce: how === "shown" });
+    async handOver() {
+      mustRun();
+      engine.sendNow();
+      await engine.idle({
+        reading: true,
+        isReady: () => !engine.hasUnsent() && !bridge.isSending(),
+      });
+    },
+    async exportFile() {
+      mustRun();
       // In one go: nothing can arrive between the two.
       const take = () => ({ text: engine.text(), seq: bridge.seq() });
-      const isReady = () =>
-        engine.hasAll(bridge.count()) &&
-        !(how === "typed" && engine.hasUnsent());
-      const { text, seq } =
-        how === "shown"
-          ? take()
-          : await inTurn(take, { reading: true, isReady });
+      const isReady = () => engine.hasAll(bridge.count());
+      const { text, seq } = await inTurn(take, { reading: true, isReady });
       const written = await writeFile({ kind, text, pictures });
       return { bytes: written, ext: NEW_FORMAT[kind], seq };
     },
+    async rescue(isAll) {
+      if (!engine || !(isAll || engine.hasUnsent() || bridge.isSending()))
+        return null;
+      engine.sendNow({ atOnce: true });
+      return writeFile({ kind, text: engine.text(), pictures });
+    },
+    /** Laid out by the editor, with what the person is typing in it. */
+    async pdf() {
+      mustRun();
+      engine.endTyping();
+      const made = await inTurn(async () => ({
+        laidOut: await engine.drawPages(),
+        text: engine.text(),
+      }));
+      return writePdf({ ...made, pictures });
+    },
     run(steps) {
+      // The editor would leave out every step without a word, and the agent would say that
+      // it was done.
+      if (readOnly)
+        throw new OfficeError(
+          "readonly",
+          "The file cannot be changed right now. Try again in a moment.",
+        );
       engine?.endTyping({ ifAway: true });
-      return inTurn(() => runSteps({ kind, engine, canEdit }, steps));
+      return inTurn(() => runSteps({ kind, engine, pictures, canEdit }, steps));
     },
     read: () => inTurn(() => readAll({ kind, engine })),
     undo: () => inTurn(() => engine.undo()),
-    goTo: (place) => places?.goTo(place),
+    async goTo(place) {
+      mustBeOpen();
+      await engine.idle({ reading: true });
+      return places.goTo(place);
+    },
     setTheme(next) {
       look = next;
       if (!engine) return;
@@ -111,13 +150,22 @@ export async function openFile(what, hq, onOpening) {
       readOnly = on;
       engine?.setReadOnly(on || !canEdit);
     },
+    setNarrow(on) {
+      narrow = on;
+      engine?.setNarrow(on);
+    },
+    present(on) {
+      if (on) show?.start();
+      else show?.end();
+    },
     focus: () => engine?.focus(),
   };
   onOpening(file);
 
   let base = what.base;
   if (!base) {
-    base = await makeBase({ kind, ext, bytes: new Uint8Array(bytes) });
+    const given = { kind, ext, bytes: new Uint8Array(bytes), password };
+    base = await makeBase(given);
     // Whoever was first decides what everyone starts from.
     if (live) base = (await hq.ask("putBase", base)) ?? base;
   }
@@ -139,10 +187,16 @@ export async function openFile(what, hq, onOpening) {
   });
   file.setTheme(look);
   if (readOnly) file.setReadOnly(true);
+  if (narrow) file.setNarrow(true);
   for (const member of bridge.members()) showColor(member);
   changeKeys({
     frame: engine.frame,
     press: (key) => hq.tell("press", key),
+    comment() {
+      // On what is selected at this moment, which HQ may not have heard of yet.
+      places.say();
+      hq.tell("comment");
+    },
     redo: engine.redo,
   });
   places = watchPlaces({
@@ -154,7 +208,19 @@ export async function openFile(what, hq, onOpening) {
       return member && editorUserId(member);
     },
   });
+  if (kind === "document")
+    setUpDocument({ core: engine.core(), frame: engine.frame, canEdit });
+  if (kind === "sheet")
+    setUpSheet({ core: engine.core(), frame: engine.frame, canEdit });
+  if (kind === "slides")
+    show = setUpSlides({
+      core: engine.core(),
+      frame: engine.frame,
+      canEdit,
+      onShow: (on) => hq.tell("presenting", on),
+    });
   watchUnsent({ engine, bridge, hq });
+  return { losses: start.losses };
 }
 
 /** Tells HQ whenever there is something here that only this frame has. */

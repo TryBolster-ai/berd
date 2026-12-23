@@ -86,7 +86,7 @@ test("the first one in a cell gets it, and the other hears so at once", () => {
   assert.equal(locks.mine.user, locks.yours.user);
   assert.match(locks.mine.user, /tab-2/);
 
-  entry("release", YOU, { locks: true, cut: null, settled: null });
+  entry("release", YOU, { locks: true, settled: null });
   const free = told("releaseLock")
     .at(-1)
     .locks.map((l) => l.block.guid);
@@ -171,6 +171,35 @@ test("somebody alone can take back what was sent, and nobody else can", () => {
   assert.equal(isBehind(), true);
 });
 
+test("what is taken back just when somebody comes counts as a change of the file", async () => {
+  const { bridge, entry, told, toHq, isBehind } = tab();
+  bridge.fromEditor({
+    type: "saveChanges",
+    changes: '["one", "two"]',
+    startSaveChanges: true,
+    endSaveChanges: true,
+  });
+  entry("changes", ME, toHq.at(-1).body);
+  entry("join", YOU);
+  const takeBack = { type: "unLockDocument", unlock: true, deleteIndex: 1 };
+  bridge.fromEditor(takeBack);
+  const sent = toHq.at(-1);
+  assert.equal(sent.kind, "changes");
+  assert.equal(bridge.isSending(), true);
+  const answers = told("unSaveLock").length;
+  entry("changes", ME, sent.body);
+  assert.equal(bridge.isSending(), false);
+  assert.deepEqual(texts(bridge), ["one"]);
+  // It waits for no answer. But with an old number it would never write again.
+  assert.equal(told("unSaveLock").length, answers);
+  assert.equal(told("saveChanges").at(-1).syncChangesIndex, 1);
+  // Said once more, it takes back nothing, and nobody has to load the file again.
+  entry("changes", ME, sent.body);
+  assert.equal(isBehind(), false);
+  await bridge.fromEditor({ type: "isSaveLock", syncChangesIndex: 1 });
+  assert.equal(told("saveLock").at(-1).saveLock, false);
+});
+
 test("a newcomer waits until the one who was alone takes nothing back any more", () => {
   const members = createMembers();
   members.join(join(1, ME));
@@ -194,24 +223,20 @@ test("a newcomer goes on without an answer after a while, and then all count the
     onBehind() {},
     onCursor() {},
   });
+  const said = (seq, kind, clientId, body) =>
+    bridge.entry({ seq, kind, clientId, at: 2000, body });
   bridge.entry(join(1, YOU));
-  bridge.entry(join(2, ME));
+  said(2, "changes", YOU, changes(["early"]));
+  bridge.entry(join(3, ME));
   const settled = bridge.settle(5);
   await new Promise((resolve) => setTimeout(resolve, 20));
   const [{ kind, body }] = toHq;
   assert.deepEqual([kind, body], ["release", { begins: true }]);
-  bridge.entry({ seq: 3, kind, clientId: ME, at: 2000, body });
+  said(4, kind, ME, body);
   await settled;
   // The other one was asleep, and what they take back now counts for nobody.
-  const late = changes(["late"], { cut: 0 });
-  bridge.entry({
-    seq: 4,
-    kind: "changes",
-    clientId: YOU,
-    at: 3000,
-    body: late,
-  });
-  assert.deepEqual(texts(bridge), []);
+  said(5, "changes", YOU, changes(["late"], { cut: 0 }));
+  assert.deepEqual(texts(bridge), ["early"]);
 });
 
 test("somebody who only looks does not end undo for whoever edits alone", () => {
@@ -219,4 +244,80 @@ test("somebody who only looks does not end undo for whoever edits alone", () => 
   members.join(join(1, ME));
   members.join(join(2, YOU, false));
   assert.equal(members.get(ME).mayCut, true);
+});
+
+test("an entry that makes no sense counts for nothing", (t) => {
+  t.mock.method(console, "error", () => {});
+  const { bridge, entry } = tab();
+  entry("changes", ME, changes(["one"]));
+  entry("changes", ME, null);
+  entry("lock", ME, { blocks: 7 });
+  entry("release", ME, null);
+  entry("constructor", ME, {});
+  entry("changes", ME, changes(["two"]));
+  assert.deepEqual(texts(bridge), ["one", "two"]);
+  assert.equal(bridge.seq(), 7);
+});
+
+test("half of a large change reaches nobody, and all go on when the rest cannot come", async () => {
+  const me = tab();
+  me.entry("join", YOU);
+  me.entry("changes", YOU, changes(["a", "b"], { end: false }));
+  assert.equal(me.told("saveChanges").length, 0);
+  assert.equal(me.bridge.changes().length, 0);
+  me.entry("changes", YOU, changes(["c"], { start: false }));
+  const [{ changes: all, syncChangesIndex, endSaveChanges }] =
+    me.told("saveChanges");
+  assert.deepEqual(
+    [all.length, syncChangesIndex, endSaveChanges],
+    [3, 3, true],
+  );
+
+  me.entry("changes", YOU, changes(["d"], { end: false }));
+  me.entry("leave", YOU, null);
+  assert.equal(me.bridge.count(), 3);
+  // Its browser comes back and sends the rest of something that nobody has.
+  me.entry("join", YOU);
+  me.entry("changes", YOU, changes(["e"], { start: false }));
+  assert.equal(me.bridge.count(), 3);
+  assert.equal(me.isBehind(), false);
+  await me.bridge.fromEditor({ type: "isSaveLock", syncChangesIndex: 3 });
+  assert.equal(me.told("saveLock").at(-1).saveLock, false);
+});
+
+test("whoever sent half of a change that no longer counts still has it to rescue", () => {
+  const me = tab();
+  const send = (texts, first, last) =>
+    me.bridge.fromEditor({
+      type: "saveChanges",
+      changes: JSON.stringify(texts),
+      startSaveChanges: first,
+      endSaveChanges: last,
+    });
+  send(["a", "b"], true, false);
+  me.entry("changes", ME, changes(["a", "b"], { end: false }));
+  // The editor counts what it has sent.
+  assert.deepEqual(me.told("savePartChanges"), [
+    { type: "savePartChanges", changesIndex: 0, syncChangesIndex: 2 },
+  ]);
+  assert.equal(me.bridge.isSending(), false);
+  me.entry("leave", ME, null);
+  me.entry("join", ME);
+  send(["c"], false, true);
+  me.entry("changes", ME, changes(["c"], { start: false }));
+  assert.equal(me.isBehind(), true);
+  assert.equal(me.bridge.isSending(), true);
+  assert.equal(me.bridge.count(), 0);
+});
+
+test("what no editor sends counts for nothing", () => {
+  const me = tab();
+  me.entry("join", YOU);
+  const quiet = console.error;
+  console.error = () => {};
+  for (const texts of [null, [null], [{}], "text"])
+    me.entry("changes", YOU, changes(texts));
+  console.error = quiet;
+  assert.equal(me.bridge.count(), 0);
+  assert.equal(me.told("saveChanges").length, 0);
 });

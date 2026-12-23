@@ -8,9 +8,11 @@
    Everything else that opens over the file, such as menus and dialogs, is above it. */
 
 const ABOVE_THE_FILE = "1";
-/** "allow-same-origin" keeps the frame on its own address, which is not HQ's. */
-const ALLOWED =
-  "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads";
+const ABOVE_ALL = "9999";
+/** "allow-same-origin" keeps the frame on its own address, which is not HQ's. It may not
+    open windows: with the address of one, code in a file could send away what it finds.
+    HQ opens links for it, after asking. */
+const ALLOWED = "allow-scripts allow-same-origin allow-downloads";
 const ROOT = ".bolster-hq-root";
 
 export const hqRoot = () =>
@@ -31,6 +33,9 @@ export function createStage(title: string) {
   hqRoot().append(box);
 
   let stopFollowing = () => {};
+  let isFilling = false;
+  /** Puts it back in its place after it was moved or enlarged. */
+  let lay = () => {};
   /** A drag that began outside, on the edge of a panel, would end when it comes over
       the frame, because the frame gets the mouse. */
   const start = ({ target }: PointerEvent) => {
@@ -71,25 +76,35 @@ export function createStage(title: string) {
     /** Lies above this element from now on, wherever it goes. */
     follow(place: HTMLElement) {
       stopFollowing();
-      const lay = () => {
-        const { left, top, width, height } = place.getBoundingClientRect();
+      lay = () => {
+        const { left, top, width, height } = isFilling
+          ? new DOMRect(0, 0, window.innerWidth, window.innerHeight)
+          : place.getBoundingClientRect();
         Object.assign(box.style, {
+          zIndex: isFilling ? ABOVE_ALL : ABOVE_THE_FILE,
           left: `${left}px`,
           top: `${top}px`,
           width: `${width}px`,
           height: `${height}px`,
         });
       };
-      const sizes = new ResizeObserver(lay);
+      const again = () => lay();
+      const sizes = new ResizeObserver(again);
       sizes.observe(place);
-      window.addEventListener("resize", lay);
+      window.addEventListener("resize", again);
       lay();
       box.style.visibility = "visible";
       box.inert = false;
       stopFollowing = () => {
         sizes.disconnect();
-        window.removeEventListener("resize", lay);
+        window.removeEventListener("resize", again);
+        lay = () => {};
       };
+    },
+    /** Takes the whole window, for showing slides, or goes back to its place. */
+    fill(on: boolean) {
+      isFilling = on;
+      lay();
     },
     /** The editor goes on working where nobody sees it. */
     hide() {

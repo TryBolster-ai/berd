@@ -1,75 +1,89 @@
-/* What an agent can do in a spreadsheet, see document.js. `cells` names what a step will
-   write to, so the editor can keep others out of there for that moment. */
+import { lettersOf } from "./sheet/address.js";
+import { CHART_STEPS } from "./sheet/charts.js";
+import {
+  addressOf,
+  colorOf,
+  fullAddressOf,
+  oneOf,
+  sheetCalled,
+} from "./sheet/inside.js";
+import { LINE_STEPS } from "./sheet/lines.js";
+import { drawBorder, LOOK_STEPS } from "./sheet/looks.js";
+import { RULE_STEPS } from "./sheet/rules.js";
+import { SHEET_STEPS } from "./sheet/sheets.js";
+import { put, VALUE_STEPS } from "./sheet/values.js";
+
+/* What an agent can do in a spreadsheet, see run.js.
+
+   Next to `run`, each step has `cells`, which names what it will write to, so the editor
+   can keep others out of there for that moment. Two people cannot write to one cell at
+   once: the editor would show them different numbers. Steps that are about more than
+   cells take the whole sheet. `adds` names a sheet that a step makes or renames. */
+
+export { read } from "./sheet/read.js";
 
 export const STEPS = {
-  setCells: {
-    cells: ({ sheet, cells }) =>
-      Object.keys(cells).map((range) => ({ sheet, range })),
-    run: ({ sheet, cells }) => {
-      const where = sheet ? Api.GetSheet(sheet) : Api.GetActiveSheet();
-      if (!where) throw new Error(`There is no sheet "${sheet}"`);
-      const names = Object.keys(cells);
-      for (const name of names)
-        where.GetRange(name).SetValue(String(cells[name] ?? ""));
-      return `Filled in ${names.length === 1 ? names[0] : `${names.length} cells`} in ${where.GetName()}.`;
-    },
-  },
-  formatCells: {
-    cells: ({ sheet, range }) => [{ sheet, range }],
-    run: ({ sheet, range, bold, fill, format }) => {
-      const where = sheet ? Api.GetSheet(sheet) : Api.GetActiveSheet();
-      if (!where) throw new Error(`There is no sheet "${sheet}"`);
-      const cells = where.GetRange(range);
-      if (bold !== undefined) cells.SetBold(bold);
-      if (format) cells.SetNumberFormat(format);
-      if (fill) {
-        const [r, g, b] = /^#(..)(..)(..)$/.exec(fill)?.slice(1) ?? [];
-        if (!b) throw new Error(`"${fill}" is not a colour like #fff3e2`);
-        cells.SetFillColor(
-          Api.CreateColorFromRGB(
-            parseInt(r, 16),
-            parseInt(g, 16),
-            parseInt(b, 16),
-          ),
-        );
-      }
-      return `Changed how ${range} in ${where.GetName()} looks.`;
-    },
-  },
-  addSheet: {
-    cells: () => [{ newSheet: true }],
-    run: ({ name }) => {
-      if (
-        Api.GetSheets().some(
-          (s) => s.GetName().toLowerCase() === name.toLowerCase(),
-        )
-      )
-        throw new Error(`There is a sheet "${name}" already`);
-      Api.AddSheet(name);
-      return `Added the sheet ${name}.`;
-    },
-  },
+  ...VALUE_STEPS,
+  ...LOOK_STEPS,
+  ...LINE_STEPS,
+  ...SHEET_STEPS,
+  ...CHART_STEPS,
+  ...RULE_STEPS,
 };
 
-/** Every sheet, with the address of each cell and the formula behind a number. */
-export function read() {
-  const LONGEST = 5_000;
-  const said = [];
-  for (const sheet of Api.GetSheets()) {
-    said.push(`## ${sheet.GetName()}`);
-    let count = 0;
-    sheet.GetUsedRange()?.ForEach((cell) => {
-      const value = cell.GetText();
-      if (value === "" || value == null || ++count > LONGEST) return;
-      const formula = String(cell.GetFormula() ?? "");
-      const address = cell
-        .GetAddress(false, false, "xlA1", false)
-        .replace(/^.*!/, "");
-      said.push(
-        `${address}: ${value}${formula.startsWith("=") ? ` (${formula})` : ""}`,
+export const HELPERS = [
+  sheetCalled,
+  addressOf,
+  fullAddressOf,
+  colorOf,
+  oneOf,
+  lettersOf,
+  put,
+  drawBorder,
+];
+
+/** Formulas that came to a mistake, which the person has to know of as well. */
+export const finish = () => Grid.mistakes();
+/** What the others came to, so that the agent can say it. */
+export const last = () => Grid.results();
+
+/** Above this it is quicker to ask for the whole sheet. */
+const MOST_PLACES = 40;
+
+/** What to ask for before the steps run. A sheet that an earlier step makes needs
+    nothing, since nobody else has it yet, and a renamed one is asked for by the name it
+    still has. */
+export function placesOf(steps) {
+  const before = new Map();
+  const nameNow = (name) =>
+    before.has(name?.toLowerCase()) ? before.get(name.toLowerCase()) : name;
+  const sheets = new Map();
+  const others = [];
+  for (const step of steps) {
+    const { cells, adds } = STEPS[step.do];
+    for (const place of cells(step)) {
+      if (place.newSheet || place.newName) {
+        others.push(place);
+        continue;
+      }
+      const sheet = nameNow(place.sheet);
+      if (sheet === null) continue;
+      if (!sheets.has(sheet)) sheets.set(sheet, []);
+      sheets.get(sheet).push({ ...place, sheet });
+    }
+    const name = adds?.(step);
+    if (name)
+      before.set(
+        name.toLowerCase(),
+        step.do === "changeSheet" ? nameNow(step.sheet) : null,
       );
-    });
-    if (count > LONGEST) said.push(`… and ${count - LONGEST} more cells`);
   }
-  return said.join("\n");
+  return [
+    ...others,
+    ...[...sheets].flatMap(([sheet, places]) =>
+      places.length > MOST_PLACES || places.some(({ whole }) => whole)
+        ? [{ sheet, whole: true }]
+        : places,
+    ),
+  ];
 }

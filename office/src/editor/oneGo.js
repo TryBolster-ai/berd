@@ -11,9 +11,10 @@
 const PAUSE_MS = 1_000;
 const MOST_LETTERS = 60;
 
+/** Changes of a spreadsheet can have the first of these and not the second. */
 export const isText = (change) =>
   change.IsContentChange?.() &&
-  change.IsAdd() &&
+  change.IsAdd?.() &&
   change.GetClass()?.SetCursorPosition;
 
 /** Where the changes of a step are in the list, the oldest first. */

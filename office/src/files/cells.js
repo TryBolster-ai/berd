@@ -1,7 +1,7 @@
 import { openSharedText } from "./sharedText.js";
 import { pack, unpack } from "./zip.js";
 
-/* The converter reads three kinds of cells wrongly. Nobody would notice, and the wrong
+/* The converter reads some kinds of cells wrongly. Nobody would notice, and the wrong
    values would be saved over the right ones. So they are written in another way that
    means the same before the converter sees the file.
 
@@ -13,10 +13,21 @@ import { pack, unpack } from "./zip.js";
    out again when the file opens. An error without a formula becomes a formula that gives
    this error.
 
-   Dates written as text, which only a few programs do. Only the year was left. */
+   Dates written as text, which only a few programs do. Only the year was left.
+
+   Formulas that nobody has worked out yet. A program that makes a spreadsheet and cannot
+   calculate writes 0 for each, and that the file has to be worked out when it is opened.
+   Every total then was 0 here, and stayed so in the saved file. Without the 0 the editor
+   works them out. */
 
 const SHEET = /^xl\/worksheets\/[^/]+\.xml$/i;
 const WRONG = /\bt=(["'])(inlineStr|e|d)\1/;
+const BOOK = "xl/workbook.xml";
+const TO_WORK_OUT =
+  /<(?:[\w.-]+:)?calcPr\b[^>]*\bfullCalcOnLoad=(["'])(1|true)\1/;
+/** The 0 after a formula. */
+const NOTHING_YET =
+  /(<\/((?:[\w.-]+:)?)f>|<(?:[\w.-]+:)?f\b[^>]*\/>)<((?:[\w.-]+:)?)v>0<\/\3v>/g;
 /** A cell with everything in it. Some programs put a prefix before every name. */
 const CELL = /<((?:[\w.-]+:)?)c\b([^>]*[^>/])>([\s\S]*?)<\/\1c>/g;
 const WORDS = /<((?:[\w.-]+:)?)is\s*(?:\/>|>([\s\S]*?)<\/\1is>)/;
@@ -94,13 +105,20 @@ export async function rewriteCells(parts) {
     new TextDecoder().decode(await unpack(parts.get(name)));
   const write = async (name, text) =>
     void parts.set(name, await pack(new TextEncoder().encode(text)));
+  const isToWorkOut = parts.has(BOOK) && TO_WORK_OUT.test(await read(BOOK));
   let shared = null;
+  let isChanged = false;
   for (const name of [...parts.keys()].filter((n) => SHEET.test(n))) {
-    const text = await read(name);
-    if (!WRONG.test(text)) continue;
-    shared ??= await openSharedText({ parts, read, write });
-    await write(name, rewrite(text, shared));
+    const before = await read(name);
+    let text = isToWorkOut ? before.replace(NOTHING_YET, "$1") : before;
+    if (WRONG.test(text)) {
+      shared ??= await openSharedText({ parts, read, write });
+      text = rewrite(text, shared);
+    }
+    if (text === before) continue;
+    await write(name, text);
+    isChanged = true;
   }
   await shared?.save();
-  return Boolean(shared);
+  return isChanged;
 }

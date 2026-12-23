@@ -32,11 +32,21 @@ export function createCells({ core, frame }) {
       sheetId,
       new cells.asc_CCollaborativeRange(c1, r1, c2, r2),
     );
-  const area = ({ sheet, range }) => {
-    const where = sheet ? book.getWorksheetByName(sheet) : book.getActiveWs();
-    if (!where) throw new Error(`There is no sheet ${sheet}`);
+  /** For what is about more than cells, such as rows that move and charts. */
+  const wholeSheet = (id) => locks.getLockInfo(types.Sheet, null, id, id);
+  /** For a new name that formulas can use. The grid asks for the same. */
+  const newName = () => locks.getLockInfo(types.Object, null, -1, null);
+  /** Large or small letters make no other name, as in formulas. */
+  const isCalled = (name, wanted) =>
+    name.toLowerCase() === wanted.toLowerCase();
+  const area = ({ sheet, range, whole }) => {
+    const where = sheet
+      ? book.aWorksheets.find((one) => isCalled(one.getName(), sheet))
+      : book.getActiveWs();
+    if (!where) throw new Error(`There is no sheet "${sheet}"`);
+    if (whole) return wholeSheet(where.getId());
     const found = where.getRange2(range)?.getBBox0();
-    if (!found) throw new Error(`There is no range ${range}`);
+    if (!found) throw new Error(`There are no cells "${range}"`);
     return box(where.getId(), found);
   };
 
@@ -56,13 +66,15 @@ export function createCells({ core, frame }) {
 
   return {
     /** Resolves when this person has all of them. Throws when somebody else keeps one.
-        @param areas {sheet, range}, or {newSheet: true}
+        @param areas {sheet, range}, {sheet, whole: true}, {newSheet: true} or
+        {newName: true}
         @param rest waits until the editor has taken in what others did. When that was
         already on its way, it lets go of the cells again, and they are asked for anew. */
     async take(areas, rest) {
-      const wanted = areas.map((one) =>
-        one.newSheet ? newSheet() : area(one),
-      );
+      const wanted = areas.map((one) => {
+        if (one.newSheet) return newSheet();
+        return one.newName ? newName() : area(one);
+      });
       if (wanted.length === 0) return rest();
       const end = Date.now() + PATIENCE_MS;
       for (;;) {
@@ -78,13 +90,21 @@ export function createCells({ core, frame }) {
       }
     },
 
-    /** Asks once for the cells that these changes are about.
+    /** Asks once for the cells that these changes are about. Other changes than those of
+        cells, such as rows that were taken out, get the whole sheet.
         @param changes as the editor keeps them. Some are about other things, such as a
         shape, and are not asked for. */
     async takeFor(changes) {
       const boxes = new Map();
-      for (const { nSheetId: sheet, oRange: at } of changes) {
-        if (!sheet || !at) continue;
+      const sheets = new Set();
+      for (const { oClass, oData, nSheetId, oRange: at } of changes) {
+        // In a sheet that was added or taken out, it is with the rest.
+        const sheet = nSheetId ?? oData?.sheetId ?? oData?.sheetid;
+        if (!sheet) continue;
+        if (oClass !== cells.g_oUndoRedoCell || !at) {
+          sheets.add(sheet);
+          continue;
+        }
         const { c1, r1, c2, r2 } = boxes.get(sheet) ?? at;
         boxes.set(sheet, {
           c1: Math.min(c1, at.c1),
@@ -93,7 +113,12 @@ export function createCells({ core, frame }) {
           r2: Math.max(r2, at.r2),
         });
       }
-      const wanted = [...boxes].map(([sheet, all]) => box(sheet, all));
+      const wanted = [
+        ...[...sheets].map(wholeSheet),
+        ...[...boxes]
+          .filter(([sheet]) => !sheets.has(sheet))
+          .map(([sheet, all]) => box(sheet, all)),
+      ];
       return wanted.length === 0 || ask(wanted);
     },
   };

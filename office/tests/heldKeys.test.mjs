@@ -26,7 +26,7 @@ function editor(t) {
   const core = {
     asc_enterText: ([code]) => got.push(String.fromCodePoint(code)),
   };
-  holdKeys({
+  const keys = holdKeys({
     core,
     frame,
     mustWait: () => isBusy,
@@ -51,6 +51,7 @@ function editor(t) {
     return isLeft;
   };
   return {
+    keys,
     got,
     press,
     setBusy: (on) => {
@@ -101,4 +102,15 @@ test("copying, other fields and words still being put together are left alone", 
   assert.equal(press("a", { isComposing: true }), true);
   assert.equal(press("a", { target: { id: "a-field" } }), true);
   assert.equal(press("Shift"), true);
+});
+
+test("what waits is typed at once when the file is about to be closed", (t) => {
+  const { keys, got, press, setBusy } = editor(t);
+  setBusy(true);
+  for (const key of ["Enter", "5", "Enter"]) press(key);
+  assert.deepEqual(got, []);
+  assert.equal(keys.isHolding(), true);
+  keys.letGo();
+  assert.deepEqual(got, ["Enter", "5", "Enter"]);
+  assert.equal(keys.isHolding(), false);
 });

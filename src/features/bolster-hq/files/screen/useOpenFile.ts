@@ -27,6 +27,8 @@ export interface EditorHandle {
   selection?: () => FileSelection | null;
   /** Scrolls to a place and lights it up for a moment. */
   goTo?: (anchor: unknown) => void;
+  /** Starts a comment on what is selected. False when nothing is. */
+  comment?: () => boolean;
   /** Puts the keyboard back in the file, where it was. */
   focus?: () => void;
   /** Goes to where another person is. */
@@ -40,6 +42,12 @@ export interface EditorHandle {
   apply?: (operations: unknown[]) => Promise<string>;
   /** Saves what is waiting, before someone downloads or restores the file. */
   flush?: () => Promise<void>;
+  /** The file as a PDF, laid out as it is on screen and with what was typed last. For
+      kinds that have pages but are not a PDF, see files/pdfCopy.ts. */
+  pdf?: () => Promise<Blob>;
+  /** Shows the slides on the whole screen, starting with the one that is open. Call it
+      in the click itself: a browser gives the screen to nothing later. */
+  present?: () => void;
 }
 
 interface OpenFileState {

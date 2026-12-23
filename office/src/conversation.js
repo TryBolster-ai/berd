@@ -9,28 +9,44 @@
    HQ asks the frame:
      hello()              Answers once this program is there. Nothing else tells HQ that
                           the address of the editors cannot be reached.
-     open({kind, ext, title, me, bytes | base, entries, live, canEdit, theme})
+     warm(kinds)          Answers when the browser has all that is large of the editors
+                          for these kinds. For a frame that opens nothing.
+     open({kind, ext, title, me, bytes | base, password, entries, live, canEdit, theme})
                           Opens a file. `kind` is document, sheet or slides. `bytes` is
                           the file itself; `base` is what the frame made of it the first
                           time, which everyone who edits together has to start from.
-                          Answers when the first page is drawn.
-     exportFile(how)      -> {bytes, ext, seq}. The whole file now, with at least
-                          everything up to entry `seq` in it. "listed": what is in the
-                          list. "typed": what the person is typing goes into the list
-                          first. "shown": what is on screen, whatever the list says, to
-                          rescue it when the list went on without this tab.
+                          Without the right `password` for a file that has one, the
+                          answer is an error with the code "protected".
+                          -> {losses} when the first page is drawn: names of what is in
+                          the file and will not be in it after it was saved, see
+                          files/losses.js.
+     handOver()           When it answers, everything the person did in here up to now is
+                          in the list.
+     exportFile()         -> {bytes, ext, seq}. The whole file now, with at least
+                          everything up to entry `seq` in the list.
+     rescue(isAll)        -> the bytes of a file with what is on screen, whatever the list
+                          says, when that went on without this tab. Null when the list has
+                          everything the person did in here, unless `isAll`.
+     pdf()                -> the bytes of a PDF, with the pages as the editor lays them
+                          out. For a spreadsheet all of its sheets.
      run(steps)           -> [answer, ...]. Carries out steps of commands/<kind>.js as
-                          one step for undo, or none of them.
+                          one step for undo, or none of them. A `picture` in a step is a
+                          Blob.
      read()               -> what the file says, as text.
      undo()
+     goTo(place)          -> whether it is still in the file. A place that `selection`
+                          gave, or {person: clientId}. What is there is selected.
    HQ tells the frame:
      entry(entry)         Something new in the list of changes, see server/files/live.mjs.
                           An entry that says someone came also has their `name` and
                           `color`.
      cursor({clientId, at})  Where someone else is, as their frame said it.
-     goTo(place)          A place that `selection` gave, or {person: clientId}.
      setTheme(theme)      {dark, colors, font}
      setReadOnly(on)
+     setNarrow(on)        On a phone: no menus at the sides, and buttons only for
+                          somebody who may edit at this moment.
+     present(on)          Shows the slides in the whole frame, from the one on screen, or
+                          ends that. HQ gives the frame the whole screen first.
      focus()
 
    The frame asks HQ:
@@ -41,9 +57,17 @@
      send({kind, seen, done, body})  For the list. HQ keeps the order and tries until
                           it arrives. `done`: somebody else may write after it.
      doneWriting()
-     unsent(on)           Whether there is something here that was not sent yet.
+     unsent(on)           Whether there is something here that was not sent yet. It comes
+                          up to a quarter of a second late, so it is only good for
+                          showing. Whoever has to be sure uses `handOver`.
      cursor(at)
-     selection({text, place} | null)
+     selection({text, about, place} | null)  `text` is empty when nothing is selected,
+                          and for a picture it is what that is called. Without a selection
+                          a comment is about where the cursor is, which `about` says in
+                          words. Null in an empty file.
+     comment()            The person wants to comment on that.
+     presenting(on)       A show began or ended. It can also begin in here, with a
+                          button or a key.
      openLink(url)
      press(key)           A shortcut that belongs to HQ was pressed in here.
      problem({code, text})  `behind`: what is on screen no longer fits the list, so the

@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { type HqFile, titleOf } from "../../types";
 import { showSave, tellNotSaved } from "../saveState";
 import { createSaver } from "../saving";
-import type { OfficeFrame, WhatToWrite } from "./conversation";
+import type { OfficeFrame } from "./conversation";
 import type { LiveList } from "./list";
 
 /* What the header says about saving, and writing the file itself.
@@ -13,6 +13,8 @@ import type { LiveList } from "./list";
 
 const NOT_WRITTEN =
   "HQ has your changes, but could not write them into the file yet. It tries again by itself.";
+const ONLY_HERE =
+  "This is in the open file, but HQ could not be reached to keep it yet. Do not do it again. Look at the file later.";
 const UNREACHABLE =
   "HQ cannot be reached. Keep this tab open until your last changes have arrived.";
 
@@ -29,6 +31,7 @@ export function createOfficeSaver({
   let isReachable = true;
   let isRefused = false;
   let writing: Promise<void> | null = null;
+  let rescuing: Promise<void> | null = null;
 
   const isUnsent = () => isTyping || list.isUnsent();
 
@@ -39,9 +42,9 @@ export function createOfficeSaver({
     else showSave(file.id, "saved");
   };
 
-  const attempt = async (what: WhatToWrite) => {
+  const attempt = async () => {
     try {
-      const { bytes, seq } = await frame.ask("exportFile", what);
+      const { bytes, seq } = await frame.ask("exportFile");
       await list.putFile(seq, bytes);
       isRefused = false;
     } catch (err) {
@@ -52,18 +55,62 @@ export function createOfficeSaver({
     }
   };
 
-  const write = (what: WhatToWrite) => {
-    writing = attempt(what).finally(() => {
+  const write = () => {
+    writing ??= attempt().finally(() => {
       writing = null;
     });
     return writing;
   };
 
+  /** @returns whether there was anything that only this tab had */
+  const keepRest = async (isReplaced: boolean) => {
+    const isLost = isReplaced && list.isOwnUnwritten();
+    const rest = frame.ask("rescue", isLost);
+    // It stays on screen until the new one is there, and typing in it would be for
+    // nothing. Comes after the question, because the frame takes one after the other.
+    frame.tell("setReadOnly", true);
+    const bytes = await rest;
+    if (!bytes) return false;
+    const saver = createSaver({
+      file,
+      read: () => bytes,
+      onConflict: () => {},
+    });
+    try {
+      const mine = await saver.keepAsCopy();
+      toast(`Your last changes are in ${titleOf(mine)}`, {
+        description: `They came too late for ${titleOf(file)}.`,
+      });
+    } catch (err) {
+      tellNotSaved(file, new Blob([bytes]), err);
+    } finally {
+      void saver.close();
+    }
+    return true;
+  };
+
+  /** Until the list has everything that was done in this tab up to now. The frame is
+      asked, because what it says by itself comes a moment late. Somebody who typed a word
+      and went elsewhere in that moment would lose it. */
+  const handOver = () => frame.ask("handOver");
+
   return {
     show,
     isUnsent,
+    handOver,
+    /** What an agent hears about its steps, once HQ has them too. It used to hear that they
+        were done as soon as they were on screen, and when the tab was closed in that
+        moment, they were gone.
+        @param said the answer to each step */
+    async confirmed(said: string[]) {
+      const isKept = await handOver().then(
+        () => true,
+        () => false,
+      );
+      return isKept ? said : [...said, ONLY_HERE];
+    },
     /** The server asks for the file. The one that is on its way will do. */
-    write: () => writing ?? write("listed"),
+    write,
     /** The person changed something that the frame still has, or no longer has. */
     typing(on: boolean) {
       isTyping = on;
@@ -81,32 +128,30 @@ export function createOfficeSaver({
 
     /** Until the file has everything that was typed up to now. */
     async flush() {
+      await handOver();
       // One that began before this may lack the last words.
       await writing?.catch(() => {});
-      if (isUnsent() || list.isUnwritten()) await write("typed");
+      if (list.isUnwritten()) await write();
     },
 
     /** The list went on without this tab. What only this tab has becomes a file of its
         own, so that nothing anybody typed is ever lost. Throws when that cannot be, and
-        then the editor has the only copy. */
-    async rescue() {
-      if (!isUnsent()) return;
-      const { bytes } = await frame.ask("exportFile", "shown");
-      const saver = createSaver({
-        file,
-        read: () => bytes,
-        onConflict: () => {},
-      });
-      try {
-        const mine = await saver.keepAsCopy();
-        toast(`Your last changes are in ${titleOf(mine)}`, {
-          description: `They came too late for ${titleOf(file)}.`,
-        });
-      } catch (err) {
-        tellNotSaved(file, new Blob([bytes]), err);
-      } finally {
-        void saver.close();
-      }
+        then the editor has the only copy.
+        @param isReplaced the list is gone, and what is in it and not in the file goes
+        with it */
+    async rescue(isReplaced = false) {
+      // Somebody who loses their right to edit hears of it twice: the server says no to
+      // the change, and the file gets another kind of editor. That made two copies.
+      rescuing ??= keepRest(isReplaced).then(
+        (isKept) => {
+          if (!isKept) rescuing = null;
+        },
+        (err) => {
+          rescuing = null;
+          throw err;
+        },
+      );
+      return rescuing;
     },
   };
 }

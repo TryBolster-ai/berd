@@ -52,6 +52,8 @@ const pagesOf = (file) =>
     (app) => `web-apps/apps/${app}/main/${file}`,
   );
 const PAGES = pagesOf("index.html");
+/** Opens in a window inside the editors, for the numbers of a chart. */
+const INNER_SHEET = "web-apps/apps/spreadsheeteditor/main/index_internal.html";
 
 /* What "About" says. The licence asks for all of it: who made the editors, under which
    terms, that they were changed, and the source code of what runs here. */
@@ -69,6 +71,13 @@ export const PATCHES = [
     find: "</head>",
     replace:
       '<link rel="stylesheet" href="../../../../../hq/editor/look.css"></head>',
+  },
+  {
+    why: "The same for the small spreadsheet behind a chart, which also came without its icons, see src/editor/inner.js.",
+    files: [INNER_SHEET],
+    find: "</body>",
+    replace:
+      '<link rel="stylesheet" href="../../../../../hq/editor/look.css"><script type="module" src="../../../../../hq/editor/inner.js"></script></body>',
   },
   {
     why: "No service worker. It would keep a second copy of everything in the browser, and the browser keeps these files for good already.",
@@ -121,6 +130,19 @@ export const PATCHES = [
     replace:
       '_html_format.replace(/<img(?![^>]*(?:(?:doc|xsl|ppt)Data;|src="data:image))[^>]+>/g,"")',
   },
+  {
+    why: 'The toolbar shows each style in its own size. A big one did not fit: all headings said "Headin", and nobody could tell which was which. Now such a name is drawn as big as fits.',
+    files: ["sdkjs/word/sdk-all.js"],
+    find: "var contentW=par.getRange(0,0).W;",
+    replace:
+      "var contentW=par.getRange(0,0).W;var room=dKoefToMM*(this.STYLE_THUMBNAIL_WIDTH-15);if(contentW>room){run.SetFontSize(Math.floor(2*textPr.FontSize*room/contentW)/2);_dc.Recalculate_Page(0,true);contentW=par.getRange(0,0).W}",
+  },
+  ...["Before", "After"].map((side) => ({
+    why: "Space above and below the lines on a slide can be a part of their height, and in every list of PowerPoint's older standard look it is. The editors read that and showed it, but saved it as none at all, so lines moved together for good.",
+    files: ENGINES,
+    find: `_value=spacing.${side}/.00352777778>>0;if(_value<0)_value=0;if(_value>158400)_value=158400;oThis._WriteInt1(1,_value);`,
+    replace: `if(spacing.${side}Pct&&!spacing.${side})oThis._WriteInt1(0,spacing.${side}Pct);else{_value=spacing.${side}/.00352777778>>0;if(_value<0)_value=0;if(_value>158400)_value=158400;oThis._WriteInt1(1,_value)}`,
+  })),
   {
     why: "Fonts that HQ has not are drawn with the closest one it has.",
     files: ENGINES,

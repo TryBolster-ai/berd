@@ -3,7 +3,10 @@ import { noPicture } from "../files/drawing.js";
 import { pickPicture } from "../files/pictures.js";
 import { mendCopying, mendPasting } from "./clipboard.js";
 import { addPicture, createEngine } from "./engine.js";
+import { mendIcons } from "./icons.js";
+import { handOnLinks } from "./links.js";
 import { dress, themeId } from "./look.js";
+import { stopPrograms } from "./programs.js";
 
 /* Starts one of the three editors in this page. CryptPad's `api.js` makes a frame for it
    and carries messages between the editor and whoever plays its server. */
@@ -26,7 +29,10 @@ const LOW = 640;
     either, see server/files/live.mjs. */
 const allowed = (canEdit) => ({
   edit: canEdit,
-  comment: canEdit,
+  // People comment in HQ's own panel, so that there is one place for it, also for those who
+  // may comment and not edit. Comments that came with the file are still shown in it, stay
+  // in it when it is saved, and cannot be changed here.
+  comment: false,
   review: canEdit,
   // HQ has buttons of its own for these.
   download: false,
@@ -57,7 +63,7 @@ const custom = (theme, canEdit) => ({
 });
 
 /** What the editor asks of the page around it, under the names that CryptPad chose. */
-const helpers = ({ pictures, openLink, onProblem }) => {
+const helpers = ({ pictures, onProblem }) => {
   const insert = async (files) => {
     const urls = [];
     for (const file of files) urls.push((await pictures.insert(file)).url);
@@ -88,7 +94,6 @@ const helpers = ({ pictures, openLink, onProblem }) => {
         failed(err);
       }
     },
-    openURL: openLink,
     changeTheme() {},
     remoteTheme() {},
     onFastChange() {},
@@ -115,7 +120,7 @@ export async function openEditor({
 }) {
   const { userId, name } = bridge.self();
   forgetSettings();
-  Object.assign(window.APP, helpers({ pictures, openLink, onProblem }));
+  Object.assign(window.APP, helpers({ pictures, onProblem }));
   let editor;
   await new Promise((resolve, reject) => {
     const slow = setTimeout(
@@ -148,7 +153,19 @@ export async function openEditor({
         customization: custom(theme, canEdit),
       },
       events: {
-        onAppReady: () => dress(editor.getIframe().contentWindow, theme),
+        onAppReady() {
+          const frame = editor.getIframe().contentWindow;
+          try {
+            stopPrograms(frame);
+          } catch (err) {
+            reject(err);
+            // It would go on and open the file.
+            return editor.destroyEditor();
+          }
+          dress(frame, theme);
+          mendIcons(frame);
+          handOnLinks(frame, openLink);
+        },
         onDocumentReady: onReady,
         onError: ({ data }) => {
           console.error("[office] the editor reports", JSON.stringify(data));
