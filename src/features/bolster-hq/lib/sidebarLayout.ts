@@ -1,4 +1,4 @@
-import type { SidebarItem } from "../types";
+import type { SavedSidebarItem, SidebarItem } from "../types";
 
 /* The order of the sidebar is the company's, and one person's change shows for
    everyone. Direct messages are left out: they are each person's own and always
@@ -32,7 +32,7 @@ export const modItemId = (pageKey: string) => `mod:${pageKey}`;
  * shows up by itself, and a stored item whose mod is gone is left out.
  */
 export function arrangeSidebar(
-  stored: SidebarItem[],
+  stored: SavedSidebarItem[],
   modPages: ModPageEntry[],
 ): SidebarItem[] {
   const own: SidebarItem[] = [
@@ -53,12 +53,19 @@ export function arrangeSidebar(
         ? {
             ...item,
             title: now.title || item.title,
-            position: now.position,
-            hidden: now.hidden,
+            position: now.position ?? item.position,
+            hidden: now.hidden ?? item.hidden,
           }
         : item;
     }),
-    ...stored.filter((i) => i.kind === "link"),
+    ...stored
+      .filter((i) => i.kind === "link")
+      .map((i) => ({
+        ...i,
+        title: i.title ?? "",
+        position: i.position ?? 0,
+        hidden: i.hidden ?? false,
+      })),
   ].sort(byPlace);
 }
 
@@ -110,20 +117,19 @@ export function placesAfterMove(
 /**
  * What is saved after changing some items.
  *
- * An item changed for the first time is saved without its title, so that it still
- * follows when HQ or a mod renames it.
+ * Of an item changed for the first time only the change is saved. The rest still
+ * follows HQ or its mod, and a colleague who changed something else about it at the
+ * same moment keeps that: all of it used to be sent, which undid theirs.
  */
 export function withSidebarChanges(
-  stored: SidebarItem[],
+  stored: SavedSidebarItem[],
   changes: { item: SidebarItem; patch: Partial<SidebarItem> }[],
-): SidebarItem[] {
+): SavedSidebarItem[] {
   const next = new Map(stored.map((i) => [i.id, i]));
   for (const { item, patch } of changes) {
-    const now = next.get(item.id) ?? {
-      ...item,
-      title: item.kind === "link" ? item.title : "",
-    };
-    next.set(item.id, { ...now, ...patch });
+    const { id, kind } = item;
+    const now = next.get(id) ?? (kind === "link" ? item : { id, kind });
+    next.set(id, { ...now, ...patch });
   }
   return [...next.values()];
 }

@@ -227,6 +227,7 @@ export interface World<R extends RowLike = RowLike> {
   databases: Map<string, { columns: Column[]; rows: R[] }>;
   rowsById: (databaseId: string) => Map<string, R>;
   columnOf: (databaseId: string, id: string) => Column | undefined;
+  ranOut: () => boolean;
   value: (row: R, column: Column) => CellValue | Result;
   seen: (row: R, column: Column) => Result;
   text: (row: R, column: Column) => string;
@@ -448,6 +449,7 @@ export declare function createWorld<R extends RowLike>(about: {
   files: (id: string) => string;
   locale?: string;
   now?: string;
+  allowance?: number;
 }): World<R>;
 export declare function convertColumn<R extends RowLike>(
   column: Column,

@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { ensureAdmin } from "../auth/permissions.mjs";
-import { isUnusedPersonId } from "../workspace/directMessages.mjs";
+import { COLLECTIONS, fromRow } from "../workspace/collections.mjs";
+import { isUnusedPersonId } from "../workspace/personIds.mjs";
+import { createDesktopSignIns } from "./desktopSignIn.mjs";
+import { VAULT_OWNERS } from "./vaultService.mjs";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -9,7 +12,7 @@ const GOOGLE_USERINFO_ENDPOINT =
 const GOOGLE_TOKENINFO_ENDPOINT = "https://oauth2.googleapis.com/tokeninfo";
 
 const DEFAULT_ALLOWED_DOMAINS = ["bolsterbuilt.com"];
-const CLIENT_SECRET_VAULT_HANDLE = "vault://google_oauth_client_secret";
+const CLIENT_SECRET_VAULT_HANDLE = `vault://${VAULT_OWNERS.googleSignIn}`;
 const STATE_TTL_MS = 10 * 60 * 1000;
 
 export function buildDefaultCompanyAgents(ownerIds = []) {
@@ -233,15 +236,15 @@ const LOCAL_PAGE =
  * Where to go after signing in: HQ itself, or the desktop app. The address then
  * carries a session, so any other site named in the link is ignored. It used to be
  * followed, and a link on HQ's own address could hand someone's account away.
+ *
+ * HQ itself is where Google sends people back to, since only its owner can register
+ * that. The address of the request is no proof: whoever makes a link can claim any.
  */
-function returnAddress(asked, own) {
-  const origins = own.filter(Boolean).map((u) => new URL(u).origin);
+function returnAddress(asked, redirectUri) {
   const origin = String(asked ?? "")
     .trim()
     .replace(/\/+$/, "");
-  return origins.includes(origin) || LOCAL_PAGE.test(origin)
-    ? origin
-    : (origins[0] ?? "/");
+  return LOCAL_PAGE.test(origin) ? origin : new URL(redirectUri).origin;
 }
 
 /**
@@ -256,10 +259,11 @@ function returnAddress(asked, own) {
 export class GoogleSsoService {
   constructor({ db, vault, broadcastEvent, fetchImpl }) {
     this.db = db;
-    this.vault = vault;
+    this.vault = vault?.ownedBy(VAULT_OWNERS.googleSignIn);
     this.broadcastEvent = broadcastEvent;
     this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
     this.pendingStates = new Map();
+    this.desktop = createDesktopSignIns();
   }
 
   _pruneExpiredStates() {
@@ -271,19 +275,21 @@ export class GoogleSsoService {
     }
   }
 
-  async getConfig(requestOrigin = "") {
+  /** What was saved in Settings. */
+  async _stored() {
     const row = await this.db.queryOne(
       "SELECT value FROM workspace_meta WHERE key = ?",
       ["google_sso_config"],
     );
-    let stored = {};
-    if (row?.value) {
-      try {
-        stored = JSON.parse(row.value);
-      } catch {
-        stored = {};
-      }
+    try {
+      return JSON.parse(row?.value || "{}");
+    } catch {
+      return {};
     }
+  }
+
+  async getConfig(requestOrigin = "") {
+    const stored = await this._stored();
 
     const clientId = String(
       stored.clientId || process.env.GOOGLE_OAUTH_CLIENT_ID || "",
@@ -350,6 +356,7 @@ export class GoogleSsoService {
 
   async saveConfig(patch, actorId = "system", requestOrigin = "") {
     const current = await this.getConfig(requestOrigin);
+    const stored = await this._stored();
     const nextStored = {
       clientId:
         patch.clientId !== undefined
@@ -370,11 +377,13 @@ export class GoogleSsoService {
       redirectUri:
         patch.redirectUri !== undefined
           ? String(patch.redirectUri).trim()
-          : current.redirectUri,
+          : (stored.redirectUri ?? ""),
+      // Only what someone entered. The address of whoever saved used to be kept as
+      // HQ's own.
       publicBaseUrl:
         patch.publicBaseUrl !== undefined
           ? String(patch.publicBaseUrl).trim()
-          : current.publicBaseUrl,
+          : (stored.publicBaseUrl ?? ""),
     };
 
     if (patch.clientSecret && String(patch.clientSecret).trim() && this.vault) {
@@ -404,7 +413,11 @@ export class GoogleSsoService {
     return this.getConfig(requestOrigin);
   }
 
-  async createAuthorizationUrl({ returnTo = "", requestOrigin = "" }) {
+  async createAuthorizationUrl({
+    returnTo = "",
+    requestOrigin = "",
+    desktopMode = false,
+  }) {
     this._pruneExpiredStates();
     const cfg = await this.getConfig(requestOrigin);
     if (!cfg.configured) {
@@ -420,11 +433,13 @@ export class GoogleSsoService {
     const codeChallenge = base64Url(
       crypto.createHash("sha256").update(codeVerifier).digest(),
     );
+    const pollId = desktopMode ? this.desktop.start() : null;
 
     this.pendingStates.set(state, {
       codeVerifier,
       redirectUri: cfg.redirectUri,
-      returnTo: returnAddress(returnTo, [requestOrigin, cfg.publicBaseUrl]),
+      returnTo: returnAddress(returnTo, cfg.redirectUri),
+      pollId,
       createdAt: Date.now(),
     });
 
@@ -447,9 +462,17 @@ export class GoogleSsoService {
     return {
       authUrl: `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`,
       state,
+      ...(pollId ? { pollId } : {}),
       redirectUri: cfg.redirectUri,
       allowedDomains: cfg.allowedDomains,
     };
+  }
+
+  /** The person said no to Google. A desktop app that waits is told. */
+  cancel(state) {
+    const pollId = this.pendingStates.get(state)?.pollId;
+    this.pendingStates.delete(state);
+    if (pollId) this.desktop.fail(pollId, "Sign-in was cancelled in Google");
   }
 
   async handleCallback({ code, state, requestOrigin = "" }) {
@@ -461,7 +484,24 @@ export class GoogleSsoService {
       throw err;
     }
     this.pendingStates.delete(state);
+    const result = await this._signInWithCode(
+      code,
+      pending,
+      requestOrigin,
+    ).catch((err) => {
+      if (pending.pollId) this.desktop.fail(pending.pollId, err.message);
+      throw err;
+    });
+    // The session of a desktop app goes to the app, never into this browser.
+    if (pending.pollId)
+      return {
+        user: result.user,
+        desktopAnswer: this.desktop.ask(pending.pollId, result),
+      };
+    return { ...result, returnTo: pending.returnTo };
+  }
 
+  async _signInWithCode(code, pending, requestOrigin) {
     const cfg = await this.getConfig(requestOrigin);
     const clientSecret = await this._getClientSecretInternal();
     if (!cfg.clientId || !clientSecret) {
@@ -503,11 +543,7 @@ export class GoogleSsoService {
     }
     const profile = await userInfoRes.json();
 
-    const result = await this.completeVerifiedProfileLogin(profile, cfg);
-    return {
-      ...result,
-      returnTo: pending.returnTo,
-    };
+    return this.completeVerifiedProfileLogin(profile, cfg);
   }
 
   /**
@@ -714,7 +750,8 @@ export class GoogleSsoService {
 
       if (this.broadcastEvent) {
         this.broadcastEvent("user_upserted", {
-          user: newPerson,
+          // As stored, so that it says what this person may do.
+          user: fromRow(COLLECTIONS.people, user),
           db: await this.db.getStats(),
         });
       }

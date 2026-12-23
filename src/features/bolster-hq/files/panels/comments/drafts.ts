@@ -1,5 +1,7 @@
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { create } from "zustand";
+import { onDevice } from "../../onDevice";
 import { type FileSelection, useOpenFile } from "../../screen/useOpenFile";
 import { type HqFile, titleOf } from "../../types";
 import { openComments } from "./openComments";
@@ -15,11 +17,27 @@ export interface Draft {
 
 /* What someone was writing, by the box they were writing it in. Kept outside the
    boxes, so that closing the panel, going to another file or losing the connection
-   never costs anyone their words. It lasts until HQ is closed or loaded again. */
+   never costs anyone their words. They are on this device as well, because closing HQ
+   used to. */
 const useDrafts = create<Record<string, Draft>>(() => ({}));
+const onThisDevice = onDevice("comment");
 
-export const useDraft = (key: string): Draft | undefined =>
-  useDrafts((s) => s[key]);
+/** Brings back what was written before HQ was closed, in the boxes with these keys. */
+function bringBack(isWanted: (key: string) => boolean) {
+  const now = useDrafts.getState();
+  for (const key of onThisDevice.list())
+    if (isWanted(key) && !now[key])
+      try {
+        useDrafts.setState({ [key]: JSON.parse(onThisDevice.get(key) ?? "") });
+      } catch {
+        onThisDevice.remove(key);
+      }
+}
+
+export function useDraft(key: string): Draft | undefined {
+  useEffect(() => bringBack((k) => k === key), [key]);
+  return useDrafts((s) => s[key]);
+}
 
 /** Where an answer to a thread is kept. */
 export const answerKey = (fileId: string, threadId: string) =>
@@ -27,15 +45,42 @@ export const answerKey = (fileId: string, threadId: string) =>
 
 /** The threads of a file with an answer that was begun and not sent. */
 export function useBegunAnswers(fileId: string): (threadId: string) => boolean {
+  useEffect(() => bringBack((k) => k.startsWith(`${fileId}/`)), [fileId]);
   const drafts = useDrafts();
   return (threadId) => Boolean(drafts[answerKey(fileId, threadId)]?.text);
 }
 
-export const keepDraft = (key: string, draft: Draft) =>
+export const keepDraft = (key: string, draft: Draft) => {
   useDrafts.setState({ [key]: draft });
+  onThisDevice.set(key, JSON.stringify(draft));
+};
 
-export const dropDraft = (key: string) =>
+const emptyBox = (key: string) =>
   useDrafts.setState(({ [key]: _draft, ...rest }) => rest, true);
+
+export const dropDraft = (key: string) => {
+  emptyBox(key);
+  onThisDevice.remove(key);
+};
+
+/** Takes the words out of their box and sends them. This device has them until they
+    have arrived. */
+export async function sendDraft(
+  file: HqFile,
+  key: string,
+  draft: Omit<Draft, "problem">,
+  send: (text: string) => Promise<unknown>,
+) {
+  keepDraft(key, { ...draft, problem: null });
+  emptyBox(key);
+  try {
+    await send(draft.text);
+    // Unless they began another one meanwhile.
+    if (!useDrafts.getState()[key]) onThisDevice.remove(key);
+  } catch (err) {
+    giveBack(file, key, { ...draft, problem: (err as Error).message });
+  }
+}
 
 /** Puts words that did not arrive back in their box, in front of anything written
     there since. */

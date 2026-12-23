@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
-import { HqDialog } from "../components/HqDialog";
+import { useMay } from "../lib/permissions";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ErrorText, errorMessage } from "../workflows/fields";
+import { ModBackend } from "./ModBackend";
+import { PublishDialog } from "./PublishDialog";
 import { type PickedElement, pickElement } from "./pickElement";
 import type { HqMod } from "./types";
 import { modApi, useMods } from "./useMods";
@@ -29,7 +31,8 @@ function Panel() {
   const end = useRef<HTMLDivElement>(null);
 
   const mod = mods.find((m) => m.id === panelModId) ?? null;
-  const problem = mod ? problems[mod.id] : undefined;
+  const problem = mod ? problems[mod.id]?.message : undefined;
+  const mayPublish = useMay("mods.install");
   const chatLength = mod?.chat.length ?? 0;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scrolls when the chat grows
@@ -74,7 +77,8 @@ function Panel() {
       ref={panel}
       data-mod-safe
       aria-label="Customize"
-      className="fixed inset-0 z-40 lg:static lg:z-auto w-full lg:w-96 shrink-0 flex flex-col min-h-0"
+      // Below the top bar, where a Mac has the window's own buttons.
+      className="b-own-colors fixed inset-x-0 bottom-0 top-[52px] z-40 lg:static lg:z-auto w-full lg:w-96 shrink-0 flex flex-col min-h-0"
       style={{
         background: "var(--b-page)",
         borderLeft: "1px solid var(--b-cement-300)",
@@ -156,6 +160,10 @@ function Panel() {
             </button>
           </div>
         )}
+        {mod?.draft?.server && !mod.writing && (
+          // Another mod is another form, so a key typed for one is never sent to it.
+          <ModBackend key={mod.id} id={mod.id} isDraft />
+        )}
         <div ref={end} />
       </div>
 
@@ -165,7 +173,9 @@ function Panel() {
             className="text-xs mr-auto"
             style={{ color: "var(--b-pitch-500)" }}
           >
-            Only you can see this
+            {mayPublish
+              ? "Only you can see this"
+              : "Only you can see this. Ask an admin to let you publish mods"}
           </span>
           <button
             type="button"
@@ -174,13 +184,15 @@ function Panel() {
           >
             Discard
           </button>
-          <button
-            type="button"
-            onClick={() => setPublishing(true)}
-            className="b-btn b-btn-bolster"
-          >
-            Publish
-          </button>
+          {mayPublish && (
+            <button
+              type="button"
+              onClick={() => setPublishing(true)}
+              className="b-btn b-btn-bolster"
+            >
+              Publish
+            </button>
+          )}
         </div>
       )}
       <form
@@ -236,66 +248,12 @@ function Panel() {
         </div>
       </form>
       {publishing && mod?.draft && (
-        <PublishDialog mod={mod} onClose={() => setPublishing(false)} />
+        <PublishDialog
+          mod={mod}
+          manifest={mod.draft}
+          onClose={() => setPublishing(false)}
+        />
       )}
     </aside>
-  );
-}
-
-function PublishDialog({ mod, onClose }: { mod: HqMod; onClose: () => void }) {
-  const permissions = useMods((s) => s.permissions);
-  const [error, setError] = useState("");
-  const manifest = mod.draft;
-  if (!manifest) return null;
-  const abilities = [
-    ...manifest.permissions.map((p) => permissions[p] ?? p),
-    ...manifest.linkHosts.map((host) => `Link to ${host}`),
-    ...(manifest.appCss.trim() ? ["Change how all of HQ looks"] : []),
-  ];
-  return (
-    <HqDialog
-      title={`Publish ${manifest.name}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="b-btn b-btn-secondary"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              // The first refusal explains a colleague's newer version. Pressing
-              // again after reading it is the yes.
-              modApi
-                .publish(mod.id, Boolean(error))
-                .then(onClose)
-                .catch((err) => setError(errorMessage(err)))
-            }
-            className="b-btn b-btn-bolster"
-          >
-            {error ? "Publish anyway" : "Publish"}
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <p>Everyone in the workspace gets this. You can undo it in Settings.</p>
-        {abilities.length > 0 && (
-          <>
-            <p className="font-medium">It can:</p>
-            <ul className="list-disc pl-5 space-y-1">
-              {abilities.map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          </>
-        )}
-        <ErrorText>{error}</ErrorText>
-      </div>
-    </HqDialog>
   );
 }

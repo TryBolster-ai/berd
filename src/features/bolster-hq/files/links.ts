@@ -1,6 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isTauriRuntime, resolveControlPlaneBaseUrl } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import type { HqViewId } from "../types";
+import { PLACES, type Place } from "./drive/places";
+import { driveActions, useDrive } from "./drive/useDrive";
+import { cameBack } from "./screen/scrollPlaces";
 
 /* A link to a file is HQ's own address with "#file=<id>" behind it. The part after
    the # never reaches a server, a proxy or its logs. Whoever opens it still sees
@@ -71,28 +75,81 @@ export function followSpots(fileId: string, go: (spot: string) => void) {
   };
 }
 
-/** Keeps the address in step with the open file, so that reloading, back and
-    forward, and copying the address all do what they do on any website. */
+const placeInLists = (place: string): place is Place =>
+  Object.hasOwn(PLACES, place);
+
+/** One of the lists of files, such as Recent, in the same way: "#files=recent". It has
+    no address to give to others, because the lists are different for everyone. */
+const listPlace = (place: Place) => `#${new URLSearchParams({ files: place })}`;
+function readListPlace(url: string): Place | null {
+  const place = new URLSearchParams(url.split("#")[1] ?? "").get("files");
+  return place !== null && placeInLists(place) ? place : null;
+}
+
+/** What the address should say. Nothing about Files while something else is open. */
+function addressNow() {
+  const { view, activeFileId } = useBolsterHqStore.getState();
+  if (view !== "file") return "";
+  return activeFileId
+    ? filePlace(activeFileId)
+    : listPlace(useDrive.getState().place);
+}
+/** What it says, without the place in the file. */
+function addressShown() {
+  const { href } = window.location;
+  const file = readFileLink(href);
+  if (file) return filePlace(file.fileId);
+  const list = readListPlace(href);
+  return list ? listPlace(list) : "";
+}
+
+/** Kept with each step in the browser's history that HQ knows. */
+const HERE = { hqFiles: true };
+const wasHere = () => Boolean(window.history.state?.hqFiles);
+const markHere = () => {
+  if (!wasHere()) window.history.replaceState(HERE, "");
+};
+
+/** Keeps the address in step with the open file or list of files, so that reloading,
+    back and forward, and copying the address all do what they do on any website. The
+    lists had no address, so reloading Recent or the trash led out of Files, and back
+    from the first folder led nowhere. The rest of HQ has none yet. */
 export function useFileLinks() {
   const view = useBolsterHqStore((s) => s.view);
   const fileId = useBolsterHqStore((s) => s.activeFileId);
+  const place = useDrive((s) => s.place);
+  /** Where someone was before they went to Files. */
+  const before = useRef<HqViewId | null>(null);
 
   useEffect(() => {
     const follow = () => {
-      const place = readFileLink(window.location.href);
-      if (!place) return false;
-      wanted = place;
       const s = useBolsterHqStore.getState();
-      if (s.view !== "file" || s.activeFileId !== place.fileId)
-        s.openFile(place.fileId);
+      const link = readFileLink(window.location.href);
+      if (link) {
+        wanted = link;
+        if (s.view !== "file" || s.activeFileId !== link.fileId)
+          s.openFile(link.fileId);
+        return true;
+      }
+      const list = readListPlace(window.location.href);
+      if (!list) return false;
+      // The list that was open last is as they left it, with its search and filters.
+      if (list !== useDrive.getState().place) driveActions.show(list);
+      else if (s.view !== "file" || s.activeFileId) s.openFile(null);
       return true;
     };
-    // Back and forward also lead to where no file was open: the list of files.
-    const move = () => {
+    const move = (e: Event) => {
       const s = useBolsterHqStore.getState();
-      if (!follow() && s.view === "file" && s.activeFileId) s.openFile(null);
+      const link = readFileLink(window.location.href);
+      // Another link in the address looks the same, except that it was never here.
+      if (e.type === "popstate" && link && !link.spot && wasHere())
+        cameBack(link.fileId);
+      markHere();
+      if (follow() || s.view !== "file") return;
+      if (before.current) s.switchView(before.current);
+      else if (s.activeFileId) s.openFile(null);
     };
-    follow();
+    if (follow()) markHere();
     window.addEventListener("popstate", move);
     window.addEventListener("hashchange", move);
     return () => {
@@ -101,15 +158,18 @@ export function useFileLinks() {
     };
   }, []);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read again when one of them changes
   useEffect(() => {
-    const here = readFileLink(window.location.href);
-    const open = view === "file" ? fileId : null;
-    if ((here?.fileId ?? null) === open) return;
+    // From the store, because a link that was just followed is there already. With what
+    // was drawn, each link that HQ opened with left an extra step to go back.
+    const now = useBolsterHqStore.getState().view;
+    if (now !== "file") before.current = now;
+    const address = addressNow();
+    if (address === addressShown()) return;
     window.history.pushState(
-      null,
+      HERE,
       "",
-      window.location.pathname +
-        (open ? filePlace(open) : window.location.search),
+      window.location.pathname + (address || window.location.search),
     );
-  }, [view, fileId]);
+  }, [view, fileId, place]);
 }

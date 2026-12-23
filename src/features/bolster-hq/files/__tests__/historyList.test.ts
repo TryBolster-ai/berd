@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { cleanColumn, type NewColumn } from "../database/model";
+import {
+  type CellChange,
+  cellsDeed,
+  columnsDeed,
+} from "../panels/history/databaseDeeds";
 import { deedOf } from "../panels/history/deeds";
+import { valuesToPutBack } from "../panels/history/PutBack";
 import { placeForCopy } from "../panels/history/versionActions";
 import { specialOf, versionDays } from "../panels/history/versionList";
 import type { FileEvent, FileVersion, HqFile } from "../types";
@@ -91,6 +98,7 @@ describe("what happened to a file", () => {
     kind,
     detail,
     userId: "ana",
+    fileId: "f",
     createdAt: now.toISOString(),
   });
   const say = (e: FileEvent, files = {}) =>
@@ -119,6 +127,77 @@ describe("what happened to a file", () => {
       "let everyone view it",
     );
     expect(say(event("shared"))).toBe("shared it");
+  });
+});
+
+describe("what happened in a database", () => {
+  const wanted: NewColumn[] = [
+    { id: "price", name: "Price", type: "number" },
+    {
+      id: "stage",
+      name: "Stage",
+      type: "select",
+      options: [{ id: "o1", name: "Won", color: "green" }],
+    },
+    { id: "who", name: "Who", type: "person" },
+  ];
+  const columns = wanted.map(cleanColumn);
+  const data = {
+    columns,
+    names: { person: (id: string) => id.toUpperCase(), file: () => "" },
+  };
+  const say = (changes: CellChange[], row: string | null = null) =>
+    cellsDeed(changes, row, data);
+
+  it("says what a cell said before and what it says now", () => {
+    expect(say([{ column: "price", from: 10, to: 12 }], "“Roof”")).toBe(
+      "changed “Roof”: Price from “10” to “12”",
+    );
+    expect(
+      say([
+        { column: "stage", from: null, to: "o1" },
+        { column: "who", from: ["ben"], to: null },
+      ]),
+    ).toBe("changed Stage to “Won” and Who from “BEN” to nothing");
+  });
+
+  it("leaves out what a column can no longer show", () => {
+    // The option is gone, the column became a number, and the last was deleted for good.
+    expect(
+      say([
+        { column: "stage", from: "gone", to: "o1" },
+        { column: "price", from: "a lot", to: 3 },
+        { column: "none", from: 1, to: 2 },
+      ]),
+    ).toBe("changed Stage to “Won”, Price to “3” and a column that is gone");
+  });
+
+  it("puts back only what says something else now, in columns that are there", () => {
+    const row = file({ props: { values: { price: 12, stage: "o1" } } });
+    expect(
+      valuesToPutBack(
+        [
+          { column: "price", from: 10, to: 12 },
+          { column: "stage", from: "o1", to: null },
+          { column: "none", from: 1, to: 2 },
+          { column: "who", from: null, to: ["ben"] },
+        ],
+        row,
+        columns,
+      ),
+    ).toEqual({ price: 10 });
+  });
+
+  it("puts everything about the columns in one sentence", () => {
+    expect(
+      columnsDeed([
+        { did: "added", name: "Due" },
+        { did: "added", name: "Who" },
+        { did: "type", name: "Cost", from: "number", to: "text" },
+      ]),
+    ).toBe(
+      "added the columns “Due” and “Who” and turned “Cost” from number into text",
+    );
   });
 });
 

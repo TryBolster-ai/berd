@@ -17,9 +17,9 @@
     "windows": [
       {
         "title": "Bolster HQ",
-        "width": 800,
-        "height": 600,
-        "minWidth": 608,
+        "width": 1240,
+        "height": 820,
+        "minWidth": 680,
         "minHeight": 600,
         "visible": false,
         "titleBarStyle": "Overlay",
@@ -35,8 +35,8 @@
       "csp": {
         "default-src": "'self' asset:",
         "connect-src": "'self' ipc: asset: http://asset.localhost http://ipc.localhost http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:* data: https: https://otel.berd.xyz/v1/logs https://otel.berd.xyz/v1/bootstrap https://otel.test.blockstaging.build/v1/logs https://otel.test.blockstaging.build/v1/bootstrap https://otlp.invalid.goose-internal.example/v1/logs https://otlp.invalid.goose-internal.example/v1/bootstrap",
-        "font-src": "'self'",
-        "frame-src": "https: http://localhost:* http://127.0.0.1:*",
+        "font-src": "'self' data:",
+        "frame-src": "'self' https: http://localhost:* http://127.0.0.1:*",
         "img-src": "'self' asset: http://asset.localhost blob: data: https://models.dev",
         "media-src": "'self' asset: http://asset.localhost blob: data: https: http://localhost:* http://127.0.0.1:*",
         "script-src": "'self' blob: 'wasm-unsafe-eval'",

@@ -1,8 +1,52 @@
+import { JsonText, toJson } from "../jsonText.mjs";
+import { ModError } from "./errors.mjs";
+
+const HOOKS = "/api/v1/mod-hooks/";
+const MAX_HOOK_BYTES = 1024 * 1024;
+
+async function readRaw(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_HOOK_BYTES) throw new ModError("That is too much", 413);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/**
+ * What other tools send to a mod. The only mod route without sign-in: the address
+ * is long, random and the secret itself, because most tools cannot sign in
+ * Bolster's way. A mod can check a sender's own signature with `hq.hmac`.
+ */
+export async function handleModHook({ req, pathname, query, mods }) {
+  const token = pathname.startsWith(HOOKS) && pathname.slice(HOOKS.length);
+  if (!token || req.method !== "POST") return null;
+  const refused = { status: 404, body: { error: "Not found" } };
+  if (!/^[a-f0-9]{40}$/.test(token)) return refused;
+  const raw = await readRaw(req);
+  // The rest of the headers name this server's own surroundings.
+  const headers = Object.fromEntries(
+    Object.entries(req.headers).filter(([name]) =>
+      /signature|event|delivery|timestamp|hook|^content-type$/.test(name),
+    ),
+  );
+  const accepted = await mods.receive(token, {
+    raw,
+    headers,
+    query: Object.fromEntries(query),
+  });
+  return accepted ? { status: 202, body: { ok: true } } : refused;
+}
+
 /** Mod routes, all signed in. Returns null when the path is not one of these. */
 export async function handleModRoute({
   req,
   pathname,
+  query,
   userId,
+  origin,
   readBody,
   mods,
 }) {
@@ -13,6 +57,7 @@ export async function handleModRoute({
     .slice(prefix.length + 1)
     .split("/")
     .map(decodeURIComponent);
+  const isDraft = query.get("draft") === "1";
   const ok = async (work) => ({
     status: 200,
     body: (await work) ?? { ok: true },
@@ -23,12 +68,50 @@ export async function handleModRoute({
   if (id === "ask" && req.method === "POST")
     return ok(mods.ask(userId, await readBody()));
   if (!action && req.method === "DELETE") return ok(mods.remove(userId, id));
-  if (action === "storage" && req.method === "GET")
-    return ok({ values: await mods.storage.all(userId, id) });
+  if (action === "storage" && req.method === "GET") {
+    const [name, stored] = query.has("key")
+      ? ["value", mods.storage.get(userId, id, query.get("key"), isDraft)]
+      : ["values", mods.storage.all(userId, id, isDraft)];
+    return ok(new JsonText(`{"${name}":${toJson(await stored)}}`));
+  }
+  if (action === "file" && req.method === "GET") {
+    const file = mods.files.read(userId, id, query.get("path"), isDraft);
+    return ok(file.then((found) => ({ file: found })));
+  }
+  if (action === "backend" && req.method === "GET") {
+    const { hookToken, ...rest } = await mods.backend(userId, id, isDraft);
+    const hookUrl = hookToken && `${origin}${HOOKS}${hookToken}`;
+    return ok({ ...rest, hookUrl });
+  }
   if (req.method !== "POST") return null;
 
   const body = await readBody();
   switch (action) {
+    case "call":
+      return ok(
+        mods.call(userId, id, { fn: body.fn, input: body.input, isDraft }),
+      );
+    case "file":
+      return ok(
+        mods.files
+          .save(
+            userId,
+            id,
+            { path: body.path, title: body.title, text: body.text },
+            isDraft,
+          )
+          .then((file) => ({ file })),
+      );
+    case "key":
+      return ok(
+        mods.enterKey(userId, id, {
+          name: body.name,
+          value: body.value,
+          isDraft,
+        }),
+      );
+    case "review":
+      return ok(mods.review(userId, id));
     case "publish":
       return ok(mods.publish(userId, id, body));
     case "discard":
@@ -38,10 +121,16 @@ export async function handleModRoute({
     case "enabled":
       return ok(mods.setEnabled(userId, id, body.enabled));
     case "storage":
+      if ("add" in body)
+        return ok(
+          mods.storage
+            .add(userId, id, body.key, body.add, isDraft)
+            .then((value) => ({ value })),
+        );
       return ok(
         "value" in body
-          ? mods.storage.set(userId, id, body.key, body.value)
-          : mods.storage.delete(userId, id, body.key),
+          ? mods.storage.set(userId, id, body.key, body.value, isDraft)
+          : mods.storage.delete(userId, id, body.key, isDraft),
       );
     default:
       return null;

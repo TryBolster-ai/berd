@@ -1,6 +1,7 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { driveActions, useDrive } from "../drive/useDrive";
 import { fileLink, followSpots, readFileLink, useFileLinks } from "../links";
 
 const open = () => {
@@ -35,6 +36,43 @@ it("follows back and forward, also to the list of files", () => {
   goTo(plain());
   expect(open()).toBeNull();
   expect(useBolsterHqStore.getState().view).toBe("file");
+  unmount();
+});
+
+it("gives the lists an address, so that reloading stays in Files", () => {
+  window.history.replaceState(null, "", "/#files=trash");
+  useBolsterHqStore.setState({ view: "canvas", activeFileId: null });
+  const { unmount } = renderHook(() => useFileLinks());
+  expect(useBolsterHqStore.getState().view).toBe("file");
+  expect(useDrive.getState().place).toBe("trash");
+  act(() => driveActions.show("recent"));
+  expect(window.location.hash).toBe("#files=recent");
+  // Nothing by that name, so it is no list.
+  goTo("/#files=toString");
+  expect(useDrive.getState().place).toBe("recent");
+  unmount();
+});
+
+it("goes back from Files to where someone was, with the list as they left it", () => {
+  useBolsterHqStore.setState({ view: "channel", activeFileId: null });
+  const { unmount } = renderHook(() => useFileLinks());
+  act(() => driveActions.show("all"));
+  act(() => driveActions.search("roof"));
+  act(() => useBolsterHqStore.getState().openFile("one"));
+  act(() => goTo("/#files=all"));
+  expect(useDrive.getState().query).toBe("roof");
+  act(() => goTo(plain()));
+  expect(useBolsterHqStore.getState().view).toBe("channel");
+  unmount();
+});
+
+it("a link that HQ opens with is one step in the history, not three", () => {
+  window.history.replaceState(null, "", fileLink("one"));
+  useBolsterHqStore.setState({ view: "canvas", activeFileId: null });
+  const steps = window.history.length;
+  const { unmount } = renderHook(() => useFileLinks());
+  expect(open()).toBe("one");
+  expect(window.history.length).toBe(steps);
   unmount();
 });
 

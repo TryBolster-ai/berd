@@ -6,6 +6,7 @@ import {
   resolveControlPlaneBaseUrl,
 } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { dated } from "./freshness";
 import type {
   AgentRequest,
   FileAccess,
@@ -24,8 +25,12 @@ import type {
 const ROOT = "/api/v1/files";
 const serverUrl = () => useBolsterHqStore.getState().controlPlaneUrl;
 
-const call = <T>(method: string, path: string, body?: unknown) =>
-  callHqServer<T>(method, `${ROOT}${path}`, body, serverUrl());
+const call = <T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  options?: Parameters<typeof callHqServer>[4],
+) => callHqServer<T>(method, `${ROOT}${path}`, body, serverUrl(), options);
 
 const query = (values: Record<string, string | number | null | undefined>) => {
   const set = Object.entries(values).filter(([, v]) => v != null && v !== "");
@@ -36,7 +41,8 @@ const query = (values: Record<string, string | number | null | undefined>) => {
 
 const at = (id: string) => `/${encodeURIComponent(id)}`;
 
-const file = async (answer: Promise<{ file: HqFile }>) => (await answer).file;
+const file = (answer: Promise<{ file: HqFile }>) =>
+  dated(answer.then((a) => a.file));
 
 /** Files are kept on the HQ server, so without one there are none. */
 export const hasFileServer = () =>
@@ -62,7 +68,7 @@ export type FileChange = Partial<
 /** Every call to the server about files. Each throws the server's own words when
     it refuses, ready to show. */
 export const fileApi = {
-  list: async () => (await call<{ files: HqFile[] }>("GET", "")).files,
+  list: () => dated(call<{ files: HqFile[] }>("GET", "").then((a) => a.files)),
   get: (id: string) => file(call("GET", at(id))),
   create: (input: NewFile) => file(call("POST", "", input)),
   update: (id: string, change: FileChange) =>
@@ -188,7 +194,8 @@ export const fileApi = {
     ),
   markdown: async (id: string) =>
     (await call<{ markdown: string }>("GET", `${at(id)}/markdown`)).markdown,
-  /** Sends what this tab typed and gets what it missed. All values are base64. */
+  /** Sends what this tab typed and gets what it missed. All values are base64.
+      @param leaving the tab is closing, which takes other requests with it */
   sync: (
     id: string,
     input: {
@@ -198,11 +205,13 @@ export const fileApi = {
       update?: string;
       format: number;
     },
+    { leaving = false } = {},
   ) =>
     call<{ seq: number; known: string; update: string | null }>(
       "POST",
       `${at(id)}/sync`,
       input,
+      { keepalive: leaving },
     ),
   presence: (
     id: string,

@@ -57,12 +57,7 @@ export function createSearch({ db, lookup }) {
   /** Files this person finds in their own lists, so not the trash and not what
       they see only as an admin. */
   const mine = async (userId) => {
-    const { files, access } = await lookup.all();
-    const byId = new Map(files.map((f) => [f.id, f]));
-    const inTrash = (f, seen = new Set()) =>
-      Boolean(f) &&
-      !seen.has(f.id) &&
-      (Boolean(f.trashed_at) || inTrash(byId.get(f.parent_id), seen.add(f.id)));
+    const { files, access, inTrash } = await lookup.all();
     return files.filter(
       (f) =>
         access.canSee(f.id)(userId) &&

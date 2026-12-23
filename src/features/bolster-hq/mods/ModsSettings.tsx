@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ErrorText, errorMessage } from "../workflows/fields";
-import type { HqMod } from "./types";
+import { useMay } from "../lib/permissions";
+import { ModBackend } from "./ModBackend";
+import { type HqMod, spotName } from "./types";
 import { modApi, useMods } from "./useMods";
 
 /* Every mod in the workspace, with a way to turn off, undo or remove each one.
@@ -72,8 +74,9 @@ function ModRow({
   onEdit: () => void;
 }) {
   const people = useBolsterHqStore((s) => s.people);
-  const problem = useMods((s) => s.problems[mod.id]);
+  const problem = useMods((s) => s.problems[mod.id]?.message);
   const [confirming, setConfirming] = useState(false);
+  const mayInstall = useMay("mods.install");
   const manifest = mod.draft ?? mod.live?.manifest;
   const author = people.find((p) => p.id === mod.live?.author)?.name;
   return (
@@ -90,8 +93,17 @@ function ModRow({
         </p>
       </div>
       {problem && <ErrorText>{problem}</ErrorText>}
+      {mod.clashes.map(({ spot, mod: other }) => (
+        <p key={`${spot}/${other}`} className="text-sm">
+          {other} also takes over {spotName(spot)}. Only the newer of the two
+          mods shows there.
+        </p>
+      ))}
+      {mod.live?.manifest.server && mod.enabled && mayInstall && (
+        <ModBackend id={mod.id} isDraft={false} />
+      )}
       <div className="flex flex-wrap gap-2">
-        {mod.live && (
+        {mod.live && mayInstall && (
           <button
             type="button"
             role="switch"
@@ -109,7 +121,7 @@ function ModRow({
         >
           Change
         </button>
-        {mod.canUndo && (
+        {mod.canUndo && mayInstall && (
           <button
             type="button"
             onClick={() => run(modApi.undo(mod.id))}
@@ -118,17 +130,23 @@ function ModRow({
             Go back a version
           </button>
         )}
-        <button
-          type="button"
-          onClick={() =>
-            confirming ? run(modApi.remove(mod.id)) : setConfirming(true)
-          }
-          onBlur={() => setConfirming(false)}
-          className="b-btn b-btn-ghost"
-          style={{ color: "var(--b-danger-ink)" }}
-        >
-          {confirming ? "Delete for everyone?" : "Delete"}
-        </button>
+        {(!mod.live || mayInstall) && (
+          <button
+            type="button"
+            onClick={() =>
+              confirming ? run(modApi.remove(mod.id)) : setConfirming(true)
+            }
+            onBlur={() => setConfirming(false)}
+            className="b-btn b-btn-ghost"
+            style={{ color: "var(--b-danger-ink)" }}
+          >
+            {!confirming
+              ? "Delete"
+              : mod.live
+                ? "Delete for everyone?"
+                : "Delete your draft?"}
+          </button>
+        )}
       </div>
     </section>
   );

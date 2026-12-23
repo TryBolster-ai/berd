@@ -290,8 +290,12 @@ export class UnifiedDbAdapter {
 
   async getAuthSession(token) {
     if (!token) return null;
+    // Only while the person is there: a sign-in that was under way when they were
+    // removed used to leave a session that went on working.
     const row = await this.queryOne(
-      "SELECT token, user_id, expires_at FROM auth_sessions WHERE token = ?",
+      `SELECT s.token, s.user_id, s.expires_at
+       FROM auth_sessions s JOIN users u ON u.id = s.user_id
+       WHERE s.token = ?`,
       [token],
     );
     if (!row) return null;

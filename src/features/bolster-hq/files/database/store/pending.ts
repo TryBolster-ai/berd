@@ -42,8 +42,12 @@ export function addPending(step: Omit<Pending, "key">) {
 }
 
 /* What the server does not have yet is only in this tab, so closing the tab asks
-   first. */
+   first. That goes for a cell too that someone is just typing in. Leaving its field is
+   what saves it, and closing the tab does not leave it, so those words were gone. */
 window.addEventListener("beforeunload", (e) => {
+  const typing = document.activeElement;
+  if (typing instanceof HTMLElement && typing.closest('[class*="b-db-"]'))
+    typing.blur();
   if (usePending.getState().steps.length > 0) e.preventDefault();
 });
 

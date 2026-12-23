@@ -85,12 +85,14 @@ export function ListPicker({
 
   const pick = (at: number) => {
     const item = shown[at];
-    if (item) onPick(item.id);
-    else if (canCreate) create?.run(typed);
-    else return;
+    if (!item && !canCreate) return;
+    // Ready for the next one first. A choice can close this list and give the keyboard
+    // back to the table, and taking it again after that left the table without keys.
     setQuery("");
     setActive(0);
     input.current?.focus();
+    if (item) onPick(item.id);
+    else create?.run(typed);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -105,6 +107,9 @@ export function ListPicker({
     } else if (e.key === "Backspace" && !query) onEmptyBackspace?.();
     else if (e.key === "Tab" && onTab) {
       e.preventDefault();
+      // Typed and then on to the next cell, as in a spreadsheet. What was typed used to
+      // be lost without Enter first.
+      if (typed) pick(active);
       onTab(e.shiftKey);
     }
   };

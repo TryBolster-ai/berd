@@ -32,6 +32,9 @@ export function createChatStore({ db, now }) {
         fileId,
         userId,
       ]),
+    /** Everything one person said to agents, beside any file. */
+    clearAll: (userId) =>
+      db.exec("DELETE FROM hq_file_chats WHERE user_id = ?", [userId]),
     /** Chats where an answer was on its way when HQ stopped. */
     async cutOff() {
       const rows = await db.queryAll(

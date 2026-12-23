@@ -1,4 +1,5 @@
 import { numbered } from "./changes.mjs";
+import { readDatabase } from "./databaseWork.mjs";
 import { KIND_NAMES } from "./kindNames.mjs";
 
 const MAX_FILE = 200_000;
@@ -9,14 +10,18 @@ export const cut = (text, max) =>
   text.length > max ? `${text.slice(0, max)}\n${LEFT_OUT}` : text;
 
 /** Files as text for a model, always only those the person asking may open. */
-export function createReading({ lookup, pages, content, search }) {
+export function createReading({ lookup, pages, content, search, databases }) {
+  /** What it says by now, as this person may see it. */
+  const wordsOf = (userId, { id, kind }) => {
+    if (kind === "page") return pages.markdown(id);
+    if (kind === "database") return databases.markdown(userId, id);
+    return search.text(id);
+  };
+
   const readOther = async (userId, id) => {
     try {
       const { file } = await lookup.open(userId, id);
-      const text =
-        file.kind === "page"
-          ? await pages.markdown(file.id)
-          : await search.text(file.id);
+      const text = await wordsOf(userId, file);
       return {
         name: file.title || "Untitled",
         text: `<file id="${file.id}" name="${file.title}" kind="${KIND_NAMES[file.kind]}">\n${cut(text, MAX_OTHER) || unreadable(file)}\n</file>`,
@@ -34,6 +39,8 @@ export function createReading({ lookup, pages, content, search }) {
       const seen = await pages.json(file.id);
       return { seen, text: numbered(seen) };
     }
+    if (file.kind === "database")
+      return readDatabase(databases, userId, file.id);
     // Changing text needs it letter for letter.
     if (file.kind === "text") {
       const { data } = await content.read(userId, file.id);
@@ -48,8 +55,8 @@ export function createReading({ lookup, pages, content, search }) {
     /**
      * The open file.
      *
-     * @returns `text` for the model, `seen` for placing changes in a page, and `whole`
-     *   unless the end was left out
+     * @returns `text` for the model, `seen` for placing changes in a page or a
+     *   database, and `whole` unless the end was left out
      */
     async open(userId, file, onScreen) {
       const { seen, text } = await textOf(userId, file, onScreen);

@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
+import { VAULT_OWNERS } from "../services/vaultService.mjs";
 import { WorkflowError } from "./errors.mjs";
 
-const secretHandle = (id) => `vault://workflows/${id}`;
-const webhookHandle = (id) => `vault://workflows/${id}/webhook`;
+const secretHandle = (id) => `vault://${VAULT_OWNERS.workflows}${id}`;
+const webhookHandle = (id) => `${secretHandle(id)}/webhook`;
 
 /**
  * Links to outside tools. Secrets live only in the vault: requests go through its
@@ -11,7 +12,8 @@ const webhookHandle = (id) => `vault://workflows/${id}/webhook`;
  *
  * Connections are shared by the whole workspace, like the vault itself.
  */
-export function createConnections({ db, vault, registry }) {
+export function createConnections({ db, vault: wholeVault, registry }) {
+  const vault = wholeVault.ownedBy(VAULT_OWNERS.workflows);
   const toConnection = (row) => ({
     id: row.id,
     connectorId: row.connector_id,
@@ -120,7 +122,10 @@ export function createConnections({ db, vault, registry }) {
           actorId,
         });
         if (!res.ok) {
-          const reason = res.body?.message ?? res.body?.error ?? "";
+          const reason =
+            res.body?.message ??
+            res.body?.error ??
+            (res.location ? `it sends you to ${res.location}` : "");
           throw new WorkflowError(
             `${connection.name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
           );

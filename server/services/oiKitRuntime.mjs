@@ -729,13 +729,10 @@ export class OiKitRuntimeService {
         call.arguments?.title || `Workflow note (${agentId})`,
       );
       const content = String(call.arguments?.content || "");
-      const committed = this.rememberToBrain({
-        repoId,
-        relPath,
-        title,
-        content,
-        author: `@${agentId}`,
-      });
+      const committed = await this.rememberToBrain(
+        { repoId, relPath, title, content, author: `@${agentId}` },
+        userId,
+      );
       return {
         handled: true,
         text: `Committed ${committed.relPath} to ${repoId} (${committed.commitHash})`,

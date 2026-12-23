@@ -1,6 +1,6 @@
 import { handleAgentRoute } from "./agent/routes.mjs";
 import { handleDatabaseRoute } from "./database/routes.mjs";
-import { FileError } from "./errors.mjs";
+import { FileError, inPlainWords } from "./errors.mjs";
 import { filename } from "./kinds.mjs";
 import { web } from "./webCard.mjs";
 import { handleLiveRoute } from "./liveRoutes.mjs";
@@ -41,7 +41,12 @@ const pick = (body, names) =>
  * Handled before HQ loads the rest of the workspace, because pages save with every
  * few letters typed.
  */
-export async function handleFileRoute({
+export const handleFileRoute = (request) =>
+  answer(request).catch((err) => {
+    throw inPlainWords(err);
+  });
+
+async function answer({
   req,
   url,
   userId,

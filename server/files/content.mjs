@@ -1,7 +1,9 @@
+import { atLeast, showsMore } from "./access.mjs";
 import { FileError } from "./errors.mjs";
 import { extractText } from "./extract.mjs";
 import { blankFile } from "./blank.mjs";
 import { repoint } from "./pageLinks.mjs";
+import { readMarkdown } from "./reading/markdown.mjs";
 import {
   filename,
   fromFilename,
@@ -13,11 +15,13 @@ import {
 } from "./kinds.mjs";
 
 /** Where something made from a file goes: beside it, or at the top when this person
-    cannot see the folder it is in. */
+    cannot put anything there. */
 const besides = (file, access, userId) =>
-  file.parent_id && access.canSee(file.parent_id)(userId)
+  file.parent_id && atLeast(access.roleOf(userId, file.parent_id), "editor")
     ? file.parent_id
     : null;
+
+const PLAIN = { kind: "text", mime: mimeOf("txt") };
 
 /** What is in files that are not pages: bytes in the blob store. */
 export function createContent({
@@ -31,16 +35,27 @@ export function createContent({
   search,
   announce,
 }) {
-  const store = (userId, file, buffer) =>
-    blobs.putBlob({
-      filename: filename(file),
-      contentBuffer: buffer,
-      mimeType: mimeOf(file.ext),
-      // Kept apart, so that the general file routes never hand one out.
-      category: "file",
-      uploadedBy: userId,
-      metadata: {},
-    });
+  const store = async (userId, file, buffer) => {
+    try {
+      return await blobs.putBlob({
+        filename: filename(file),
+        contentBuffer: buffer,
+        mimeType: mimeOf(file.ext),
+        // Kept apart, so that the general file routes never hand one out.
+        category: "file",
+        uploadedBy: userId,
+        metadata: {},
+      });
+    } catch (err) {
+      // Full, or not there. It used to be answered like a mistake in what was sent, so
+      // an editor stopped trying to save.
+      console.error("[files] could not store", file.ext, err.message);
+      throw new FileError(
+        "HQ has no place to store files right now. Try again in a moment.",
+        503,
+      );
+    }
+  };
 
   const row = (tx, id) =>
     tx.queryOne(`SELECT * FROM hq_files WHERE id = ?${tx.rowLock ?? ""}`, [id]);
@@ -70,7 +85,8 @@ export function createContent({
     },
 
     /**
-     * A file someone brought. Markdown becomes a page.
+     * A file someone brought. Markdown becomes a page, unless it is too long or too
+     * strange for one. Then it is kept as the text file it is.
      *
      * @param inPage it is a picture or file in the text of the page `parentId`. It is
      *   for the same people as that page, and lists leave it out.
@@ -84,14 +100,12 @@ export function createContent({
         props: inPage ? { inPage: true } : null,
         uploaded: true,
       };
-      if (isPage(info.kind) && !inPage)
-        return pages.create(userId, {
-          ...input,
-          ext: "",
-          mime: "",
-          markdown: buffer.toString("utf8"),
-        });
-      return content.add(userId, input, buffer, "upload");
+      if (!isPage(info.kind) || inPage)
+        return content.add(userId, input, buffer, "upload");
+      const doc = await readMarkdown(buffer.toString("utf8")).catch(() => null);
+      return doc
+        ? pages.create(userId, { ...input, ext: "", mime: "", doc })
+        : content.add(userId, { ...input, ...PLAIN }, buffer, "upload");
     },
 
     async add(userId, input, buffer, kind) {
@@ -207,19 +221,18 @@ export function createContent({
         throw new FileError("Only office files can be converted");
       const ext = NEW_KINDS[file.kind];
       const parentId = besides(file, access, userId);
-      return content.asPrivateAs(userId, file, () =>
-        content.add(
-          userId,
-          {
-            kind: file.kind,
-            title: file.title,
-            ext,
-            mime: mimeOf(ext),
-            parentId,
-          },
-          buffer,
-          "create",
-        ),
+      return content.add(
+        userId,
+        {
+          kind: file.kind,
+          title: file.title,
+          ext,
+          mime: mimeOf(ext),
+          parentId,
+          access: await content.accessIn(userId, file, parentId),
+        },
+        buffer,
+        "create",
       );
     },
 
@@ -227,22 +240,26 @@ export function createContent({
     async restore(userId, id, versionId) {
       const { file } = await lookup.open(userId, id, "editor");
       await live.settle(file.id);
-      const version = await versions.read(file, versionId);
-      if (isPage(file.kind))
+      if (isPage(file.kind)) {
+        const version = await versions.read(file, versionId);
         await pages.replace(userId, file.id, JSON.parse(version.doc), {
           kind: "restore",
           restoredFrom: version.id,
         });
-      else {
-        await db.transaction(async (tx) =>
-          versions.record(tx, await row(tx, file.id), {
+      } else {
+        const version = await db.transaction(async (tx) => {
+          const now = await row(tx, file.id);
+          // Read in here, because the newest entry gets another blob with every save.
+          const then = await versions.read(file, versionId, tx);
+          await versions.record(tx, now, {
             kind: "restore",
             authors: [userId],
-            blobId: version.blobId,
-            size: version.size,
-            restoredFrom: version.id,
-          }),
-        );
+            blobId: then.blobId,
+            size: then.size,
+            restoredFrom: then.id,
+          });
+          return then;
+        });
         const blob = await blobs.getBlob(version.blobId);
         if (blob) await index(file, blob.data);
         await live.end(file.id);
@@ -255,26 +272,29 @@ export function createContent({
       const { file, access } = await lookup.open(userId, id);
       const target =
         parentId !== undefined ? parentId : besides(file, access, userId);
-      const made = await content.asPrivateAs(userId, file, () =>
-        content.copyOne(userId, file, {
-          parentId: target,
-          title: title ?? `Copy of ${file.title || "Untitled"}`,
-        }),
-      );
+      const made = await content.copyOne(userId, file, {
+        parentId: target,
+        title: title ?? `Copy of ${file.title || "Untitled"}`,
+      });
       const newIds = await content.copyContents(userId, file.id, made);
       await content.pointToCopies(userId, made, newIds);
       return made;
     },
 
-    /** Whatever is made from a file never shows people something it did not. */
-    async asPrivateAs(userId, file, make) {
-      const parents = await lookup.withParents(file.id);
-      const before = (await lookup.accessTo(parents)).audience(file.id);
-      const made = await make();
-      const { access: after } = await lookup.open(userId, made);
-      if (!before.everyone && after.audience(made).everyone)
-        await tree.share(userId, made, { access: "private" });
-      return made;
+    /**
+     * The setting for something made from a file: only for this person when the folder
+     * it goes in is for anyone who could not see the first one, and otherwise for
+     * whoever that folder is for. Known before it is made, because everyone used to
+     * hear of a private copy and could open it until it was closed.
+     */
+    async accessIn(userId, file, parentId) {
+      const from = await lookup.accessTo(await lookup.withParents(file.id));
+      const parents = parentId ? await lookup.withParents(parentId) : [];
+      const made = { id: "new", parent_id: parentId, owner_id: userId };
+      const to = await lookup.accessTo([made, ...parents]);
+      return showsMore(from.audience(file.id), to.audience(made.id), userId)
+        ? "private"
+        : null;
     },
 
     /** Pictures and pages in a copied page are copies too, so that changing or
@@ -303,8 +323,10 @@ export function createContent({
       });
     },
 
-    async copyOne(userId, file, { parentId, title }) {
+    /** @param access a setting of its own, whoever the folder is for */
+    async copyOne(userId, file, { parentId = null, title, access }) {
       const input = {
+        access: access ?? (await content.accessIn(userId, file, parentId)),
         kind: file.kind,
         title,
         ext: file.ext,
@@ -338,10 +360,10 @@ export function createContent({
         const made = await content.copyOne(userId, file, {
           parentId: toId,
           title: file.title,
+          // One with fewer people than its folder stays apart, also when the copy of
+          // the folder is shared later.
+          access: file.access === "private" ? "private" : null,
         });
-        // One with fewer people than its folder keeps to them.
-        if (file.access === "private")
-          await tree.share(userId, made, { access: "private" });
         newIds.set(file.id, made);
         for (const pair of await content.copyContents(userId, file.id, made))
           newIds.set(...pair);

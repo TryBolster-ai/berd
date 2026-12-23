@@ -47,8 +47,8 @@ export interface HqFile {
   access: FileAccess | null;
   /** What everyone in the company may do with it, or null when it is private. */
   everyone: GivenRole | null;
-  /** The file whose setting it follows, or null for the default. */
-  accessFrom: string | null;
+  /** In a folder, also in one they may not see and which is not named then. */
+  isInFolder: boolean;
   /** What this person may do with it. Admins are owners of everything. */
   role: FileRole;
   /** They see it only because they are an admin. Kept out of their own lists. */
@@ -75,7 +75,6 @@ export interface HqFile {
 export interface FilePeople {
   access: FileAccess | null;
   everyone: GivenRole | null;
-  from: string | null;
   people: { personId: string; role: FileRole }[];
 }
 
@@ -108,8 +107,15 @@ export interface FileEvent {
     | "moved"
     | "shared"
     | "trashed"
-    | "untrashed";
+    | "untrashed"
+    /** What cells of a row said, and what happened to the columns of a database. */
+    | "cells"
+    | "columns";
   userId: string;
+  /** The file itself, or one of the rows of a database. */
+  fileId: string;
+  /** What a row is called now. Only in the history of its database. */
+  title?: string;
   detail: Record<string, unknown>;
   createdAt: string;
 }
@@ -208,6 +214,13 @@ export interface FileVisitor {
   userId: string;
   state: string | null;
 }
+
+/** What a page with one empty line in it takes up at most. A single letter takes more, and
+    a test holds the server's way of writing pages to that. */
+const EMPTY_PAGE_SIZE = 150;
+/** A page nobody has written in. */
+export const isEmptyPage = (file: HqFile) =>
+  file.kind === "page" && file.size <= EMPTY_PAGE_SIZE;
 
 /** A picture or file in the text of a page. It is a file in every way, but only shown
     in its page. */

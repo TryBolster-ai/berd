@@ -3,7 +3,7 @@ import { RightClickMenu } from "../../../ui/Menu";
 import { addDays, addTo, startOf } from "../../model";
 import { databaseActions } from "../../store/actions";
 import { today, weekStart } from "../../store/clock";
-import { useWidth } from "../../ui/useWidth";
+import { useWidth } from "../../../ui/useWidth";
 import { monthName, weeksOf } from "../../ui/MonthGrid";
 import { useViewHere } from "../../ViewContext";
 import { useCards } from "../cards/useCards";

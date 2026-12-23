@@ -2,7 +2,10 @@
    server/mods/prompt.mjs describes them. HQ loads this file as text and puts the
    mod's own code after it. Components draw plain data, never real elements. */
 ((scope, run) => {
-  const post = scope.postMessage.bind(scope);
+  const say = scope.postMessage.bind(scope);
+  /* As text, which is all HQ takes. An object can hold the same part a million times
+     and still be small to send, and drawing one like that ended the whole tab. */
+  const post = (message) => say(JSON.stringify(message));
   // The page's policy already blocks requests. This only gives a clear error.
   for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"])
     scope[name] = undefined;
@@ -15,15 +18,18 @@
   const stops = [];
   let nextId = 1;
 
-  const report = (err) =>
-    post({ kind: "error", message: String(err?.message ?? err) });
-  const guard = (fn) => {
+  /* `about` names the mount the error keeps from being shown. After any other error
+     HQ keeps showing the mod, unless it had not started yet. */
+  const report = (err, about) =>
+    post({ kind: "error", message: String(err?.message ?? err), ...about });
+  const guard = (fn, about) => {
     try {
       const result = fn();
-      if (typeof result?.then === "function") result.then(undefined, report);
+      if (typeof result?.then === "function")
+        result.then(undefined, (err) => report(err));
       return result;
     } catch (err) {
-      report(err);
+      report(err, about);
     }
   };
   scope.addEventListener("unhandledrejection", (e) => report(e.reason));
@@ -61,17 +67,22 @@
   };
 
   const draw = (mount) =>
-    guard(() => {
-      const handlers = [];
-      const tree = toData(mount.render?.(), handlers);
-      mount.handlers = handlers;
-      post({ kind: "tree", mountId: mount.id, tree });
-    });
+    guard(
+      () => {
+        const handlers = [];
+        const tree = toData(mount.render?.(), handlers);
+        mount.handlers = handlers;
+        post({ kind: "tree", mountId: mount.id, tree });
+      },
+      { mountId: mount.id },
+    );
 
   const call = (op, ...args) =>
     new Promise((resolve, reject) => {
       const id = nextId++;
       calls.set(id, { resolve, reject });
+      // What was left out stays left out. As text it would turn into null.
+      while (args.length > 0 && args.at(-1) === undefined) args.pop();
       post({ kind: "call", id, op, args });
     });
 
@@ -88,9 +99,15 @@
     },
     do: (action, args = {}) => call("do", action, args),
     toast: (text) => void guard(() => call("toast", String(text))),
+    server: (fn, input) => call("server", String(fn), input),
+    style: {
+      set: (variables) => call("style.set", variables),
+      clear: () => call("style.clear"),
+    },
     storage: {
       all: () => call("storage.all"),
-      get: async (key) => (await call("storage.all"))[key],
+      get: async (key) => (await call("storage.get", key)) ?? undefined,
+      add: (key, n = 1) => call("storage.add", key, n),
       set: (key, value) => call("storage.set", key, value),
       delete: (key) => call("storage.delete", key),
     },
@@ -116,15 +133,18 @@
     mount({ mountId, component, props }) {
       const mount = { id: mountId, props: { ...props }, handlers: [] };
       mounts.set(mountId, mount);
-      guard(() => {
-        const setup = components.get(component);
-        if (!setup) throw new Error(`There is no component "${component}"`);
-        mount.render = setup(mount.props);
-        if (typeof mount.render !== "function")
-          throw new Error(
-            `"${component}" must return a function that draws it`,
-          );
-      });
+      guard(
+        () => {
+          const setup = components.get(component);
+          if (!setup) throw new Error(`There is no component "${component}"`);
+          mount.render = setup(mount.props);
+          if (typeof mount.render !== "function")
+            throw new Error(
+              `"${component}" must return a function that draws it`,
+            );
+        },
+        { mountId },
+      );
       if (mount.render) draw(mount);
     },
     props({ mountId, props }) {

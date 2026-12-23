@@ -78,6 +78,15 @@ export function createPresence({
       open.set(fileId, others);
     },
 
+    /** Someone was removed, so their tabs are closed for them, and the others see them
+        leave. Asking who may see a file is not enough: it can be their own. */
+    forgetPerson(userId) {
+      for (const [fileId, here] of [...open])
+        for (const [clientId, c] of [...here])
+          if (c.userId === userId)
+            presence.here(userId, fileId, { clientId, leaving: true });
+    },
+
     has: (fileId, clientId) => at(fileId).has(clientId),
 
     /** Shuts out people who may no longer see what they have open. */

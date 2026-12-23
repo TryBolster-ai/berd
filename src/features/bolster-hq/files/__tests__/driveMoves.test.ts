@@ -161,7 +161,6 @@ describe("moving", () => {
     vi.mocked(fileApi.people).mockResolvedValue({
       access: null,
       everyone: null,
-      from: null,
       people: [],
     });
     const moving = moveFiles([mine], "closed");

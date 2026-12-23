@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cronProblem } from "../../services/cron.mjs";
 import { WorkflowError } from "../errors.mjs";
 
 const time = () =>
@@ -80,6 +81,7 @@ export function createHqConnector({ db, lists, access, askAgent, broadcast }) {
             type: "text",
             required: true,
             placeholder: "0 14 * * 1-5",
+            problem: cronProblem,
           },
         ],
         outputs: ["date"],

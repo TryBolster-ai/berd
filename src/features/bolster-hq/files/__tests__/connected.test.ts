@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HqServerError } from "../../platform/bridge";
 import { emitRealtime } from "../../platform/realtime";
 import { fileApi } from "../api";
+import { dated } from "../freshness";
 import type { HqFile } from "../types";
-import { connectFiles, useFiles } from "../useFiles";
+import { connectFiles, fileActions, useFiles } from "../useFiles";
 import { fileWith } from "./driveFiles";
 
 vi.mock("../api", async (original) => ({
@@ -78,10 +79,55 @@ describe("what others change", () => {
     expect(titles()).toEqual(["First", "New"]);
   });
 
+  it("asks for the list again when it did not arrive", async () => {
+    vi.mocked(fileApi.list)
+      .mockRejectedValueOnce(new Error("Refused"))
+      .mockRejectedValueOnce(new Error("Refused"));
+    onServer.set("b", fileWith({ id: "b", title: "New" }));
+    changed("b", true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(titles()).toEqual(["First", "New"]);
+    expect(fileApi.list).toHaveBeenCalledTimes(3);
+  });
+
   it("catches up when the connection is back", async () => {
     onServer.set("b", fileWith({ id: "b", title: "New" }));
     window.dispatchEvent(new Event("online"));
     await settled();
     expect(titles()).toEqual(["First", "New"]);
+  });
+
+  /** An answer with the files as they are now, which takes a while to get here. */
+  const slowly = <T extends HqFile[] | HqFile>(files: T) =>
+    dated(
+      new Promise<T>((resolve) => {
+        setTimeout(resolve, 500, files);
+      }),
+    );
+
+  it("does not go back to an older answer that comes last", async () => {
+    const mine = fileWith({ id: "a", title: "Mine" });
+    onServer.set("a", mine);
+    const answer = slowly(mine).then((file) => fileActions.put(file));
+    // Someone else changes it right after, and that gets here first.
+    onServer.set("a", fileWith({ id: "a", title: "Theirs" }));
+    changed("a");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(titles()).toEqual(["Theirs"]);
+    await settled();
+    await answer;
+    await settled();
+    expect(titles()).toEqual(["Theirs"]);
+  });
+
+  it("does not take away what was made while the list was on its way", async () => {
+    vi.mocked(fileApi.list).mockReturnValueOnce(slowly([...onServer.values()]));
+    const refreshed = useFiles.getState().refresh();
+    const made = fileWith({ id: "b", title: "Made" });
+    onServer.set("b", made);
+    fileActions.put(made);
+    await vi.advanceTimersByTimeAsync(600);
+    await refreshed;
+    expect(titles()).toEqual(["First", "Made"]);
   });
 });

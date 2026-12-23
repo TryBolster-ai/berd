@@ -3,7 +3,6 @@ import { prosemirrorToYXmlFragment } from "@tiptap/y-tiptap";
 import { PAGE_FORMAT } from "../shared/page/extensions.mjs";
 import {
   emptyPage,
-  markdownToPage,
   pageSchema,
   pageToMarkdown,
   pageToText,
@@ -13,6 +12,8 @@ import { atLeast } from "./access.mjs";
 import { blameOf, clientsIn } from "./blame.mjs";
 import { FileError } from "./errors.mjs";
 import { contentOf, FRAGMENT, mergeInto } from "./pageMerge.mjs";
+import { checkAdded, stateOf } from "./pageRules.mjs";
+import { readMarkdown } from "./reading/markdown.mjs";
 import { applySuggestion } from "./suggestedOnly.mjs";
 
 /* Typing reaches the others at once. The history, search and the company brain
@@ -51,6 +52,11 @@ function changesBy(doc, change) {
   return updates.length > 0 ? Y.mergeUpdates(updates) : null;
 }
 
+/** Another server stored something of this page in the same moment. Whoever asked tries
+    again, and gets the page with that in it. */
+const elsewhere = () =>
+  new FileError("Someone changed this page at the same moment. Try again", 503);
+
 /**
  * Pages, which several people and agents can change at the same moment.
  *
@@ -74,16 +80,19 @@ export function createPages({
 
   const load = async (fileId) => {
     const doc = new Y.Doc();
+    // The changes first. What another server folds into the page between the two is
+    // then read twice, and in the other order it would be missing.
+    const changes = await db.queryAll(
+      "SELECT * FROM hq_page_updates WHERE file_id = ? ORDER BY seq ASC",
+      [fileId],
+    );
     const saved = await db.queryOne(
       "SELECT * FROM hq_page_docs WHERE file_id = ?",
       [fileId],
     );
     if (!saved) throw new FileError("This page could not be read", 404);
     Y.applyUpdate(doc, fromBase64(saved.state));
-    const later = await db.queryAll(
-      "SELECT * FROM hq_page_updates WHERE file_id = ? AND seq > ? ORDER BY seq ASC",
-      [fileId, saved.seq],
-    );
+    const later = changes.filter((u) => u.seq > saved.seq);
     for (const u of later) Y.applyUpdate(doc, fromBase64(u.data));
     const clients = await db.queryAll(
       "SELECT client_id, user_id FROM hq_page_clients WHERE file_id = ?",
@@ -95,20 +104,46 @@ export function createPages({
       seq: later.at(-1)?.seq ?? saved.seq,
       // Changes that are not in the history yet, by whom.
       authors: new Set(later.map((u) => u.user_id)),
+      // Whether the history, search or the brain still have to follow.
+      isWaiting: changes.length > 0,
       since: null,
       timer: null,
       usedAt: Date.now(),
     };
-    if (later.length > 0) schedule(fileId, page);
+    if (page.isWaiting) schedule(fileId, page);
     return page;
   };
 
+  /** The number of the newest change that is stored, or null when the page was deleted
+      forever. In a transaction (`on`) nobody else can store one before it ends. */
+  const newestSeq = async (fileId, on = db) => {
+    const saved = await on.queryOne(
+      `SELECT seq FROM hq_page_docs WHERE file_id = ?${on.rowLock ?? ""}`,
+      [fileId],
+    );
+    if (!saved) return null;
+    const last = await on.queryOne(
+      "SELECT MAX(seq) AS seq FROM hq_page_updates WHERE file_id = ?",
+      [fileId],
+    );
+    return Math.max(saved.seq, last?.seq ?? 0);
+  };
+
   /* One thing at a time for each page, so that two never load it twice or give two
-     changes the same number. */
+     changes the same number.
+
+     While a new version of HQ takes over, two servers run for some minutes. So a page in
+     memory counts only as long as nobody stored more of it. The old server used to write
+     what it remembered over what the new one had stored since. */
   const queues = new Map();
   const within = (fileId, work) => {
     const run = (queues.get(fileId) ?? Promise.resolve()).then(async () => {
       let page = open.get(fileId);
+      if (page && (await newestSeq(fileId)) !== page.seq) {
+        clearTimeout(page.timer);
+        open.delete(fileId);
+        page = null;
+      }
       if (!page) {
         page = await load(fileId);
         open.set(fileId, page);
@@ -131,36 +166,33 @@ export function createPages({
     return run;
   };
 
+  /** For what nobody is waiting for. The page can be gone by then. */
+  const finish = (fileId) =>
+    within(fileId, () => checkpoint(fileId)).catch((err) => {
+      if (err.statusCode !== 404)
+        console.error("[files] history of", fileId, err.message);
+    });
+
   const schedule = (fileId, page) => {
     page.since ??= Date.now();
     clearTimeout(page.timer);
     const wait = Math.min(PAUSE_MS, page.since + LONGEST_MS - Date.now());
-    page.timer = setTimeout(
-      () =>
-        within(fileId, () => checkpoint(fileId)).catch((err) =>
-          console.error("[files] history of", fileId, err.message),
-        ),
-      Math.max(0, wait),
-    );
+    page.timer = setTimeout(() => finish(fileId), Math.max(0, wait));
     page.timer.unref?.();
   };
 
-  /** Puts what the page holds now in its history, search and the brain. */
-  const checkpoint = async (fileId, entry = {}) => {
-    const page = open.get(fileId);
-    clearTimeout(page.timer);
-    page.since = null;
-    if (page.authors.size === 0 && !entry.kind) return;
-    const content = contentOf(page.doc);
+  /** Puts what the page holds now in its history. */
+  const record = async (fileId, page, content, entry) => {
     const json = JSON.stringify(content);
     const authors = [...page.authors];
-    const saved = await db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       const file = await tx.queryOne(
         `SELECT * FROM hq_files WHERE id = ?${tx.rowLock ?? ""}`,
         [fileId],
       );
       // Deleted forever meanwhile.
-      if (!file) return null;
+      if (!file) return;
+      if ((await newestSeq(fileId, tx)) !== page.seq) throw elsewhere();
       await versions.record(tx, file, {
         kind: "edit",
         doc: json,
@@ -175,33 +207,48 @@ export function createPages({
         "UPDATE hq_page_docs SET state = ?, seq = ? WHERE file_id = ?",
         [toBase64(Y.encodeStateAsUpdate(page.doc)), page.seq, fileId],
       );
-      await tx.exec(
-        "DELETE FROM hq_page_updates WHERE file_id = ? AND seq <= ?",
-        [fileId, page.seq],
-      );
-      return file;
+      if (file.brain_path) await brain.expect(tx, fileId, page.seq);
     });
     page.authors.clear();
-    if (!saved) return;
+  };
+
+  /**
+   * Puts what the page holds now in its history, search and the brain.
+   *
+   * The changes it is made of are deleted last, and `recover` looks for them. They used
+   * to go with the entry in the history. When the server died right after that, search
+   * and the links to other pages stayed as they were until someone wrote in the page
+   * again.
+   */
+  const checkpoint = async (fileId, entry = {}) => {
+    const page = open.get(fileId);
+    clearTimeout(page.timer);
+    page.since = null;
+    if (!page.isWaiting && !entry.kind) return;
+    const content = contentOf(page.doc);
+    if (page.authors.size > 0 || entry.kind)
+      await record(fileId, page, content, entry);
     await search.index(fileId, pageToText(content));
     await links.record(fileId, content, {
       fragment: page.doc.getXmlFragment(FRAGMENT),
       people: page.people,
     });
-    if (saved.brain_path) brain.changed(fileId);
+    await db.exec(
+      "DELETE FROM hq_page_updates WHERE file_id = ? AND seq <= ?",
+      [fileId, page.seq],
+    );
+    page.isWaiting = false;
+    await brain.changed(fileId);
     await announce(fileId);
   };
 
   /** Remembers who is behind each client the first time it writes something. */
-  const introduce = async (fileId, people, userId, update) => {
-    for (const client of clientsIn(update)) {
-      if (people.has(client)) continue;
-      people.set(client, userId);
-      await db.exec(
+  const introduce = async (tx, fileId, clients, userId) => {
+    for (const client of clients)
+      await tx.exec(
         "INSERT INTO hq_page_clients (file_id, client_id, user_id) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
         [fileId, client, userId],
       );
-    }
   };
 
   const versionOf = async (fileId) =>
@@ -213,13 +260,21 @@ export function createPages({
 
   const keep = async (fileId, page, userId, update, clientId, writer) => {
     const seq = page.seq + 1;
-    await db.exec(
-      "INSERT INTO hq_page_updates (file_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)",
-      [fileId, seq, toBase64(update), userId, now()],
-    );
+    const by = writer ?? userId;
+    const strangers = clientsIn(update).filter((c) => !page.people.has(c));
+    // Together, or a letter could be there without anyone knowing who wrote it.
+    await db.transaction(async (tx) => {
+      if ((await newestSeq(fileId, tx)) !== page.seq) throw elsewhere();
+      await tx.exec(
+        "INSERT INTO hq_page_updates (file_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)",
+        [fileId, seq, toBase64(update), userId, now()],
+      );
+      await introduce(tx, fileId, strangers, by);
+    });
     page.seq = seq;
     page.authors.add(userId);
-    await introduce(fileId, page.people, writer ?? userId, update);
+    page.isWaiting = true;
+    for (const client of strangers) page.people.set(client, by);
     presence.tell(fileId, "file_update", {
       seq,
       update: toBase64(update),
@@ -233,13 +288,14 @@ export function createPages({
       const content = doc
         ? readPage(doc)
         : markdown
-          ? markdownToPage(markdown)
+          ? await readMarkdown(markdown)
           : emptyPage();
       const ydoc = new Y.Doc();
       prosemirrorToYXmlFragment(
         pageSchema.nodeFromJSON(content),
         ydoc.getXmlFragment(FRAGMENT),
       );
+      checkAdded(ydoc);
       const state = Y.encodeStateAsUpdate(ydoc);
       const json = JSON.stringify(content);
       const id = await tree.create(
@@ -250,6 +306,7 @@ export function createPages({
             "INSERT INTO hq_page_docs (file_id, state, seq) VALUES (?, ?, 0)",
             [fileId, toBase64(state)],
           );
+          await introduce(tx, fileId, clientsIn(state), userId);
           await versions.record(
             tx,
             await tx.queryOne("SELECT * FROM hq_files WHERE id = ?", [fileId]),
@@ -268,7 +325,6 @@ export function createPages({
           );
         },
       );
-      await introduce(id, new Map(), userId, state);
       await search.index(id, pageToText(content));
       await links.record(id, content);
       return id;
@@ -297,12 +353,14 @@ export function createPages({
         try {
           if (update) {
             const bytes = fromBase64(update);
+            const before = stateOf(page.doc);
             // A repeat, after an answer that got lost, changes nothing.
             const added = changesBy(page.doc, () => {
               if (atLeast(role, "editor")) Y.applyUpdate(page.doc, bytes);
               else applySuggestion(page.doc, bytes, userId);
             });
             if (added) {
+              checkAdded(page.doc, before);
               await keep(file.id, page, userId, added, clientId ?? null);
               schedule(file.id, page);
             }
@@ -371,31 +429,25 @@ export function createPages({
       });
     },
 
-    /** Changes from just before a server stopped still go in the history. */
+    /** Finishes what a server that died, or that ran beside this one, left waiting. */
     async recover() {
       const rows = await db.queryAll(
         "SELECT DISTINCT file_id FROM hq_page_updates",
       );
-      for (const r of rows)
-        await within(r.file_id, () => checkpoint(r.file_id)).catch((err) =>
-          console.error("[files] history of", r.file_id, err.message),
-        );
+      for (const r of rows) await finish(r.file_id);
     },
 
     /** Finishes what is waiting, before the server stops. */
     async flush() {
       for (const [fileId, page] of open)
-        if (page.authors.size > 0)
-          await within(fileId, () => checkpoint(fileId)).catch((err) =>
-            console.error("[files] history of", fileId, err.message),
-          );
+        if (page.isWaiting) await finish(fileId);
     },
 
     /** Lets go of pages nobody is using. */
     sweep() {
       for (const [fileId, page] of open)
         if (
-          page.authors.size === 0 &&
+          !page.isWaiting &&
           !queues.has(fileId) &&
           Date.now() - page.usedAt > IDLE_MS
         )

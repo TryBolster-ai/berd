@@ -137,7 +137,7 @@ export function FileArea({
       : [];
 
   return (
-    <div className="@container flex-1 min-h-0 flex flex-col">
+    <div className="@container relative flex-1 min-h-0 flex flex-col">
       <RightClickMenu entries={entries} onOpen={pointer.beforeMenu}>
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: a listbox and a grid both have a label */}
         {/* biome-ignore lint/a11y/noStaticElementInteractions: a listbox and a grid are not static */}
@@ -156,8 +156,7 @@ export function FileArea({
             if (!(e.target as Element).closest("button, input"))
               area.current?.focus({ preventScroll: true });
           }}
-          // Once a file has the keyboard, that file shows it.
-          className={`focus-override isolate flex-1 min-h-0 overflow-y-auto b-scroll px-3 sm:px-6 [box-shadow:none] ${active ? "outline-none" : "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--b-focus)"}`}
+          className="peer focus-override isolate flex-1 min-h-0 overflow-y-auto b-scroll px-3 sm:px-6 [box-shadow:none] outline-none"
         >
           {hasColumns && files.length > 0 && (
             <div
@@ -224,6 +223,14 @@ export function FileArea({
           </div>
         </div>
       </RightClickMenu>
+      {/* Once a file has the keyboard, that file shows it. This lies over the list,
+          because the names of the columns cover the edge of the list itself. */}
+      {!active && (
+        <span
+          aria-hidden="true"
+          className="hidden peer-focus-visible:block absolute inset-0 pointer-events-none border-2 border-(--b-focus)"
+        />
+      )}
       <p className="sr-only" role="status">
         {selection.ids.size > 1
           ? `${selection.ids.size} files selected`

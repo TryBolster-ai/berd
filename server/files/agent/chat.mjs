@@ -38,6 +38,7 @@ export function createFileChats({
   pages,
   content,
   search,
+  databases,
   changes,
   broadcast,
   complete,
@@ -49,7 +50,7 @@ export function createFileChats({
     db,
     lookup,
     tree,
-    reading: createReading({ lookup, pages, content, search }),
+    reading: createReading({ lookup, pages, content, search, databases }),
     changes,
     complete,
     personaOf,
@@ -169,6 +170,7 @@ export function createFileChats({
         active.delete(run);
         if (jobs.get(key) === job) jobs.delete(key);
       });
+    job.run = run;
     active.add(run);
   };
 
@@ -253,6 +255,16 @@ export function createFileChats({
     },
 
     suggest: createWriting({ lookup, complete, now }),
+
+    /** Someone was removed. Agents stop working for them, or finish the change they are
+        in the middle of, and what they said to each other goes. */
+    async forgetPerson(userId) {
+      const theirs = [...jobs]
+        .filter(([key]) => key.slice(key.indexOf(" ") + 1) === userId)
+        .map(([, job]) => job);
+      await Promise.all(theirs.filter((j) => !j.stop()).map((j) => j.run));
+      await store.clearAll(userId);
+    },
 
     /** Work cut off by a restart is reported instead of spinning forever. */
     async start() {

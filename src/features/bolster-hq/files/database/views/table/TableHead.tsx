@@ -19,6 +19,11 @@ export function TableHead({
   const add = useRef<HTMLButtonElement>(null);
   const [isAdding, setAdding] = useState(false);
   const count = columns.length;
+  const stopAdding = () => {
+    setAdding(false);
+    // For the next column, and so that the keyboard is not lost.
+    add.current?.focus({ preventScroll: true });
+  };
   useEffect(() => {
     // The new column pushes the button, and what is open beside it, off the screen.
     if (isAdding && count)
@@ -59,13 +64,13 @@ export function TableHead({
           at={add.current}
           align="end"
           label="New column"
-          onClose={() => setAdding(false)}
+          onClose={stopAdding}
         >
           <NewColumn
             databaseId={databaseId}
             world={world}
             view={view}
-            onClose={() => setAdding(false)}
+            onClose={stopAdding}
           />
         </Anchored>
       )}

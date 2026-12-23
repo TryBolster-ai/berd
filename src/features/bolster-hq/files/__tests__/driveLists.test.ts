@@ -152,6 +152,15 @@ describe("a small picture of a page", () => {
       { text: "• Site", look: "item" },
       { text: "Said", look: "text" },
     ]);
+    // Tables, toggles, files and code showed their marks.
+    const blocks =
+      '| Job | Price |\n| - | - |\n| Roof | 12 |\n:::details[More]\n:::\n::file{id="f"}\n```js\nlet a;\n```';
+    expect(paperLines(blocks).map((l) => l.text)).toEqual([
+      "Job  Price",
+      "Roof  12",
+      "More",
+      "let a;",
+    ]);
   });
 });
 

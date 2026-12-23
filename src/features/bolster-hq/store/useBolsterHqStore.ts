@@ -51,6 +51,7 @@ import type {
   HqAgent,
   HqChannel,
   HqPermission,
+  HqTask,
   HqPerson,
   HqThemeMode,
   HqViewId,
@@ -74,7 +75,10 @@ export interface ActiveThreadRef {
 interface BolsterHqState extends PersistedHqData {
   // Hydration & Offline Sync
   hydrated: boolean;
+  /** Shows the screen to sign in or start a company. */
   needsCompanySetup: boolean;
+  /** The server answers only people who have signed in, so none can be started. */
+  signInRequired: boolean;
   isOnline: boolean;
   simulateOffline: boolean;
   syncingOutbox: boolean;
@@ -148,6 +152,8 @@ interface BolsterHqState extends PersistedHqData {
   refreshDbStats: () => Promise<void>;
   connectRealtimeEvents: () => () => void;
   loginAsUser: (identifier: string, password?: string) => Promise<boolean>;
+  /** Shows HQ to someone who has just signed in, whichever way they did. */
+  finishSignIn: (user: { id: string; name: string }) => Promise<void>;
   setAccountPassword: (userId: string, password: string) => Promise<boolean>;
   resetWorkspaceData: () => Promise<void>;
   initializeRealCompanyWorkspace: (params: {
@@ -294,6 +300,12 @@ interface BolsterHqState extends PersistedHqData {
     due: string,
   ) => void;
   toggleTaskDone: (taskId: string) => void;
+  updateTask: (
+    taskId: string,
+    changes: Partial<
+      Pick<HqTask, "title" | "status" | "assigneeId" | "due" | "channelId">
+    >,
+  ) => void;
   renameTask: (taskId: string, title: string) => void;
   setTaskChannel: (taskId: string, channelId: string | null) => void;
   setTaskAssignee: (taskId: string, assigneeId: string) => void;
@@ -433,7 +445,9 @@ const sync = createWorkspaceSync({
   isDeleted: (id) => deleted.has(id),
   // Asks rather than changing the screen, which would take away what they write.
   signedOut: () => {
-    if (!useBolsterHqStore.getState().hydrated) return;
+    useBolsterHqStore.setState({ signInRequired: true });
+    const { hydrated, needsCompanySetup } = useBolsterHqStore.getState();
+    if (!hydrated || needsCompanySetup) return;
     toast.error("You are signed out. Sign in again to save your changes.", {
       id: "signed-out",
       duration: Number.POSITIVE_INFINITY,
@@ -827,11 +841,18 @@ function isEffectivelyOnline(
 const storedSnapshot = readSyncWarmSnapshot();
 const warmSnapshot = upgraded(storedSnapshot ?? createSeedWorkspace());
 let closeEvents = () => {};
+const RECONNECT_MS = 5_000;
+
+/** Whether HQ is still finding out whose workspace to show, with no copy of it on this
+    device. What it holds until then is the sample company, whose people and messages
+    used to be on screen for a moment before the sign-in page. */
+export const isOpening = (s: BolsterHqState) => !s.hydrated && !storedSnapshot;
 
 export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   ...warmSnapshot,
   hydrated: false,
   needsCompanySetup: false,
+  signInRequired: false,
   isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
   simulateOffline: false,
   syncingOutbox: false,
@@ -1105,8 +1126,20 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       set((s) => ({ brandTokensVersion: s.brandTokensVersion + 1 }));
     });
 
+    /* After a break the browser connects again by itself, but it gives up for good after
+       an answer that is no stream. That comes from a proxy while the server restarts,
+       and from HQ when this person was removed or signed out somewhere else. Their
+       screen used to stay as it was, with nothing to say that it was over. */
+    let isOver = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
     es.onerror = () => {
       set({ realtimeConnected: false });
+      if (es.readyState !== EventSource.CLOSED) return;
+      again = setTimeout(async () => {
+        // It asks them to sign in when that is why.
+        const answer = await sync.load();
+        if (!isOver && answer !== "signed-out") get().connectRealtimeEvents();
+      }, RECONNECT_MS);
     };
 
     // The last moment to keep a change made just before the page closes.
@@ -1115,6 +1148,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
     closeEvents = () => {
       closeEvents = () => {};
+      isOver = true;
+      clearTimeout(again);
       window.removeEventListener("pagehide", keep);
       es.close();
       set({ realtimeConnected: false });
@@ -1132,14 +1167,19 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       toast.error("Sign in failed — check credentials or backend connection");
       return false;
     }
+    await get().finishSignIn(res.user);
+    return true;
+  },
+
+  finishSignIn: async (user) => {
     // What is on screen and not yet noted was the last person's.
     sync.note();
     const lastUserId = get().currentUserId;
     toast.dismiss("signed-out");
     set({
       serverAuthenticated: true,
-      currentUserId: res.user.id,
-      activePersonId: res.user.id,
+      currentUserId: user.id,
+      activePersonId: user.id,
       outbox: [],
     });
     // What the last person could see is not theirs. Unsent changes stay on disk for
@@ -1154,8 +1194,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     }
     // Events are only sent to someone who is signed in.
     get().connectRealtimeEvents();
-    toast.success(`Signed in as ${res.user.name} (server RBAC active)`);
-    return true;
+    toast.success(`Signed in as ${user.name}`);
   },
 
   setAccountPassword: async (userId, password) => {
@@ -2655,6 +2694,13 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           ? { ...t, status: t.status === "done" ? "todo" : "done" }
           : t,
       ),
+    }));
+    schedulePersist(get);
+  },
+
+  updateTask: (taskId, changes) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, ...changes } : t)),
     }));
     schedulePersist(get);
   },

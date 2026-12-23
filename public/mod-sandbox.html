@@ -1,6 +1,41 @@
 <!doctype html>
-<meta charset="utf-8">
-<!-- Runs one HQ mod. The page is loaded in a sandboxed frame with no origin, and
-     this policy, which the worker inherits, blocks every kind of network request. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src blob:; connect-src 'none'">
-<script src="mod-sandbox.js"></script>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Runs one HQ mod. The page is loaded in a sandboxed frame with no origin, and
+         this policy, which the worker inherits, blocks every kind of network request.
+
+         The script is in the page and named by its hash. It used to be a file allowed
+         with 'self', but Safari and the desktop app on a Mac hold that a page without
+         an origin has no 'self', so no mod ever started there. After a change to the
+         script, modSandbox.test.ts says what the new hash is. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-nf5dBjQSUhYDvSpZeK4T7zSKFrn82ojPHV/LbquVVhw=' blob:; worker-src blob:; connect-src 'none'"
+    />
+    <title>Mod sandbox</title>
+    <script>
+      /* Passes messages between HQ and one mod's worker. The mod runs in a worker, not
+         here, so a mod stuck in a loop never freezes HQ and can always be removed. What the
+         mod says is marked as such, so HQ can tell it from what this file says. */
+      let worker = null;
+
+      addEventListener("message", ({ source, data }) => {
+        if (source !== parent) return;
+        if (data.kind !== "start") {
+          worker?.postMessage(data);
+          return;
+        }
+        worker = new Worker(
+          URL.createObjectURL(new Blob([data.program], { type: "text/javascript" })),
+        );
+        worker.onmessage = (event) =>
+          parent.postMessage({ kind: "said", text: event.data }, "*");
+        worker.onerror = (event) =>
+          parent.postMessage({ kind: "error", message: event.message }, "*");
+      });
+
+      parent.postMessage({ kind: "ready" }, "*");
+    </script>
+  </head>
+</html>

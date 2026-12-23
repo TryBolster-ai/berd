@@ -52,6 +52,13 @@ export function createPlaying({ lookup, versions, blobs, clock = Date.now }) {
       return key;
     },
 
+    /** Someone was removed. An address works without a sign-in, and would go on playing
+        what is open to everyone or their own. */
+    forgetPerson(userId) {
+      for (const [key, ticket] of tickets)
+        if (ticket.userId === userId) tickets.delete(key);
+    },
+
     /**
      * What to answer a player.
      *

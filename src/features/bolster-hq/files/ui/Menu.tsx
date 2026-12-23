@@ -3,6 +3,7 @@ import * as Drop from "@radix-ui/react-dropdown-menu";
 import * as Pop from "@radix-ui/react-popover";
 import type { ReactNode } from "react";
 import { FaIcon, type FaIconName } from "../../components/FaIcon";
+import { keepFocus } from "./keepFocus";
 
 /* Menus and pop-ups for files. They open inside HQ's root element and not at the end
    of the page, because HQ's colours come from that element. */
@@ -175,6 +176,7 @@ export function Popup({
       <Pop.Trigger asChild>{trigger}</Pop.Trigger>
       <Pop.Portal container={root()}>
         <Pop.Content
+          ref={keepFocus}
           align={align}
           sideOffset={4}
           collisionPadding={8}

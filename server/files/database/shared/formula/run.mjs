@@ -46,7 +46,8 @@ export function compareValues(a, b) {
  * @param text the formula
  * @param of what it is about: `prop(name)` gives a column of this row, `propOf(row,
  *   name)` a column of another row, `text(value)` writes a value as people read it,
- *   `now` the time and `locale` the reader's
+ *   `now` the time, `locale` the reader's and `allowance.left` how much all formulas
+ *   that share it may still do, which goes down
  * @returns the result, or `{ problem }` in words
  */
 export function runFormula(text, of) {
@@ -174,6 +175,11 @@ export function runFormula(text, of) {
     size += sizeOf(out);
     if (steps > MAX_STEPS || size > MAX_SIZE)
       throw new FormulaError("This formula does too much", n.at);
+    if (of.allowance) {
+      of.allowance.left -= 1 + sizeOf(out);
+      if (of.allowance.left < 0)
+        throw new FormulaError("There is too much to work out here");
+    }
     return out;
   };
 

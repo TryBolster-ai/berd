@@ -5,20 +5,37 @@ import {
   PERMISSIONS,
   READS,
   ACTIONS,
+  POSITIONS,
   REPLACEABLE_VIEWS,
 } from "./catalog.mjs";
+import { checkServer } from "./serverManifest.mjs";
+import { ModError } from "./errors.mjs";
 
-export class ModError extends Error {
-  constructor(message, statusCode = 400) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
+export { ModError };
 
 const MAX_CHARS = 200_000;
 const NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
 const PAGE_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const HOST = /^([a-z0-9-]+\.)+[a-z]{2,}$/;
+
+/** Where in its anchor something goes when the mod does not say. */
+const defaultPosition = (anchor) => ANCHORS[anchor]?.position ?? "append";
+
+/**
+ * A saved mod as today's HQ expects it. Mods saved before positions existed have
+ * none. Reading does not check a mod again: one that ran yesterday has to run
+ * today, even when what may be saved has become stricter.
+ */
+export const readManifest = (json) => {
+  const manifest = JSON.parse(json);
+  return {
+    ...manifest,
+    inject: manifest.inject.map((i) => ({
+      ...i,
+      position: i.position ?? defaultPosition(i.anchor),
+    })),
+  };
+};
 
 /**
  * Checks a mod and returns only the parts HQ knows. Every message says what to
@@ -42,9 +59,10 @@ export function checkManifest(raw) {
   const name = text(raw?.name).trim().slice(0, 60);
   if (!name) fail("Give the mod a name");
   const code = text(raw.code);
+  const serverCode = text(raw.serverCode ?? raw.server?.code);
   const css = text(raw.css);
   const appCss = text(raw.appCss);
-  if (code.length + css.length + appCss.length > MAX_CHARS)
+  if (code.length + serverCode.length + css.length + appCss.length > MAX_CHARS)
     fail(`The mod is too long. Keep it under ${MAX_CHARS} characters`);
 
   checkCss("css", css);
@@ -67,7 +85,14 @@ export function checkManifest(raw) {
       fail(
         `"${i?.anchor}" is not an anchor. Use one of: ${Object.keys(ANCHORS).join(", ")}`,
       );
-    return { anchor: i.anchor, component: component(i.component, "inject") };
+    const position = i.position ?? defaultPosition(i.anchor);
+    if (!POSITIONS.includes(position))
+      fail(`"position" is one of: ${POSITIONS.join(", ")}`);
+    return {
+      anchor: i.anchor,
+      position,
+      component: component(i.component, "inject"),
+    };
   });
 
   const pageIds = new Set();
@@ -94,7 +119,19 @@ export function checkManifest(raw) {
       fail(
         `"${p}" is not a permission. Use: ${Object.keys(PERMISSIONS).join(", ")}`,
       );
-  for (const needed of usedPermissions(code))
+  const server = checkServer(raw.server, serverCode);
+  const calls = [...code.matchAll(/hq\.server\(\s*["'`](\w+)["'`]/g)].map(
+    (m) => m[1],
+  );
+  for (const fn of calls)
+    if (!server?.functions.includes(fn))
+      fail(
+        `The code calls hq.server("${fn}"), but the server code has no such function`,
+      );
+  for (const needed of [
+    ...usedPermissions(code),
+    ...(server ? usedPermissions(server.code) : []),
+  ])
     if (!permissions.includes(needed))
       fail(`The code needs "${needed}" in "permissions"`);
 
@@ -104,8 +141,11 @@ export function checkManifest(raw) {
     return h;
   });
 
-  if (inject.length + pages.length === 0 && !appCss.trim())
-    fail("The mod changes nothing. Add inject, pages or app_css");
+  const runsAlone = server && (server.schedules.length > 0 || server.webhook);
+  if (inject.length + pages.length === 0 && !appCss.trim() && !runsAlone)
+    fail(
+      "The mod changes nothing. Add inject, pages, app_css, a schedule or a webhook",
+    );
 
   return {
     name,
@@ -117,6 +157,7 @@ export function checkManifest(raw) {
     code,
     css,
     appCss,
+    ...(server ? { server } : {}),
   };
 }
 
@@ -139,18 +180,35 @@ function usedPermissions(code) {
   for (const [, action] of code.matchAll(/hq\.do\(\s*["'`](\w+)["'`]/g))
     if (Object.hasOwn(ACTIONS, action)) needed.add(`do:${action}`);
     else throw new ModError(`hq.do has no "${action}"`);
-  if (/hq\.storage\./.test(code)) needed.add("storage");
+  for (const [call, permission] of [
+    ["storage\\.", "storage"],
+    ["style\\.", "style"],
+    ["post\\(", "server:post"],
+    ["ai\\(", "server:ai"],
+  ])
+    if (new RegExp(`hq\\.${call}`).test(code)) needed.add(permission);
   return needed;
 }
+
+/* Attributes whose values HQ sets itself. */
+const OPEN_ATTRIBUTES =
+  "data-part|data-mod|class|type|role|disabled|open|aria-(?:selected|expanded|pressed|current|checked|disabled)";
+const OPEN_SELECTOR = new RegExp(
+  `^\\s*(?:${OPEN_ATTRIBUTES})\\s*(?:[~|^$*]?=\\s*[\\w-]*\\s*[is]?\\s*)?$`,
+  "i",
+);
 
 /**
  * CSS may restyle anything but never load anything: an address in a stylesheet
  * can carry what is on screen to someone else's server. Backslashes are refused
  * because an escape can spell a blocked word another way.
+ *
+ * It selects by few attributes only. Others hold what people typed, passwords too,
+ * and a rule for each letter that moves something under the mouse tells the mod.
  */
 function checkCss(where, css) {
   const banned = css.match(
-    /\\|<|@import|@font-face|@namespace|@charset|(?:url|src|image|image-set|cross-fade|element)\(/i,
+    /\\|<|@import|@font-face|@namespace|@charset|(?:url|src|image|image-set|cross-fade|element|attr)\(/i,
   );
   if (banned) throw new ModError(`${where} may not contain "${banned[0]}"`);
   // The app wraps each sheet in a scope. A stray brace would close it early.
@@ -159,6 +217,11 @@ function checkCss(where, css) {
     .replace(/"[^"\n]*"|'[^'\n]*'/g, "");
   if (/["']|\/\*/.test(bare))
     throw new ModError(`${where} has an unclosed quote or comment`);
+  for (const [, selector] of bare.matchAll(/\[([^\]]*)/g))
+    if (!OPEN_SELECTOR.test(selector))
+      throw new ModError(
+        `${where} may not select by "[${selector}]". Use class, data-part, type, role or a state such as aria-selected`,
+      );
   let depth = 0;
   for (const ch of bare) {
     if (ch === "{") depth += 1;

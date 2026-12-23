@@ -8,8 +8,9 @@ import { useBolsterHqStore } from "../store/useBolsterHqStore";
 export function HqToaster() {
   const dark = useBolsterHqStore((s) => s.theme === "dark");
   return (
-    // Only passes HQ's colours down. It takes up no space of its own.
-    <div className={`bolster-hq-root contents ${dark ? "bolster-dark" : ""}`}>
+    // Only passes HQ's colours down, as they are without mods. It takes up no space
+    // of its own.
+    <div className={`b-own-colors contents ${dark ? "bolster-dark" : ""}`}>
       <Toaster
         theme={dark ? "dark" : "light"}
         position="top-right"

@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
-import { atLeast, audienceDiffers, GIVEN_ROLES } from "./access.mjs";
-import { HQ_ITSELF } from "./brain.mjs";
+import {
+  atLeast,
+  audienceDiffers,
+  GIVEN_ROLES,
+  makesOwner,
+  ownSetting,
+} from "./access.mjs";
 import { FileError } from "./errors.mjs";
+import { logEvents } from "./events.mjs";
 import { NEW_KINDS } from "./kinds.mjs";
 
 const MAX_TITLE = 300;
@@ -20,6 +26,7 @@ const OF_FILE = [
   "hq_page_updates",
   "hq_page_clients",
   "hq_page_links",
+  "hq_brain_waiting",
   "hq_file_notices",
 ];
 
@@ -69,21 +76,11 @@ export function createTree({
   notices,
   now,
 }) {
-  const log = (tx, userId, fileId, kind, detail = {}) =>
-    tx.exec(
-      "INSERT INTO hq_file_events (id, file_id, user_id, kind, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-      [
-        `fev-${crypto.randomUUID()}`,
-        fileId,
-        userId,
-        kind,
-        JSON.stringify(detail),
-        now(),
-      ],
-    );
+  const log = (tx, userId, fileId, kind, detail) =>
+    logEvents(tx, userId, now(), [{ fileId, kind, detail }]);
 
   const describe = (file, access, userId, mark, trashed) => {
-    const { everyone, from } = access.audience(file.id);
+    const { everyone } = access.audience(file.id);
     const role = access.roleOf(userId, file.id);
     return {
       id: file.id,
@@ -93,7 +90,8 @@ export function createTree({
       mime: file.mime,
       icon: file.icon,
       cover: file.cover,
-      // A folder they may not see is not named. The file shows at the top.
+      // A folder they may not see is not named. The file shows at the top, and only
+      // `isInFolder` says that something else decides who it is for.
       parentId:
         file.parent_id && access.canSee(file.parent_id)(userId)
           ? file.parent_id
@@ -102,7 +100,7 @@ export function createTree({
       ownerId: file.owner_id,
       access: file.access,
       everyone,
-      accessFrom: from,
+      isInFolder: Boolean(file.parent_id),
       role,
       onlyAsAdmin: access.onlyAsAdmin(userId, file.id),
       starredAt: mark?.starred_at ?? null,
@@ -123,6 +121,24 @@ export function createTree({
       trashedBy: file.trashed_by,
     };
   };
+
+  /** Gives a file a setting of its own, so that it stays for the people it is for now,
+      wherever it goes. */
+  const keepAudience = async (tx, file, audience) => {
+    const { access, everyone, people } = ownSetting(audience, file.owner_id);
+    await tx.exec(
+      "UPDATE hq_files SET access = ?, everyone_role = ? WHERE id = ?",
+      [access, everyone, file.id],
+    );
+    for (const [personId, role] of people)
+      await giveRole(tx, file.id, personId, role);
+  };
+  const giveRole = (tx, fileId, personId, role) =>
+    tx.exec(
+      `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, ?)
+       ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
+      [fileId, personId, role],
+    );
 
   const nextPosition = async (tx, parentId) => {
     const row = await tx.queryOne(
@@ -154,16 +170,8 @@ export function createTree({
     /** Everything this person may see, in the trash or not. */
     async list(userId) {
       await brain.adopt();
-      const { files, access } = await lookup.all();
+      const { files, access, inTrash } = await lookup.all();
       const marks = await marksOf(userId);
-      const byId = new Map(files.map((f) => [f.id, f]));
-      const inTrash = (f, seen = new Set()) => {
-        if (!f || seen.has(f.id)) return false;
-        return (
-          Boolean(f.trashed_at) ||
-          inTrash(byId.get(f.parent_id), seen.add(f.id))
-        );
-      };
       return files
         .filter((f) => access.canSee(f.id)(userId))
         .map((f) => describe(f, access, userId, marks.get(f.id), inTrash(f)));
@@ -181,11 +189,10 @@ export function createTree({
     /** Who can use a file, for the sharing screen. */
     async people(userId, id) {
       const { file, access } = await lookup.open(userId, id);
-      const { everyone, people, from } = access.audience(file.id);
+      const { everyone, people } = access.audience(file.id);
       return {
         access: file.access,
         everyone,
-        from,
         people: [...people].map(([personId, role]) => ({ personId, role })),
       };
     },
@@ -193,15 +200,16 @@ export function createTree({
     /** Adds the row. What goes in it is up to the caller, within `fill`. */
     async create(userId, input, fill = async () => {}) {
       const kind = String(input.kind ?? "page");
-      if (!input.uploaded && !(kind in NEW_KINDS))
+      if (!input.uploaded && !Object.hasOwn(NEW_KINDS, kind))
         throw new FileError("HQ cannot make that kind of file");
       const parentId = input.parentId || null;
-      // Set by HQ itself for documents from the brain, never by a browser.
-      const { trusted } = input;
+      // Both set by HQ itself, never by a browser: for documents from the brain, and an
+      // id for what may be asked for twice.
+      const { trusted, newId } = input;
       if (parentId && !trusted) await lookup.open(userId, parentId, "editor");
       if (input.access != null && !["public", "private"].includes(input.access))
         throw new FileError("A file is public or private");
-      const id = `file-${crypto.randomUUID()}`;
+      const id = newId ?? `file-${crypto.randomUUID()}`;
       const at = now();
       await db.transaction(async (tx) => {
         await tx.exec(
@@ -233,7 +241,7 @@ export function createTree({
         await log(tx, userId, id, input.uploaded ? "uploaded" : "created");
         await fill(tx, id);
       });
-      await announce(id);
+      await announce(id, { within: [parentId] });
       return id;
     },
 
@@ -257,8 +265,11 @@ export function createTree({
         "parentId" in change &&
         (change.parentId || null) !== (file.parent_id || null);
       const before = access.canSee(file.id);
+      let staysAsItIs = false;
       if (moves) {
-        set.parent_id = await tree.checkMove(userId, file, access, change);
+        const place = await tree.checkMove(userId, file, access, change);
+        set.parent_id = place.parentId;
+        staysAsItIs = place.staysAsItIs;
         set.position ??= await nextPosition(db, set.parent_id);
         events.push(["moved", { from: file.parent_id, to: set.parent_id }]);
       }
@@ -278,15 +289,29 @@ export function createTree({
           `UPDATE hq_files SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
           [...Object.values(set), file.id],
         );
+        if (staysAsItIs) await keepAudience(tx, file, access.audience(file.id));
         for (const [kind, detail] of events)
           await log(tx, userId, file.id, kind, detail);
       });
+      await announce(file.id, {
+        tree: moves,
+        before,
+        within: renamedOrMoved
+          ? [file.parent_id, moves ? set.parent_id : null]
+          : [],
+      });
       if (moves) await brain.settle(await lookup.withContents(file.id));
       if (renamedOrMoved && file.brain_path) await brain.renamed(file.id);
-      await announce(file.id, { tree: moves, before });
     },
 
-    /** The new parent, when this person may put the file there. */
+    /**
+     * Where a file goes, when this person may put it there.
+     *
+     * The owner of a folder owns what is in it. That holds for what its owner puts
+     * there, but not for a file that someone else tidies up: anybody used to be able
+     * to own any public file, and close it or delete it forever, by moving it into a
+     * folder of their own. Such a file `staysAsItIs`, with a setting of its own.
+     */
     async checkMove(userId, file, access, { parentId }) {
       const target = parentId
         ? await lookup.open(userId, parentId, "editor")
@@ -295,16 +320,20 @@ export function createTree({
         throw new FileError("A folder cannot go inside itself");
       const moved = { ...file, parent_id: parentId || null };
       const after = await lookup.accessTo([moved, ...(target?.parents ?? [])]);
+      if (atLeast(access.roleOf(userId, file.id), "owner"))
+        return { parentId: moved.parent_id, staysAsItIs: false };
+      const here = access.audience(file.id);
+      const there = after.audience(file.id);
       // Anyone may tidy up public files, but not hide or show one by moving it.
-      if (
-        !atLeast(access.roleOf(userId, file.id), "owner") &&
-        audienceDiffers(access.audience(file.id), after.audience(file.id))
-      )
+      if (audienceDiffers(here, there))
         throw new FileError(
           "Moving it there changes who can open it. Ask its owner or an admin",
           403,
         );
-      return moved.parent_id;
+      return {
+        parentId: moved.parent_id,
+        staysAsItIs: makesOwner(here, there),
+      };
     },
 
     /**
@@ -351,23 +380,16 @@ export function createTree({
               "DELETE FROM hq_file_members WHERE file_id = ? AND user_id = ?",
               [file.id, personId],
             );
-          else
-            await tx.exec(
-              `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, ?)
-               ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
-              [file.id, personId, role],
-            );
+          else await giveRole(tx, file.id, personId, role);
         if (ownerId && ownerId !== file.owner_id) {
           await tx.exec("UPDATE hq_files SET owner_id = ? WHERE id = ?", [
             ownerId,
             file.id,
           ]);
-          // They gave it away and did not ask to be shut out.
-          await tx.exec(
-            `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, 'editor')
-             ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
-            [file.id, file.owner_id],
-          );
+          // They gave it away and did not ask to be shut out. When they left HQ, an
+          // admin did it for them.
+          if ((await lookup.people(tx)).has(file.owner_id))
+            await giveRole(tx, file.id, file.owner_id, "editor");
         }
         await log(tx, userId, file.id, "shared", {
           access: setting,
@@ -376,8 +398,11 @@ export function createTree({
           ownerId,
         });
       });
-      await brain.settle(await lookup.withContents(file.id));
-      await announce(file.id, { tree: true, before });
+      await announce(file.id, {
+        tree: true,
+        before,
+        within: [file.parent_id],
+      });
       const added = Object.keys(people).filter(
         (p) => people[p] && p !== ownerId && !before(p),
       );
@@ -386,11 +411,11 @@ export function createTree({
         await notices.send(userId, file.id, [ownerId], "shared", {
           owner: true,
         });
+      await brain.settle(await lookup.withContents(file.id));
     },
 
-    /** Asks its owner to let them in, or every admin when it belongs to HQ itself.
-        Says nothing about whether there is such a file, because the person may only
-        have a link to it. */
+    /** Asks whoever decides about it to let them in. Says nothing about whether there is
+        such a file, because the person may only have a link to it. */
     async request(userId, id, message) {
       const [file, ...parents] = await lookup.withParents(id);
       if (!file) return;
@@ -401,13 +426,7 @@ export function createTree({
         [file.id, userId],
       );
       if (asked) return;
-      const people = await db.queryAll("SELECT id FROM users");
-      const asks =
-        file.owner_id === HQ_ITSELF
-          ? people
-              .map((p) => p.id)
-              .filter((p) => access.roleOf(p, file.id) === "owner")
-          : [file.owner_id];
+      const asks = await lookup.decidersOf(file, access);
       await notices.send(userId, file.id, asks, "request", {
         message: String(message ?? "").slice(0, 1_000),
       });
@@ -434,33 +453,30 @@ export function createTree({
         );
         await log(tx, userId, file.id, "trashed");
       });
+      await announce(file.id, { tree: true, within: [file.parent_id] });
       await brain.removed(await lookup.withContents(file.id));
-      await announce(file.id, { tree: true });
     },
 
     async restore(userId, id) {
       const { file, parents } = await lookup.open(userId, id, "editor", {
         inTrash: true,
       });
-      const set = { parent_id: file.parent_id, access: file.access };
       // Taken out by itself, while the folder it was in stays in the trash.
-      if (parents.slice(1).some((p) => p.trashed_at)) {
-        set.parent_id = null;
-        const top = await lookup.accessTo([{ ...file, parent_id: null }]);
-        const here = await lookup.accessTo(parents);
-        // The top is open to everyone, and it may come from somewhere private.
-        if (top.audience(file.id).everyone && !here.audience(file.id).everyone)
-          set.access = "private";
-      }
+      const goesToTop = parents.slice(1).some((p) => p.trashed_at);
+      const here = (await lookup.accessTo(parents)).audience(file.id);
+      const top = await lookup.accessTo([{ ...file, parent_id: null }]);
       await db.transaction(async (tx) => {
         await tx.exec(
-          "UPDATE hq_files SET trashed_at = NULL, trashed_by = NULL, parent_id = ?, access = ? WHERE id = ?",
-          [set.parent_id, set.access, file.id],
+          "UPDATE hq_files SET trashed_at = NULL, trashed_by = NULL, parent_id = ? WHERE id = ?",
+          [goesToTop ? null : file.parent_id, file.id],
         );
+        // At the top everyone may edit, and that folder may have been for fewer.
+        if (goesToTop && audienceDiffers(top.audience(file.id), here))
+          await keepAudience(tx, file, here);
         await log(tx, userId, file.id, "untrashed");
       });
+      await announce(file.id, { tree: true, within: [file.parent_id] });
       await brain.settle(await lookup.withContents(file.id));
-      await announce(file.id, { tree: true });
     },
 
     /**
@@ -510,8 +526,8 @@ export function createTree({
         return rows.map((r) => r.blob_id);
       });
       await versions.dropBlobs(blobs);
-      await brain.removed(gone);
       await announce(file.id, { tree: true, before });
+      await brain.removed(gone);
     },
   };
   return tree;

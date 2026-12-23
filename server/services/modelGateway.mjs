@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { costOf } from "../models/prices.mjs";
+import { keyFetch } from "./keyFetch.mjs";
 
 const NOT_CONNECTED = {
   live: false,
@@ -109,7 +110,7 @@ export class ModelGatewayService {
         maxTokens,
         effort,
       });
-      return fetch(url, {
+      return keyFetch(provider.label, url, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...headers },
         body: JSON.stringify(body),
@@ -189,7 +190,8 @@ export class ModelGatewayService {
         "ElevenLabs API key not configured in Vault (provider: elevenlabs) or ELEVENLABS_API_KEY",
       );
     }
-    const res = await fetch(
+    const res = await keyFetch(
+      "ElevenLabs",
       `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
       {
         method: "POST",

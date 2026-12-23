@@ -5,6 +5,30 @@ import { saying } from "./store.mjs";
 
 const MAX_CHANGES = 200;
 
+/** What happened to the columns, for the history. Not their settings or the views:
+    those change all the time and take nothing away. */
+const columnDeeds = (before, now) => {
+  const was = new Map(before.map((c) => [c.id, c]));
+  const is = new Set(now.map((c) => c.id));
+  return [
+    ...now.flatMap((c) => {
+      const old = was.get(c.id);
+      if (!old) return [{ did: "added", name: c.name }];
+      return [
+        ...(old.name === c.name
+          ? []
+          : [{ did: "renamed", from: old.name, to: c.name }]),
+        ...(old.type === c.type
+          ? []
+          : [{ did: "type", name: c.name, from: old.type, to: c.type }]),
+      ];
+    }),
+    ...before
+      .filter((c) => !is.has(c.id))
+      .map((c) => ({ did: "removed", name: c.name })),
+  ];
+};
+
 /**
  * Changes the columns and views of a database. shared/structure.mjs knows what each
  * change does. Here is what also touches rows or another database: another type for a
@@ -147,10 +171,21 @@ export function createStructure({ db, loader, store }) {
     await store.saveProps(at.tx, at.userId, at.id, at.props);
     const world = await loader.world(at.userId, at.id, at.tx);
     const find = await loader.finder(at.userId, world, at.tx);
-    const files = await loader.rows(at.id, at.tx);
+    // Rows this person cannot see stay as they are. Their words used to become
+    // options, which everyone sees. What does not fit the new type shows as empty.
+    const files = await loader.allowed(
+      at.userId,
+      await loader.rows(at.id, at.tx),
+      at.parents,
+      "viewer",
+      at.tx,
+    );
     const made = saying(() =>
       convertColumn(column, to, files.map(rowOf), world, find),
     );
+    // What was left empty would be kept as empty.
+    if (world.ranOut())
+      throw new FileError("There is too much to work out to change that");
     await letGo(at, column);
     at.props = saying(() =>
       applyChange(at.props, { do: "column.put", column: made.column }),
@@ -191,20 +226,27 @@ export function createStructure({ db, loader, store }) {
     async change(userId, databaseId, changes) {
       if (!Array.isArray(changes) || changes.length > MAX_CHANGES)
         throw new FileError(`Send at most ${MAX_CHANGES} changes at once`);
-      const { file } = await loader.open(userId, databaseId, "editor");
+      const { file, parents } = await loader.open(userId, databaseId, "editor");
       return db.transaction(async (tx) => {
         const held = await store.hold(tx, file.id);
         const at = {
           tx,
           userId,
           id: file.id,
+          parents,
           title: held.title,
           props: propsOf(held),
           touched: new Set([file.id]),
           rows: false,
         };
+        const { columns: before } = at.props;
         for (const change of changes) await carryOut(at, change);
         await store.saveProps(tx, userId, file.id, at.props);
+        const columns = columnDeeds(before, at.props.columns);
+        if (columns.length > 0)
+          await store.log(tx, userId, [
+            { fileId: file.id, kind: "columns", detail: { columns } },
+          ]);
         return { databases: [...at.touched], rows: at.rows };
       });
     },

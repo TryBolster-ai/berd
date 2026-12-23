@@ -17,6 +17,9 @@ const DOWN = `WITH RECURSIVE down AS (
 /** Reads files together with who may use them. Every other part goes through
     this, so none can forget to ask. */
 export function createLookup({ db, admins }) {
+  /* Within a change, everything is asked through `tx`, who is an admin too. Ten changes
+     at once used to hold every connection to Postgres while each waited for one more,
+     and all of HQ stood still for good. */
   const accessTo = async (files, tx = db) => {
     const ids = files.map((f) => f.id);
     const members = ids.length
@@ -28,11 +31,12 @@ export function createLookup({ db, admins }) {
     const brains = files.some((f) => f.brain_repo_id)
       ? await loadCollection(tx, COLLECTIONS.connectedRepos)
       : [];
-    return createAccess({ files, members, brains, isAdmin: await admins() });
+    return createAccess({ files, members, brains, isAdmin: await admins(tx) });
   };
 
   const lookup = {
-    /** Every file, for the lists. */
+    /** Every file, for the lists. `inTrash` also knows what is in a folder that is
+        in the trash. */
     async all() {
       const files = await db.queryAll("SELECT * FROM hq_files");
       const members = await db.queryAll("SELECT * FROM hq_file_members");
@@ -43,7 +47,13 @@ export function createLookup({ db, admins }) {
         brains,
         isAdmin: await admins(),
       });
-      return { files, access };
+      const byId = new Map(files.map((f) => [f.id, f]));
+      const inTrash = (f, seen = new Set()) =>
+        Boolean(f) &&
+        !seen.has(f.id) &&
+        (Boolean(f.trashed_at) ||
+          inTrash(byId.get(f.parent_id), seen.add(f.id)));
+      return { files, access, inTrash };
     },
 
     /** The file first, then everything it is in. */
@@ -54,6 +64,18 @@ export function createLookup({ db, admins }) {
     /** The file and everything in it. */
     withContents: (id, tx = db) => tx.queryAll(DOWN, [String(id ?? "")]),
     accessTo,
+
+    /** Who to ask to be let in: its owner. When it belongs to HQ itself or to someone
+        who left, everyone who has the same say, which is always the admins. */
+    async decidersOf(file, access) {
+      const people = await lookup.people();
+      return people.has(file.owner_id)
+        ? [file.owner_id]
+        : [...people].filter((p) => access.roleOf(p, file.id) === "owner");
+    },
+    /** The ids of everyone in HQ now. Files also hold those of people who left. */
+    people: async (tx = db) =>
+      new Set((await tx.queryAll("SELECT id FROM users")).map((p) => p.id)),
 
     /**
      * The file, when this person may do what `needed` says. Something in the trash

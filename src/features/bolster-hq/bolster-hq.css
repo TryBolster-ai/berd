@@ -5,8 +5,8 @@
 
 /* Cera Pro is a licensed font and this repository is public, so the files are
    never committed. `pnpm brand:assets` copies them into public/ (gitignored)
-   before a build. A build without them still works: text falls back to Inter.
-   Weights stop at 500 because body text is never bold in the design system. */
+   before a build. A build without them still works: text falls back to the computer's
+   own font. Weights stop at 500 because body text is never bold in the design system. */
 @font-face {
   font-family: "Cera Pro";
   font-style: normal;
@@ -37,11 +37,17 @@
   src: url("/assets/fonts/cera-pro/Cera-Pro-Medium.woff2") format("woff2");
 }
 
+/* Berd's colors for selected text follow its own theme and not HQ's, and could not be
+   read when only HQ is dark. */
 .bolster-hq-root {
-  /* Berd's colors for selected text follow its own theme and not HQ's, and could not be
-     read when only HQ is dark. */
   --text-selection-bg: color-mix(in srgb, var(--b-blueprint) 26%, transparent);
   --text-selection-fg: currentColor;
+}
+
+/* `.b-own-colors` sets every variable again on one part of HQ. A mod changes them on
+   the root, and what controls mods has to stay readable whatever it does there. */
+.bolster-hq-root,
+.b-own-colors {
   --b-header-bg: #1c1a1b;
   --b-header-surface: rgba(255, 255, 255, 0.1);
   --b-header-border: rgba(255, 255, 255, 0.15);
@@ -127,13 +133,17 @@
 
   --b-font-header:
     "Space Grotesk Variable", "Cera Pro", ui-sans-serif, system-ui, sans-serif;
+  /* Next is the computer's own font. It was Berd's Inter, which browsers fetched just to
+     bridge the moment before Cera Pro arrived, and it is bigger than all of HQ. */
   --b-font-body:
-    "Cera Pro", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI",
-    sans-serif;
+    "Cera Pro", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --b-font-mono: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
   font-family: var(--b-font-body);
   color: var(--b-body);
+}
+
+.bolster-hq-root {
   background-color: var(--b-page);
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -145,7 +155,9 @@
    #242123, raised controls #363335. Cards are flat with a 1px #443f41 outline
    and no shadow; only popovers cast one. Earlier values were invented for HQ
    and put cards darker than the app does. */
-.bolster-hq-root.bolster-dark {
+.bolster-hq-root.bolster-dark,
+.b-own-colors.bolster-dark,
+.bolster-dark .b-own-colors {
   color-scheme: dark;
   --b-header-bg: #1c1a1b;
   --b-header-surface: rgba(255, 255, 255, 0.1);
@@ -330,9 +342,18 @@
   border-color: var(--b-focus);
   box-shadow: 0 0 0 3px var(--b-focus-glow);
 }
-.bolster-hq-root button:focus-visible {
-  outline: 2px solid var(--b-focus);
-  outline-offset: 1px;
+/* The ring around whatever has the keyboard. Berd's own styles draw it, in colours
+   that HQ does not have: white and grey, which could not be seen in the light and stood
+   out as a white box in the dark. An outline does nothing here, because those styles
+   take every outline away. */
+.bolster-hq-root {
+  --ring: var(--b-focus);
+}
+.bolster-hq-root :focus-visible {
+  --tw-ring-offset-width: 0px;
+}
+.bolster-hq-root input[type="radio"] {
+  border-radius: 50%;
 }
 .bolster-hq-root :is(b, strong) {
   font-weight: 500;

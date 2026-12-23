@@ -21,14 +21,12 @@ export function isInDirect(threadKey, userId) {
   );
 }
 
-/** Whether a new person may have this id. One that conversations are stored under
-    would open a former colleague's messages to them. */
-export async function isUnusedPersonId(db, id) {
-  if (String(id).includes(":")) return false;
+/** Whether someone with this id has ever written with anybody. */
+export async function hasConversations(db, id) {
   const rows = await db.queryAll(
     `SELECT DISTINCT thread_key FROM messages WHERE thread_key LIKE '${PREFIX}%'`,
   );
-  return !rows.some(({ thread_key }) =>
+  return rows.some(({ thread_key }) =>
     thread_key.slice(PREFIX.length).split(":").includes(id),
   );
 }

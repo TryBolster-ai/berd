@@ -586,7 +586,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           {active ? "Active session" : "View as teammate"}
                         </button>
                       )}
-                      {people.length > 1 && (
+                      {people.length > 1 && mayAdmin && (
                         <button
                           type="button"
                           onClick={() => removePerson(p.id)}

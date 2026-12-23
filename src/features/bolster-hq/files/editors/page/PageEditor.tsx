@@ -1,6 +1,6 @@
 import { EditorContent } from "@tiptap/react";
 import { FaIcon } from "../../../components/FaIcon";
-import { Notice } from "../../FilesView";
+import { Notice } from "../../ui/Notice";
 import type { EditorProps } from "../registry";
 import { FEATURES } from "./features";
 import { PageHeader } from "./header/PageHeader";

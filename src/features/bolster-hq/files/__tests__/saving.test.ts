@@ -21,6 +21,10 @@ const blob = (text: string) => {
   return made;
 };
 
+vi.mock("../editors/sameBytes", () => ({
+  sameBytes: async (a: Blob, b: Blob) => texts.get(a) === texts.get(b),
+}));
+
 /** A server that keeps one file, and refuses a save made from an older one. */
 function fakeServer() {
   const server = { rev: 3, saved: [] as string[], copies: [] as string[] };
@@ -325,4 +329,24 @@ test("when the last bytes cannot be read, the person is told instead of waiting"
     expect.objectContaining({ description: "It is not open any more" }),
   );
   expect(fileApi.save).not.toHaveBeenCalled();
+});
+
+test("a save whose answer got lost is not somebody else's", async () => {
+  const server = fakeServer();
+  const real = vi.mocked(fileApi.save).getMockImplementation();
+  vi.mocked(fileApi.save).mockImplementationOnce(async (...args) => {
+    await real?.(...args);
+    throw new Error("Failed to fetch");
+  });
+  vi.spyOn(fileApi, "bytes").mockImplementation(async () =>
+    blob(server.saved.at(-1) ?? ""),
+  );
+  const { type, onConflict } = open();
+  type("a");
+  await wait(150);
+  type("ab");
+  await wait(20_000);
+  expect(onConflict).not.toHaveBeenCalled();
+  expect(server.saved).toEqual(["a", "ab"]);
+  expect(useOpenFile.getState().save).toBe("saved");
 });

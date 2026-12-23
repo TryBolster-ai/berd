@@ -100,6 +100,8 @@ function checkInput(where, fields, input) {
         throw new WorkflowError(
           `${where}: "${field.key}" must be one of ${field.options.join(", ")}`,
         );
+      const problem = field.problem?.(text);
+      if (problem) throw new WorkflowError(`${where}: ${problem}`);
       out[field.key] = text;
     }
   }

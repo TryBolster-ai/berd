@@ -3,7 +3,7 @@ import { onRealtime } from "../../../platform/realtime";
 import { tellProblem } from "../../drive/tell";
 import { createPauses } from "../../editors/refusal";
 import type { HqFile } from "../../types";
-import { useFiles } from "../../useFiles";
+import { fileActions, useFiles } from "../../useFiles";
 import { databaseApi, type NewRow, type RowEdit } from "../api";
 import type { Change } from "../model";
 import { today } from "./clock";
@@ -89,11 +89,6 @@ async function run<T>(
   }
 }
 
-const putAll = (list: HqFile[]) =>
-  useFiles.setState((s) => ({
-    files: { ...s.files, ...Object.fromEntries(list.map((f) => [f.id, f])) },
-  }));
-
 const refresh = () => useFiles.getState().refresh();
 
 export const sendChanges = (databaseId: string, changes: Change[]) =>
@@ -102,7 +97,7 @@ export const sendChanges = (databaseId: string, changes: Change[]) =>
     pieces(changes, CHANGES_AT_ONCE).map(
       (some) => () => databaseApi.change(databaseId, some),
     ),
-    putAll,
+    (files) => fileActions.put(...files),
   );
 
 /** Another type for a column, after which every row may be different. */
@@ -131,7 +126,7 @@ export const sendEdits = (databaseId: string, edits: RowEdit[]) =>
           (await ready(some)).map((e) => ({ ...e, id: realId(e.id) })),
         ),
     ),
-    putAll,
+    (files) => fileActions.put(...files),
   );
 
 /** @param made how the rows look until the server has made them, see drafts.ts */
@@ -157,7 +152,7 @@ export async function sendRows(
     (files, part) => {
       for (const [i, file] of files.entries())
         gotId(made[part * ROWS_AT_ONCE + i].id, file.id);
-      putAll(files);
+      fileActions.put(...files);
     },
   );
   // Nothing goes on waiting for a row that never comes.
@@ -175,7 +170,7 @@ export async function sendCopies(databaseId: string, ids: string[]) {
     }),
     (files) => {
       made.push(...files.map((f) => f.id));
-      putAll(files);
+      fileActions.put(...files);
     },
   );
   return made;

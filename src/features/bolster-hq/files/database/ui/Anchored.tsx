@@ -1,6 +1,7 @@
 import * as Pop from "@radix-ui/react-popover";
 import { type ReactNode, useRef } from "react";
 import { cn } from "@/shared/lib/cn";
+import { keepFocus } from "../../ui/keepFocus";
 
 const root = () =>
   document.querySelector<HTMLElement>(".bolster-hq-root") ?? document.body;
@@ -49,6 +50,7 @@ export function Anchored({
       <Pop.Anchor virtualRef={place} />
       <Pop.Portal container={root()}>
         <Pop.Content
+          ref={keepFocus}
           aria-label={label}
           align={align}
           side={side}

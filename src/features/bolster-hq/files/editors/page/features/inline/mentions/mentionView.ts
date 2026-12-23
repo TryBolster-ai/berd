@@ -72,6 +72,9 @@ const date: Face = {
 };
 
 const FACES: Faces = { person, file, date };
+/** The kind is a word in the page, where someone can have written any. */
+const faceOf = ({ kind }: MentionAttrs): Face | undefined =>
+  Object.hasOwn(FACES, kind) ? FACES[kind] : undefined;
 
 /** A person, a file or a day in the text, with the name and icon it has now. */
 export const mentionView = (page: OpenPage) =>
@@ -81,7 +84,7 @@ export const mentionView = (page: OpenPage) =>
     let shown = "";
     const open = (click?: MouseEvent) => {
       const attrs = tools.node().attrs as MentionAttrs;
-      if (attrs.kind !== "date") return FACES[attrs.kind]?.open(attrs, click);
+      if (attrs.kind !== "date") return faceOf(attrs)?.open(attrs, click);
       if (!page.readOnly)
         openCalendar(tools.editor, {
           dom,
@@ -102,16 +105,16 @@ export const mentionView = (page: OpenPage) =>
     });
     return {
       dom,
-      draw({ attrs }) {
+      draw(node) {
+        const attrs = node.attrs as MentionAttrs;
         const key = `${attrs.kind}/${attrs.id}`;
         if (key === shown) return;
         shown = key;
         stop();
-        stop =
-          FACES[attrs.kind as MentionAttrs["kind"]]?.watch(
-            dom,
-            attrs as MentionAttrs,
-          ) ?? (() => {});
+        const face = faceOf(attrs);
+        // Or a page would have a hole where a newer HQ shows something.
+        if (!face) say(dom, `@${attrs.label}`);
+        stop = face?.watch(dom, attrs) ?? (() => {});
       },
       destroy: () => {
         stop();

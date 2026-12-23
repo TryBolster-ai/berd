@@ -302,13 +302,16 @@ export class BolsterMcpCatalog {
         err.statusCode = 403;
         throw err;
       }
-      const committed = this.rememberToBrain({
-        repoId,
-        relPath: String(args.relPath || `notes/${Date.now()}.md`),
-        title: String(args.title || "Note"),
-        content: String(args.content || ""),
-        author: actorLabel,
-      });
+      const committed = await this.rememberToBrain(
+        {
+          repoId,
+          relPath: String(args.relPath || `notes/${Date.now()}.md`),
+          title: String(args.title || "Note"),
+          content: String(args.content || ""),
+          author: actorLabel,
+        },
+        userId,
+      );
       if (this.broadcastEvent) {
         this.broadcastEvent("brain_committed", committed);
       }

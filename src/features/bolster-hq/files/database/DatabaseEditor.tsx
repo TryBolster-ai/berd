@@ -4,7 +4,7 @@ import { fileApi } from "../api";
 import { addIcon, PageIcon } from "../editors/page/header/PageIcon";
 import { Title } from "../editors/page/header/title/Title";
 import type { EditorProps } from "../editors/registry";
-import { Notice } from "../FilesView";
+import { Notice } from "../ui/Notice";
 import { openFileActions } from "../screen/useOpenFile";
 import { DatabaseFrame } from "./frame/DatabaseFrame";
 import { useSaveInHeader } from "./frame/NotSaved";

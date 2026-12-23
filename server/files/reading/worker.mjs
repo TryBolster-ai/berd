@@ -12,11 +12,17 @@ WebAssembly.Memory.prototype.grow = function (pages) {
   return grow.call(this, pages);
 };
 
+/* What reads them is only loaded when there is one, because starting PDFium takes
+   longer than reading a letter. */
 const textIn = async ({ ext, bytes }) => {
-  if (ext !== "pdf") return officeText(ext, bytes);
-  // Only when there is one, because starting PDFium takes longer than reading a letter.
-  const { pdfText } = await import("./pdf.mjs");
-  return pdfText(bytes);
+  if (ext === "pdf") return (await import("./pdf.mjs")).pdfText(bytes);
+  if (ext === "md") return pageIn(Buffer.from(bytes).toString("utf8"));
+  return officeText(ext, bytes);
+};
+/** Markdown gives a whole page, as JSON. See markdown.mjs. */
+const pageIn = async (text) => {
+  const { markdownToPage } = await import("../../shared/page/format.mjs");
+  return JSON.stringify(markdownToPage(text));
 };
 
 parentPort.on("message", async ({ id, file }) => {

@@ -18,7 +18,7 @@ const file = (id: string, change: Partial<HqFile> = {}) =>
     title: id,
     parentId: null,
     access: null,
-    accessFrom: null,
+    isInFolder: false,
     everyone: null,
     ownerId: "ana",
     brain: null,
@@ -28,7 +28,6 @@ const audience = (people: Record<string, FileRole>) =>
   ({
     access: null,
     everyone: null,
-    from: "",
     people: Object.entries(people).map(([personId, role]) => ({
       personId,
       role,
