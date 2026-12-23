@@ -1,7 +1,18 @@
 name: Deploy Bolster HQ to AWS
 
+# Releases what is on main once CI has passed for it. It used to start with the push
+# itself, next to the tests, so HQ went live even when one of them failed.
+#
+# Only the newest commit is released. When another push follows before the tests are
+# done, that one releases both. "CI on a Mac" is not waited for: it says nothing about
+# HQ, and there is seldom a Mac to run it. Starting this by hand under Actions releases
+# main at once, without looking at the tests, for when that cannot wait.
 on:
-  push:
+  workflow_run:
+    workflows:
+      - CI
+    types:
+      - completed
     branches:
       - main
   workflow_dispatch:
@@ -9,10 +20,6 @@ on:
 permissions:
   id-token: write
   contents: read
-
-concurrency:
-  group: deploy-bolster-hq-prod
-  cancel-in-progress: false
 
 env:
   AWS_REGION: us-east-1
@@ -23,6 +30,19 @@ env:
 jobs:
   build-and-deploy:
     name: Build Docker image & deploy to hq.bolsterbuilt.com
+    # `push`, because a pull request from a fork can come from a branch called main too.
+    # github.sha is the newest commit on main, and what is checked out below.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_sha == github.sha
+      )
+    # One release at a time. On the job and not the workflow, where a run that has
+    # nothing to release would push aside one that waits for its turn.
+    concurrency:
+      group: deploy-bolster-hq-prod
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

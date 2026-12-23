@@ -74,7 +74,7 @@ All Bolster HQ AWS resources are cleanly isolated from existing CostCertified/Bo
 | **Secrets** | AWS Secrets Manager `bolster-hq/prod` | Stores `BOLSTER_VAULT_MASTER_KEY`, `PG_PASSWORD`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` |
 | **Google OAuth** | Client ID `234054632224-jnlb7b8ddlaahe6acmuone60ljtjqkgp.apps.googleusercontent.com` | Redirect URI: `https://hq.bolsterbuilt.com/api/v1/auth/google/callback` (restricted to `@bolsterbuilt.com`) |
 | **Logs** | CloudWatch `/ecs/bolster-hq` | 14-day retention |
-| **Auto-Deploy CI** | `.github/workflows/deploy-bolster-hq.yml` | Triggers on push to `master` or `main` via GitHub OIDC role `arn:aws:iam::629758629040:role/BolsterHQGitHubDeployRole` |
+| **Auto-Deploy CI** | `.github/workflows/deploy-bolster-hq.yml` | Triggers when `CI` has passed for a push to `main`, via GitHub OIDC role `arn:aws:iam::629758629040:role/BolsterHQGitHubDeployRole` |
 
 ---
 
@@ -130,7 +130,7 @@ aws ecs wait services-stable --cluster bolster-hq --services bolster-hq --region
 
 ## 6. Recommended Next Priorities for the Next Agent
 
-1. **Push `feat/bolster-hq` & Merge to `main`/`master`:** Activates `.github/workflows/deploy-bolster-hq.yml` for automatic zero-downtime AWS deploys on every push.
+1. **Push `feat/bolster-hq` & Merge to `main`/`master`:** Activates `.github/workflows/deploy-bolster-hq.yml` for automatic zero-downtime AWS deploys on every push whose tests pass.
 2. **Add Cloud Coding Workspace MCP Tools:** Add sandboxed `git_clone_worktree`, `read_file`, `edit_file`, `run_tests`, and `create_github_pr` (using Vault GitHub PAT/App token) to `BolsterMcpCatalog` so `@coder` can execute real coding tasks directly from `https://hq.bolsterbuilt.com`.
 3. **Persistent EFS Volume or GitHub Remote Auto-Push for `/data`:** Ensure on-disk Git Brain & Ad-Hoc Artifact repositories survive ECS Fargate task replacements.
 4. **Real OAuth Connectors (Gmail/Outlook, Zoom/Meet, GitHub Webhooks, Meta/Google Ads):** Plug live polling/webhook receivers into `ingestionService.mjs`.
