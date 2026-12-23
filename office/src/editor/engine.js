@@ -21,12 +21,12 @@ import { createWriter } from "./write.js";
    macros, and the files here that mend one thing each: cells.js, chartData.js,
    clipboard.js, document.js (with the files it brings in), grid.js (with copying.js,
    filtering.js, fitting.js, formulas.js and looker.js), heldKeys.js, icons.js, inner.js,
-   lines.js, lockedLine.js, locking.js, narrow.js (with swipes.js), onlyReading.js, pages.js,
-   refusedStep.js, sheet.js
-   (with noMarks.js, sheetColors.js, sheetKeys.js and sheetPasting.js), slides.js (with show.js and the
-   others for slides), stopping.js, takingBack.js, typing.js, undo.js, undoAndCells.js and
-   write.js. What the scripts for slides need beyond the published interface is in
-   commands/slides/inside.js. After an update of the editors, look here first.
+   lines.js, lockedLine.js, locking.js, missing.js, narrow.js (with swipes.js),
+   onlyReading.js, pages.js, refusedStep.js, sheet.js (with noMarks.js, sheetColors.js,
+   sheetKeys.js and sheetPasting.js), slides.js (with show.js and the others for slides),
+   stopping.js, takingBack.js, typing.js, undo.js, undoAndCells.js and write.js. What the
+   scripts for slides need beyond the published interface is in commands/slides/inside.js.
+   After an update of the editors, look here first.
 
    `core` is the editor's own object, the same that its buttons call. */
 
@@ -67,6 +67,8 @@ export function createEngine({ kind, frame, canEdit }) {
   };
 
   let isStopped = false;
+  /** Set once the file is on screen, see stopping.js. */
+  let stop = null;
   /** In spreadsheets, and only for somebody who may edit. */
   let cells = null;
   /** The same: whose cell it is that somebody types in, see typing.js. */
@@ -182,19 +184,20 @@ export function createEngine({ kind, frame, canEdit }) {
     },
 
     /** Once the file is on screen.
-        @param onStopped when the editor gives up, after a mistake of its own. From then on
-        it takes in nothing, sends nothing, and what is on screen may be half of it.
+        @param onStopped when the editor gives up, after a mistake of its own or because a
+        part of it did not come, see stopping.js. From then on it takes in nothing, sends
+        nothing, and what is on screen may be half of it.
         @param onTaken somebody else was first in a cell: "typing" or "undo" says what
         did not happen */
     begin({ onStopped, onTaken }) {
       const editor = core();
-      noticeStop({
+      stop = noticeStop({
         core: editor,
         frame,
         firstWaiting: () => (isReadOnly ? null : (keys?.first() ?? null)),
-        onStopped() {
+        onStopped(why) {
           isStopped = true;
-          onStopped();
+          onStopped(why);
         },
       });
       narrow = createNarrow({ kind, core: editor, frame });
@@ -273,6 +276,9 @@ export function createEngine({ kind, frame, canEdit }) {
         };
       }
     },
+
+    /** A script did not come that it cannot be without, see missing.js. */
+    giveUp: () => stop?.({ isUnreached: true }),
 
     /** The whole file in the editor's own form, as it is this moment. */
     text() {

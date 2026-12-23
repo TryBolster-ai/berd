@@ -13,7 +13,7 @@ import {
   talkTo,
 } from "./conversation";
 import { followOthers, sayPlace } from "./cursors";
-import { createList, type LiveList, type WhyListOver } from "./list";
+import { createList, ListOver, type LiveList, type WhyListOver } from "./list";
 import { officeApi } from "./officeApi";
 import { itemFrom, linkFrom } from "./fromFrame";
 import { me, withName } from "./people";
@@ -22,6 +22,7 @@ import { createOfficeSaver, type OfficeSaver } from "./saver";
 import { hqRoot } from "./stage";
 import { startingPoint } from "./startingPoint";
 import { readTheme } from "./theme";
+import { reaching, unreached } from "./unreached";
 
 /* One run of the editor: a frame with one file in it, the server's list of changes, and
    what goes between the two. It ends when the file has to be loaded again, and the next
@@ -31,12 +32,13 @@ const NO_LINK = "HQ only opens links to websites and email addresses.";
 /** A short break is not worth stopping anybody. Longer, and what they type could come
     too late for the others. */
 const PATIENCE_MS = 3_000;
-/** For a page of a few kilobytes. The large rest of the editor comes later. */
-const SLOW_MS = 20_000;
+/** For an answer from a page that is there already, with all its scripts. Only what the
+    browser shows when there is no such page says nothing. */
+const SLOW_MS = 8_000;
 
-/** Why the file has to be loaded again: its list is over, or the editor gave up after a
-    mistake of its own. */
-export type WhyOver = WhyListOver | "stopped";
+/** Why the file has to be loaded again: its list is over, the editor gave up after a
+    mistake of its own, or a part of the editor did not come. */
+export type WhyOver = WhyListOver | "stopped" | "unreached";
 
 export type Run = ReturnType<typeof createRun>;
 
@@ -85,6 +87,9 @@ export function createRun({
   let cutOff: ReturnType<typeof setTimeout> | undefined;
   let isCutOff = false;
   let isFromList = false;
+  /** Ends the opening. Null when it is not opening. */
+  let stopOpening: ((why: ListOver) => void) | null = null;
+  let isEnded = false;
 
   const mayComment = !version && !file.trashed && canDo(file, "commenter");
   const isShown = () => useOpenFile.getState().fileId === file.id;
@@ -138,7 +143,8 @@ export function createRun({
       window.dispatchEvent(new KeyboardEvent("keydown", event));
     },
     problem({ code, text }) {
-      if (code === "behind" || code === "stopped") events.onOver(code);
+      if (code === "behind" || code === "stopped" || code === "unreached")
+        events.onOver(code);
       // Once, also when it happens with every letter.
       else toast.error(text, { id: `office ${code}` });
     },
@@ -164,7 +170,10 @@ export function createRun({
           },
           onBase: () => baseIsMade(),
           onSave: () => void saver?.write().catch(() => {}),
-          onOver: events.onOver,
+          onOver(why) {
+            if (stopOpening) stopOpening(new ListOver(why));
+            else events.onOver(why);
+          },
           onReachable(on) {
             saver?.reachable(on);
             if (!on) cutOff ??= setTimeout(() => setCutOff(true), PATIENCE_MS);
@@ -183,11 +192,7 @@ export function createRun({
   const isThere = async () => {
     let slow: ReturnType<typeof setTimeout> | undefined;
     const tooLong = new Promise<never>((_, reject) => {
-      slow = setTimeout(
-        reject,
-        SLOW_MS,
-        new Error("The editor did not load. Check your connection."),
-      );
+      slow = setTimeout(reject, SLOW_MS, unreached());
     });
     await Promise.race([frame.ask("hello"), tooLong]);
     clearTimeout(slow);
@@ -213,6 +218,38 @@ export function createRun({
     return from;
   };
 
+  /** @returns when the first page is drawn */
+  const opening = async (): Promise<Opened> => {
+    await isThere();
+    const from = await reaching(source());
+    // Another run has taken its place meanwhile, so nothing may begin here any more.
+    if (isEnded) throw new ListOver("replaced");
+    const what: Opening = {
+      kind: file.kind as OfficeKind,
+      ext: file.ext,
+      title: titleOf(file),
+      me: me(),
+      password,
+      entries: early ?? [],
+      theme: theme(),
+      ...from,
+    };
+    const isOpen = frame.ask("open", what);
+    early = null;
+    if (isReading) sayReadOnly();
+    stops.push(
+      followPhone((on) => frame.tell("setNarrow", on)),
+      useBolsterHqStore.subscribe((s, was) => {
+        // After HQ itself has changed, because the colours are read from it.
+        if (s.theme !== was.theme)
+          requestAnimationFrame(() => frame.tell("setTheme", theme()));
+      }),
+    );
+    const opened = await isOpen;
+    if (list) stops.push(followOthers(file.id, frame));
+    return opened;
+  };
+
   return {
     frame,
     list,
@@ -229,37 +266,22 @@ export function createRun({
     /** Whether it opened what somebody's editor made, and not the file itself. */
     isFromList: () => isFromList,
 
-    /** Resolves when the first page is drawn. */
-    async open(): Promise<Opened> {
-      await isThere();
-      const from = await source();
-      const opening: Opening = {
-        kind: file.kind as OfficeKind,
-        ext: file.ext,
-        title: titleOf(file),
-        me: me(),
-        password,
-        entries: early ?? [],
-        theme: theme(),
-        ...from,
-      };
-      const isOpen = frame.ask("open", opening);
-      early = null;
-      if (isReading) sayReadOnly();
-      stops.push(
-        followPhone((on) => frame.tell("setNarrow", on)),
-        useBolsterHqStore.subscribe((s, was) => {
-          // After HQ itself has changed, because the colours are read from it.
-          if (s.theme !== was.theme)
-            requestAnimationFrame(() => frame.tell("setTheme", theme()));
+    /** Resolves when the first page is drawn. Throws `unreached` when something that it
+        needs did not come, and ListOver as soon as the list is over. The editor would go on
+        waiting for a minute then, for a word from the others that never comes. That
+        happens when HQ starts again while a file opens, and the others are back first. */
+    open: () =>
+      Promise.race([
+        opening(),
+        new Promise<never>((_, reject) => {
+          stopOpening = reject;
         }),
-      );
-      const opened = await isOpen;
-      if (list) stops.push(followOthers(file.id, frame));
-      return opened;
-    },
+      ]).finally(() => {
+        stopOpening = null;
+      }),
 
     end() {
+      isEnded = true;
       clearTimeout(cutOff);
       for (const stop of stops) stop();
       list?.stop();

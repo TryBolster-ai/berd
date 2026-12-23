@@ -40,10 +40,11 @@ export interface ListEvents {
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const statusOf = (err: unknown) =>
   err instanceof HqServerError ? err.status : null;
-/** Also while a new version of HQ starts, when something in between answers. */
-const isUnreachable = (err: unknown) => {
+/** Also while a new version of HQ starts, when something in between answers, and when an
+    answer broke off after it had begun well. */
+export const isUnreachable = (err: unknown) => {
   const status = statusOf(err);
-  return status === null || status >= 500;
+  return status === null || status < 400 || status >= 500;
 };
 
 export type LiveList = ReturnType<typeof createList>;

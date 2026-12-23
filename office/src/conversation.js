@@ -16,7 +16,9 @@
                           the file itself; `base` is what the frame made of it the first
                           time, which everyone who edits together has to start from.
                           Without the right `password` for a file that has one, the
-                          answer is an error with the code "protected".
+                          answer is an error with the code "protected". With the code
+                          "unreached" nothing is wrong with the file: a part of the
+                          editors did not come, and in a new frame it may.
                           -> {losses} when the first page is drawn: names of what is in
                           the file and will not be in it after it was saved, see
                           files/losses.js.
@@ -73,7 +75,9 @@
      press(key)           A shortcut that belongs to HQ was pressed in here.
      problem({code, text})  `behind`: what is on screen no longer fits the list, so the
                           file has to be loaded again. `stopped`: the editor gave up, with
-                          the same result. `picture`: one could not be put in.
+                          the same result. `unreached`: the same, and not because of the
+                          file, but because a part of the editor did not come. `picture`:
+                          one could not be put in.
                           `taken`: somebody else was first in a cell. HQ shows the
                           `text` of these two. */
 
@@ -84,6 +88,11 @@ export class OfficeError extends Error {
     this.code = code;
   }
 }
+
+/** A part of the editors did not come. HQ's server may be starting, or have another version
+    by now. host.html says the same when this file is what did not come. */
+export const unreached = () =>
+  new OfficeError("unreached", "The editor could not be reached.");
 
 /** Talks over a port. `answers` has a function for each thing the other side may say. */
 export function converse(port, answers) {

@@ -9,8 +9,35 @@
   </head>
   <body>
     <div id="editor"></div>
-    <!-- CryptPad's api.js looks for this when it loads. editor/open.js fills it. -->
-    <script>window.APP = {};</script>
+    <script>
+      // CryptPad's api.js looks for this when it loads. editor/open.js fills it.
+      window.APP = {};
+
+      /* Without one of the scripts below nothing here would answer HQ, or the editor would
+         never start. HQ waited for that and then said that the file could not be opened.
+         Now it hears at once that a script did not come, and loads this page again. That is
+         said from here, because no other script can be counted on. The words are those of
+         `unreached` in conversation.js. */
+      {
+        const error = {
+          code: "unreached",
+          message: "The editor could not be reached.",
+        };
+        let isMissing = false;
+        const onError = ({ target }) => {
+          if (target.localName === "script") isMissing = true;
+        };
+        window.addEventListener("error", onError, true);
+        window.addEventListener("message", (event) => {
+          const { source, ports } = event;
+          if (!isMissing || source !== window.parent || !ports[0]) return;
+          // main.js, if it is there, does not begin with half of the program.
+          event.stopImmediatePropagation();
+          ports[0].onmessage = ({ data }) =>
+            data.id && ports[0].postMessage({ id: data.id, error });
+        });
+      }
+    </script>
     <script src="{version}/editors/web-apps/apps/api/documents/api.js"></script>
     <script type="module" src="{version}/hq/main.js"></script>
   </body>
