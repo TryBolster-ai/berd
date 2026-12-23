@@ -10,12 +10,12 @@ import {
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ModProcess } from "./runtime/ModProcess";
 import { renderTree } from "./runtime/renderTree";
-import type {
-  ModAnchorName,
-  ModNode,
-  ModPageSpec,
-  ModProps,
-  RunningMod,
+import {
+  type ModNode,
+  type ModPageSpec,
+  type ModProps,
+  type RunningMod,
+  winner,
 } from "./types";
 import { MODS_OFF, runningMods, useMods } from "./useMods";
 
@@ -25,7 +25,7 @@ interface ActiveMod extends RunningMod {
 
 const ActiveMods = createContext<ActiveMod[]>([]);
 
-/* Runs the person's mods and gives the anchors below what to draw. Mods draw and
+/* Runs the person's mods and gives each ModSlot what to draw. Mods draw and
    style nothing while Settings is open, so the place that turns them off always
    works. They keep running, so nothing is lost on the way back. */
 export function ModHost({ children }: { children: ReactNode }) {
@@ -85,38 +85,23 @@ export function ModHost({ children }: { children: ReactNode }) {
 /* The server has already refused anything that loads or leaves its scope. The
    parts of HQ that control mods stay out of reach of a restyle. */
 function ModStyles({ mod: { id, manifest } }: { mod: RunningMod }) {
+  const variables = Object.entries(useMods((s) => s.styles[id]) ?? {});
   return (
     <style>
       {`@scope (.bolster-hq-root) to ([data-mod-safe]) {\n${manifest.appCss}\n}
-@scope ([data-mod="${id}"]) {\n${manifest.css}\n}`}
+@scope ([data-mod="${id}"]) {\n${manifest.css}\n}
+.bolster-hq-root {\n${variables
+        // HQ sets these again for dark mode, with more weight.
+        .map(([name, value]) => `${name}: ${value} !important;`)
+        .join("\n")}\n}`}
     </style>
   );
 }
 
-/** A spot in HQ where mods may add something. Draws nothing when none do. */
-export function ModAnchor({
-  name,
-  props = {},
-}: {
-  name: ModAnchorName;
-  props?: ModProps;
-}) {
-  const mods = useContext(ActiveMods);
-  return mods.flatMap((mod) =>
-    mod.manifest.inject
-      .filter((i) => i.anchor === name)
-      .map((i) => (
-        <ModMount
-          key={`${mod.id}/${i.component}`}
-          mod={mod}
-          component={i.component}
-          props={props}
-        />
-      )),
-  );
-}
+/** The mods that are running and may draw now, oldest first. */
+export const useActiveMods = () => useContext(ActiveMods);
 
-function ModMount({
+export function ModMount({
   mod,
   component,
   props,
@@ -211,8 +196,10 @@ export function ReplaceableView({
 }) {
   const problems = useMods((s) => s.problems);
   // The built-in screen comes back when the mod breaks.
-  const found = useModPages().find(
-    ({ page, mod }) => page.replaces === view && !problems[mod.id],
+  const found = winner(
+    useModPages().filter(
+      ({ page, mod }) => page.replaces === view && !problems[mod.id],
+    ),
   );
   if (!found) return children;
   return (

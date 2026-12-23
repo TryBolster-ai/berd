@@ -5,6 +5,8 @@ import {
   useBolsterHqStore,
 } from "../../store/useBolsterHqStore";
 import { useWorkflows, workflowApi } from "../../workflows/useWorkflows";
+import { savePage } from "../../lib/savePage";
+import type { TaskStatus } from "../../types";
 import type { RunningMod } from "../types";
 
 type Args = Record<string, unknown>;
@@ -33,6 +35,32 @@ function requireChannel(mod: RunningMod, id: unknown): string {
 const visibleLists = (mod: RunningMod) => {
   const channels = new Set(visibleChannels(mod).map((c) => c.id));
   return useWorkflows.getState().lists.filter((l) => channels.has(l.channelId));
+};
+
+const visibleFiles = (mod: RunningMod) => {
+  const s = useBolsterHqStore.getState();
+  const repos = getAuthorizedBrainRepoIds(s);
+  return Object.values(s.brainDocs).filter(
+    (d) => repos.includes(d.repoId) && (!d.restricted || mod.isAuthor),
+  );
+};
+
+const requireTask = (mod: RunningMod, id: unknown) => {
+  const seen = reads.tasks(mod, {}) as { id: string }[];
+  if (!seen.some((t) => t.id === id))
+    throw new Error("That task is not available to this mod");
+  return text(id);
+};
+const requirePerson = (id: unknown) => {
+  if (!useBolsterHqStore.getState().people.some((p) => p.id === id))
+    throw new Error("There is no such person");
+  return text(id);
+};
+const STATUSES: TaskStatus[] = ["todo", "in_progress", "review", "done"];
+const requireStatus = (value: unknown) => {
+  const status = STATUSES.find((s) => s === value);
+  if (!status) throw new Error(`A status is one of: ${STATUSES.join(", ")}`);
+  return status;
 };
 
 /** Everything `hq.read` and `hq.watch` can return. Names match the catalog. */
@@ -107,19 +135,23 @@ export const reads: Record<string, (mod: RunningMod, query: Args) => unknown> =
           channelId,
         }));
     },
-    files: (mod) => {
-      const s = useBolsterHqStore.getState();
-      const repos = getAuthorizedBrainRepoIds(s);
-      return Object.values(s.brainDocs)
-        .filter(
-          (d) => repos.includes(d.repoId) && (!d.restricted || mod.isAuthor),
-        )
-        .map(({ path, title, summary, updated }) => ({
-          path,
-          title,
-          summary,
-          updated,
-        }));
+    files: (mod) =>
+      visibleFiles(mod).map(({ path, title, summary, updated }) => ({
+        path,
+        title,
+        summary,
+        updated,
+      })),
+    file: (mod, query) => {
+      const doc = visibleFiles(mod).find((d) => d.path === query.path);
+      return doc
+        ? {
+            path: doc.path,
+            title: doc.title,
+            text: doc.summary,
+            updated: doc.updated,
+          }
+        : null;
     },
     lists: visibleLists,
     items: (mod, query) => {
@@ -174,11 +206,42 @@ export const actions: Record<string, (mod: RunningMod, args: Args) => unknown> =
         text(args.due) || "Today",
       );
     },
+    updateTask: (mod, args) => {
+      const id = requireTask(mod, args.taskId);
+      if (args.title !== undefined && !text(args.title).trim())
+        throw new Error("The task needs a title");
+      useBolsterHqStore.getState().updateTask(id, {
+        ...(args.title !== undefined ? { title: text(args.title).trim() } : {}),
+        ...(args.status !== undefined
+          ? { status: requireStatus(args.status) }
+          : {}),
+        ...(args.assigneeId !== undefined
+          ? { assigneeId: requirePerson(args.assigneeId) }
+          : {}),
+        ...(args.due !== undefined ? { due: text(args.due) } : {}),
+        ...(args.channelId !== undefined
+          ? { channelId: requireChannel(mod, args.channelId) }
+          : {}),
+      });
+    },
+    saveFile: (mod, args) => {
+      const doc = args.path
+        ? visibleFiles(mod).find((d) => d.path === args.path)
+        : undefined;
+      if (args.path && !doc)
+        throw new Error("That file is not available to this mod");
+      const path = savePage(
+        doc,
+        text(args.title) || (doc?.title ?? ""),
+        text(args.text ?? doc?.summary),
+      );
+      if (!path) throw new Error("The file needs a title and a place to go");
+      return { path };
+    },
     toggleTask: (mod, args) => {
-      const seen = reads.tasks(mod, {}) as { id: string }[];
-      if (!seen.some((t) => t.id === args.taskId))
-        throw new Error("That task is not available to this mod");
-      useBolsterHqStore.getState().toggleTaskDone(text(args.taskId));
+      useBolsterHqStore
+        .getState()
+        .toggleTaskDone(requireTask(mod, args.taskId));
     },
     saveItem: async (mod, args) => {
       const list = visibleLists(mod).find((l) => l.id === args.listId);

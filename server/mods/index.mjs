@@ -1,12 +1,21 @@
 import crypto from "node:crypto";
+import { createBackend } from "./backend/index.mjs";
 import { PERMISSIONS } from "./catalog.mjs";
-import { ModError, checkManifest } from "./manifest.mjs";
+import { clashes } from "./conflicts.mjs";
+import { ModError } from "./errors.mjs";
+import { checkManifest } from "./manifest.mjs";
 import { MOD_GUIDE } from "./prompt.mjs";
+import { fingerprint, needsReview, reviewMod } from "./review.mjs";
+import { createStorage } from "./storage.mjs";
 import { writeMod } from "./writer.mjs";
 
 const MAX_CHAT = 60;
-const MAX_VALUE = 100_000;
-const MAX_KEYS = 1_000;
+
+/** One person's draft of a mod has keys, data and runs of its own under this. */
+const draftSpace = (modId, userId) => `${modId}~${userId}`;
+/** Whether a colleague published since this draft was started. */
+const replacesNewer = (mod, draft) =>
+  (draft.baseVersionId ?? null) !== (mod.live_version_id ?? null);
 
 const now = () => new Date().toISOString();
 
@@ -25,8 +34,11 @@ export function createMods({
   complete,
   workspaceFor,
   workflows,
+  lists,
+  vault,
   may,
 }) {
+  const storage = createStorage({ db });
   const active = new Set();
 
   const row = (id) =>
@@ -48,6 +60,7 @@ export function createMods({
         baseVersionId: d.base_version_id,
         chat: JSON.parse(d.chat_json),
         writing: Boolean(d.writing),
+        review: d.review_json ? JSON.parse(d.review_json) : null,
       }
     );
   };
@@ -108,7 +121,52 @@ export function createMods({
     draft: mine?.manifest ?? null,
     chat: mine?.chat ?? [],
     writing: mine?.writing ?? false,
+    paused: mod.paused_reason ?? null,
   });
+  /** What runs for everyone, or null when the mod is off. */
+  const findLive = async (id) => {
+    const mod = await row(id);
+    const live = mod?.enabled ? await version(mod.live_version_id) : null;
+    return (
+      live && { mod, manifest: live.manifest, publishedBy: live.published_by }
+    );
+  };
+  const backend = createBackend({
+    db,
+    vault,
+    broadcast,
+    complete: (request) => complete({ ...request, effort: "low" }),
+    lists,
+    storage,
+    findLive,
+    announce,
+  });
+  /**
+   * What this person's page runs: their own draft when it says so, else what is
+   * live. Whose draft it is follows from who is signed in, never from the request.
+   */
+  const running = async (userId, id, isDraft) => {
+    const { mod, mine, live } = await open(userId, id);
+    if (isDraft) {
+      if (!mine?.manifest) throw new ModError("That draft is gone", 404);
+      await needs(userId, "mods.build");
+      return { mod, manifest: mine.manifest, space: draftSpace(id, userId) };
+    }
+    if (!live || !mod.enabled) throw new ModError("That mod is off", 404);
+    return { mod, manifest: live.manifest, space: mod.id };
+  };
+  const othersOf = async (id) => {
+    const out = [];
+    for (const mod of await db.queryAll(
+      "SELECT * FROM hq_mods WHERE enabled = 1 AND live_version_id IS NOT NULL AND id <> ?",
+      [id ?? ""],
+    )) {
+      const { manifest } = await version(mod.live_version_id);
+      out.push({ name: manifest.name, manifest });
+    }
+    return out;
+  };
+
   /** All or none, so an answer that is corrected and sent again adds no twins. */
   const saveWorkflows = async (userId, wanted) => {
     const saved = [];
@@ -127,8 +185,14 @@ export function createMods({
       throw err;
     }
   };
-  const removeAll = async (id) => {
-    for (const table of ["hq_mod_drafts", "hq_mod_versions", "hq_mod_storage"])
+  const removeAll = async (id, userId) => {
+    for (const d of await db.queryAll(
+      "SELECT owner_id FROM hq_mod_drafts WHERE mod_id = ?",
+      [id],
+    ))
+      await backend.forget(draftSpace(id, d.owner_id), userId);
+    await backend.forget(id, userId);
+    for (const table of ["hq_mod_drafts", "hq_mod_versions"])
       await db.exec(`DELETE FROM ${table} WHERE mod_id = ?`, [id]);
     await db.exec("DELETE FROM hq_mods WHERE id = ?", [id]);
   };
@@ -148,7 +212,18 @@ export function createMods({
             describe({ mod, mine, live: await version(mod.live_version_id) }),
           );
       }
-      return out;
+      const on = out
+        .filter((m) => m.live && m.enabled)
+        .map((m) => ({
+          id: m.id,
+          name: m.live.manifest.name,
+          manifest: m.live.manifest,
+        }));
+      return out.map((m) => {
+        const manifest = m.draft ?? m.live?.manifest;
+        const others = on.filter((o) => o.id !== m.id);
+        return { ...m, clashes: manifest ? clashes(manifest, others) : [] };
+      });
     },
 
     /**
@@ -200,7 +275,16 @@ export function createMods({
             current: base.manifest ?? live?.manifest ?? null,
             chat: base.chat,
             screen,
-            workspace: await workspaceFor(userId),
+            workspace: {
+              ...(await workspaceFor(userId)),
+              // So that a new mod adds to these and does not take their place.
+              otherMods: (await othersOf(id)).map(({ manifest }) => ({
+                name: manifest.name,
+                description: manifest.description,
+                inject: manifest.inject,
+                pages: manifest.pages,
+              })),
+            },
           });
           await finish(answer.manifest ?? base.manifest, answer.reply);
         } catch (err) {
@@ -238,20 +322,57 @@ export function createMods({
       return { modId: id };
     },
 
-    async publish(userId, id, { replaceNewer = false } = {}) {
+    /**
+     * What to know before publishing a draft: what an AI reviewer sees in it, and
+     * which mods want the same spots. Kept, so publishing knows it was shown.
+     */
+    async review(userId, id) {
+      const { mod, mine } = await open(userId, id);
+      if (!mine?.manifest) throw new ModError("There is nothing to publish");
+      await needs(userId, "mods.build");
+      const print = fingerprint(mine.manifest);
+      const known = mine.review?.print === print ? mine.review.findings : null;
+      const findings =
+        known ??
+        (needsReview(mine.manifest)
+          ? await reviewMod({ complete, manifest: mine.manifest, userId })
+          : []);
+      if (!known)
+        await db.exec(
+          "UPDATE hq_mod_drafts SET review_json = ? WHERE mod_id = ? AND owner_id = ?",
+          [JSON.stringify({ print, findings }), mod.id, userId],
+        );
+      return {
+        findings,
+        clashes: clashes(mine.manifest, await othersOf(mod.id)),
+        replacesNewer: replacesNewer(mod, mine),
+      };
+    },
+
+    /**
+     * `replaceNewer` and `acceptFindings` are the person's yes to a colleague's
+     * newer version being replaced, and to publishing despite a serious finding.
+     */
+    async publish(
+      userId,
+      id,
+      { replaceNewer = false, acceptFindings = false } = {},
+    ) {
       const { mod, mine } = await open(userId, id);
       await needs(userId, "mods.install");
       if (!mine?.manifest) throw new ModError("There is nothing to publish");
       if (mine.writing)
         throw new ModError("Wait for the agent to finish first");
-      if (
-        !replaceNewer &&
-        (mine.baseVersionId ?? null) !== (mod.live_version_id ?? null)
-      )
+      if (!replaceNewer && replacesNewer(mod, mine))
         throw new ModError(
           "Someone published a newer version since you started. Publishing yours will replace it.",
           409,
         );
+      const { print, findings } = mine.review ?? {};
+      if (needsReview(mine.manifest) && print !== fingerprint(mine.manifest))
+        throw new ModError("Look at what the check found first", 409);
+      if (!acceptFindings && findings?.some((f) => f.level === "stop"))
+        throw new ModError("The check found something serious", 409);
       const versionId = `modv-${crypto.randomUUID()}`;
       await db.exec(
         "INSERT INTO hq_mod_versions (id, mod_id, previous_id, manifest_json, published_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -268,18 +389,27 @@ export function createMods({
         "UPDATE hq_mods SET live_version_id = ?, enabled = 1 WHERE id = ?",
         [versionId, mod.id],
       );
+      const { server } = mine.manifest;
+      const space = draftSpace(mod.id, userId);
+      if (server) {
+        await backend.prepare(mod.id);
+        await backend.keys.move(space, mod.id, server.keys, userId);
+      }
+      await backend.forget(space, userId);
       await saveDraft(mod.id, userId, { ...mine, manifest: null });
       announce(mod.id);
     },
 
     async discard(userId, id) {
       const { mod, mine } = await open(userId, id);
-      if (!mod.live_version_id) await removeAll(mod.id);
-      else if (mine)
+      if (!mod.live_version_id) await removeAll(mod.id, userId);
+      else if (mine) {
+        await backend.forget(draftSpace(mod.id, userId), userId);
         await db.exec(
           "DELETE FROM hq_mod_drafts WHERE mod_id = ? AND owner_id = ?",
           [mod.id, userId],
         );
+      }
       announce(mod.id, userId);
     },
 
@@ -299,10 +429,11 @@ export function createMods({
     async setEnabled(userId, id, enabled) {
       const { mod } = await open(userId, id);
       await needs(userId, "mods.install");
-      await db.exec("UPDATE hq_mods SET enabled = ? WHERE id = ?", [
-        enabled ? 1 : 0,
-        mod.id,
-      ]);
+      // Turning it on again is also how a mod that paused itself starts again.
+      await db.exec(
+        "UPDATE hq_mods SET enabled = ?, paused_reason = NULL WHERE id = ?",
+        [enabled ? 1 : 0, mod.id],
+      );
       announce(mod.id);
     },
 
@@ -310,50 +441,69 @@ export function createMods({
       const { mod } = await open(userId, id);
       // One's own draft was never anyone else's.
       if (mod.live_version_id) await needs(userId, "mods.install");
-      await removeAll(mod.id);
+      await removeAll(mod.id, userId);
       announce(mod.id);
     },
 
+    /** For a mod's page, in the space of what that page runs. */
     storage: {
-      async all(userId, id) {
-        const { mod } = await open(userId, id);
-        const rows = await db.queryAll(
-          "SELECT key, value_json FROM hq_mod_storage WHERE mod_id = ?",
-          [mod.id],
-        );
-        return Object.fromEntries(
-          rows.map((r) => [r.key, JSON.parse(r.value_json)]),
-        );
+      async all(userId, id, isDraft) {
+        return storage.all((await running(userId, id, isDraft)).space);
       },
-      async set(userId, id, key, value) {
-        const { mod } = await open(userId, id);
-        const name = String(key ?? "").slice(0, 200);
-        const json = JSON.stringify(value ?? null);
-        if (!name || json.length > MAX_VALUE)
-          throw new ModError("That is too much to store in one value");
-        const count = await db.queryOne(
-          "SELECT COUNT(*) AS n FROM hq_mod_storage WHERE mod_id = ? AND key <> ?",
-          [mod.id, name],
-        );
-        if (Number(count.n) >= MAX_KEYS)
-          throw new ModError("This mod has stored as much as it can");
-        await db.exec(
-          `INSERT INTO hq_mod_storage (mod_id, key, value_json, updated_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT(mod_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
-          [mod.id, name, json, now()],
-        );
+      async set(userId, id, key, value, isDraft) {
+        const { space } = await running(userId, id, isDraft);
+        await storage.set(space, key, value);
       },
-      async delete(userId, id, key) {
-        const { mod } = await open(userId, id);
-        await db.exec(
-          "DELETE FROM hq_mod_storage WHERE mod_id = ? AND key = ?",
-          [mod.id, String(key ?? "")],
-        );
+      async delete(userId, id, key, isDraft) {
+        await storage.delete((await running(userId, id, isDraft)).space, key);
       },
     },
 
+    /** A mod page calling its own server code. */
+    async call(userId, id, { fn, input, isDraft }) {
+      const { manifest, space } = await running(userId, id, isDraft);
+      const person = await db.queryOne("SELECT name FROM users WHERE id = ?", [
+        userId,
+      ]);
+      const value = await backend.call({
+        manifest,
+        space,
+        fn,
+        input,
+        user: { id: userId, name: person?.name ?? "" },
+      });
+      return { value };
+    },
+
+    /** Keys, schedules, web address and last runs, for whoever may set them. */
+    async backend(userId, id, isDraft) {
+      const { mod, mine, live } = await open(userId, id);
+      if (!isDraft) await needs(userId, "mods.install");
+      return backend.describe({
+        mod,
+        manifest: isDraft ? mine?.manifest : live?.manifest,
+        space: isDraft ? draftSpace(id, userId) : mod.id,
+        isDraft,
+      });
+    },
+    async enterKey(userId, id, { name, value, isDraft }) {
+      const { mod, mine, live } = await open(userId, id);
+      await needs(userId, isDraft ? "mods.build" : "mods.install");
+      const manifest = isDraft ? mine?.manifest : live?.manifest;
+      await backend.keys.enter(
+        isDraft ? draftSpace(id, userId) : mod.id,
+        manifest?.server?.keys ?? [],
+        { name, value },
+        userId,
+      );
+      announce(mod.id, isDraft ? userId : null);
+    },
+    receive: backend.receive,
+    tick: backend.tick,
+
     /** Work cut off by a restart is reported instead of spinning forever. */
     async start() {
+      backend.start();
       const rows = await db.queryAll(
         "SELECT * FROM hq_mod_drafts WHERE writing = 1",
       );
@@ -373,9 +523,11 @@ export function createMods({
         });
       }
     },
-    /** Resolves when no agent is writing. */
+    stop: backend.stop,
+    /** Resolves when no agent is writing and no mod is running. */
     async idle() {
       while (active.size > 0) await Promise.all([...active]);
+      await backend.idle();
     },
   };
 
@@ -400,13 +552,14 @@ export function createMods({
         mods: (await mods.list(userId)).map((m) => ({
           id: m.id,
           enabled: m.enabled,
+          clashes: m.clashes,
           manifest: m.draft ?? m.live?.manifest,
         })),
       }),
     ),
     tool(
       "save_mod_draft",
-      "Create a mod, or change one by passing modId. It runs only for the person who asked until they publish it in HQ. manifest = the settings JSON plus code, css and appCss as text.",
+      "Create a mod, or change one by passing modId. It runs only for the person who asked until they publish it in HQ. manifest = the settings JSON plus code, serverCode, css and appCss as text.",
       { modId: text, manifest: { type: "object" } },
       ["manifest"],
       (args, userId) => mods.saveDraft(userId, args),

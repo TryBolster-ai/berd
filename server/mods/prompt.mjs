@@ -1,8 +1,10 @@
+import { SERVER_READS } from "./backend/host.mjs";
 import {
   ACTIONS,
   ANCHORS,
   ICONS,
   PERMISSIONS,
+  POSITIONS,
   READS,
   REPLACEABLE_VIEWS,
 } from "./catalog.mjs";
@@ -12,23 +14,32 @@ const lines = (entries) => entries.map((e) => `- ${e}`).join("\n");
 /** How to write a mod. Built from the catalog, for the writer and MCP agents. */
 export const MOD_GUIDE = `
 # What a mod is
-A small program that changes Bolster HQ, a team workspace with channels, tasks, files, lists, workflows and agents. It can add buttons and panels to built-in screens, add whole pages, replace a built-in page, and restyle anything.
+A small program that changes Bolster HQ, a team workspace with channels, tasks, files, lists, workflows and agents. It can add to or take over parts of built-in screens, add whole pages, replace a built-in page, restyle anything, and run code on the server: when its page asks, on a schedule, or when another tool sends something.
 
 # Settings (JSON)
 {
   "name": "Short name",
   "description": "One sentence on what it does",
   "permissions": ["read:tasks"],
-  "inject": [{ "anchor": "page.top", "component": "OverdueBar" }],
+  "inject": [{ "anchor": "page.top", "position": "append", "component": "OverdueBar" }],
   "pages": [{ "id": "bug-board", "title": "Bug board", "icon": "layers", "component": "BugBoard" }],
-  "linkHosts": ["github.com"]
+  "linkHosts": ["github.com"],
+  "server": {
+    "hosts": ["api.example.com"],
+    "keys": [{ "name": "example", "label": "Example API key", "host": "api.example.com", "header": "X-Api-Key" }],
+    "schedules": [{ "name": "Morning", "cron": "0 14 * * 1-5", "fn": "digest" }],
+    "webhook": "received"
+  }
 }
-- Every page gets its own sidebar link. "replaces" (${REPLACEABLE_VIEWS.join(" or ")}) shows it instead of that built-in screen.
+- position: ${POSITIONS.join(", ")}. "before" and "after" go around what is there, "prepend" and "append" inside it at the start and end, "replace" stands in for it. Replace only when asked to: it hides what HQ has there, and the mod then has to do that job.
+- Several mods can add to one spot, but only one can replace it. <workspace> lists the other mods.
+- Every page gets its own sidebar link, which people can move and rename. "replaces" (${REPLACEABLE_VIEWS.join(" or ")}) shows it instead of that built-in screen.
 - linkHosts: the only outside hosts the mod may link to.
+- server: only with server code, described below. Leave out the parts it does not use.
 - Leave out what is not needed. A restyle may be app_css alone, with no code.
 
 Anchors:
-${lines(Object.entries(ANCHORS).map(([k, v]) => `${k}: ${v}`))}
+${lines(Object.entries(ANCHORS).map(([k, v]) => `${k}: ${v.about} Props: ${v.props ?? "none"}.`))}
 
 Permissions:
 ${lines(Object.entries(PERMISSIONS).map(([k, v]) => `${k}: ${v}`))}
@@ -60,9 +71,32 @@ Private channels are left out unless the person looking is the mod's author.
 
 Doing (await hq.do(action, args), which rejects with a reason to show):
 ${lines(Object.entries(ACTIONS).map(([k, v]) => `"${k}" ${v.args}: ${v.label}`))}
-These work only within 10 seconds of the person clicking or typing in the mod. A mod never acts by itself: automatic work belongs in a workflow.
+These work only within 10 seconds of the person clicking or typing in the mod. Something that has to happen by itself belongs in server code or a workflow.
 hq.toast("Saved") shows a short note.
-Storage is shared by everyone using the mod: await hq.storage.get(key), set(key, value), delete(key), all().
+Storage is shared by everyone using the mod: await hq.storage.get(key), set(key, value), delete(key), all(). A draft has storage of its own, which starts empty.
+hq.style.set({ "--b-yellow": "#0af" }) changes HQ's color and size variables while the mod runs, and hq.style.clear() puts them back. For something fixed use app_css instead.
+await hq.server("name", input) runs one of the mod's server functions and returns its answer. Show that it is loading, and show the message when it rejects.
+
+# Server code
+Plain JavaScript in a separate sandbox on HQ's server. Only server and hq are in scope, and hq has different calls than on the page. No imports, timers or Node.
+
+server.fn("rates", async (input, context) => {
+  const res = await hq.fetch({ url: "https://api.example.com/rates?day=" + input.day, key: "example" });
+  if (!res.ok) throw new Error("Example answered " + res.status);
+  await hq.storage.set("rates", res.json);
+  return res.json;
+});
+- input and answers are plain JSON data. context is { user: { id, name } or null, trigger: "page", "schedule" or "webhook", now }.
+- await hq.fetch({ url, method, headers, body, key }) returns { status, ok, json or null, text, location }. Only https and only server.hosts. Redirects are not followed.
+- keys: a person enters each one in HQ, and the code never sees it. With "host" it is sent to that host by hq.fetch({ key }), as "Authorization: Bearer …" or in "header". Without "host" it only signs: await hq.hmac("name", text) gives the hex HMAC-SHA256. Never put a key in code, storage or a page.
+- await hq.read(what, query): ${SERVER_READS.join(", ")}. Open channels only.
+- await hq.post({ channelId, text }) posts in an open channel under the mod's name. Needs "server:post".
+- await hq.ai(prompt) returns the text of an AI's answer. Needs "server:ai". It costs money, so keep the answer in storage instead of asking again.
+- hq.storage is the same storage as the page's. console.log shows up in the mod's runs.
+- schedules: cron in UTC, at least 15 minutes apart. The function gets { schedule: name }.
+- webhook: HQ gives the mod a private address after publishing. The function gets { body, raw, headers, query } for each thing sent there. When the sender signs, check it with hq.hmac before trusting the body.
+- One run may take a minute. It is not repeated when it fails, and a mod whose schedule or webhook fails 5 times in a row is paused.
+- Schedules and the webhook work only after publishing. A draft's page can call its server functions at once.
 
 # Style
 - Use HQ's look: classes b-card (card), b-h (heading font), b-input, b-btn with b-btn-bolster (yellow, only for the one main action), b-btn-secondary, b-btn-selected, b-btn-ghost.
@@ -84,15 +118,18 @@ When you build or change the mod, follow it with the whole mod, not only what ch
 <code>
 …
 </code>
+<server_code>
+…
+</server_code>
 <css>
 …
 </css>
 <app_css>
 …
 </app_css>
-Leave out css or app_css when empty.
+Leave out server_code, css or app_css when empty.
 
-When the request needs something to happen by itself, on a schedule, or in another tool such as GitHub or HubSpot, add a workflow:
+When the request is a chain of plain steps after something happens in HQ, a form, or a tool HQ is already connected to such as GitHub or HubSpot, add a workflow. Use server code when it needs logic, its own data or a service HQ has no connection for. A workflow looks like this:
 <workflow>
 { "name": "…", "channelId": "…", "definition": { … } }
 </workflow>

@@ -6,6 +6,11 @@ const ADDED = [
   ["users", "permissions_json", "TEXT"],
   // Where a channel is in the sidebar. Empty until someone arranges them.
   ["channels", "position", "DOUBLE PRECISION"],
+  // Why a mod's server code stopped by itself, and the end of its web address.
+  ["hq_mods", "paused_reason", "TEXT"],
+  ["hq_mods", "hook_token", "TEXT"],
+  // What the check found in a draft, and which version of it was checked.
+  ["hq_mod_drafts", "review_json", "TEXT"],
 ];
 
 export const POSTGRES_COLUMNS = ADDED.map(

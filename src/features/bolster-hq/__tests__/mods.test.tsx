@@ -6,7 +6,7 @@ import { FaIcon } from "../components/FaIcon";
 import { renderTree } from "../mods/runtime/renderTree";
 import { actions, reads } from "../mods/runtime/sdk";
 import type { HqMod, ModManifest, ModNode } from "../mods/types";
-import { MOD_ANCHORS } from "../mods/types";
+import { MOD_ANCHORS, MOD_POSITIONS, winner } from "../mods/types";
 import { runningMods } from "../mods/useMods";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
@@ -31,6 +31,7 @@ const manifest = (name: string) =>
 describe("what the agent is told and what the app does", () => {
   it("are the same", () => {
     expect(Object.keys(catalog.ANCHORS)).toEqual([...MOD_ANCHORS]);
+    expect(catalog.POSITIONS).toEqual([...MOD_POSITIONS]);
     expect(Object.keys(catalog.READS)).toEqual(Object.keys(reads));
     expect(Object.keys(catalog.ACTIONS)).toEqual(Object.keys(actions));
   });
@@ -95,6 +96,8 @@ describe("which mods run", () => {
     draft: null,
     chat: [],
     writing: false,
+    clashes: [],
+    paused: null,
     ...over,
   });
   it("prefers the person's draft, and skips mods that are off", () => {
@@ -105,6 +108,14 @@ describe("which mods run", () => {
     expect(names(mod({ enabled: false, draft: manifest("draft") }))).toEqual([
       ["draft", true],
     ]);
+  });
+  it("gives a spot to the person's draft, else to the newest mod", () => {
+    const run = (id: string, isDraft = false) => ({
+      mod: { id, manifest: manifest(id), isAuthor: true, isDraft },
+    });
+    expect(winner([])).toBeUndefined();
+    expect(winner([run("a"), run("b")])?.mod.id).toBe("b");
+    expect(winner([run("a", true), run("b")])?.mod.id).toBe("a");
   });
   it("shows private channels only to a mod its viewer wrote", () => {
     const s = useBolsterHqStore.getState();
@@ -117,17 +128,87 @@ describe("which mods run", () => {
     });
     const seen = (isAuthor: boolean) =>
       (
-        reads.channels({ id: "m", manifest: manifest("x"), isAuthor }, {}) as {
-          id: string;
-        }[]
+        reads.channels(
+          { id: "m", manifest: manifest("x"), isAuthor, isDraft: false },
+          {},
+        ) as { id: string }[]
       ).map((c) => c.id);
     expect(seen(true)).toEqual(["open", "secret"]);
     expect(seen(false)).toEqual(["open"]);
     expect(() =>
       reads.messages(
-        { id: "m", manifest: manifest("x"), isAuthor: false },
+        { id: "m", manifest: manifest("x"), isAuthor: false, isDraft: false },
         { channelId: "secret" },
       ),
+    ).toThrow("not available");
+  });
+});
+
+describe("what a mod changes in tasks and files", () => {
+  const mod = {
+    id: "m",
+    manifest: manifest("x"),
+    isAuthor: false,
+    isDraft: false,
+  };
+  it("is held to what it can see and what makes sense", () => {
+    const s = useBolsterHqStore.getState();
+    const task = {
+      title: "T",
+      assigneeId: s.currentUserId,
+      due: "Today",
+      status: "todo" as const,
+      source: "channel" as const,
+    };
+    useBolsterHqStore.setState({
+      channels: [
+        { ...s.channels[0], id: "open", private: false },
+        {
+          ...s.channels[0],
+          id: "secret",
+          private: true,
+          memberIds: [s.currentUserId],
+        },
+      ],
+      tasks: [
+        { ...task, id: "t1", channelId: "open" },
+        { ...task, id: "t2", channelId: "secret" },
+      ],
+    });
+    actions.updateTask(mod, { taskId: "t1", status: "review", title: "New" });
+    expect(useBolsterHqStore.getState().tasks[0]).toMatchObject({
+      title: "New",
+      status: "review",
+      due: "Today",
+    });
+    for (const args of [
+      { taskId: "t2", title: "x" },
+      { taskId: "t1", status: "gone" },
+      { taskId: "t1", assigneeId: "nobody" },
+      { taskId: "t1", channelId: "secret" },
+      { taskId: "t1", title: " " },
+    ])
+      expect(() => actions.updateTask(mod, args)).toThrow();
+  });
+  it("leaves restricted pages alone unless its author is looking", () => {
+    const s = useBolsterHqStore.getState();
+    const repo = { ...s.connectedRepos[0], id: "r", private: false };
+    const doc = {
+      ...Object.values(s.brainDocs)[0],
+      repoId: "r",
+      path: "pages/pay.md",
+      restricted: true,
+    };
+    useBolsterHqStore.setState({
+      connectedRepos: [repo],
+      brainDocs: { [doc.path]: doc },
+    });
+    expect(reads.file(mod, { path: doc.path })).toBeNull();
+    expect(reads.file({ ...mod, isAuthor: true }, { path: doc.path })).toEqual(
+      expect.objectContaining({ path: doc.path }),
+    );
+    expect(() =>
+      actions.saveFile(mod, { path: doc.path, text: "gone" }),
     ).toThrow("not available");
   });
 });

@@ -3,7 +3,8 @@ import { AppLogo } from "../../apps/AppLogo";
 import { webAddress } from "../../apps/webAddress";
 import { useMay } from "../../lib/permissions";
 import { arrangeSidebar, modItemId } from "../../lib/sidebarLayout";
-import { ModAnchor, useModPages } from "../../mods/ModHost";
+import { useModPages } from "../../mods/ModHost";
+import { ModSlot } from "../../mods/ModSlot";
 import { openExternalUrl, isTauriRuntime } from "../../platform/bridge";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { SidebarItem } from "../../types";
@@ -51,7 +52,7 @@ export function WorkspaceSidebar() {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-2.5 space-y-4">
       {shown.slice(0, top).map(draw)}
-      <ModAnchor name="sidebar.top" />
+      <ModSlot name="sidebar.top" />
       {shown.slice(top).map(draw)}
       {mayEdit && (
         <div className="flex items-center gap-1" data-mod-safe>
@@ -74,8 +75,10 @@ export function WorkspaceSidebar() {
           </button>
         </div>
       )}
-      <DirectMessages />
-      <ModAnchor name="sidebar.bottom" />
+      <ModSlot name="sidebar.directMessages">
+        <DirectMessages />
+      </ModSlot>
+      <ModSlot name="sidebar.bottom" />
     </div>
   );
 }
@@ -102,9 +105,17 @@ function Item({ item }: { item: SidebarItem }) {
     case "myday":
       return <MyDayRow title={item.title} />;
     case "channels":
-      return <SidebarChannels title={item.title} />;
+      return (
+        <ModSlot name="sidebar.channels">
+          <SidebarChannels title={item.title} />
+        </ModSlot>
+      );
     case "files":
-      return <SidebarFiles title={item.title} />;
+      return (
+        <ModSlot name="sidebar.files">
+          <SidebarFiles title={item.title} />
+        </ModSlot>
+      );
     default:
       return null;
   }

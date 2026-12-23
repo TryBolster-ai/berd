@@ -44,9 +44,11 @@ ENV BOLSTER_HQ_STATIC_DIR=/app/dist
 COPY --from=builder /app/dist ./dist
 COPY server ./server
 
-# Install only the production PostgreSQL driver (`pg`, MIT)
+# Install only what the server itself imports: the PostgreSQL driver (`pg`, MIT) and
+# the engine that mods' server code runs in (QuickJS, MIT)
 RUN npm init -y >/dev/null 2>&1 \
   && npm install --omit=dev --no-audit --no-fund pg@^8.23.1 \
+       quickjs-emscripten-core@0.32.0 @jitl/quickjs-wasmfile-release-sync@0.32.0 \
   && mkdir -p /data \
   && chown -R bolster:bolster /app /data
 

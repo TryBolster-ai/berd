@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import type { ModNode, ModProps, RunningMod } from "../types";
-import { modStorage } from "../useMods";
+import { modServer, useMods } from "../useMods";
 import { actions, onDataChange, reads } from "./sdk";
 import workerSource from "./worker.js?raw";
 
@@ -10,6 +10,12 @@ const SILENCE_LIMIT_MS = 8_000;
 const GESTURE_MS = 10_000;
 const CALLS_PER_SECOND = 50;
 const MAX_WATCHES = 25;
+const MAX_STYLES = 100;
+/** One of HQ's own variables, and a plain color, size or font for it. */
+const STYLE_NAME = /^--b-[a-z0-9-]{1,60}$/;
+const STYLE_VALUE = /^[\w\s#%.,()+/-]{1,120}$/;
+/** These could make the browser ask another site for something. */
+const STYLE_LOADS = /url|image|src/i;
 
 /** What counts as the person using the mod, as opposed to passing over it. */
 const GESTURES = new Set(["click", "change", "submit", "keydown", "drop"]);
@@ -85,6 +91,7 @@ export class ModProcess {
     this.send({ kind: "stop" });
     window.removeEventListener("message", this.receive);
     this.stopData();
+    useMods.getState().setStyle(this.mod.id, {});
     for (const timer of this.timers) clearInterval(timer);
     for (const { onTree } of this.mounts.values()) onTree([]);
     // Removing the frame ends the worker, even one stuck in a loop.
@@ -177,18 +184,44 @@ export class ModProcess {
       case "toast":
         toast.message(name.slice(0, 200));
         return;
+      case "server":
+        return modServer.call(mod, name, second);
+      case "style.set":
+        this.need("style");
+        this.setStyle((first ?? {}) as Record<string, unknown>);
+        return;
+      case "style.clear":
+        useMods.getState().setStyle(mod.id, {});
+        return;
       case "storage.all":
         this.need("storage");
-        return modStorage.all(mod.id);
+        return modServer.storage.all(mod);
       case "storage.set":
         this.need("storage");
-        return modStorage.set(mod.id, name, second);
+        return modServer.storage.set(mod, name, second);
       case "storage.delete":
         this.need("storage");
-        return modStorage.delete(mod.id, name);
+        return modServer.storage.delete(mod, name);
       default:
         throw new Error(`There is no "${op}"`);
     }
+  }
+
+  private setStyle(wanted: Record<string, unknown>) {
+    const next = { ...useMods.getState().styles[this.mod.id] };
+    for (const [name, value] of Object.entries(wanted)) {
+      const text = String(value);
+      if (
+        !STYLE_NAME.test(name) ||
+        !STYLE_VALUE.test(text) ||
+        STYLE_LOADS.test(text)
+      )
+        throw new Error(`"${name}: ${text}" cannot be set`);
+      next[name] = text;
+    }
+    if (Object.keys(next).length > MAX_STYLES)
+      throw new Error("The mod changes too many variables");
+    useMods.getState().setStyle(this.mod.id, next);
   }
 
   private need(permission: string, table?: object, name = "") {

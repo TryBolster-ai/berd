@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
-import { HqDialog } from "../components/HqDialog";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ErrorText, errorMessage } from "../workflows/fields";
+import { ModBackend } from "./ModBackend";
+import { PublishDialog } from "./PublishDialog";
 import { type PickedElement, pickElement } from "./pickElement";
 import type { HqMod } from "./types";
 import { modApi, useMods } from "./useMods";
@@ -156,6 +157,9 @@ function Panel() {
             </button>
           </div>
         )}
+        {mod?.draft?.server && !mod.writing && (
+          <ModBackend id={mod.id} isDraft />
+        )}
         <div ref={end} />
       </div>
 
@@ -236,66 +240,12 @@ function Panel() {
         </div>
       </form>
       {publishing && mod?.draft && (
-        <PublishDialog mod={mod} onClose={() => setPublishing(false)} />
+        <PublishDialog
+          mod={mod}
+          manifest={mod.draft}
+          onClose={() => setPublishing(false)}
+        />
       )}
     </aside>
-  );
-}
-
-function PublishDialog({ mod, onClose }: { mod: HqMod; onClose: () => void }) {
-  const permissions = useMods((s) => s.permissions);
-  const [error, setError] = useState("");
-  const manifest = mod.draft;
-  if (!manifest) return null;
-  const abilities = [
-    ...manifest.permissions.map((p) => permissions[p] ?? p),
-    ...manifest.linkHosts.map((host) => `Link to ${host}`),
-    ...(manifest.appCss.trim() ? ["Change how all of HQ looks"] : []),
-  ];
-  return (
-    <HqDialog
-      title={`Publish ${manifest.name}`}
-      onClose={onClose}
-      footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="b-btn b-btn-secondary"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              // The first refusal explains a colleague's newer version. Pressing
-              // again after reading it is the yes.
-              modApi
-                .publish(mod.id, Boolean(error))
-                .then(onClose)
-                .catch((err) => setError(errorMessage(err)))
-            }
-            className="b-btn b-btn-bolster"
-          >
-            {error ? "Publish anyway" : "Publish"}
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <p>Everyone in the workspace gets this. You can undo it in Settings.</p>
-        {abilities.length > 0 && (
-          <>
-            <p className="font-medium">It can:</p>
-            <ul className="list-disc pl-5 space-y-1">
-              {abilities.map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          </>
-        )}
-        <ErrorText>{error}</ErrorText>
-      </div>
-    </HqDialog>
   );
 }

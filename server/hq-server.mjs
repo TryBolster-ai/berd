@@ -59,7 +59,8 @@ import { VaultService } from "./services/vaultService.mjs";
 import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
-import { handleModRoute } from "./mods/routes.mjs";
+import { isModKey } from "./mods/backend/keys.mjs";
+import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
@@ -404,6 +405,8 @@ function listCommits(repoId, limit = 12) {
  *   default owner so local preview works seamlessly while still supporting full login.
  * - In production (`NODE_ENV=production`), unauthenticated protected requests receive 401.
  */
+const NOT_HERE = { error: "This key belongs to a mod" };
+
 async function resolveRequestUser(adapter, req, url, snapshot, requireAuth) {
   const token = extractBearerToken(req, url);
   if (token) {
@@ -564,11 +567,13 @@ export function createHqServer(adapter = db, options = {}) {
     broadcast: broadcastScopedEvent,
     complete: (request) =>
       modelGateway.complete({
+        effort: "high",
         ...request,
         agentId: "mod-writer",
-        effort: "high",
       }),
     workflows: workflows.engine,
+    lists: workflows.lists,
+    vault,
     // Names and shapes only. Messages and items stay out of the model's prompt.
     workspaceFor: async (userId) => ({
       channels: (await adapter.loadWorkspaceSnapshot()).channels
@@ -960,6 +965,13 @@ export function createHqServer(adapter = db, options = {}) {
         workflows,
       });
       if (hook) return sendJson(res, hook.status, hook.body);
+      const modHook = await handleModHook({
+        req,
+        pathname,
+        query: url.searchParams,
+        mods,
+      });
+      if (modHook) return sendJson(res, modHook.status, modHook.body);
 
       if (req.method === "GET" && pathname === "/api/v1/auth/google/config") {
         return sendJson(res, 200, await googleSso.getConfig(requestOrigin));
@@ -1122,7 +1134,9 @@ export function createHqServer(adapter = db, options = {}) {
       const modReply = await handleModRoute({
         req,
         pathname,
+        query: url.searchParams,
         userId: auth.userId,
+        origin: requestOrigin,
         readBody: () => readJsonBody(req),
         mods,
       });
@@ -1613,11 +1627,17 @@ export function createHqServer(adapter = db, options = {}) {
 
       // ---------- Milestone 2: Zero-Context AES-256-GCM Credential Vault ----------
       if (req.method === "GET" && pathname === "/api/v1/vault/secrets") {
-        return sendJson(res, 200, { secrets: await vault.listSecrets() });
+        return sendJson(res, 200, {
+          secrets: (await vault.listSecrets()).filter(
+            (s) => !isModKey(s.handle),
+          ),
+        });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/vault/secrets") {
         const body = await readJsonBody(req);
+        // A mod's keys are entered with the mod, by whoever may set them.
+        if (isModKey(body.handle)) return sendJson(res, 403, NOT_HERE);
         const saved = await vault.setSecret({
           ...body,
           actorId: auth.userId || "system",
@@ -1627,12 +1647,14 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "DELETE" && pathname === "/api/v1/vault/secrets") {
         const handle = url.searchParams.get("handle") || "";
+        if (isModKey(handle)) return sendJson(res, 403, NOT_HERE);
         await vault.deleteSecret(handle, auth.userId || "system");
         return sendJson(res, 200, { ok: true, handle });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/vault/proxy") {
         const body = await readJsonBody(req);
+        if (isModKey(body.handle)) return sendJson(res, 403, NOT_HERE);
         const proxied = await vault.proxyRequest({
           ...body,
           actorId: auth.userId || "system",
@@ -2352,6 +2374,7 @@ export function createHqServer(adapter = db, options = {}) {
     routineEngine.stop();
     modelCatalog.stop();
     workflows.stop();
+    mods.stop();
   });
   server.workflows = workflows;
   server.mods = mods;

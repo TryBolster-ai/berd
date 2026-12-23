@@ -51,6 +51,7 @@ import type {
   HqAgent,
   HqChannel,
   HqPermission,
+  HqTask,
   HqPerson,
   HqThemeMode,
   HqViewId,
@@ -293,6 +294,12 @@ interface BolsterHqState extends PersistedHqData {
     due: string,
   ) => void;
   toggleTaskDone: (taskId: string) => void;
+  updateTask: (
+    taskId: string,
+    changes: Partial<
+      Pick<HqTask, "title" | "status" | "assigneeId" | "due" | "channelId">
+    >,
+  ) => void;
   renameTask: (taskId: string, title: string) => void;
   setTaskChannel: (taskId: string, channelId: string | null) => void;
   setTaskAssignee: (taskId: string, assigneeId: string) => void;
@@ -2654,6 +2661,13 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           ? { ...t, status: t.status === "done" ? "todo" : "done" }
           : t,
       ),
+    }));
+    schedulePersist(get);
+  },
+
+  updateTask: (taskId, changes) => {
+    set((s) => ({
+      tasks: s.tasks.map((t) => (t.id === taskId ? { ...t, ...changes } : t)),
     }));
     schedulePersist(get);
   },

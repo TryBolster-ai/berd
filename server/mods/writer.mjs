@@ -22,7 +22,14 @@ export function parseAnswer(text) {
       throw new ModError(`<${tag}> is not valid JSON: ${err.message}`);
     }
   };
-  for (const tag of ["settings", "code", "css", "app_css", "workflow"])
+  for (const tag of [
+    "settings",
+    "code",
+    "server_code",
+    "css",
+    "app_css",
+    "workflow",
+  ])
     if (text.includes(`\n<${tag}>`) && block(text, tag) === undefined)
       throw new ModError(`<${tag}> was never closed. Write a shorter mod`);
   const settings = block(text, "settings");
@@ -30,7 +37,7 @@ export function parseAnswer(text) {
     ...text.matchAll(/<workflow>\n?([\s\S]*?)\n?<\/workflow>/g),
   ].map((m) => json("workflow", m[1]));
   if (settings === undefined) {
-    if (block(text, "code") !== undefined)
+    if (block(text, "code") !== undefined || block(text, "server_code"))
       throw new ModError("Add the <settings> block for this code");
     return { reply, manifest: null, workflows };
   }
@@ -40,14 +47,18 @@ export function parseAnswer(text) {
     manifest: checkManifest({
       ...json("settings", settings),
       code: block(text, "code") ?? "",
+      serverCode: block(text, "server_code") ?? "",
       css: block(text, "css") ?? "",
       appCss: block(text, "app_css") ?? "",
     }),
   };
 }
 
-const asBlocks = ({ code, css, appCss, ...settings }) =>
-  `<settings>\n${JSON.stringify(settings, null, 2)}\n</settings>\n<code>\n${code}\n</code>\n<css>\n${css}\n</css>\n<app_css>\n${appCss}\n</app_css>`;
+const asBlocks = ({ code, css, appCss, server, ...rest }) => {
+  const { code: serverCode = "", functions: _named, ...backend } = server ?? {};
+  const settings = { ...rest, ...(server ? { server: backend } : {}) };
+  return `<settings>\n${JSON.stringify(settings, null, 2)}\n</settings>\n<code>\n${code}\n</code>\n<server_code>\n${serverCode}\n</server_code>\n<css>\n${css}\n</css>\n<app_css>\n${appCss}\n</app_css>`;
+};
 
 /**
  * Asks a model for the change, checks the answer and lets it fix what is wrong.

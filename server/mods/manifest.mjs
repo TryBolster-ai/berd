@@ -5,15 +5,13 @@ import {
   PERMISSIONS,
   READS,
   ACTIONS,
+  POSITIONS,
   REPLACEABLE_VIEWS,
 } from "./catalog.mjs";
+import { checkServer } from "./serverManifest.mjs";
+import { ModError } from "./errors.mjs";
 
-export class ModError extends Error {
-  constructor(message, statusCode = 400) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
+export { ModError };
 
 const MAX_CHARS = 200_000;
 const NAME = /^[A-Z][A-Za-z0-9]{0,39}$/;
@@ -42,9 +40,10 @@ export function checkManifest(raw) {
   const name = text(raw?.name).trim().slice(0, 60);
   if (!name) fail("Give the mod a name");
   const code = text(raw.code);
+  const serverCode = text(raw.serverCode ?? raw.server?.code);
   const css = text(raw.css);
   const appCss = text(raw.appCss);
-  if (code.length + css.length + appCss.length > MAX_CHARS)
+  if (code.length + serverCode.length + css.length + appCss.length > MAX_CHARS)
     fail(`The mod is too long. Keep it under ${MAX_CHARS} characters`);
 
   checkCss("css", css);
@@ -67,7 +66,14 @@ export function checkManifest(raw) {
       fail(
         `"${i?.anchor}" is not an anchor. Use one of: ${Object.keys(ANCHORS).join(", ")}`,
       );
-    return { anchor: i.anchor, component: component(i.component, "inject") };
+    const position = i.position ?? ANCHORS[i.anchor].position ?? "append";
+    if (!POSITIONS.includes(position))
+      fail(`"position" is one of: ${POSITIONS.join(", ")}`);
+    return {
+      anchor: i.anchor,
+      position,
+      component: component(i.component, "inject"),
+    };
   });
 
   const pageIds = new Set();
@@ -94,7 +100,19 @@ export function checkManifest(raw) {
       fail(
         `"${p}" is not a permission. Use: ${Object.keys(PERMISSIONS).join(", ")}`,
       );
-  for (const needed of usedPermissions(code))
+  const server = checkServer(raw.server, serverCode);
+  const calls = [...code.matchAll(/hq\.server\(\s*["'`](\w+)["'`]/g)].map(
+    (m) => m[1],
+  );
+  for (const fn of calls)
+    if (!server?.functions.includes(fn))
+      fail(
+        `The code calls hq.server("${fn}"), but the server code has no such function`,
+      );
+  for (const needed of [
+    ...usedPermissions(code),
+    ...(server ? usedPermissions(server.code) : []),
+  ])
     if (!permissions.includes(needed))
       fail(`The code needs "${needed}" in "permissions"`);
 
@@ -104,8 +122,11 @@ export function checkManifest(raw) {
     return h;
   });
 
-  if (inject.length + pages.length === 0 && !appCss.trim())
-    fail("The mod changes nothing. Add inject, pages or app_css");
+  const runsAlone = server && (server.schedules.length > 0 || server.webhook);
+  if (inject.length + pages.length === 0 && !appCss.trim() && !runsAlone)
+    fail(
+      "The mod changes nothing. Add inject, pages, app_css, a schedule or a webhook",
+    );
 
   return {
     name,
@@ -117,6 +138,7 @@ export function checkManifest(raw) {
     code,
     css,
     appCss,
+    ...(server ? { server } : {}),
   };
 }
 
@@ -139,7 +161,13 @@ function usedPermissions(code) {
   for (const [, action] of code.matchAll(/hq\.do\(\s*["'`](\w+)["'`]/g))
     if (Object.hasOwn(ACTIONS, action)) needed.add(`do:${action}`);
     else throw new ModError(`hq.do has no "${action}"`);
-  if (/hq\.storage\./.test(code)) needed.add("storage");
+  for (const [call, permission] of [
+    ["storage\\.", "storage"],
+    ["style\\.", "style"],
+    ["post\\(", "server:post"],
+    ["ai\\(", "server:ai"],
+  ])
+    if (new RegExp(`hq\\.${call}`).test(code)) needed.add(permission);
   return needed;
 }
 

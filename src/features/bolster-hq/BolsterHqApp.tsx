@@ -26,7 +26,8 @@ import { splitFiles } from "./chat/files";
 import { dmThreadKey } from "./lib/directMessages";
 import { connectModels } from "./models/useModels";
 import { CustomizePanel } from "./mods/CustomizePanel";
-import { ModAnchor, ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
+import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
+import { ModSlot } from "./mods/ModSlot";
 import { connectMods, useMods } from "./mods/useMods";
 import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
@@ -359,7 +360,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
           {/* Right Status Pills */}
           <div className="flex items-center gap-2 shrink-0">
-            <ModAnchor name="topbar.actions" />
+            <ModSlot name="topbar.actions" />
             {view !== "settings" && (
               <button
                 type="button"
@@ -600,7 +601,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
             data-part="main"
             className="flex-1 min-w-0 min-h-0 overflow-hidden flex flex-col"
           >
-            <ModAnchor
+            <ModSlot
               name="page.top"
               props={{
                 view,

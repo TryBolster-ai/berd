@@ -88,6 +88,11 @@
     },
     do: (action, args = {}) => call("do", action, args),
     toast: (text) => void guard(() => call("toast", String(text))),
+    server: (fn, input) => call("server", String(fn), input),
+    style: {
+      set: (variables) => call("style.set", variables),
+      clear: () => call("style.clear"),
+    },
     storage: {
       all: () => call("storage.all"),
       get: async (key) => (await call("storage.all"))[key],
