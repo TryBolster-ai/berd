@@ -65,6 +65,7 @@ import { createMods } from "./mods/index.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
+import { keepIdle } from "./idleConnections.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
 import { createProducts } from "./products/index.mjs";
@@ -2611,6 +2612,7 @@ export function createHqServer(adapter = db, options = {}) {
     mods.stop();
     products.stop();
   });
+  keepIdle(server);
   server.files = files;
   server.workflows = workflows;
   server.mods = mods;

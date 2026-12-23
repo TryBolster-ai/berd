@@ -2,6 +2,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { keepIdle } from "./idleConnections.mjs";
 import { serveFile } from "./staticFiles.mjs";
 
 /* The editors for documents, spreadsheets and slides, on an address of their own.
@@ -69,6 +70,7 @@ export function createOffice({ dir, port, origin }) {
     // HQ itself goes on.
     console.error(`[office] cannot use port ${port}: ${err.message}`);
   });
+  keepIdle(server);
 
   return {
     listen(host) {
