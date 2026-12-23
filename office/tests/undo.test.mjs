@@ -100,12 +100,14 @@ function slow(t) {
 }
 
 test("quick presses take their turns", (t) => {
-  const { target, done, finish } = slow(t);
+  const { target, done, finish, presses } = slow(t);
   for (const press of ["one", "two", "three"]) target.undo(press);
   assert.deepEqual(done, ["one"]);
   finish();
   assert.deepEqual(done, ["one", "two"]);
+  assert.equal(presses.isWaiting(), true);
   finish();
+  assert.equal(presses.isWaiting(), false);
   assert.deepEqual(done, ["one", "two", "three"]);
 });
 

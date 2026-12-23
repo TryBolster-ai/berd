@@ -24,6 +24,7 @@ export function oneByOne({ target, names, isBusy }) {
     };
   }
   return {
+    isWaiting: () => waiting.length > 0,
     forget() {
       waiting = [];
     },

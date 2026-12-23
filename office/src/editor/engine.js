@@ -1,7 +1,7 @@
 import { createCells } from "./cells.js";
 import { createGrid } from "./grid.js";
 import { createChartData } from "./chartData.js";
-import { holdKeys, isUndo } from "./heldKeys.js";
+import { holdKeys, isClick, isUndo } from "./heldKeys.js";
 import { mendLines } from "./lines.js";
 import { waitForLine } from "./lockedLine.js";
 import { createLocking } from "./locking.js";
@@ -13,6 +13,7 @@ import { noticeStop } from "./stopping.js";
 import { mendTakingBack } from "./takingBack.js";
 import { askWhoseCell } from "./typing.js";
 import { mendUndo } from "./undo.js";
+import { keepUndoFromCells } from "./undoAndCells.js";
 import { createWriter } from "./write.js";
 
 /* Everything that relies on names inside the editors. No other file uses one, except the
@@ -23,9 +24,9 @@ import { createWriter } from "./write.js";
    lines.js, lockedLine.js, locking.js, narrow.js (with swipes.js), onlyReading.js, pages.js,
    refusedStep.js, sheet.js
    (with noMarks.js, sheetColors.js, sheetKeys.js and sheetPasting.js), slides.js (with show.js and the
-   others for slides), stopping.js, takingBack.js, typing.js, undo.js and write.js. What the scripts for
-   slides need beyond the published interface is in commands/slides/inside.js. After an
-   update of the editors, look here first.
+   others for slides), stopping.js, takingBack.js, typing.js, undo.js, undoAndCells.js and
+   write.js. What the scripts for slides need beyond the published interface is in
+   commands/slides/inside.js. After an update of the editors, look here first.
 
    `core` is the editor's own object, the same that its buttons call. */
 
@@ -72,18 +73,23 @@ export function createEngine({ kind, frame, canEdit }) {
   let cell = null;
   /** What was typed and waits, see heldKeys.js. */
   let keys = null;
+  /** What undo.js says about undo at this moment. */
+  let undoing = null;
+  /** Also while HQ cannot be reached. Then it is right that things wait. */
+  let isReadOnly = false;
   let narrow = null;
   /** In spreadsheets, what the scripts in commands/ find as `Grid`. */
   let grid = null;
   /** In documents and slides, the window with the numbers of a chart. */
   let chart = null;
 
-  /** Whether the editor would drop this key now. */
+  const isUndoing = () => Boolean(undoing?.isUndoing());
+  /** Whether the editor would drop this key now, or do it before an undo that was pressed
+      earlier. */
   const isDeaf = (e) =>
     core().isLongAction() ||
     // More undo waits by itself, see presses.js.
-    (!isUndo(e) &&
-      Boolean(core().forceSaveUndoRequest || together().Get_GlobalLock()));
+    (!isUndo(e) && (isUndoing() || together().Get_GlobalLock()));
 
   const isTypingInCell = () => isSheet && core().asc_getCellEditMode();
   /** It is not known yet whose cell it is, see typing.js. */
@@ -96,8 +102,7 @@ export function createEngine({ kind, frame, canEdit }) {
   const isBusy = (reading = false) => {
     const editor = core();
     if (editor.isLongAction() || common.g_font_loader.isWorking()) return true;
-    if (canEdit && (editor.forceSaveUndoRequest || together().Get_GlobalLock()))
-      return true;
+    if (canEdit && (isUndoing() || together().Get_GlobalLock())) return true;
     // Sheets do not merge what two people do, so nothing may be on its way at all.
     // Waiting for that in text would never end while somebody else types.
     return (
@@ -165,6 +170,8 @@ export function createEngine({ kind, frame, canEdit }) {
       if (!canEdit) return;
       if (atOnce) {
         core().asc_setRestriction(FREE);
+        // No cell opens for what was typed while there is still one to come.
+        undoing?.giveUp();
         cell?.stopAsking();
         keys?.letGo();
       }
@@ -184,6 +191,7 @@ export function createEngine({ kind, frame, canEdit }) {
       noticeStop({
         core: editor,
         frame,
+        firstWaiting: () => (isReadOnly ? null : (keys?.first() ?? null)),
         onStopped() {
           isStopped = true;
           onStopped();
@@ -213,11 +221,10 @@ export function createEngine({ kind, frame, canEdit }) {
         keys = holdKeys({
           core: editor,
           frame,
+          // Only the question whose cell it is makes the editor drop a click.
           mustWait: (e) =>
-            isDeaf(e) ||
-            locking.isNew() ||
             Boolean(cell?.mustWait(e)) ||
-            isLineTaken(e),
+            (!isClick(e) && (isDeaf(e) || locking.isNew() || isLineTaken(e))),
           isRefused: cell?.isRefused,
           onWaiting: cell?.onWaiting,
         });
@@ -229,16 +236,14 @@ export function createEngine({ kind, frame, canEdit }) {
           const history = common.History;
           mendRefusedStep({ document, together: together(), history });
         }
-        mendUndo({
+        undoing = mendUndo({
           core: editor,
           document,
           names: isSheet
             ? { undo: "undo", redo: "redo" }
             : { undo: "Document_Undo", redo: "Document_Redo" },
           together: together(),
-          // An undo in the middle of writing a formula, where a click on a cell means
-          // something else, stops the editor for good.
-          hasUnsent: () => common.History.Have_Changes() || isTypingInCell(),
+          hasUnsent: () => common.History.Have_Changes(),
           hasUnread,
           takeIn: () =>
             isSheet
@@ -253,6 +258,7 @@ export function createEngine({ kind, frame, canEdit }) {
           takeCells: async (changes) => !cells || cells.takeFor(changes),
           onTaken: () => onTaken("undo"),
         });
+        if (isSheet) keepUndoFromCells({ core: editor, isUndoing });
         editor.autoSaveGapFast = SEND_EVERY_MS;
         editor.intervalWaitAutoSave = SEND_AFTER_PAUSE_MS;
       } else {
@@ -282,6 +288,7 @@ export function createEngine({ kind, frame, canEdit }) {
 
     /** See locking.js. */
     setReadOnly(on) {
+      isReadOnly = on;
       locking.set(on);
       markLooking(on);
     },
