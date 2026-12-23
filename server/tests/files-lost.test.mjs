@@ -226,17 +226,24 @@ test("a page says the same everywhere, wherever the server died", async (t) => {
 test("search finds what was changed right before the server died", async () => {
   const { databases, tree } = hq.server.files;
   const database = await tree.create("ana", { kind: "database" });
-  const dying = anotherServer();
-  await dying.databases.addRows("ana", database, {
+  const { db, killed } = killedAfter(Number.POSITIVE_INFINITY);
+  await anotherServer({ db }).databases.addRows("ana", database, {
     list: [{ title: "Lighthouse" }],
   });
-  // It waits for a pause that never comes. This is all it leaves behind.
+  // It was waiting for a pause. This is all it leaves behind.
+  killed.is = true;
   const next = anotherServer();
   await next.start();
-  // Nobody waits for the search when a server starts, but it does before it stops.
+  // Nobody waits for the search when a server starts. Nor when it stops: what is not
+  // done by then is for the server after it. This test used to stop it at once, and
+  // failed one time in four on Postgres.
+  let found = "";
+  for (let tries = 0; !found && tries < 100; tries++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    found = await hq.server.files.search.text(database);
+  }
   await next.stop();
-  assert.match(await hq.server.files.search.text(database), /Lighthouse/);
-  await dying.databases.flush();
+  assert.match(found, /Lighthouse/);
   await databases.flush();
 });
 
