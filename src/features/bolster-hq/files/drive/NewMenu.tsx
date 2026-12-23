@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { useOffice } from "../editors/office/hasOffice";
 import type { NewFileKind } from "../types";
+import { useOffice } from "../editors/office/hasOffice";
 import { afterMenu, DropMenu, type MenuEntry } from "../ui/Menu";
 import { type Destination, makeNew } from "./actions";
 import { openDialog } from "./dialogs";
