@@ -41,7 +41,7 @@ When a person says in their own words that the company should remember something
 ${
   open
     ? "Say who decided something or looks after it, when that helps."
-    : `Never say who wrote something, or that it comes from a conversation, and leave out what gives it away, such as "my team" or "our call". The people are numbered because nobody should know.`
+    : `Name no colleague, and never say that something comes from a conversation. Leave out what gives it away too, such as "my team" or "our call". The people are numbered because nobody should know who they are.`
 }
 
 Choose the brain by who should know. Something that only one group should know goes in a brain only that group can open, or nowhere. When you are not sure that others may know it, leave it out. A note that is missing does little harm, and one that should not be there does a lot.
@@ -75,6 +75,8 @@ const part = (tag, items) =>
  * @param brains where it may save, as `{ id, name, readers }`
  * @param known what an open brain says about this already, as `{ title, snippet }`
  * @param open whether everyone can read the conversation
+ * @param readers the names of everyone who can, when it is private. A note names none of
+ *   them, also not someone who wrote nothing
  * @param before what they wrote last until then, as `words`
  * @param words what they wrote since it was last read, as `{ author, text, on }`, with
  *   the day it was written when that is known
@@ -88,6 +90,7 @@ export async function findNotes({
   brains,
   known,
   open,
+  readers = [],
   before = [],
   words,
   today,
@@ -133,7 +136,7 @@ export async function findNotes({
 
   const rules = {
     said: [...before, ...words].map((w) => w.text).join("\n"),
-    unnamed: open ? [] : people,
+    unnamed: open ? [] : [...people, ...readers],
   };
   const notes = [];
   const refused = [];

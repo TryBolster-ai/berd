@@ -926,21 +926,23 @@ export function SlackChatView({
 
                             {msg.card && (
                               <div
-                                className="mt-2 p-3 rounded-(--b-radius) flex items-center justify-between gap-3 max-w-lg"
+                                // On a phone the buttons go below. Beside them nobody could
+                                // read what was saved, or who can read it.
+                                className="mt-2 p-3 rounded-(--b-radius) flex flex-wrap items-center justify-between gap-3 max-w-lg"
                                 style={{
                                   background: "var(--b-page)",
                                   border: "1px solid var(--b-pitch-200)",
                                 }}
                               >
-                                <div className="min-w-0">
+                                <div className="min-w-0 flex-1 basis-48">
                                   <div
-                                    className="text-xs font-medium truncate"
+                                    className="text-xs font-medium line-clamp-2"
                                     style={{ color: "var(--b-pitch)" }}
                                   >
                                     {msg.card.title}
                                   </div>
                                   <div
-                                    className="text-xs truncate"
+                                    className="text-xs line-clamp-2"
                                     style={{ color: "var(--b-pitch-500)" }}
                                   >
                                     {msg.card.sub}
@@ -1457,8 +1459,8 @@ export function SlackChatView({
                     className="mb-1.5 px-1 text-xs"
                     style={{ color: "var(--b-pitch-500)" }}
                   >
-                    {whoReads} HQ saves what helps others to the company brain,
-                    without names, and tells you here.
+                    {whoReads} HQ's AI reads along, saves what helps others to
+                    the company brain without names, and tells you here.
                   </div>
                 )}
                 <ConversationComposer

@@ -25,9 +25,9 @@ export function PageActions({
 
   const remove = async () => {
     const yes = await ask({
-      title: `Delete "${card.title}"?`,
+      title: "Delete this page?",
       text: [
-        "The page goes away for everyone, with what others added to it. This cannot be undone.",
+        `"${card.title}" goes away for everyone, with what others added to it. This cannot be undone.`,
         "What you wrote here stays.",
       ],
       confirm: "Delete page",

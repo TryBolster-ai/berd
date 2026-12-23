@@ -384,9 +384,20 @@ test("nothing is saved that nobody is told about", async (t) => {
   assert.deepEqual(await find("ben", "Avocet"), []);
   const { files } = (await hq.call("GET", "/files", { as: "ben" })).body;
   assert.ok(!files.some((f) => f.title === "Avocet"));
+
+  // Nor is it left where agents find it when there is no page to delete.
+  await post("Curlew starts on Monday");
+  model.answers = [note("all", "Curlew", "Curlew starts on Monday.")];
+  t.mock.method(hq.server.files.brain, "written", async () => {
+    throw new Error("No page");
+  });
+  await later(20);
+  assert.equal(model.requests.length, 2);
+  assert.deepEqual(await find("ben", "Curlew"), []);
+  assert.doesNotMatch(JSON.stringify(await chat()), /Curlew"/);
 });
 
-test("a server that ends tells about what it saved, and saves nothing after that", async () => {
+test("a server that ends tells about what it saved, and saves nothing after that", async (t) => {
   const start = () =>
     createHqServer(hq.db, { dataRoot: dataDir, disableScheduler: true });
   const at = Date.now() + 20 * MINUTE;
@@ -402,9 +413,16 @@ test("a server that ends tells about what it saved, and saves nothing after that
   // The next one reads it. Asked to end just as it saves, it finishes that.
   const next = start();
   model.answers = [saved];
+  const insert = hq.db.insertMessage.bind(hq.db);
+  const telling = new Promise((tells) => {
+    t.mock.method(hq.db, "insertMessage", async (...message) => {
+      tells();
+      await new Promise((r) => setTimeout(r, 50));
+      return insert(...message);
+    });
+  });
   const running = next.chatReview.run(at + 100 * MINUTE);
-  while ((await find("ben", "Grebe")).length === 0)
-    await new Promise((r) => setTimeout(r, 1));
+  await telling;
   await next.chatReview.stop();
   assert.equal((await chat()).at(-1).card.title, "Grebe");
   await running;
@@ -469,6 +487,25 @@ test("the model is told what was said just before, for confidence that was asked
   assert.match(before, /Between us: we may close Oslo/);
   assert.doesNotMatch(asked(), /Nobody said this/);
   assert.doesNotMatch(fresh(), /Between us/);
+});
+
+test("someone in a private conversation is not named, although they wrote nothing", async (t) => {
+  t.mock.method(console, "error", () => {});
+  await hq.db.exec("UPDATE users SET name = 'Benedict' WHERE id = 'ben'");
+  await post("Benedict takes over Gadwall in May", {
+    threadKey: "dm:person:ana:ben",
+  });
+  model.answers = [
+    note("all", "Gadwall", "Benedict takes over Gadwall."),
+    note("all", "Gadwall", "Benedict takes over Gadwall."),
+  ];
+  await later(20);
+  assert.deepEqual(await find("ben", "Gadwall"), []);
+  // Everyone has read it in an open channel.
+  await post("Benedict takes over Gadwall in May", { threadKey: "bugs" });
+  await later(20);
+  assert.equal((await find("ben", "Gadwall")).length, 1);
+  await hq.db.exec("UPDATE users SET name = 'ben' WHERE id = 'ben'");
 });
 
 const saveOne = async (word, { threadKey, brain = "all" }) => {

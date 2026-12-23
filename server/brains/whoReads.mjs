@@ -11,8 +11,8 @@ const PARTS = ["people", "channels", "agents", "connectedRepos"];
  * before a model thinks and once more after it, because people join and leave and
  * brains open and close in the meantime.
  *
- * @returns `open` when everyone in HQ can read it, `readers` with the ids of those who
- *   can when it is not, and `brains` as `{ id, name, open, readers }`. No brains when
+ * @returns `open` when everyone in HQ can read it, `readers` with those who can when it is
+ *   not, as `{ id, name }`, and `brains` as `{ id, name, open, readers }`. No brains when
  *   nobody can read it any more: its channel is gone, or its person may no longer use
  *   the agent. Nothing may be saved then, as nobody could be told.
  */
@@ -25,17 +25,17 @@ export async function whoReads(db, threadKey) {
   );
   const open = isOpenThread(workspace, threadKey);
   const readers = workspace.people
-    .map((p) => p.id)
-    .filter((id) => canUserAccessThread(workspace, threadKey, id));
+    .filter((p) => canUserAccessThread(workspace, threadKey, p.id))
+    .map(({ id, name }) => ({ id, name }));
   // Those that all of them may read, as for an agent's answer there. Nobody finds out
   // here about a brain that is closed to them.
   const ids =
     readers.length > 0
-      ? brainIdsForAnswer(workspace, readers[0], threadKey)
+      ? brainIdsForAnswer(workspace, readers[0].id, threadKey)
       : [];
   return {
     open,
-    readers: open ? [] : readers.sort(),
+    readers: open ? [] : readers,
     brains: workspace.connectedRepos
       .filter((r) => ids.includes(r.id))
       .map((r) => describe(r, workspace.people)),

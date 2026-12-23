@@ -6,7 +6,7 @@ import { dmThreadKey } from "../lib/directMessages";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
 const hq = () => useBolsterHqStore.getState();
-const NOTICE = /HQ saves what helps others to the company brain/;
+const NOTICE = /HQ's AI reads along, saves what helps others/;
 const show = (mode: "channel" | "dm") =>
   render(
     <SlackChatView

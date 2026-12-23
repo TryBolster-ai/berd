@@ -204,6 +204,7 @@ export function createChatReview({
       complete,
       brains: place.brains,
       open: place.open,
+      readers: place.readers.map((r) => r.name),
       today: iso(now).slice(0, 10),
       // Only of open brains. It could repeat what a private one says to everyone.
       known: search({

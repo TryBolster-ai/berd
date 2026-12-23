@@ -56,7 +56,7 @@ export async function problemWith({ title, text }, { said, unnamed }) {
     unnamed.some((name) => names(all, name)) ||
     (unnamed.length > 0 && /\bPerson \d+\b/.test(all))
   )
-    return "it names someone who wrote in private";
+    return "it names someone from a private conversation";
   if (!addressesIn(all).every((a) => said.includes(a)))
     return "it has an address that nobody wrote";
   try {
