@@ -54,11 +54,7 @@ export function NewColumn({
         databaseId={databaseId}
         column={column}
         world={world}
-        start={
-          ["formula", "rollup", "select", "multi"].includes(column.type)
-            ? "settings"
-            : "main"
-        }
+        isNew
         onClose={onClose}
       />
     );

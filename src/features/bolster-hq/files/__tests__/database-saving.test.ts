@@ -40,6 +40,26 @@ describe("a cell someone changes", () => {
     expect(databaseNow(DATABASE)?.pending).toBe(false);
   });
 
+  it("is saved when they close the tab while they type in it", async () => {
+    const field = document.createElement("textarea");
+    field.className = "b-db-field";
+    // As the field of a cell does, see WordsEditor.
+    field.onblur = () =>
+      void databaseActions.edit(DATABASE, {
+        id: "Attic",
+        values: { budget: 10 },
+      });
+    document.body.append(field);
+    field.focus();
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    // The browser asks, as it is on its way.
+    expect(closing.defaultPrevented).toBe(true);
+    await serverAnswers();
+    expect(values("Attic")).toMatchObject({ budget: 10 });
+    field.remove();
+  });
+
   it("goes back and says why when the server refuses it", async () => {
     setTrouble(REFUSED);
     const told = vi.spyOn(tell, "tellProblem").mockImplementation(() => {});

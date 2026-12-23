@@ -39,6 +39,7 @@ export async function handleDatabaseRoute({
             template: body.template,
             asTemplate: body.asTemplate === true,
             today: body.today,
+            key,
           }),
         ),
       );

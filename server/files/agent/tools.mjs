@@ -74,7 +74,7 @@ export function fileAgentTools({
         const id = await content.create(userId, {
           kind: "page",
           title: args.title,
-          doc: writtenPage(args.markdown, ""),
+          doc: await writtenPage(args.markdown, ""),
           parentId: args.parentId ?? null,
           access: args.private ? "private" : null,
         });
@@ -88,7 +88,10 @@ export function fileAgentTools({
       ["fileId", "markdown"],
       async ({ fileId, markdown, replace }, userId) => {
         const { file } = await lookup.open(userId, fileId, "editor");
-        const added = writtenPage(markdown, await pages.markdown(file.id));
+        const added = await writtenPage(
+          markdown,
+          await pages.markdown(file.id),
+        );
         await pages.replace(userId, file.id, (now) =>
           replace
             ? added

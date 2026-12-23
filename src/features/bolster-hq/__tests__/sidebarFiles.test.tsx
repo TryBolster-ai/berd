@@ -5,6 +5,8 @@ import { BolsterHqApp } from "../BolsterHqApp";
 import { SidebarFiles } from "../components/sidebar/SidebarFiles";
 import { byId, fileWith } from "../files/__tests__/driveFiles";
 import { setFoldersOpen } from "../files/drive/openFolders";
+import { FilesInbox } from "../files/panels/inbox/FilesInbox";
+import type { FileNotice } from "../files/types";
 import { useFiles } from "../files/useFiles";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
@@ -80,6 +82,26 @@ describe("files in the sidebar", () => {
     expect(tree()).toEqual(["Handbook", "Plan"]);
     const favourites = screen.getByRole("region", { name: "Favourites" });
     expect(within(favourites).getByText("Plan")).toBeInTheDocument();
+  });
+
+  it("says that something waits in the inbox, and only then", async () => {
+    const user = userEvent.setup();
+    render(<FilesInbox inSidebar />);
+    const inbox = () => screen.queryByRole("button", { name: /Files inbox/ });
+    expect(inbox()).toBeNull();
+    const asks: FileNotice = {
+      id: "n",
+      fileId: "plan",
+      kind: "comment",
+      fromId: "ben",
+      detail: { text: "Is this right?" },
+      createdAt: "2026-12-23T10:00:00Z",
+      readAt: null,
+    };
+    act(() => useFiles.setState({ notices: [asks] }));
+    expect(inbox()).toHaveAccessibleName("Files inbox, 1 new");
+    await user.click(inbox() as HTMLElement);
+    expect(screen.getByText("Is this right?")).toBeInTheDocument();
   });
 
   it("opens a page's pages and remembers it", async () => {

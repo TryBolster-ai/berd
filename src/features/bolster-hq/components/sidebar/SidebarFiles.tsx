@@ -9,6 +9,7 @@ import { SidebarTree } from "../../files/drive/SidebarTree";
 import { useHeldMenu } from "../../files/drive/touch";
 import { inSidebar, isListed } from "../../files/drive/tree";
 import { driveActions } from "../../files/drive/useDrive";
+import { FilesInbox } from "../../files/panels/inbox/FilesInbox";
 import { useFiles } from "../../files/useFiles";
 import { RightClickMenu } from "../../files/ui/Menu";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
@@ -28,16 +29,19 @@ export function SidebarFiles({ title }: { title: string }) {
         defaultOpen={false}
         action={
           hasFileServer() && (
-            <button
-              type="button"
-              onClick={() => void makeNew("page", { parentId: null })}
-              className="p-0.5 rounded-(--b-radius) b-hover-btn"
-              style={{ color: "var(--b-pitch-600)" }}
-              title="New page"
-              aria-label="New page"
-            >
-              <FaIcon name="plus" className="w-4 h-4" />
-            </button>
+            <span className="flex items-center gap-2.5">
+              <FilesInbox inSidebar />
+              <button
+                type="button"
+                onClick={() => void makeNew("page", { parentId: null })}
+                className="p-0.5 rounded-(--b-radius) b-hover-btn"
+                style={{ color: "var(--b-pitch-600)" }}
+                title="New page"
+                aria-label="New page"
+              >
+                <FaIcon name="plus" className="w-4 h-4" />
+              </button>
+            </span>
           )
         }
       >

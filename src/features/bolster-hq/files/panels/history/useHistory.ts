@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { onRealtime } from "../../../platform/realtime";
 import { fileApi } from "../../api";
 import type { FileHistory, FileVersion } from "../../types";
+import { fileOf } from "../../useFiles";
 import { latest } from "../latest";
 
 interface Loaded {
@@ -43,7 +44,10 @@ export function useHistory(fileId: string): Loaded {
     const stops = [
       onRealtime("connected", () => void loadHistory(fileId)),
       onRealtime("file_changed", (data) => {
-        if (data.fileId === fileId) void loadHistory(fileId);
+        // The history of a database is that of its rows.
+        const id = String(data.fileId);
+        if (id === fileId || fileOf(id)?.parentId === fileId)
+          void loadHistory(fileId);
       }),
     ];
     return () => {

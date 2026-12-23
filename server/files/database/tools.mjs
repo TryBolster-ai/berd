@@ -1,13 +1,12 @@
 import { FileError } from "../errors.mjs";
+import { columnBy, openFor, readRows } from "./said.mjs";
 import {
   filterRows,
   hasOptions,
-  isComputed,
   newId,
   readText,
   RULES,
   sortRows,
-  TITLE,
 } from "./shared/index.mjs";
 
 const MOST = 500;
@@ -39,31 +38,7 @@ const ASKS = {
  * get rows the same way.
  */
 export function databaseTools({ databases }) {
-  const columnBy = (columns, name) => {
-    const word = String(name).trim().toLowerCase();
-    const found =
-      columns.find((c) => c.name.toLowerCase() === word) ??
-      columns.find((c) => c.id === name);
-    if (found) return found;
-    throw new FileError(
-      `There is no column "${name}". There are: ${columns.map((c) => c.name).join(", ")}`,
-    );
-  };
-
-  const openFor = async (userId, databaseId) => {
-    const { loader } = databases;
-    const { file } = await loader.open(userId, databaseId);
-    const world = await loader.world(userId, file.id);
-    const { columns, rows } = world.databases.get(file.id);
-    return {
-      file,
-      world,
-      columns,
-      rows,
-      find: await loader.finder(userId, world),
-    };
-  };
-
+  const { loader } = databases;
   const said = (world, row, column) => {
     const value = world.value(row, column);
     if (typeof value === "number" || typeof value === "boolean") return value;
@@ -102,48 +77,17 @@ export function databaseTools({ databases }) {
     };
   };
 
-  /**
-   * Values as an agent wrote them, as the database keeps them. Options that are not
-   * there yet are added first.
-   */
-  const readValues = (columns, find, list) => {
-    const changes = [];
-    let known = columns;
-    const rows = list.map((said) => {
-      const row = { values: {} };
-      for (const [name, value] of Object.entries(said ?? {})) {
-        const column = columnBy(known, name);
-        if (column.id === TITLE) {
-          row.title = String(value ?? "");
-          continue;
-        }
-        if (isComputed(column))
-          throw new FileError(`HQ works out "${column.name}" itself`);
-        const read = readText(
-          column,
-          Array.isArray(value) ? value.join(", ") : String(value ?? ""),
-          find,
-        );
-        if (!read)
-          throw new FileError(`"${value}" does not fit "${column.name}"`);
-        row.values[column.id] = read.value;
-        for (const option of read.options ?? []) {
-          changes.push({ do: "option.add", column: column.id, option });
-          known = known.map((c) =>
-            c.id === column.id ? { ...c, options: [...c.options, option] } : c,
-          );
-        }
-      }
-      return row;
-    });
-    return { rows, changes };
-  };
-
-  const prepared = async (userId, databaseId, list) => {
-    const opened = await openFor(userId, databaseId);
-    const { rows, changes } = readValues(opened.columns, opened.find, list);
-    if (changes.length)
-      await databases.changeStructure(userId, opened.file.id, changes);
+  /** Rows as an agent wrote them, as the database keeps them. Options that are not
+      there yet are added first. */
+  const prepared = async (userId, databaseId, list, ids) => {
+    const opened = await openFor(loader, userId, databaseId);
+    const { rows, options } = readRows(opened, list, ids);
+    if (options.length)
+      await databases.changeStructure(
+        userId,
+        opened.file.id,
+        options.map((o) => ({ do: "option.add", ...o })),
+      );
     return { id: opened.file.id, rows };
   };
 
@@ -192,7 +136,7 @@ export function databaseTools({ databases }) {
         },
         userId,
       ) => {
-        const opened = await openFor(userId, databaseId);
+        const opened = await openFor(loader, userId, databaseId);
         const { file, world, columns } = opened;
         const filter = {
           id: "asked",
@@ -266,11 +210,12 @@ export function databaseTools({ databases }) {
           userId,
           databaseId,
           rows.map((r) => r.values),
+          rows.map((r) => r.rowId),
         );
         const changed = await databases.changeRows(
           userId,
           ready.id,
-          ready.rows.map((row, i) => ({ ...row, id: rows[i].rowId })),
+          ready.rows,
         );
         return { changed: changed.length };
       },

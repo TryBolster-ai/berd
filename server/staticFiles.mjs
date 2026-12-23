@@ -1,15 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream";
-import { promisify } from "node:util";
-import zlib from "node:zlib";
+import { ENCODINGS, encodingFor } from "./packing.mjs";
 
 /* Files that are the same for everyone: HQ's own page and everything it loads, from
    the folder `pnpm build` makes, and the office editors.
 
-   Only these files are compressed. Live updates and what people store in HQ go out
-   as they are: an event would wait in the compressor, and most stored files are
-   compressed already. */
+   These are compressed, as are long answers about Files, see packing.mjs. Live updates
+   and what people store in HQ go out as they are: an event would wait in the compressor,
+   and most stored files are compressed already. */
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -36,37 +35,6 @@ const SHRINKS = new Set(
   ".html .js .mjs .css .json .svg .wasm .ttf .txt".split(" "),
 );
 const TOO_SMALL = 1_024;
-
-const { BROTLI_PARAM_QUALITY, BROTLI_PARAM_SIZE_HINT } = zlib.constants;
-const brotli = promisify(zlib.brotliCompress);
-const gzip = promisify(zlib.gzip);
-/* Best first. Quality 6 takes a fifth of a second for the largest file, the PDF
-   engine of 8 MB. The highest takes many seconds and saves only another tenth. */
-const ENCODINGS = {
-  br: (data) =>
-    brotli(data, {
-      params: {
-        [BROTLI_PARAM_QUALITY]: 6,
-        [BROTLI_PARAM_SIZE_HINT]: data.length,
-      },
-    }),
-  gzip,
-};
-
-/** What the browser takes, or null to send the file as it is. */
-function encodingFor(header) {
-  const wanted = new Map(
-    String(header ?? "")
-      .toLowerCase()
-      .split(",")
-      .map((part) => {
-        const [name, ...params] = part.split(";").map((s) => s.trim());
-        const q = params.find((p) => p.startsWith("q="));
-        return [name, q ? Number(q.slice(2)) : 1];
-      }),
-  );
-  return Object.keys(ENCODINGS).find((name) => wanted.get(name) > 0) ?? null;
-}
 
 /** Each file is compressed once, the first time someone asks, and then kept. */
 const shrunk = new Map();

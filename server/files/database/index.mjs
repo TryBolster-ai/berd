@@ -45,6 +45,7 @@ export function createDatabases({ announce, ...parts }) {
   const structure = createStructure({ db, loader, store });
 
   const waiting = new Map();
+  let isStopped = false;
   const index = async (databaseId) => {
     clearTimeout(waiting.get(databaseId));
     waiting.delete(databaseId);
@@ -92,11 +93,45 @@ export function createDatabases({ announce, ...parts }) {
       const { file } = await loader.open(userId, databaseId);
       const world = await loader.world(userId, file.id);
       const { columns, rows: list } = world.databases.get(file.id);
-      return toMarkdown(columns, list, world);
+      const table = toMarkdown(columns, list, world);
+      // An agent would take an empty cell for the answer.
+      return world.ranOut()
+        ? `${table}\n\nSome formulas are left empty here: there was too much to work out.`
+        : table;
+    },
+
+    /**
+     * A row was made, renamed, moved, thrown away or shared as the page that it is.
+     * Search finds a database by what its rows say, and used to go on showing everyone
+     * the words of a row that was made private.
+     *
+     * @param id what the page is in, which may be no database
+     * @param atOnce for who may see it, which cannot wait for a pause
+     */
+    async rowsChanged(id, { atOnce }) {
+      const file = await db.queryOne("SELECT kind FROM hq_files WHERE id = ?", [
+        id,
+      ]);
+      if (file?.kind !== "database") return;
+      if (atOnce) await index(id);
+      else indexSoon(id);
+    },
+
+    /**
+     * A server that was killed left out what it was waiting with, and search went on
+     * finding the old words until someone changed that database again. Nothing says
+     * which ones, so it looks at every one, one after the other.
+     */
+    async recover() {
+      const all = await db.queryAll(
+        "SELECT id FROM hq_files WHERE kind = 'database' AND trashed_at IS NULL",
+      );
+      for (const { id } of all) if (!isStopped) await index(id);
     },
 
     /** Finishes what waits for a pause, before the server stops. */
     async flush() {
+      isStopped = true;
       for (const id of [...waiting.keys()]) await index(id);
     },
   };

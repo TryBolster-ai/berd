@@ -1,6 +1,7 @@
 import { emptyPage, pageToMarkdown } from "../../shared/page/format.mjs";
 import { FileError } from "../errors.mjs";
 import { applyEdits, editsBetween } from "./blockEdits.mjs";
+import { createDatabaseWork } from "./databaseWork.mjs";
 import { writtenPage } from "./written.mjs";
 
 /* Carries out what the agent decided. Every request is one entry in the file's
@@ -21,7 +22,9 @@ export const numbered = (doc) =>
     )
     .join("\n\n");
 
-export function createChanges({ pages, content, versions, lookup }) {
+export function createChanges({ pages, content, versions, lookup, databases }) {
+  const databaseWork = createDatabaseWork({ databases });
+
   const swapText = (text, { swaps, rewrite }) => {
     if (rewrite !== null) return rewrite;
     let out = text;
@@ -38,19 +41,23 @@ export function createChanges({ pages, content, versions, lookup }) {
     return out;
   };
 
-  const inPage = async (userId, file, answer, { seen, given, suggest }) =>
-    pages.replace(
+  const inPage = async (userId, file, answer, { seen, given, suggest }) => {
+    const whole =
+      answer.rewrite === null ? null : await writtenPage(answer.rewrite, given);
+    const edits = await Promise.all(
+      answer.blocks.map(async ({ from, to, markdown }) => ({
+        from,
+        to,
+        content:
+          markdown === null ? [] : blocksOf(await writtenPage(markdown, given)),
+      })),
+    );
+    return pages.replace(
       userId,
       file.id,
       (now) => {
+        if (whole) return whole;
         const old = blocksOf(now);
-        if (answer.rewrite !== null) return writtenPage(answer.rewrite, given);
-        const edits = answer.blocks.map(({ from, to, markdown }) => ({
-          from,
-          to,
-          content:
-            markdown === null ? [] : blocksOf(writtenPage(markdown, given)),
-        }));
         // Writing on an empty page leaves no empty line behind.
         if (isEmpty(old) && edits.every((e) => e.from === e.to))
           return { ...now, content: edits.flatMap((e) => e.content) };
@@ -60,6 +67,7 @@ export function createChanges({ pages, content, versions, lookup }) {
       { kind: "agent" },
       { suggest },
     );
+  };
 
   const inText = async (userId, file, answer) => {
     const { data, file: now } = await content.read(userId, file.id);
@@ -73,26 +81,43 @@ export function createChanges({ pages, content, versions, lookup }) {
 
   return {
     /**
-     * @param seen the page the answer is about, as the agent saw it
+     * @param seen what the answer is about, as the agent saw it: a page, or the ids of
+     *   the rows of a database
      * @param given everything the agent was given to read
      * @param suggest `{ id, user }` to propose the changes, in a page
      * @returns null when the answer changes nothing in the file
      */
     async apply(userId, file, answer, { seen, given, suggest = null }) {
+      const inDatabase = file.kind === "database" && answer.operations;
       const changes =
-        answer.rewrite !== null || answer.blocks.length || answer.swaps.length;
+        inDatabase ||
+        answer.rewrite !== null ||
+        answer.blocks.length ||
+        answer.swaps.length;
       if (!changes) return null;
+      // A model can take minutes, and access may have been taken away since it began.
+      await lookup.open(userId, file.id, "editor");
       if (file.kind === "page")
         return inPage(userId, file, answer, { seen, given, suggest });
       if (file.kind === "text") return inText(userId, file, answer);
+      if (inDatabase)
+        return {
+          steps: await databaseWork.carryOut(
+            userId,
+            file.id,
+            answer.operations,
+            seen,
+          ),
+        };
       throw new FileError(
         "This kind of file is changed with <operations> and nothing else",
       );
     },
 
     /** Takes back one change of the agent and keeps everything since. */
-    async undo(userId, fileId, { before, after }) {
+    async undo(userId, fileId, { before, after, steps }) {
       const { file } = await lookup.open(userId, fileId, "editor");
+      if (steps) return databaseWork.undo(userId, file.id, steps);
       const then = await versions.read(file, before);
       if (file.kind !== "page") {
         if (file.version_id !== after)

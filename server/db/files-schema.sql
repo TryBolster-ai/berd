@@ -135,6 +135,12 @@ CREATE TABLE IF NOT EXISTS hq_page_clients (
   PRIMARY KEY (file_id, client_id)
 );
 
+-- Company brain pages with words that git does not have yet, up to change `seq`.
+CREATE TABLE IF NOT EXISTS hq_brain_waiting (
+  file_id TEXT PRIMARY KEY,
+  seq INTEGER NOT NULL
+);
+
 -- An office file people have open together: what they changed since it was opened, in
 -- one order for everyone. See server/files/live.mjs. Empty again when all have left.
 CREATE TABLE IF NOT EXISTS hq_live_sessions (

@@ -15,7 +15,10 @@ import { PanelHeader, PanelNote } from "./PanelHeader";
 import { Tabs } from "./Tabs";
 
 /** Every version of a file, and what else happened to it. Choosing a version shows
-    it in place of the file, which stays as it is until someone restores one. */
+    it in place of the file, which stays as it is until someone restores one.
+
+    A database has no versions, because people change it cell by cell. It shows each of
+    those changes, which can be taken back one by one. */
 export function HistoryPanel({ file }: { file: HqFile }) {
   // The panel stays open from file to file, also to one they may only look at.
   if (!canDo(file, "editor"))
@@ -27,7 +30,7 @@ export function HistoryPanel({ file }: { file: HqFile }) {
         </PanelNote>
       </>
     );
-  return <History file={file} />;
+  return <History key={file.id} file={file} />;
 }
 
 function History({ file }: { file: HqFile }) {
@@ -35,7 +38,10 @@ function History({ file }: { file: HqFile }) {
   const version = useOpenFile((s) => s.version);
   const list = useRef<HTMLDivElement>(null);
   useFocusBack(version?.id ?? null, list);
-  const [tab, setTab] = useState<"versions" | "activity">("versions");
+  const hasVersions = file.kind !== "database";
+  const [tab, setTab] = useState<"versions" | "activity">(
+    hasVersions ? "versions" : "activity",
+  );
   const [onlyNamed, setOnlyNamed] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
@@ -66,27 +72,29 @@ function History({ file }: { file: HqFile }) {
         ref={list}
         className={`flex-1 min-h-0 flex flex-col ${version ? "max-md:hidden" : ""}`}
       >
-        <Tabs
-          label="History"
-          tabs={[
-            { id: "versions", name: "Versions" },
-            { id: "activity", name: "Activity" },
-          ]}
-          value={tab}
-          onChange={setTab}
-        >
-          {tab === "versions" && (
-            <label className="flex items-center gap-1.5 pr-1 text-xs">
-              <input
-                type="checkbox"
-                checked={onlyNamed}
-                onChange={(e) => setOnlyNamed(e.target.checked)}
-                style={{ accentColor: "var(--b-check)" }}
-              />
-              Only named
-            </label>
-          )}
-        </Tabs>
+        {hasVersions && (
+          <Tabs
+            label="History"
+            tabs={[
+              { id: "versions", name: "Versions" },
+              { id: "activity", name: "Activity" },
+            ]}
+            value={tab}
+            onChange={setTab}
+          >
+            {tab === "versions" && (
+              <label className="flex items-center gap-1.5 pr-1 text-xs">
+                <input
+                  type="checkbox"
+                  checked={onlyNamed}
+                  onChange={(e) => setOnlyNamed(e.target.checked)}
+                  style={{ accentColor: "var(--b-check)" }}
+                />
+                Only named
+              </label>
+            )}
+          </Tabs>
+        )}
         <div className="flex-1 min-h-0 overflow-y-auto b-scroll">
           {problem && !history && (
             <PanelNote title="The history could not be loaded">
@@ -105,7 +113,7 @@ function History({ file }: { file: HqFile }) {
             </p>
           )}
           {history && tab === "activity" && (
-            <Activity events={history.events} />
+            <Activity file={file} events={history.events} />
           )}
           {history && tab === "versions" && (
             <Versions

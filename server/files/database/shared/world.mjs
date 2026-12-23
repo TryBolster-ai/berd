@@ -25,6 +25,8 @@ const CIRCLE = { problem: "This goes round in a circle" };
  * @param people gives the name of a person by id
  * @param files gives the name of a file by id
  * @param locale how the reader writes dates and numbers
+ * @param allowance how much all formulas together may do. A browser has no limit, as
+ *   it works out only what is on the screen, and keeps nobody else waiting
  */
 export function createWorld({
   databases,
@@ -32,6 +34,7 @@ export function createWorld({
   files,
   locale = "en",
   now = new Date().toISOString(),
+  allowance = Number.POSITIVE_INFINITY,
 }) {
   const names = {
     person: people,
@@ -39,6 +42,7 @@ export function createWorld({
     locale,
     today: dayText(new Date(now)),
   };
+  const left = { left: allowance };
   const known = new Map();
   const working = new Set();
   const rowIndex = new Map();
@@ -117,6 +121,7 @@ export function createWorld({
       text: (value) => resultText(value, names),
       now,
       locale,
+      allowance: left,
     });
 
   const worked = (row, column) => {
@@ -151,6 +156,8 @@ export function createWorld({
     databases,
     rowsById,
     columnOf,
+    /** Whether formulas are empty because the allowance ran out. */
+    ranOut: () => left.left < 0,
 
     /** What a cell holds, as values.mjs describes it. */
     value(row, column) {

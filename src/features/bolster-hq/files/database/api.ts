@@ -1,5 +1,6 @@
 import { callHqServer } from "../../platform/bridge";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { dated } from "../freshness";
 import type { HqFile } from "../types";
 import type { Change, Values } from "./model";
 
@@ -36,8 +37,8 @@ const call = <T>(method: string, id: string, path: string, body: unknown) =>
     useBolsterHqStore.getState().controlPlaneUrl,
   );
 
-const files = async (answer: Promise<{ files: HqFile[] }>) =>
-  (await answer).files;
+const files = (answer: Promise<{ files: HqFile[] }>) =>
+  dated(answer.then((a) => a.files));
 
 /** The server's part of a database. Each answers with the files that changed. */
 export const databaseApi = {

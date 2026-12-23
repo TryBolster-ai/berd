@@ -6,6 +6,7 @@ import { type HqFile, titleOf } from "../types";
 import { fileActions } from "../useFiles";
 import { copyBeside } from "./copyBeside";
 import { createPauses, isRefusal } from "./refusal";
+import { sameBytes } from "./sameBytes";
 import { showSave, tellNotSaved } from "./saveState";
 
 /* Saves files that are bytes: PDFs, text and office files. Pages save themselves in
@@ -61,6 +62,8 @@ export function createSaver({
   /** When the first change was made that no save has yet. */
   let since: number | null = null;
   let sending: Promise<void> | null = null;
+  /** What was sent when the connection broke. HQ may have it all the same. */
+  let unanswered: Blob | null = null;
   let conflicted = false;
   let closed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,19 +114,40 @@ export function createSaver({
     return newest > rev;
   };
 
-  const attempt = async () => {
+  /** Whether the save that is newer than ours is ours, and only its answer got lost.
+      People used to be asked to choose between their work and somebody else's, and both
+      were their own. */
+  const isOurs = async () => {
+    if (!unanswered) return false;
+    const there = await fileApi.bytes(file.id).catch(() => null);
+    return there !== null && sameBytes(there, unanswered);
+  };
+
+  const attempt = async (): Promise<void> => {
     const from = since ?? Date.now();
     since = null;
     tell("saving");
+    let bytes: Blob | null = null;
     try {
-      saved(await fileApi.save(file.id, toBlob(await read()), { rev }));
+      bytes = toBlob(await read());
+      const now = await fileApi.save(file.id, bytes, { rev });
+      unanswered = null;
+      saved(now);
     } catch (err) {
       since = from;
       const { message } = err as Error;
       if (!isRefusal(err)) {
+        unanswered = bytes ?? unanswered;
         tell("failed", `Not saved yet. ${message}`);
         sendIn(pauses.next());
-      } else if (err.status === 409 && (await savedByOthers())) conflict();
+      } else if (err.status === 409 && (await savedByOthers())) {
+        if (await isOurs()) {
+          unanswered = null;
+          rev = newest;
+          return attempt();
+        }
+        conflict();
+      }
       // Only another change makes it worth asking again.
       else tell("failed", `Not saved. ${message}`);
       throw err;

@@ -84,6 +84,10 @@ const CHANGING: Partial<Record<FileKind, Idea[]>> = {
       "Make this spreadsheet easier to read: number formats, a header row and column widths.",
     ),
   ],
+  database: [
+    start("Add rows for…", "Add rows for "),
+    start("Add a column with…", "Add a column with "),
+  ],
   slides: [start("Add a slide about…", "Add a slide about ")],
   pdf: [
     idea(

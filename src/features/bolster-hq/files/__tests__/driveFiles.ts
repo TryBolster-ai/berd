@@ -13,7 +13,7 @@ export const fileWith = (change: Partial<HqFile> & { id: string }): HqFile => ({
   ownerId: "ben",
   access: null,
   everyone: "editor",
-  accessFrom: null,
+  isInFolder: false,
   role: "editor",
   onlyAsAdmin: false,
   starredAt: null,

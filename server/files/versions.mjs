@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { lettersOf } from "./blame.mjs";
 import { FileError } from "./errors.mjs";
 
 /* One entry covers a stretch of work, the way Google Docs does it. Editors save
@@ -9,6 +10,12 @@ const PAUSE_MS = 5 * 60_000;
 /* A stretch ends early when much of the file goes, so that what was deleted is
    still there in the entry before. */
 const LOST = 0.7;
+/* So it does when words go that were written during the stretch, because no other entry
+   has them: a sentence of someone else, or a paragraph of one's own. Correcting a word
+   does not end it. Someone could delete what a colleague wrote a minute ago, and it was
+   nowhere any more. */
+const LETTERS_OF_OTHERS = 40;
+const LETTERS_OF_ONE = 200;
 
 const time = (ms) => new Date(ms).toISOString();
 
@@ -27,14 +34,32 @@ export function createVersions({ db, blobs, clock = Date.now }) {
       updatedAt: row.updated_at,
     };
 
-  const goesOn = (head, kind, at, size) =>
+  /** Whether an entry has words that would be gone when it is written over. */
+  const hasMore = (head, { blame, authors }) => {
+    if (!head.blame_json || !blame) return false;
+    const now = lettersOf(blame);
+    return [...lettersOf(head.blame_json)].some(([author, had]) => {
+      const byOthers = authors.some((id) => id !== author);
+      return (
+        had - (now.get(author) ?? 0) >=
+        (byOthers ? LETTERS_OF_OTHERS : LETTERS_OF_ONE)
+      );
+    });
+  };
+
+  const goesOn = (file, head, { kind, size, ...entry }, at) =>
     kind === "edit" &&
-    size >= (head?.size_bytes ?? 0) * LOST &&
     head?.kind === "edit" &&
+    size >= head.size_bytes * LOST &&
     // Someone named it to keep it as it is.
     !head.name &&
     at - Date.parse(head.updated_at) < PAUSE_MS &&
-    at - Date.parse(head.created_at) < LONGEST_MS;
+    at - Date.parse(head.created_at) < LONGEST_MS &&
+    !hasMore(head, entry) &&
+    // Nobody can tell whose words are in a text file.
+    (file.kind !== "text" || isBySame(head, entry.authors));
+  const isBySame = (head, authors) =>
+    authors.every((id) => JSON.parse(head.authors_json).includes(id));
 
   return {
     /**
@@ -60,7 +85,7 @@ export function createVersions({ db, blobs, clock = Date.now }) {
             file.version_id,
           ])
         : null;
-      const grown = goesOn(head, kind, at, size);
+      const grown = goesOn(file, head, { kind, size, blame, authors }, at);
       const id = grown ? head.id : `ver-${crypto.randomUUID()}`;
       if (grown)
         await tx.exec(
@@ -112,8 +137,8 @@ export function createVersions({ db, blobs, clock = Date.now }) {
     },
 
     /** One entry with its content, the newest when `versionId` is empty. */
-    async read(file, versionId) {
-      const row = await db.queryOne(
+    async read(file, versionId, tx = db) {
+      const row = await tx.queryOne(
         "SELECT * FROM hq_file_versions WHERE id = ? AND file_id = ?",
         [versionId || file.version_id || "", file.id],
       );
@@ -136,12 +161,24 @@ export function createVersions({ db, blobs, clock = Date.now }) {
       );
     },
 
-    /** Best effort, after the rows that named them are gone. */
+    /**
+     * Deletes those of some blobs that no entry in a history refers to. Best effort.
+     *
+     * Also asked for after a save that failed, and that can be a save that went well: the
+     * connection to the database broke before it could say so, or telling the others
+     * failed. The file was then in HQ with nothing in it.
+     */
     async dropBlobs(ids) {
       for (const id of ids.filter(Boolean))
-        await blobs
-          .deleteBlob(id)
-          .catch((err) => console.error("[files]", err.message));
+        try {
+          const used = await db.queryOne(
+            "SELECT id FROM hq_file_versions WHERE blob_id = ? LIMIT 1",
+            [id],
+          );
+          if (!used) await blobs.deleteBlob(id);
+        } catch (err) {
+          console.error("[files]", err.message);
+        }
     },
   };
 }

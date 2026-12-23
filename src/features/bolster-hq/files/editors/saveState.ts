@@ -27,7 +27,11 @@ export const showNothingToSave = (fileId: string) => showSave(fileId, "saved");
 
 /** The editor is gone and the server does not take what was in it. This stays until
     they have seen it, because it is the last chance to keep their work. */
-export function tellNotSaved(file: HqFile, bytes: Blob | null, err: unknown) {
+export function tellNotSaved(
+  file: Pick<HqFile, "kind" | "title" | "ext">,
+  bytes: Blob | null,
+  err: unknown,
+) {
   toast.error(`${titleOf(file)} could not be saved`, {
     description: (err as Error).message,
     duration: Number.POSITIVE_INFINITY,

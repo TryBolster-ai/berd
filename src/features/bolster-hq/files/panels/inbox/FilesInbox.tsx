@@ -7,10 +7,15 @@ import { type InboxItem, useInbox } from "./useInbox";
 
 /** What happened with files that someone should know of: shared with them, comments,
     their name in a text, and requests to open their files. A button for the header
-    of Files, with how many are new. */
-export function FilesInbox() {
+    of Files, with how many are new.
+
+    In the sidebar it shows only while something is new. It was in the header of Files
+    alone, so a colleague could wait days for an answer from someone who was in a chat
+    or in another file. */
+export function FilesInbox({ inSidebar = false }: { inSidebar?: boolean }) {
   const [open, setOpen] = useState(false);
   const { items, fresh, unread } = useInbox(open);
+  if (inSidebar && !unread && !open) return null;
   const isNew = ({ notice }: InboxItem) =>
     fresh.has(notice.id) || !notice.readAt;
   const groups = [
@@ -22,13 +27,18 @@ export function FilesInbox() {
     <Popup
       open={open}
       onOpenChange={setOpen}
-      align="end"
+      align={inSidebar ? "start" : "end"}
       trigger={
         <button
           type="button"
-          title="Inbox"
-          aria-label={unread ? `Inbox, ${unread} new` : "Inbox"}
-          className="relative b-btn b-btn-secondary shrink-0 px-2.5"
+          title={inSidebar ? "Files inbox" : "Inbox"}
+          aria-label={`${inSidebar ? "Files inbox" : "Inbox"}${unread ? `, ${unread} new` : ""}`}
+          className={
+            inSidebar
+              ? "relative p-0.5 rounded-(--b-radius) b-hover-btn shrink-0"
+              : "relative b-btn b-btn-secondary shrink-0 px-2.5"
+          }
+          style={inSidebar ? { color: "var(--b-pitch-600)" } : undefined}
         >
           <FaIcon name="inbox" className="w-4 h-4" />
           {unread > 0 && (

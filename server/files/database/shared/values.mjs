@@ -13,6 +13,7 @@ import { cleanDate } from "./dates.mjs";
      files, relation            ids of files, which rows are too  */
 
 const MAX_TEXT = 20_000;
+const MAX_LINE = 2_000;
 const MAX_LIST = 1_000;
 
 const ids = (value, keep = () => true) => {
@@ -40,7 +41,7 @@ export function cleanValue(column, value) {
     case "email":
     case "phone":
       return typeof value === "string"
-        ? value.trim().slice(0, 2_000) || null
+        ? value.trim().slice(0, MAX_LINE) || null
         : null;
     case "number":
       return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -65,11 +66,24 @@ export function cleanValue(column, value) {
   }
 }
 
+/** What does not fit in one cell any more, or null. It used to be cut off without a
+    word. */
+function tooMuch({ type, name }, value) {
+  const most = type === "text" ? MAX_TEXT : MAX_LINE;
+  if (typeof value === "string" && value.trim().length > most)
+    return `"${name}" can hold ${most.toLocaleString("en")} letters, and that is more`;
+  if (Array.isArray(value) && new Set(value).size > MAX_LIST)
+    return `"${name}" can hold ${MAX_LIST.toLocaleString("en")} in one cell, and that is more`;
+  return null;
+}
+
 /** Why a value that someone sent cannot be kept, or null when it can. An empty one
     always can. */
 export function wrongValue(column, value) {
   if (value === null || value === undefined || value === "") return null;
   if (Array.isArray(value) && value.length === 0) return null;
+  const more = tooMuch(column, value);
+  if (more) return more;
   if (column.type === "checkbox")
     return typeof value === "boolean" ? null : "A checkbox is on or off";
   if (cleanValue(column, value) !== null) return null;

@@ -63,6 +63,7 @@ import { handleModRoute } from "./mods/routes.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
+import { packedJson } from "./packing.mjs";
 import { serveStatic } from "./staticFiles.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
@@ -176,12 +177,19 @@ function readBytes(req, limit) {
     let total = 0;
     req.on("data", (chunk) => {
       total += chunk.length;
-      if (total > limit) {
-        reject(new Error(`Payload exceeds ${limit / 1024 / 1024} MB limit`));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
+      if (total <= limit) return chunks.push(chunk);
+      // The rest comes in and is thrown away, because a browser reads no answer before
+      // it has sent everything. Cutting it off looked like a lost connection, and it
+      // sent the same again and again.
+      chunks.length = 0;
+      reject(
+        Object.assign(
+          new Error(
+            `HQ takes at most ${limit / 1024 / 1024} MB at once, and that is more`,
+          ),
+          { statusCode: 413 },
+        ),
+      );
     });
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
@@ -190,7 +198,13 @@ function readBytes(req, limit) {
 
 async function readJsonBody(req) {
   const raw = (await readBytes(req, 16 * 1024 * 1024)).toString("utf8").trim();
-  return raw ? JSON.parse(raw) : {};
+  try {
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    throw Object.assign(new Error("HQ could not read that"), {
+      statusCode: 400,
+    });
+  }
 }
 
 function validateRepoId(repoId) {
@@ -476,9 +490,9 @@ export function createHqServer(adapter = db, options = {}) {
       return `You are ${agent.name} (${agent.handle}). Your focus: ${agent.task}`;
     },
     // Without sign-in HQ is one person's own.
-    admins: async () => {
+    admins: async (tx = adapter) => {
       if (!requireAuth) return () => true;
-      const people = await loadCollection(adapter, COLLECTIONS.people);
+      const people = await loadCollection(tx, COLLECTIONS.people);
       const ids = new Set(
         people.filter((p) => may(p, "admin")).map((p) => p.id),
       );
@@ -486,8 +500,19 @@ export function createHqServer(adapter = db, options = {}) {
     },
   });
 
-  /** Whatever is remembered is also a page that people can read and edit. */
-  const rememberToBrain = (input) => {
+  /**
+   * Whatever is remembered is also a page that people can read and edit.
+   *
+   * @param userId who writes it, or who an agent writes it for. They have to be allowed
+   *   to change that page. HQ itself, in its routines, asks nobody.
+   */
+  const rememberToBrain = async (input, userId = null) => {
+    if (userId && userId !== "system")
+      await files.brain.mayWrite(
+        userId,
+        input.repoId,
+        validateRelMdPath(input.relPath),
+      );
     const saved = commitToBrain(input);
     void files.brain
       .written({ ...saved, ...input, relPath: saved.relPath })
@@ -503,7 +528,7 @@ export function createHqServer(adapter = db, options = {}) {
     author,
     title,
   }) => {
-    const out = rememberToBrain({
+    const out = await rememberToBrain({
       repoId: repoId || "repo-brain-pub",
       relPath: relativePath,
       title: title || path.basename(relativePath, ".md"),
@@ -761,13 +786,16 @@ export function createHqServer(adapter = db, options = {}) {
         const summary = match[3].trim();
         const targetRepo = allowedRepoIds[0] || "repo-brain-pub";
         try {
-          const committed = rememberToBrain({
-            repoId: targetRepo,
-            relPath,
-            title,
-            content: summary,
-            author: agent?.handle || `@${cleanId}`,
-          });
+          const committed = await rememberToBrain(
+            {
+              repoId: targetRepo,
+              relPath,
+              title,
+              content: summary,
+              author: agent?.handle || `@${cleanId}`,
+            },
+            userId,
+          );
           brainCommits.push(committed);
           if (onTool) {
             onTool({
@@ -778,7 +806,7 @@ export function createHqServer(adapter = db, options = {}) {
             });
           }
         } catch {
-          // Ignore malformed path directive
+          // Not a path, or a document this person may not change.
         }
       }
 
@@ -880,7 +908,10 @@ export function createHqServer(adapter = db, options = {}) {
       return;
     }
 
-    const url = new URL(req.url || "/", `http://${HOST}:${PORT}`);
+    // Null for what is no address, such as "//". That used to throw where nothing
+    // caught it, and anyone could stop all of HQ with one request.
+    const url = URL.parse(req.url || "/", `http://${HOST}:${PORT}`);
+    if (!url) return sendJson(res, 400, { error: "Bad request" });
     const pathname = url.pathname;
 
     try {
@@ -1133,7 +1164,18 @@ export function createHqServer(adapter = db, options = {}) {
           return res.end(reply.data);
         }
         if (reply?.stream) return streamLines(res, reply.stream);
-        if (reply) return sendJson(res, reply.status, reply.body);
+        if (reply) {
+          const { data, headers } = await packedJson(
+            reply.body,
+            req.headers["accept-encoding"],
+          );
+          setCors(res);
+          res.writeHead(reply.status, {
+            "Content-Type": "application/json; charset=utf-8",
+            ...headers,
+          });
+          return res.end(data);
+        }
       }
 
       const fullSnapshot = await adapter.loadWorkspaceSnapshot();
@@ -1316,6 +1358,8 @@ export function createHqServer(adapter = db, options = {}) {
               await blobStore.deleteBlob(id);
           if (change.collection === "people" && change.op === "delete")
             endEvents((sub) => sub.userId === change.key);
+          if (["people", "connectedRepos"].includes(change.collection))
+            await files.peopleChanged();
           const { sees, moved } = whoLostOrGained(result, fullSnapshot);
           broadcastScopedEvent(
             "workspace_changed",
@@ -1505,7 +1549,19 @@ export function createHqServer(adapter = db, options = {}) {
             });
           }
         }
-        const result = rememberToBrain(body);
+        const { repoId, relPath, title, content, commitMessage } = body;
+        const result = await rememberToBrain(
+          {
+            repoId,
+            relPath,
+            title,
+            content,
+            commitMessage,
+            // Who it says it is from does not count when it is known who sent it.
+            author: speakerId ?? body.author,
+          },
+          speakerId,
+        );
         return sendJson(res, 200, result);
       }
 
@@ -1563,13 +1619,16 @@ export function createHqServer(adapter = db, options = {}) {
               });
             }
           }
-          const commit = rememberToBrain({
-            repoId: p.repoId,
-            relPath: p.path,
-            title: p.title,
-            content: p.summary,
-            author: p.author,
-          });
+          const commit = await rememberToBrain(
+            {
+              repoId: p.repoId,
+              relPath: p.path,
+              title: p.title,
+              content: p.summary,
+              author: speakerId ?? p.author,
+            },
+            speakerId,
+          );
           return sendJson(res, 200, {
             ok: true,
             commit,

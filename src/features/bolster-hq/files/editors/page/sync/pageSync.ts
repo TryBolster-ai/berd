@@ -1,12 +1,14 @@
 import { PAGE_FORMAT } from "@hq-shared/page/extensions.mjs";
 import * as Y from "yjs";
-import { HqServerError } from "../../../../platform/bridge";
 import { onRealtime } from "../../../../platform/realtime";
 import { fileApi } from "../../../api";
 import { tabId } from "../../../screen/presence";
 import type { SaveState } from "../../../screen/useOpenFile";
+import { isRefusal } from "../../refusal";
 import { fromBase64, toBase64 } from "./bytes";
 import { type LocalCopy, openLocalCopy } from "./localCopy";
+import { keepingWritten, knownBefore } from "./rescue";
+import { unsentPages } from "./unsentPages";
 
 /** Marks changes that came from HQ, so they are not sent back to it. */
 const FROM_HQ = Symbol("from HQ");
@@ -14,6 +16,8 @@ const FROM_HQ = Symbol("from HQ");
    few requests a second and not one for every key. */
 const SEND_AFTER_MS = 80;
 const LONGEST_WAIT_MS = 15_000;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface PageSync {
   doc: Y.Doc;
@@ -30,29 +34,40 @@ export interface PageSync {
  * Everything typed is kept on this device at once and sent right after. Without a
  * connection people go on writing, and it is merged with what the others wrote when
  * the connection is back. That also works after closing HQ or restarting the
- * computer.
+ * computer, see leftovers.ts.
  *
  * @param tell how saving goes
+ * @param onLost HQ will not take what was written here, and the copy on this device goes
+ *   too. This is the last chance to do something with it
  */
 export function syncPage(
   fileId: string,
   {
     canWrite,
     tell,
+    onLost = () => {},
   }: {
     canWrite: boolean;
     tell: (state: SaveState, problem?: string) => void;
+    onLost?: (doc: Y.Doc, err: Error) => void;
   },
 ): PageSync {
   const doc = new Y.Doc();
   let copy: LocalCopy | null = null;
   let unsent: Uint8Array[] = [];
+  /** On their way to HQ, which has not said yet that it has them. */
+  let sending: Uint8Array[] = [];
   /** The number of the last change that arrived. A gap means that one is missing. */
   let seq = 0;
   let loaded = false;
   let closed = false;
   /** HQ will not take changes from this tab any more. */
   let refused = false;
+  /** They wrote something, now or the last time, that HQ does not have. */
+  let wrote = canWrite && unsentPages.has(fileId);
+  /** What they wrote before the page went to the trash, say. It is on their screen, which
+      used to say that it was saved. */
+  let onlyHere = false;
   let failures = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> | null = null;
@@ -77,28 +92,53 @@ export function syncPage(
       known: toBase64(Y.encodeStateVector(doc)),
       format: PAGE_FORMAT,
     });
-    if (answer.update) fromHq(answer.update);
+    const known = fromBase64(answer.known);
+    const { update } = answer;
+    if (update)
+      keepingWritten(doc, Y.decodeStateVector(known), () => fromHq(update));
+    // Someone wrote while the page was on its way here, and the news came first.
+    if (!loaded && seq > answer.seq) resync = true;
     seq = answer.seq;
     loaded = true;
-    const mine = Y.encodeStateAsUpdate(doc, fromBase64(answer.known));
+    const mine = Y.encodeStateAsUpdate(doc, known);
     // Two bytes say that there is nothing.
-    unsent = canWrite && mine.length > 2 ? [mine] : [];
+    const hasMore = mine.length > 2;
+    unsent = canWrite && hasMore ? [mine] : [];
+    onlyHere = !canWrite && hasMore;
     show();
   };
 
+  const send = (updates: Uint8Array[], leaving = false) =>
+    fileApi.sync(
+      fileId,
+      {
+        clientId: tabId,
+        update: toBase64(
+          updates.length > 1 ? Y.mergeUpdates(updates) : updates[0],
+        ),
+        format: PAGE_FORMAT,
+      },
+      { leaving },
+    );
+
   const push = async () => {
-    const batch = unsent;
+    sending = unsent;
     unsent = [];
     try {
-      await fileApi.sync(fileId, {
-        clientId: tabId,
-        update: toBase64(batch.length > 1 ? Y.mergeUpdates(batch) : batch[0]),
-        format: PAGE_FORMAT,
-      });
+      await send(sending);
     } catch (err) {
-      unsent = [...batch, ...unsent];
+      unsent = [...sending, ...unsent];
       throw err;
+    } finally {
+      sending = [];
     }
+  };
+
+  /** Someone who may not see or change the page any more keeps no copy of it. */
+  const forget = (err: Error) => {
+    if (wrote) onLost(doc, err);
+    unsentPages.remove(fileId);
+    copy?.forget();
   };
 
   const work = async () => {
@@ -113,20 +153,26 @@ export function syncPage(
         }
         failures = 0;
       }
-      tell("saved");
+      if (refused) return;
+      if (wrote) unsentPages.remove(fileId);
+      wrote = false;
+      if (onlyHere)
+        tell("failed", "What you wrote last is only on this computer");
+      else tell("saved");
     } catch (err) {
-      const status = err instanceof HqServerError ? err.status : 0;
-      // The server understood and said no, so asking again gives the same answer.
-      if (status >= 400 && status < 500 && status !== 429) {
+      if (isRefusal(err)) {
         refused = true;
-        if (status === 403 || status === 404) copy?.forget();
-        fail(err as Error);
-        tell("failed", (err as Error).message);
+        // In the trash it waits here for when the page is back.
+        if (err.status === 403 || err.status === 404) forget(err);
+        fail(err);
+        tell("failed", err.message);
         return;
       }
       resync = true;
       failures += 1;
-      if (unsent.length > 0 || !loaded) tell("waiting");
+      if (unsent.length > 0 && !copy)
+        tell("failed", `Not saved yet. ${(err as Error).message}`);
+      else if (unsent.length > 0 || !loaded) tell("waiting");
       again(Math.min(LONGEST_WAIT_MS, 500 * 2 ** failures));
     }
   };
@@ -155,6 +201,8 @@ export function syncPage(
 
   const onUpdate = (update: Uint8Array, origin: unknown) => {
     if (origin === FROM_HQ || origin === copy?.origin || !canWrite) return;
+    if (!wrote) unsentPages.add(fileId);
+    wrote = true;
     unsent.push(update);
     if (!refused && failures === 0) tell("saving");
     again();
@@ -164,28 +212,59 @@ export function syncPage(
   const stops = [
     onRealtime("connected", now),
     onRealtime("file_update", (data) => {
-      if (data.fileId !== fileId || !loaded) return;
+      if (data.fileId !== fileId) return;
       const next = Number(data.seq);
-      if (data.clientId !== tabId) fromHq(String(data.update));
-      if (next > seq + 1) now();
+      if (loaded) {
+        const takeIn = () => fromHq(String(data.update));
+        const mine = [...sending, ...unsent];
+        if (mine.length > 0)
+          keepingWritten(doc, knownBefore(doc, mine), takeIn);
+        else takeIn();
+        if (next > seq + 1) now();
+      }
       seq = Math.max(seq, next);
     }),
   ];
   window.addEventListener("online", now);
 
-  void openLocalCopy(fileId, doc).then((opened) => {
-    copy = opened;
-    if (closed) return opened?.close();
+  /* Closing the tab ends every request, also the one with the last words in it. This one
+     goes on by itself. The browser allows that for some 60 KB, and more than that is
+     sent the next time HQ is open here. */
+  const leave = () => {
+    const last = [...sending, ...unsent];
+    if (last.length > 0 && !refused) void send(last, true).catch(() => {});
+  };
+  window.addEventListener("pagehide", leave);
+  /** This tab is all there is, when the browser keeps no copy. */
+  const warn = (e: BeforeUnloadEvent) => {
+    if (!copy && !refused && sending.length + unsent.length > 0)
+      e.preventDefault();
+  };
+  window.addEventListener("beforeunload", warn);
+
+  const opened = openLocalCopy(fileId, doc).then((found) => {
+    copy = found;
+    if (closed) return;
     // Something to read right away, and all there is without a connection.
-    if (opened?.hasContent) show();
+    if (found?.hasContent) show();
     void run();
   });
+
+  const finish = async () => {
+    await opened;
+    if (unsent.length > 0 && !refused) await run();
+    while (unsent.length > 0 && !refused && !copy) {
+      await wait(LONGEST_WAIT_MS);
+      await run();
+    }
+  };
 
   return {
     doc,
     ready,
     async flush() {
-      if (unsent.length > 0 && !refused) await run();
+      await opened;
+      if ((!loaded || unsent.length > 0) && !refused) await run();
     },
     close() {
       if (closed) return;
@@ -194,8 +273,9 @@ export function syncPage(
       for (const stop of stops) stop();
       window.removeEventListener("online", now);
       doc.off("update", onUpdate);
-      const last = unsent.length > 0 && !refused ? run() : Promise.resolve();
-      void last.finally(() => {
+      void finish().finally(() => {
+        window.removeEventListener("pagehide", leave);
+        window.removeEventListener("beforeunload", warn);
         copy?.close();
         doc.destroy();
       });

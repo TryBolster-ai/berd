@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FaIcon } from "../../../components/FaIcon";
 import { Popup } from "../../ui/Menu";
 import {
@@ -110,21 +110,31 @@ export function OptionMenu({
 export function NameField({
   name,
   label = "Name",
+  isNew = false,
   onSave,
   onEnter,
 }: {
   name: string;
   label?: string;
+  /** Takes the keyboard, with the name it has for now selected to type over. */
+  isNew?: boolean;
   onSave: (name: string) => void;
   onEnter: () => void;
 }) {
   const [text, setText] = useState(name);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!isNew) return;
+    field.current?.focus();
+    field.current?.select();
+  }, [isNew]);
   const save = () => {
     const next = text.trim();
     if (next && next !== name) onSave(next);
   };
   return (
     <input
+      ref={field}
       aria-label={label}
       className="b-input mb-1 w-full px-2 py-1"
       value={text}

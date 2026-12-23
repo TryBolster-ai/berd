@@ -4,7 +4,32 @@ import { HqServerError } from "../../platform/bridge";
 import { emitRealtime } from "../../platform/realtime";
 import { fileApi } from "../api";
 import { fromBase64, toBase64 } from "../editors/page/sync/bytes";
+import { sendLeftovers } from "../editors/page/sync/leftovers";
 import { type PageSync, syncPage } from "../editors/page/sync/pageSync";
+import { unsentPages } from "../editors/page/sync/unsentPages";
+
+/* What the browser keeps on this device. `works` is false in a private window. */
+const device = vi.hoisted(() => ({
+  works: true,
+  pages: new Map<string, Uint8Array[]>(),
+}));
+vi.mock("../editors/page/sync/localCopy", () => ({
+  async openLocalCopy(fileId: string, doc: Y.Doc) {
+    if (!device.works) return null;
+    const kept = device.pages.get(fileId) ?? [];
+    device.pages.set(fileId, kept);
+    const origin = {};
+    for (const update of kept) Y.applyUpdate(doc, update, origin);
+    const keep = (update: Uint8Array) => kept.push(update);
+    doc.on("update", keep);
+    return {
+      origin,
+      hasContent: kept.length > 0,
+      close: () => doc.off("update", keep),
+      forget: () => device.pages.delete(fileId),
+    };
+  },
+}));
 
 /* A page in HQ, as the server keeps it, with a connection that can be cut. */
 function makeHq() {
@@ -14,6 +39,8 @@ function makeHq() {
     seq: 0,
     refuse: null as Error | null,
     requests: 0,
+    /** Answers wait for this. */
+    slow: null as Promise<unknown> | null,
     text: () => doc.getText("t").toString(),
     /** Someone else types. `heard` is false when the news of it gets lost. */
     type(words: string, heard = true) {
@@ -34,6 +61,7 @@ function makeHq() {
   };
   vi.spyOn(fileApi, "sync").mockImplementation(async (_id, body) => {
     hq.requests++;
+    await hq.slow;
     if (hq.refuse) throw hq.refuse;
     const { known, update } = body as { known?: string; update?: string };
     if (update) {
@@ -62,6 +90,9 @@ describe("a page that is open", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     hq = makeHq();
+    device.works = true;
+    device.pages.clear();
+    localStorage.clear();
     return () => vi.useRealTimers();
   });
 
@@ -170,5 +201,131 @@ describe("a page that is open", () => {
     page.close();
     await vi.advanceTimersByTimeAsync(200);
     expect(hq.text()).toBe("last");
+  });
+
+  it("gets what others write while the page is on its way", async () => {
+    let answer = () => {};
+    hq.slow = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    vi.mocked(fileApi.sync).mockImplementationOnce(async () => {
+      const early = {
+        seq: hq.seq,
+        known: toBase64(Y.encodeStateVector(hq.doc)),
+        update: toBase64(Y.encodeStateAsUpdate(hq.doc)),
+      };
+      await hq.slow;
+      return early;
+    });
+    const page = open();
+    await vi.advanceTimersByTimeAsync(10);
+    hq.type("theirs");
+    answer();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(textOf(page)).toBe("theirs");
+    page.close();
+  });
+
+  it("sends the last words when the tab is closed", async () => {
+    const page = open();
+    await page.ready;
+    await vi.advanceTimersByTimeAsync(200);
+    // One request is on its way, and the browser ends it.
+    vi.mocked(fileApi.sync).mockReturnValueOnce(new Promise(() => {}));
+    type(page, "words");
+    await vi.advanceTimersByTimeAsync(100);
+    type(page, "last ");
+    window.dispatchEvent(new Event("pagehide"));
+    expect(vi.mocked(fileApi.sync).mock.lastCall?.[2]).toEqual({
+      leaving: true,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hq.text()).toBe("last words");
+  });
+
+  it("sends what was written without a connection when the page is closed", async () => {
+    hq.refuse = new TypeError("Failed to fetch");
+    const page = open();
+    type(page, "on a train");
+    await vi.advanceTimersByTimeAsync(1_000);
+    page.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(unsentPages.list()).toEqual(["p"]);
+
+    hq.refuse = null;
+    await sendLeftovers();
+    expect(hq.text()).toBe("on a train");
+    expect(unsentPages.list()).toEqual([]);
+  });
+
+  it("does not say saved for words that are only on this device", async () => {
+    hq.refuse = new HqServerError("That file is in the trash", 409);
+    const page = open();
+    type(page, "too late");
+    await vi.advanceTimersByTimeAsync(200);
+    page.close();
+    await vi.advanceTimersByTimeAsync(200);
+
+    // In the trash it can still be read.
+    hq.refuse = null;
+    const states: [string, string?][] = [];
+    const again = syncPage("p", {
+      canWrite: false,
+      tell: (...state) => states.push(state),
+    });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(textOf(again)).toBe("too late");
+    expect(states.at(-1)?.[0]).toBe("failed");
+    expect(hq.text()).toBe("");
+    again.close();
+  });
+
+  it("goes on trying when the browser keeps nothing", async () => {
+    device.works = false;
+    const states: [string, string?][] = [];
+    const page = open((...state) => states.push(state));
+    await page.ready;
+    hq.refuse = new HqServerError("Down", 503);
+    type(page, "only here");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(states.at(-1)).toEqual(["failed", "Not saved yet. Down"]);
+    const closing = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
+    page.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    hq.refuse = null;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(hq.text()).toBe("only here");
+  });
+
+  it("gives back what was written when the page is not theirs any more", async () => {
+    const lost: string[] = [];
+    const page = syncPage("p", {
+      canWrite: true,
+      tell: () => {},
+      onLost: (doc) => lost.push(doc.getText("t").toString()),
+    });
+    await page.ready;
+    await vi.advanceTimersByTimeAsync(200);
+    hq.refuse = new TypeError("Failed to fetch");
+    type(page, "an hour of work");
+    await vi.advanceTimersByTimeAsync(5_000);
+    hq.refuse = new HqServerError("That file no longer exists", 404);
+    emitRealtime("connected", "{}");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lost).toEqual(["an hour of work"]);
+    expect(device.pages.size).toBe(0);
+    page.close();
+
+    // Whoever wrote nothing has nothing to hear of.
+    const reader = syncPage("p", {
+      canWrite: true,
+      tell: () => {},
+      onLost: () => lost.push("again"),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lost).toHaveLength(1);
+    reader.close();
   });
 });

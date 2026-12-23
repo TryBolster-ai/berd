@@ -22,8 +22,24 @@ export function checkValues(columns, values) {
   return out;
 }
 
+/** The links of a cell with one more. */
+function withOne(column, links, id) {
+  const next = [...links, id];
+  const wrong = wrongValue(column, next);
+  if (wrong) throw new FileError(wrong);
+  return cleanValue(column, next);
+}
+
 /** Changes what rows say in the columns. */
 export function createCells({ db, loader, store, announce }) {
+  /** Saves a row, and remembers what its cells said for the history. */
+  const save = async (at, file, change) => {
+    const cells = await store.saveRow(at.tx, at.userId, file, change);
+    at.touched.add(file.id);
+    if (cells.length > 0)
+      at.events.push({ fileId: file.id, kind: "cells", detail: { cells } });
+  };
+
   /**
    * A relation is kept on one side only. What is chosen on the other side is written
    * there: the rows that are chosen link to this one, and those that are not any more
@@ -32,7 +48,7 @@ export function createCells({ db, loader, store, announce }) {
    * @param held the rows that change in the same step, by id
    */
   const link = async (at, column, row, wanted) => {
-    const { tx, userId, touched, held } = at;
+    const { tx, userId, held } = at;
     const other = await loader.open(userId, column.databaseId, "editor", tx);
     await store.hold(tx, other.file.id);
     const kept = other.props.columns.find((c) => c.id === column.mirrorOf);
@@ -52,11 +68,10 @@ export function createCells({ db, loader, store, announce }) {
       if (has === wanted.includes(file.id)) continue;
       const next = has
         ? now.filter((id) => id !== row.id)
-        : cleanValue(kept, [...now, row.id]);
-      await store.saveRow(tx, userId, file, {
+        : withOne(kept, now, row.id);
+      await save(at, file, {
         values: { [kept.id]: next.length ? next : null },
       });
-      touched.add(file.id);
     }
   };
 
@@ -68,13 +83,12 @@ export function createCells({ db, loader, store, announce }) {
         delete values[column.id];
       }
     const icon = change.icon ? String(change.icon).slice(0, 2_000) : null;
-    await store.saveRow(at.tx, at.userId, row, {
+    await save(at, row, {
       title: "title" in change ? cleanTitle(change.title) : undefined,
       icon: "icon" in change ? icon : undefined,
       position: change.position,
       values,
     });
-    at.touched.add(row.id);
   };
 
   const cells = {
@@ -120,6 +134,7 @@ export function createCells({ db, loader, store, announce }) {
             tx,
           ),
         );
+        const at = { tx, userId, touched, held, events: [] };
         for (const change of changes) {
           const row = held.get(change.id);
           if (!row) throw new FileError("Someone deleted that row", 404);
@@ -128,8 +143,9 @@ export function createCells({ db, loader, store, announce }) {
               `You can look at "${row.title || "Untitled"}" but not change it`,
               403,
             );
-          await changeRow({ tx, userId, touched, held }, columns, row, change);
+          await changeRow(at, columns, row, change);
         }
+        await store.log(tx, userId, at.events);
       });
       await cells.tell(databaseId, touched);
       return [...touched];

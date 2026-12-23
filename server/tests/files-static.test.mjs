@@ -155,3 +155,32 @@ test("live updates and downloads are sent as they are", async () => {
   assert.equal(file.headers["content-encoding"], undefined);
   assert.equal(file.body.toString(), words);
 });
+
+test("a long list of files is sent packed too, and a short answer as it is", async () => {
+  const title = (i) => `A page about the roof of house number ${i}`;
+  for (let i = 0; i < 40; i += 1)
+    await hq.call("POST", "/files", {
+      as: "ana",
+      body: { kind: "page", title: title(i) },
+    });
+  const list = (headers) =>
+    get("/api/v1/files", {
+      authorization: `Bearer ${hq.tokens.ana}`,
+      ...headers,
+    });
+  const plain = await list();
+  assert.equal(plain.headers["content-encoding"], undefined);
+  const packed = await list({ "accept-encoding": "gzip, br" });
+  assert.equal(packed.headers["content-encoding"], "gzip");
+  assert.ok(packed.body.length < plain.body.length / 5);
+  assert.deepEqual(
+    JSON.parse(zlib.gunzipSync(packed.body)).files.map((f) => f.title),
+    JSON.parse(plain.body).files.map((f) => f.title),
+  );
+  const short = await get("/api/v1/files/none", {
+    authorization: `Bearer ${hq.tokens.ana}`,
+    "accept-encoding": "gzip",
+  });
+  assert.equal(short.headers["content-encoding"], undefined);
+  assert.equal(short.status, 404);
+});

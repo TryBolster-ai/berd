@@ -8,6 +8,10 @@ import { createWorld, readProps } from "./shared/index.mjs";
 /** How far links to other databases are followed: a rollup of a rollup of a rollup. */
 const MAX_HOPS = 3;
 const AT_ONCE = 500;
+/** What all formulas of a database may do before the rest say that it is too much. Each
+    has a limit of its own, but five thousand rows with five slow ones kept all of HQ
+    waiting for a minute. This is about a second. */
+const ALLOWANCE = 10_000_000;
 const MOST_IDS = 10_000;
 
 const read = (json) => (json ? JSON.parse(json) : null);
@@ -123,6 +127,7 @@ export function createLoader({ db, lookup }) {
         databases,
         people: (id) => people.get(id) ?? "Someone who left",
         files: (id) => files.get(id) ?? "",
+        allowance: ALLOWANCE,
       });
     },
   };
@@ -178,6 +183,9 @@ export function createLoader({ db, lookup }) {
       names.set(f.id, f.ext ? `${f.title}.${f.ext}` : f.title);
     return names;
   };
+
+  /** Some files as rows of hq_files, whoever may see them. */
+  loader.byIds = (ids) => filesBy(ids, db);
 
   /** Finds people and rows by what they are called, for text that comes in. */
   loader.finder = async (userId, world, tx = db) => {

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { ensureAdmin } from "../auth/permissions.mjs";
-import { isUnusedPersonId } from "../workspace/directMessages.mjs";
+import { isUnusedPersonId } from "../workspace/personIds.mjs";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";

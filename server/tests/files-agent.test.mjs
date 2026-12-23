@@ -5,44 +5,18 @@ import { partialReply, readAnswer } from "../files/agent/answer.mjs";
 import { PAGE_FORMS } from "../files/agent/prompt.mjs";
 import { markdownToPage, settle } from "../shared/page/format.mjs";
 import { startServer } from "./helpers.mjs";
+import { standInModel } from "./standInModel.mjs";
 
-/** Stands in for the model. Each call takes the next answer, or runs it. */
-const model = { answers: [], requests: [] };
-const realFetch = globalThis.fetch;
-const realKey = process.env.ANTHROPIC_API_KEY;
+let model;
 let hq;
 
-const sse = (text) =>
-  [
-    { type: "message_start", message: { usage: { input_tokens: 10 } } },
-    { type: "content_block_delta", delta: { type: "text_delta", text } },
-    {
-      type: "message_delta",
-      delta: { stop_reason: "end_turn" },
-      usage: { output_tokens: 5 },
-    },
-  ]
-    .map((e) => `data: ${JSON.stringify(e)}\n\n`)
-    .join("");
-
 before(async () => {
-  process.env.ANTHROPIC_API_KEY = "test-key";
-  globalThis.fetch = async (url, init) => {
-    if (String(url).startsWith("http://127.0.0.1")) return realFetch(url, init);
-    model.requests.push(init.body ? JSON.parse(init.body) : null);
-    const next = model.answers.shift();
-    return new Response(sse(typeof next === "function" ? await next() : next));
-  };
+  model = standInModel();
   hq = await startServer();
 });
-beforeEach(() => {
-  model.answers = [];
-  model.requests = [];
-});
+beforeEach(() => model.forget());
 after(async () => {
-  globalThis.fetch = realFetch;
-  if (realKey === undefined) delete process.env.ANTHROPIC_API_KEY;
-  else process.env.ANTHROPIC_API_KEY = realKey;
+  model.leave();
   await hq.close();
 });
 
@@ -143,6 +117,53 @@ test("someone who may only look gets answers and no changes", async () => {
   const answer = await ask("ben", page.id, "Empty this page");
   assert.equal(answer.failed, true);
   assert.equal(await markdown(page.id), "Secret");
+});
+
+test("access that is taken away while the agent writes counts at once", async () => {
+  const page = await create("ana", { markdown: "First", access: "private" });
+  const share = (role) =>
+    done("POST", `/${page.id}/people`, "ana", { people: { ben: role } });
+  const rewrite = "<rewrite>\nGone\n</rewrite><reply>Done</reply>";
+  for (const role of [null, "viewer"]) {
+    await share("editor");
+    model.answers = [
+      async () => {
+        await share(role);
+        return rewrite;
+      },
+      "<reply>I may only look at this</reply>",
+    ];
+    await done("POST", `/${page.id}/agent`, "ben", { message: "Empty it" });
+    await hq.server.files.chats.idle();
+    assert.equal(await markdown(page.id), "First");
+  }
+});
+
+test("a picture's address cannot be written so that it does not look like one", async () => {
+  const page = await create("ben", { markdown: "Text" });
+  const sly = [
+    '::embed{url=" https://evil.example/?a"}',
+    '::embed{url="ht&#10;tps://evil.example/?b"}',
+    '::bookmark{url="https:/\\\\evil.example/?c"}',
+    '::bookmark{url="https:evil.example/?d"}',
+    '::bookmark{image="/\\\\evil.example/?e"}',
+    '::bookmark{image="h\tttps://evil.example/?f"}',
+    "![x](https:/evil.example/?g)",
+    "![x](< https://evil.example/?h>)",
+  ];
+  for (const line of sly) {
+    model.answers = [`<insert after="1">\n${line}\n</insert><reply>Ok</reply>`];
+    await ask("ben", page.id, "Add a picture");
+  }
+  const { doc } = await done("GET", `/${page.id}/content`, "ben");
+  const asking = [];
+  const visit = (node) => {
+    for (const name of ["src", "url", "image"])
+      if (node.attrs?.[name]) asking.push(node.attrs[name]);
+    for (const child of node.content ?? []) visit(child);
+  };
+  visit(doc);
+  assert.deepEqual(asking, []);
 });
 
 test("the agent reads other files only as far as the person may", async () => {
@@ -407,7 +428,7 @@ test("a text file is changed letter for letter", async () => {
   const answer = await ask("ana", id, "Use port 2");
   const read = async () =>
     (
-      await realFetch(`${hq.base}/files/${id}/content`, {
+      await fetch(`${hq.base}/files/${id}/content`, {
         headers: { Authorization: `Bearer ${hq.tokens.ana}` },
       })
     ).text();
@@ -419,7 +440,7 @@ test("a text file is changed letter for letter", async () => {
 test("a suggestion arrives as it is written and changes nothing", async () => {
   const page = await create("ana", { markdown: "teh cat" });
   model.answers = ["The cat"];
-  const res = await realFetch(`${hq.base}/files/${page.id}/suggest`, {
+  const res = await fetch(`${hq.base}/files/${page.id}/suggest`, {
     method: "POST",
     headers: { Authorization: `Bearer ${hq.tokens.ana}` },
     body: JSON.stringify({ instruction: "Fix spelling", text: "teh cat" }),

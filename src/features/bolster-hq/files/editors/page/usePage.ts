@@ -9,6 +9,7 @@ import { editorExtensions } from "./extensions";
 import { lightUp } from "./features/blocks/spots";
 import type { OpenPage } from "./features/types";
 import { anchorOf, isPageAnchor, type Range, rangeOf } from "./places";
+import { offerWords } from "./sync/offerWords";
 import { syncPage } from "./sync/pageSync";
 
 export type PageState =
@@ -60,6 +61,7 @@ export function usePage(file: HqFile, readOnly: boolean): PageState {
       tell: (save, problem) => {
         if (!left) openFileActions.setSave(save, problem);
       },
+      onLost: (doc, err) => offerWords(latest.current, doc, err),
     });
 
     sync.ready.then(

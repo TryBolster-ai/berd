@@ -21,6 +21,7 @@ import { fileActions, useFile, useFiles } from "../useFiles";
 import { DownloadCard } from "./DownloadCard";
 import { FileHeader } from "./FileHeader";
 import { joinFile } from "./presence";
+import { useScrollPlace } from "./scrollPlaces";
 import { openFileActions, useOpenFile } from "./useOpenFile";
 
 const PANELS = {
@@ -48,6 +49,7 @@ export function FileScreen({ fileId }: { fileId: string }) {
 function OpenFile({ file }: { file: HqFile }) {
   const { id } = file;
   useAgentHere(file);
+  const scrollPlace = useScrollPlace(id);
   const [sharing, setSharing] = useState(false);
   const panel = useOpenFile((s) => s.panel);
   // A row opened beside this database is the open file as long as it is there, and the
@@ -81,7 +83,7 @@ function OpenFile({ file }: { file: HqFile }) {
       {/* On a phone the panel covers the file, and lies under an earlier version, which
           someone chose in it to read. */}
       <div className="flex-1 min-h-0 flex max-md:flex-col relative">
-        <div className="flex-1 min-w-0 min-h-0">
+        <div {...scrollPlace} className="flex-1 min-w-0 min-h-0">
           <Guard key={`${id}:${version?.id ?? ""}`} file={file}>
             <Suspense fallback={<Loading />}>
               {Editor ? (

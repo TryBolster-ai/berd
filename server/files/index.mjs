@@ -24,7 +24,8 @@ const SWEEP_MS = 5 * 60_000;
  * Files: HQ's own Drive and Notion.
  *
  * @param admins async, gives a function that tells whether a person is an admin.
- *   Admins may do everything with every file.
+ *   Admins may do everything with every file. It gets the change it is asked in, if
+ *   any, to read through that
  * @param git writes and deletes company brain documents
  * @param complete asks a model, for the chat beside a file
  * @param personaOf who a chosen agent is, or throws when this person may not use it
@@ -55,8 +56,13 @@ export function createFiles({
    *
    * @param tree the change may also concern what is in the file, or who sees it
    * @param before who could see it until now, so that it disappears for them
+   * @param within the ids of what it is in, and was in until now, when its name, its
+   *   place or its people changed
    */
-  const announce = async (fileId, { tree = false, before } = {}) => {
+  const announce = async (
+    fileId,
+    { tree = false, before, within = [] } = {},
+  ) => {
     const parents = await lookup.withParents(fileId);
     const access = parents.length ? await lookup.accessTo(parents) : null;
     const canSee = access ? access.canSee(fileId) : () => false;
@@ -66,12 +72,18 @@ export function createFiles({
       (userId) => canSee(userId) || Boolean(before?.(userId)),
     );
     if (tree) await presence.recheck(lookup);
+    for (const id of new Set(within.filter(Boolean)))
+      await databases.rowsChanged(id, { atOnce: tree });
   };
 
   const versions = createVersions({ db, blobs });
-  /** For what changed outside Files, or just before the server stopped. */
-  const settleBrain = () =>
-    brain.settle().catch((err) => console.error("[files] brain", err.message));
+  /** For what changed outside Files, or was left waiting: by a server that died, by the
+      old one that goes on for some minutes after this one started, or by an error. */
+  const catchUp = async () => {
+    await pages.recover();
+    await brain.settle();
+    await brain.recover();
+  };
   // The brain writes pages, and pages save to the brain.
   const late = {};
   const brain = createBrain({ db, lookup, ...git, late });
@@ -136,7 +148,8 @@ export function createFiles({
     pages,
     content,
     search,
-    changes: createChanges({ pages, content, versions, lookup }),
+    databases,
+    changes: createChanges({ pages, content, versions, lookup, databases }),
     broadcast,
     complete,
     personaOf,
@@ -144,6 +157,9 @@ export function createFiles({
   });
 
   const timers = [];
+  const failed = (err) => console.error("[files]", err.message);
+  /** Reads every database, so nobody waits for it before HQ answers. */
+  let searching = Promise.resolve();
   return {
     chats,
     related: createRelated({ db, lookup }),
@@ -166,7 +182,7 @@ export function createFiles({
     pages,
     content,
     databases,
-    history: createHistory({ db, lookup, versions }),
+    history: createHistory({ db, lookup, versions, databases }),
     comments: createComments({
       db,
       lookup,
@@ -176,15 +192,18 @@ export function createFiles({
     }),
     notices,
     playing: createPlaying({ lookup, versions, blobs }),
+    /** Someone is no admin any more, or no longer in a brain: what they have open may
+        not be theirs to see now. A change to a file itself comes by `announce`. */
+    peopleChanged: () => presence.recheck(lookup),
     async start() {
       timers.push(
         setInterval(pages.sweep, SWEEP_MS),
-        setInterval(settleBrain, SWEEP_MS),
+        setInterval(() => catchUp().catch(failed), SWEEP_MS),
         setInterval(live.look, live.LOOK_MS),
       );
       for (const timer of timers) timer.unref?.();
-      await pages.recover();
-      await settleBrain();
+      await catchUp().catch(failed);
+      searching = databases.recover().catch(failed);
       await chats.start();
     },
     /** Saves what is waiting for a pause. */
@@ -194,6 +213,7 @@ export function createFiles({
       await live.stop();
       await pages.flush();
       await databases.flush();
+      await searching;
       await brain.flush();
     },
   };
