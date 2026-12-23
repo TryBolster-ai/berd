@@ -3,6 +3,7 @@ import { Editor } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import { yUndoPluginKey } from "@tiptap/y-tiptap";
+import { afterEach } from "vitest";
 import * as Y from "yjs";
 import { editorExtensions } from "../editors/page/extensions";
 import { togglesOf } from "../editors/page/features/blocks/looks/openToggles";
@@ -230,6 +231,15 @@ const page = (id: string): OpenPage => ({
   file: () => ({ id, kind: "page", role: "owner" }) as HqFile,
 });
 
+/* An open editor still looks at the page a moment after something changed. When the test
+   and its page were gone by then, on a busy computer, that stopped the whole run although
+   every test had passed. So each editor is closed with its test, whoever opened it. */
+const opened: Editor[] = [];
+afterEach(() => {
+  for (const editor of opened.splice(0))
+    if (!editor.isDestroyed) editor.destroy();
+});
+
 let count = 0;
 /** Opens a drawn page in the real editor. "^" is the caret, and two are a selection. */
 export function open(text: string, shared = new Y.Doc()) {
@@ -239,6 +249,7 @@ export function open(text: string, shared = new Y.Doc()) {
     extensions: editorExtensions(page(`p${count}`), shared),
     enableContentCheck: true,
   });
+  opened.push(editor);
   if (text)
     editor.commands.setContent(
       { type: "doc", content: build(read(text)) },
