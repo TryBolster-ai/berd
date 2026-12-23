@@ -16,8 +16,8 @@ import { isLetter } from "./heldKeys.js";
    in the same cell and end up there, over what the other person wrote. So that goes too,
    until the person goes on to another cell or stops for a moment.
 
-   So that waiting costs nobody a letter, keys that would end typing wait too, see
-   heldKeys.js. A click in that moment does nothing. */
+   So that waiting costs nobody a letter, keys that would end typing wait too, and so does
+   a click on another cell, see heldKeys.js. */
 
 const ENDS_TYPING = new Set([
   "Enter",
@@ -103,7 +103,8 @@ export function askWhoseCell({ core, frame, onTaken }) {
     },
     isRefused,
     mustWait: (e) =>
-      ENDS_TYPING.has(e.key) && (locks.getGlobalLockEditCell() || isListLate()),
+      (ENDS_TYPING.has(e.key) || e.type === "pointerdown") &&
+      (locks.getGlobalLockEditCell() || isListLate()),
     onWaiting() {
       if (isListLate()) core.sendEvent("asc_onFormulaCompleteMenu", null);
     },

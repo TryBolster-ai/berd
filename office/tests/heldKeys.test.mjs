@@ -8,18 +8,27 @@ function editor(t) {
   const got = [];
   let isBusy = false;
   let refused = "";
-  let listener;
+  const listeners = {};
   const target = {
     id: "area_id",
     dispatchEvent: ({ key }) => got.push(key),
   };
+  const grid = {
+    id: "ws-canvas-graphic-overlay",
+    dispatchEvent: ({ type, clientX }) => got.push(`${type} ${clientX}`),
+  };
   const frame = {
-    addEventListener: (_, listen) => {
-      listener = listen;
+    addEventListener: (type, listen) => {
+      listeners[type] = listen;
     },
     KeyboardEvent: class {
       constructor(_, { key }) {
         this.key = key;
+      }
+    },
+    PointerEvent: class {
+      constructor(type, { clientX }) {
+        Object.assign(this, { type, clientX });
       }
     },
   };
@@ -32,28 +41,42 @@ function editor(t) {
     mustWait: () => isBusy,
     isRefused: ({ key }) => refused.includes(key),
   });
-  /** @returns whether the browser goes on with the key */
-  const press = (key, more = {}) => {
+  /** @returns whether the browser goes on with it */
+  const happen = (event) => {
     let isLeft = true;
     const stop = () => {
       isLeft = false;
     };
-    listener({
-      key,
-      target,
+    listeners[event.type]({
       isTrusted: true,
-      isComposing: false,
       preventDefault: stop,
       stopImmediatePropagation: stop,
+      ...event,
+    });
+    return isLeft;
+  };
+  /** The same for a key. */
+  const press = (key, more = {}) => {
+    const isLeft = happen({
+      type: "keydown",
+      key,
+      target,
+      isComposing: false,
       ...more,
     });
     if (isLeft) got.push(key);
     return isLeft;
   };
+  /** The same for each half of a click on the cells. */
+  const click = (clientX, more = {}) =>
+    ["pointerdown", "pointerup"].map((type) =>
+      happen({ type, clientX, button: 0, target: grid, ...more }),
+    );
   return {
     keys,
     got,
     press,
+    click,
     setBusy: (on) => {
       isBusy = on;
     },
@@ -78,6 +101,32 @@ test("keys that the editor would drop come a moment later, in their order", (t) 
   later();
   assert.deepEqual(got, ["a", "b", "Enter", "ü", "d"]);
   assert.equal(press("e"), true);
+});
+
+test("a click on another cell waits for its turn, so what is typed next goes there", (t) => {
+  const { got, press, click, setBusy, later } = editor(t);
+  assert.deepEqual(click(1), [true, true]);
+  setBusy(true);
+  for (const key of ["5", "Tab"]) press(key);
+  assert.deepEqual(click(70), [false, false]);
+  press("7");
+  later();
+  assert.deepEqual(got, []);
+  setBusy(false);
+  later();
+  assert.deepEqual(got, ["5", "Tab", "pointerdown 70", "pointerup 70", "7"]);
+});
+
+test("a click waits by itself too, but not outside the cells or with another button", (t) => {
+  const { got, click, setBusy, later } = editor(t);
+  setBusy(true);
+  assert.deepEqual(click(1, { target: { id: "a-tab" } }), [true, true]);
+  assert.deepEqual(click(2, { button: 2 }), [true, true]);
+  assert.deepEqual(click(3, { pointerType: "touch" }), [true, true]);
+  assert.deepEqual(click(4), [false, false]);
+  setBusy(false);
+  later();
+  assert.deepEqual(got, ["pointerdown 4", "pointerup 4"]);
 });
 
 test("the rest of a refused word is not kept, whether it waited or not", (t) => {
