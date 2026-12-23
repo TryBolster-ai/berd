@@ -2,6 +2,7 @@ import { useState } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { ErrorText } from "../../workflows/fields";
 import { ChangeStatusPill, Muted, useAction, usePersonName } from "../parts";
+import { sentence } from "../setup/pieces";
 import type { Change, ProductDetail } from "../types";
 import { productApi, useAllPaused } from "../useProducts";
 import {
@@ -13,20 +14,24 @@ import {
   PressedBy,
   Steps,
 } from "./changeParts";
-import { openChange, waitsFor } from "./changes";
+import { limitOf, openChange, pausedBecause, waitsFor } from "./changes";
+import { HowDialog } from "./HowDialog";
 
 /** One change as a card: what it is, how far it is and what a person can do about it.
     A change comes up in the chat more than once. Only the newest card has its buttons,
-    and an earlier one (`past`) keeps the plan and who pressed Build it, so that nobody
-    acts on what has moved on since. */
+    and an earlier one (`past`) shows the plan and who pressed Build it, so that nobody
+    acts on what has moved on since. HQ keeps only the newest plan, so a card from before
+    that one (`replaced`) says so instead of showing what was not proposed there. */
 export function PlanCard({
   change,
   detail,
   past = false,
+  replaced = false,
 }: {
   change: Change;
   detail: ProductDetail;
   past?: boolean;
+  replaced?: boolean;
 }) {
   return (
     <article
@@ -45,12 +50,16 @@ export function PlanCard({
           {change.title}
         </h3>
         {past ? (
-          <PressedBy change={change} />
+          !replaced && <PressedBy change={change} />
         ) : (
           <ChangeStatusPill change={change} />
         )}
       </div>
-      {past ? (
+      {past && replaced ? (
+        <Muted className="block">
+          This plan was replaced. The new one is further down.
+        </Muted>
+      ) : past ? (
         <>
           <PlanText change={change} />
           <MockupButton detail={detail} mockupId={change.mockupId} />
@@ -75,6 +84,8 @@ export function PlanBody({
 }) {
   const allPaused = useAllPaused();
   const { status } = change;
+  const waits =
+    status === "queued" || (status === "planning" && !change.steps.length);
   // By then the plan has been agreed. What counts is whether the result holds up.
   if (status === "ready")
     return (
@@ -87,11 +98,8 @@ export function PlanBody({
     <>
       <PlanText change={change} />
       <PressedBy change={change} />
-      {status === "planning" && <Muted>It is writing the plan</Muted>}
-      {status === "queued" && (
-        <Muted>{waitsFor(change, detail, allPaused)}</Muted>
-      )}
-      {status === "building" && (
+      {waits && <Muted>{waitsFor(change, detail, allPaused)}</Muted>}
+      {!waits && (status === "building" || status === "planning") && (
         <>
           <Steps steps={change.steps} />
           <Cost change={change} />
@@ -126,6 +134,7 @@ function PlanText({ change }: { change: Change }) {
         ["What changes", plan.what],
         ["What must stay", plan.mustStay.join(" · ")],
         ["It worked if", plan.workedIf],
+        ["Decided against", plan.others?.map(sentence).join(" ")],
       ]
     : [
         ["Problem", change.problem],
@@ -170,10 +179,11 @@ function Actions({
   const { status, prUrl } = change;
   const may = product.mayDecide;
   const allPaused = useAllPaused();
-  const paused = product.paused || allPaused;
+  const paused = pausedBecause(change, product, allPaused);
   const nameOf = usePersonName();
   const { busy, error, run } = useAction();
   const [dropping, setDropping] = useState(false);
+  const [choosing, setChoosing] = useState(false);
 
   // An idea can be put off. Work that was begun is dropped, which says it more plainly.
   const drop = !may
@@ -210,7 +220,7 @@ function Actions({
         {status === "plan" && may && (
           <button
             type="button"
-            disabled={busy || paused}
+            disabled={busy || paused !== null}
             onClick={() => run(() => productApi.buildIt(change))}
             className="b-btn b-btn-bolster"
           >
@@ -220,14 +230,14 @@ function Actions({
         {status === "stuck" && may && (
           <button
             type="button"
-            disabled={busy || paused}
+            disabled={busy || paused !== null}
             onClick={() => run(() => productApi.goOn(change))}
             className="b-btn b-btn-bolster"
           >
             Go on
           </button>
         )}
-        {status === "building" && may && (
+        {["planning", "building"].includes(status) && may && (
           <button
             type="button"
             disabled={busy}
@@ -265,6 +275,16 @@ function Actions({
           <button
             type="button"
             disabled={busy}
+            onClick={() => setChoosing(true)}
+            className="b-btn b-btn-ghost"
+          >
+            Options
+          </button>
+        )}
+        {drop && (
+          <button
+            type="button"
+            disabled={busy}
             onClick={() => setDropping(true)}
             className="b-btn b-btn-ghost"
           >
@@ -272,16 +292,10 @@ function Actions({
           </button>
         )}
       </div>
-      {startsWork && paused && (
-        <Muted className="block">
-          {allPaused
-            ? "Everything is paused. An admin can press Go on under All products."
-            : "This product is paused. Press Go on at the top to build again."}
-        </Muted>
-      )}
+      {startsWork && paused && <Muted className="block">{paused}</Muted>}
       {status === "stuck" && may && !paused && (
         <Muted className="block">
-          Go on lets it spend up to ${product.settings.changeLimitUsd} more
+          Go on lets it spend up to ${limitOf(product, change)} more
         </Muted>
       )}
       {status === "plan" && !may && (
@@ -292,6 +306,14 @@ function Actions({
         </Muted>
       )}
       <ErrorText>{error}</ErrorText>
+      {choosing && (
+        <HowDialog
+          change={change}
+          product={product}
+          paused={paused}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </div>
   );
 }

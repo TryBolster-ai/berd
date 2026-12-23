@@ -331,6 +331,41 @@ describe("the mock-up that is open", () => {
     expect(sentTo("/changes/c1/build")).toHaveLength(1);
   });
 
+  it("is not called built when another one was built instead", async () => {
+    render(
+      <DesignTab
+        detail={detail({
+          changes: [{ ...change, status: "live" }],
+          mockups: [
+            mockup("a", 1, { changeId: "c1", turnedDown: true }),
+            mockup("b", 1, { changeId: "c1" }),
+          ],
+        })}
+        seriesId="a"
+      />,
+    );
+    expect(screen.getAllByText("Built. Customers have it")).toHaveLength(1);
+    expect(screen.getByText(/^Drawn by @visits/)).toBeInTheDocument();
+  });
+
+  it("offers to build nothing from one that was turned down", async () => {
+    render(
+      <DesignTab
+        detail={detail({
+          changes: [change],
+          mockups: [mockup("a", 1, { changeId: "c1", turnedDown: true })],
+        })}
+        seriesId="a"
+      />,
+    );
+    expect(screen.getByText("Drawn for: Ask earlier")).toBeInTheDocument();
+    expect(screen.queryByText("People forget it")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Build it" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Open the change" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows an older version when asked", async () => {
     render(<DesignTab detail={withPlan(true)} seriesId="a" />);
     await userEvent.click(screen.getByRole("button", { name: /Version 1/ }));

@@ -22,7 +22,11 @@ export function needed(value, what, most) {
 export const DEFAULT_SETTINGS = {
   build: "ask",
   changeLimitUsd: 10,
+  /** The same for a deep change, which has many more agents at it. */
+  deepLimitUsd: 40,
   monthLimitUsd: 150,
+  /** Picked models by role, as agents.mjs describes them. */
+  agents: {},
   designSystemId: "system-bolster",
 };
 const EMPTY_SPEC = {
@@ -151,6 +155,7 @@ export const toChange = (r) => ({
   repairs: Number(r.repairs),
   restarts: Number(r.restarts),
   heartbeatAt: r.heartbeat_at,
+  claim: r.claim,
   note: r.note,
   readyAt: r.ready_at,
   mergedAt: r.merged_at,
@@ -158,6 +163,8 @@ export const toChange = (r) => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   mockupId: r.mockup_id,
+  deep: Boolean(r.deep),
+  agents: JSON.parse(r.agents_json),
 });
 
 export const toMessage = (r) => ({

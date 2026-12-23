@@ -97,7 +97,8 @@ export function Steps({ steps }: { steps: ChangeStep[] }) {
   );
 }
 
-/** What it cost so far and where it stops, which is further on after each Go on. */
+/** What it cost so far and where it stops, which is further on each time a person presses
+    a button that sets it to work. */
 export function Cost({ change }: { change: Change }) {
   return (
     <Muted>

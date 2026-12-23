@@ -12,6 +12,12 @@ export interface ModelSummary {
   name: string;
 }
 
+/** A model of one AI account. */
+export interface PickedModel {
+  provider: string;
+  model: ModelSummary;
+}
+
 export interface ModelProvider extends ModelInUse {
   id: string;
   label: string;
