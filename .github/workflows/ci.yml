@@ -111,6 +111,12 @@ jobs:
           HQ_TEST_DATABASE_URL: ${{ matrix.url }}
         run: node --test --test-concurrency=1 "server/tests/*.test.mjs"
 
+      # What HQ adds to the editors for documents, spreadsheets and slides. It needs
+      # neither the editors themselves nor a database.
+      - name: Run office editor tests
+        if: ${{ !matrix.url }}
+        run: node --test "office/tests/*.test.mjs"
+
   rust:
     name: Tauri Rust checks (Linux)
     runs-on: ubuntu-latest
