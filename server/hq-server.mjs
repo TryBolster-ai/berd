@@ -68,6 +68,8 @@ import { handleFileRoute } from "./files/routes.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
 import { createProducts } from "./products/index.mjs";
+import { createReceiving } from "./receiving.mjs";
+import { sendPieces } from "./sending.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
@@ -190,33 +192,20 @@ function sendPage(res, html) {
 
 const MAX_BODY = 16 * 1024 * 1024;
 
-function readBytes(req, limit) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    req.on("data", (chunk) => {
-      total += chunk.length;
-      if (total <= limit) return chunks.push(chunk);
-      // The rest comes in and is thrown away, because a browser reads no answer before
-      // it has sent everything. Cutting it off looked like a lost connection, and it
-      // sent the same again and again.
-      chunks.length = 0;
-      reject(
-        Object.assign(
-          new Error(
-            `HQ takes at most ${limit / 1024 / 1024} MB at once, and that is more`,
-          ),
-          { statusCode: 413 },
-        ),
-      );
-    });
-    req.on("end", () => resolve(Buffer.concat(chunks)));
-    req.on("error", reject);
-  });
+const receiving = createReceiving();
+
+/** Gives what was sent to `work`, which has it for as long as it runs. */
+async function withBytes(req, work) {
+  const sent = receiving.from(req);
+  try {
+    return await work((limit) => sent.bytes(limit));
+  } finally {
+    sent.done();
+  }
 }
 
-const readTextBody = async (req) =>
-  (await readBytes(req, MAX_BODY)).toString("utf8");
+const readTextBody = (req) =>
+  withBytes(req, async (bytes) => (await bytes(MAX_BODY)).toString("utf8"));
 
 async function readJsonBody(req) {
   const raw = (await readTextBody(req)).trim();
@@ -1224,15 +1213,30 @@ export function createHqServer(adapter = db, options = {}) {
           requireAuth ? null : await adapter.loadWorkspaceSnapshot(),
           requireAuth,
         );
-        const reply = await handleFileRoute({
-          req,
-          url,
-          userId: person.userId,
-          readBody: () => readJsonBody(req),
-          readBytes: (limit) => readBytes(req, limit),
-          files,
-          office: options.office,
-        });
+        const reply = await withBytes(req, (readBytes) =>
+          handleFileRoute({
+            req,
+            url,
+            userId: person.userId,
+            readBody: () => readJsonBody(req),
+            readBytes,
+            files,
+            office: options.office,
+          }),
+        );
+        if (reply?.pieces) {
+          setCors(res);
+          return sendPieces(res, {
+            ...reply,
+            headers: {
+              ...fileHeaders({
+                filename: reply.file.name,
+                mimeType: reply.file.mime,
+              }),
+              ...reply.headers,
+            },
+          });
+        }
         if (reply?.data) {
           setCors(res);
           res.writeHead(reply.status, {

@@ -390,7 +390,7 @@ test("trouble inside HQ is not answered like a mistake", async (t) => {
   assert.doesNotMatch(saved.body.error, /secret/);
   BlobStoreService.prototype.getS3Config = getS3Config;
 
-  t.mock.method(hq.server.files.content, "read", async () => {
+  t.mock.method(hq.server.files.content, "send", async () => {
     throw new TypeError("x is not a function");
   });
   const read = await hq.call("GET", `/files/${id}/content`, { as: "ana" });

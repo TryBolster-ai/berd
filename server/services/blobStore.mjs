@@ -137,6 +137,27 @@ export function fileHeaders(meta) {
   };
 }
 
+const PIECE = 4 * 1024 * 1024;
+
+function* slicesOf(buffer) {
+  const step = 256 * 1024;
+  for (let at = 0; at < buffer.length; at += step)
+    yield buffer.subarray(at, at + step);
+}
+
+/** Into one buffer of the right size. Gathering it first takes twice as much. */
+async function bodyOf(res, size) {
+  const data = Buffer.allocUnsafeSlow(size);
+  let at = 0;
+  for await (const chunk of res.body) {
+    if (at + chunk.length > size) throw new Error("S3 sent more than there is");
+    data.set(chunk, at);
+    at += chunk.length;
+  }
+  if (at < size) throw new Error(`S3 sent only ${at} of ${size} bytes`);
+  return data;
+}
+
 /* The bytes of a file in Files say that they belong to a chat that nobody is in.
 
    Who may open them is decided in server/files, and this server never hands them out
@@ -285,8 +306,11 @@ export class BlobStoreService {
       });
       const res = await fetch(signed.url, {
         method: "PUT",
-        headers: signed.headers,
-        body: buf,
+        headers: { ...signed.headers, "Content-Length": String(buf.length) },
+        // In slices of what is there. Handed over as a whole it was copied more than
+        // once, and a film of 200 MB took 1.5 GB for a moment.
+        body: ReadableStream.from(slicesOf(buf)),
+        duplex: "half",
       });
       if (!res.ok) {
         const errText = await res.text().catch(() => "");
@@ -373,7 +397,7 @@ export class BlobStoreService {
       if (!res.ok) {
         throw new Error(`S3 GET failed (${res.status})`);
       }
-      data = Buffer.from(await res.arrayBuffer());
+      data = await bodyOf(res, Number(row.size_bytes));
     } else {
       const diskPath = path.join(this.localDir, row.id);
       if (!fs.existsSync(diskPath)) return null;
@@ -438,6 +462,12 @@ export class BlobStoreService {
     } finally {
       await handle.close();
     }
+  }
+
+  /** All of it in parts, one after the other. Nobody holds more than one at a time. */
+  async *pieces(id, size) {
+    for (let from = 0; from < size; from += PIECE)
+      yield await this.getPart(id, from, Math.min(size, from + PIECE) - 1);
   }
 
   async listBlobs({ category, authorizedBrainRepoIds } = {}) {
