@@ -1,3 +1,4 @@
+import { cn } from "@/shared/lib/cn";
 import { useEffect, useRef, useState } from "react";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
 import {
@@ -633,15 +634,10 @@ export function HqCanvasView({
         }}
       >
         <div
-          className="w-full max-w-2xl b-card p-2 flex items-center gap-2 transition"
-          style={
-            activeVoiceTarget === "canvas"
-              ? {
-                  borderColor: "var(--b-yellow)",
-                  boxShadow: "var(--b-shadow-yellow)",
-                }
-              : undefined
-          }
+          className={cn(
+            "w-full max-w-2xl b-composer p-2 flex items-center gap-2",
+            activeVoiceTarget === "canvas" && "b-composer-listening",
+          )}
         >
           <input
             ref={composerRef}
@@ -656,7 +652,8 @@ export function HqCanvasView({
                 ? "Listening… speak to transcribe"
                 : "Message @coder, @sarah, or anyone on the canvas…"
             }
-            className="flex-1 text-xs py-1.5 pl-2.5 pr-1 bg-transparent focus:outline-none"
+            // The box around it shows the focus.
+            className="flex-1 text-xs py-1.5 pl-2.5 pr-1 bg-transparent outline-none [box-shadow:none]"
             style={{ color: "var(--b-pitch)" }}
           />
           <VoiceMicButton

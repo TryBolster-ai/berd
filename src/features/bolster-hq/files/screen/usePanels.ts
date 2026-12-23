@@ -18,6 +18,18 @@ export interface PanelButton {
   toggle: () => void;
 }
 
+/** With something selected in the file, the button is for a comment on that, in every
+    kind of file. In pages, PDFs and text it was about the whole file, and what they had
+    selected was forgotten. */
+function commentOnSelected(file: HqFile) {
+  const { editor, version } = useOpenFile.getState();
+  if (version || file.trashed || !canDo(file, "commenter")) return false;
+  if (editor.comment) return editor.comment();
+  const selected = editor.selection?.();
+  if (selected) openFileActions.startComment(selected);
+  return Boolean(selected);
+}
+
 /**
  * The panels that a file has, for the buttons above it: on its own page, and above a row
  * that is open beside its database.
@@ -40,8 +52,7 @@ export function usePanels(file: HqFile): PanelButton[] {
       toggle: () => {
         if (!isOpenFile) peekActions.close();
         else if (button.id === "comments" && !isOn) {
-          // With something selected in the file, the button is for a comment on that.
-          if (useOpenFile.getState().editor.comment?.()) return;
+          if (commentOnSelected(file)) return;
           // On a phone the keyboard would cover the comments they may want to read.
           if (matchMedia("(pointer: fine)").matches)
             return openFileActions.writeComment();

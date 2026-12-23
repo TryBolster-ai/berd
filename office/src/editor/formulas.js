@@ -160,7 +160,7 @@ export function createFormulas({ core, frame, find }) {
     results: () =>
       fine.length > 0
         ? [
-            `Now ${some(fine, MOST_RESULTS, ({ at, shows }) => `${at} = ${shows}`).join(", ")}.`,
+            `Now ${some(fine, MOST_RESULTS, ({ at, shows }) => (shows === "" ? `${at} is empty` : `${at} = ${shows}`)).join(", ")}.`,
           ]
         : [],
 

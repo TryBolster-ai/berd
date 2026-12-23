@@ -125,6 +125,23 @@ it("the button above a file opens the comments to write, and on a phone to read"
   });
 });
 
+it("with text selected the button is for a comment on that, unless they may only look", () => {
+  windowThat("pointer: fine");
+  const chosen = { text: "two words", anchor: { quote: "two words" } };
+  openFileActions.register({ selection: () => chosen });
+  press(buttons(database));
+  expect(useOpenFile.getState().commentOn).toEqual(chosen);
+
+  openFileActions.reset(database.id);
+  act(() => openFileActions.setPanel(null));
+  openFileActions.register({ selection: () => chosen });
+  press(buttons({ ...database, role: "viewer" }));
+  expect(useOpenFile.getState()).toMatchObject({
+    panel: "comments",
+    commentOn: null,
+  });
+});
+
 const isFolded = () => useBolsterHqStore.getState().sidebarCollapsed;
 const fold = (sidebarCollapsed: boolean) =>
   act(() => useBolsterHqStore.setState({ sidebarCollapsed }));

@@ -12,6 +12,7 @@ import { AddPeople } from "./share/AddPeople";
 import { followsAbove, reasonOf, type Setting } from "./share/audience";
 import { MemberRow } from "./share/MemberRow";
 import { SettingChoice } from "./share/SettingChoice";
+import { useAdding } from "./share/useAdding";
 import { useSharing } from "./share/useSharing";
 import { everyoneMay } from "./share/words";
 
@@ -43,6 +44,7 @@ export function ShareDialog({
       ? "the company brain"
       : "the folder it is in";
   const { members, admins, problem, change } = useSharing(file, sameAs);
+  const adding = useAdding((people) => void change({ people }));
   const [question, setQuestion] = useState<Question | null>(null);
   const mayShare = canDo(file, "owner") && !file.trashed;
 
@@ -103,7 +105,10 @@ export function ShareDialog({
           <button
             type="button"
             className="b-btn b-btn-bolster"
-            onClick={onClose}
+            onClick={() => {
+              adding.add();
+              onClose();
+            }}
           >
             Done
           </button>
@@ -147,11 +152,7 @@ export function ShareDialog({
                 someone chose differently.
               </p>
             )}
-            <AddPeople
-              file={file}
-              members={members ?? []}
-              onAdd={(people) => void change({ people })}
-            />
+            <AddPeople file={file} members={members ?? []} adding={adding} />
           </>
         ) : (
           <WhoToAsk file={file} onLeave={onClose} />

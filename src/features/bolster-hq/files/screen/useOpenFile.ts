@@ -27,7 +27,8 @@ export interface EditorHandle {
   selection?: () => FileSelection | null;
   /** Scrolls to a place and lights it up for a moment. */
   goTo?: (anchor: unknown) => void;
-  /** Starts a comment on what is selected. False when nothing is. */
+  /** Starts a comment on what is selected. False when nothing is. For editors where that
+      is something else than the selected text, such as a cell or a picture. */
   comment?: () => boolean;
   /** Puts the keyboard back in the file, where it was. */
   focus?: () => void;
