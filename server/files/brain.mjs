@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { COLLECTIONS, loadCollection } from "../workspace/collections.mjs";
 import { atLeast } from "./access.mjs";
+import { markdownOf, markOf } from "./brainDoc.mjs";
 import { FileError } from "./errors.mjs";
 import { readMarkdown } from "./reading/markdown.mjs";
 
@@ -49,6 +50,13 @@ export function createBrain({ db, lookup, commit, remove, late }) {
     clearTimeout(waiting.get(fileId));
     waiting.delete(fileId);
   };
+
+  /** Remembers what a document said when it and its page were the same. */
+  const seen = (doc) =>
+    db.exec(
+      "UPDATE hq_files SET brain_seen = ? WHERE brain_repo_id = ? AND brain_path = ?",
+      [markOf(doc), doc.repo_id, doc.path],
+    );
 
   /** The brain has what the page says, or is not meant to. */
   const settled = async (fileId) => {
@@ -120,22 +128,6 @@ export function createBrain({ db, lookup, commit, remove, late }) {
     return (await isOpen(folder, repo)) ? folder.id : null;
   };
 
-  const markdownOf = (doc) =>
-    [
-      doc.summary,
-      ...[
-        ["Decisions", doc.decisions_json],
-        ["Actions", doc.actions_json],
-      ].map(([title, json]) => {
-        const items = JSON.parse(json || "[]");
-        return items.length
-          ? `## ${title}\n\n${items.map((i) => `- ${i}`).join("\n")}`
-          : "";
-      }),
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-
   const add = async (repo, path, title, markdown, author) => {
     const parentId = await folderFor(repo, path);
     await late.pages.create(author, {
@@ -200,6 +192,12 @@ export function createBrain({ db, lookup, commit, remove, late }) {
         commitHash,
       ],
     );
+    await seen({
+      repo_id: file.brain_repo_id,
+      path: file.brain_path,
+      title: file.title,
+      summary: content,
+    });
     // Unless someone wrote in it meanwhile.
     if (owed)
       await db.exec(
@@ -210,7 +208,24 @@ export function createBrain({ db, lookup, commit, remove, late }) {
 
   const save = (fileId) => inOrder(fileId, () => write(fileId));
 
+  /** Makes a page of a document. One that cannot be a page, such as one that is too
+      long, stays in the brain only. It used to keep everyone from opening Files. */
+  const adoptOne = async (repo, doc) => {
+    try {
+      await add(repo, doc.path, doc.title, markdownOf(doc), HQ_ITSELF);
+      await seen(doc);
+    } catch (err) {
+      // During a release two servers do this, and the other one was first.
+      if (await fileAt(doc.repo_id, doc.path)) return;
+      notPages.add(idOf(doc.repo_id, doc.path));
+      console.error("[files] no page of", doc.repo_id, doc.path, err.message);
+    }
+  };
+
   let adopting = null;
+  /** Documents that could not be made pages, so that not everyone who opens Files waits
+      for another try. The next start tries again. */
+  const notPages = new Set();
   const brain = {
     /** Makes pages of documents that have none yet: from before files existed, and
         from a brain that was just connected. */
@@ -225,13 +240,45 @@ export function createBrain({ db, lookup, commit, remove, late }) {
         const known = new Map((await repos()).map((r) => [r.id, r]));
         for (const doc of docs) {
           const repo = known.get(doc.repo_id);
-          if (repo)
-            await add(repo, doc.path, doc.title, markdownOf(doc), HQ_ITSELF);
+          if (repo && !notPages.has(idOf(doc.repo_id, doc.path)))
+            await adoptOne(repo, doc);
         }
       })().finally(() => {
         adopting = null;
       });
       return adopting;
+    },
+
+    /**
+     * Takes over what someone wrote in a document without Files.
+     *
+     * That is done by the version of HQ from before Files, which runs beside this one
+     * for some minutes during a release, and again if the company has to go back. Its
+     * words were in no page, and were gone when someone changed the page. The page keeps
+     * what it said until now in its history.
+     */
+    async takeOver() {
+      const docs = await db.queryAll(
+        `SELECT d.*, f.id AS file_id, f.brain_seen FROM brain_docs d
+         JOIN hq_files f ON f.brain_repo_id = d.repo_id AND f.brain_path = d.path
+         WHERE f.kind = 'page' AND f.brain_seen IS NOT NULL`,
+      );
+      for (const doc of docs) {
+        if (markOf(doc) === doc.brain_seen) continue;
+        const content = markdownOf(doc);
+        try {
+          await brain.written({
+            repoId: doc.repo_id,
+            relPath: doc.path,
+            title: doc.title,
+            content,
+            author: HQ_ITSELF,
+          });
+          await seen(doc);
+        } catch (err) {
+          console.error("[files] brain", doc.path, err.message);
+        }
+      }
     },
 
     /** Throws when someone may look at the page of a document but not change it. Of a

@@ -137,6 +137,15 @@ export function fileHeaders(meta) {
   };
 }
 
+/* The bytes of a file in Files say that they belong to a chat that nobody is in.
+
+   Who may open them is decided in server/files, and this server never hands them out
+   here. The versions of HQ from before Files do not know that: to them, bytes without a
+   channel are for everyone who is signed in, to read and to delete. One of those runs
+   beside this one for some minutes during a release, and again if the company has to go
+   back. */
+const NOBODYS_CHAT = "dm:files";
+
 /**
  * S3-Compatible + Local Disk Blob Storage Service (`brain-blob://<id>`).
  *
@@ -293,6 +302,7 @@ export class BlobStoreService {
 
     const now = new Date().toISOString();
     const expiresAt = computeExpiresAt(retentionPolicy);
+    const place = category === "file" ? NOBODYS_CHAT : channelId;
 
     await this.db.exec(
       `INSERT INTO blob_objects
@@ -310,7 +320,7 @@ export class BlobStoreService {
         retentionPolicy,
         expiresAt,
         brainRepoId,
-        channelId,
+        place,
         uploadedBy,
         JSON.stringify(metadata || {}),
         now,

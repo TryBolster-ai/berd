@@ -203,3 +203,49 @@ test("a brain that is taken away does not open its documents to everyone", async
   await hq.db.exec("DELETE FROM repositories WHERE id = 'closed'");
   assert.ok(!(await names("ben")).includes("Pay"));
 });
+
+test("a document that cannot be a page keeps nobody from their files", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const add = (path, words) =>
+    hq.db.exec(
+      `INSERT INTO brain_docs (path, repo_id, title, folder, updated_label, acl, summary, git_commit)
+       VALUES (?, 'open', ?, '', '', '', ?, '')`,
+      [path, path, words],
+    );
+  await add("endless.md", "word ".repeat(300_000));
+  await add("short.md", "Fine.");
+  const shown = await names("ben");
+  assert.ok(shown.includes("short.md"));
+  assert.ok(!shown.includes("endless.md"));
+  // It is still in the brain, for the agents.
+  assert.ok(
+    await hq.db.queryOne("SELECT 1 FROM brain_docs WHERE path = 'endless.md'"),
+  );
+});
+
+test("what HQ from before Files writes in a document gets into its page", async () => {
+  const write = (path, title, words) =>
+    hq.db.exec(
+      `INSERT INTO brain_docs (path, repo_id, title, folder, updated_label, acl, summary, git_commit)
+       VALUES (?, 'open', ?, '', '', '', ?, '')
+       ON CONFLICT(path) DO UPDATE SET title = excluded.title, summary = excluded.summary`,
+      [path, title, words],
+    );
+  await write("plan.md", "Plan", "Build it.");
+  const { id } = await page("ben", "Plan");
+  await write("plan.md", "Big plan", "Build it twice.");
+  await files.brain.takeOver();
+  assert.equal(await files.pages.markdown(id), "Build it twice.");
+  assert.equal((await files.tree.get("ben", id)).title, "Big plan");
+  const { versions } = await files.history.list("ben", id);
+  // What the page said before is still in its history.
+  assert.ok(versions.length > 1);
+
+  // What the page itself put in the brain is not news to it.
+  await files.pages.replace("ben", id, markdownToPage("Build it here."));
+  await files.brain.flush();
+  assert.equal(git.get("open/plan.md").content, "Build it here.");
+  await files.pages.replace("ben", id, markdownToPage("And here."));
+  await files.brain.takeOver();
+  assert.equal(await files.pages.markdown(id), "And here.");
+});
