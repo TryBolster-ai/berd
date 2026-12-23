@@ -181,3 +181,18 @@ test("an agent in a workflow uses only what everyone may read", async () => {
   });
   assert.deepEqual(brainsIn(model.requests), ["brain-open"]);
 });
+
+test("an agent on someone's computer that may use no brain gets nothing", async () => {
+  // The app says which brains count, see brainIdsForAnswer. None is not all of them.
+  const search = async (allowedRepoIds) =>
+    (
+      await hq.call("POST", "/brain/search", {
+        as: "ana",
+        body: { query: "severance", allowedRepoIds },
+      })
+    ).body.hits.map((h) => h.repoId);
+  assert.deepEqual(await search([]), []);
+  assert.deepEqual(await search(["brain-both", "nowhere"]), ["brain-both"]);
+  // A person who searches for themselves names none.
+  assert.equal((await search(undefined)).length, 3);
+});

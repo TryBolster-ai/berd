@@ -95,22 +95,41 @@ export async function splitSharedConversations(db) {
   return true;
 }
 
-/** Messages in the order they were written. Their ids hold that time, and nothing else
-    does. */
-export function byTime(rows) {
-  const time = ({ id, created_at }) =>
-    Number(id.match(/\d{13}/)?.[0]) || Date.parse(created_at) || 0;
-  return rows.toSorted(
-    (a, b) => time(a) - time(b) || a.sort_order - b.sort_order,
+/** When a message was written. Its id holds that, and nothing else does. */
+export const timeOf = ({ id, created_at }) =>
+  Number(id.match(/\d{13}/)?.[0]) || Date.parse(created_at) || 0;
+
+/* Many at a time. One by one, a few thousand messages kept HQ from starting for long
+   enough that a deploy could have given up on it. */
+const AT_A_TIME = 500;
+const inParts = (items) =>
+  Array.from({ length: Math.ceil(items.length / AT_A_TIME) }, (_, i) =>
+    items.slice(i * AT_A_TIME, (i + 1) * AT_A_TIME),
   );
+
+export async function moveTo(tx, threadKey, ids) {
+  for (const part of inParts(ids))
+    await tx.exec(
+      `UPDATE messages SET thread_key = ? WHERE id IN (${part.map(() => "?").join(", ")})`,
+      [threadKey, ...part],
+    );
 }
 
-/** Two halves of a conversation each counted from zero. */
+/** Puts a conversation in the order it was written. Two halves of one each counted from
+    zero. */
 export async function sortByTime(tx, threadKey) {
   const rows = await tx.queryAll(
     "SELECT id, sort_order, created_at FROM messages WHERE thread_key = ?",
     [threadKey],
   );
-  for (const [i, { id }] of byTime(rows).entries())
-    await tx.exec("UPDATE messages SET sort_order = ? WHERE id = ?", [i, id]);
+  const sorted = rows
+    .toSorted((a, b) => timeOf(a) - timeOf(b) || a.sort_order - b.sort_order)
+    .map((row, i) => ({ ...row, place: i }))
+    .filter((row) => row.sort_order !== row.place);
+  for (const part of inParts(sorted))
+    await tx.exec(
+      `UPDATE messages SET sort_order = CASE id ${part.map(() => "WHEN ? THEN CAST(? AS INTEGER)").join(" ")} END
+       WHERE id IN (${part.map(() => "?").join(", ")})`,
+      [...part.flatMap((r) => [r.id, r.place]), ...part.map((r) => r.id)],
+    );
 }

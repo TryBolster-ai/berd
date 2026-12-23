@@ -256,6 +256,7 @@ interface BolsterHqState extends PersistedHqData {
   toggleReaction: (key: string, msgId: string, label: string) => void;
   editMessage: (key: string, msgId: string, newText: string) => void;
   deleteMessage: (key: string, msgId: string) => void;
+  deleteSavedPage: (key: string, msgId: string) => Promise<void>;
   markUnreadFrom: (key: string, msgId: string) => void;
   toggleSaveMessage: (key: string, msgId: string) => void;
   togglePinMessage: (key: string, msgId: string) => void;
@@ -2367,6 +2368,24 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       });
     schedulePersist(get);
     toast.message("Message deleted");
+  },
+
+  /* The page that HQ saved from a private conversation, and HQ's message about it. Not
+     queued like the message alone: whoever does this has to know that it is gone. */
+  deleteSavedPage: async (key, msgId) => {
+    await callHqServer(
+      "DELETE",
+      `/api/v1/messages/${encodeURIComponent(msgId)}/page`,
+      undefined,
+      get().controlPlaneUrl,
+    );
+    // Also said by the server, but this device may not hear that now.
+    sync.receive({
+      collection: "messages",
+      key: msgId,
+      threadKey: key,
+      op: "delete",
+    });
   },
 
   markUnreadFrom: (key, msgId) => {

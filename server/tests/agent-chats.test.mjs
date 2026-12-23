@@ -20,6 +20,7 @@ before(async () => {
 });
 after(() => hq.close());
 
+const LOST = "dm:agent-lost:coder";
 const chat = (agent, person) => `dm:to-agent:${agent}:${person}`;
 const send = (as, threadKey, id, more) =>
   hq.call("POST", "/messages", {
@@ -146,11 +147,11 @@ test("old shared chats are split between the people in them", async () => {
       [3000, "who"],
       [3001, "to-who"],
     ])
-      assert.equal(await where(n, name), "dm:agent:coder");
+      assert.equal(await where(n, name), LOST);
   };
   await check();
   for (const as of ["ana", "ben"])
-    assert.equal((await seen(as))["dm:agent:coder"], undefined);
+    assert.doesNotMatch(JSON.stringify(await seen(as)), /-hello|-who|to-who/);
   assert.equal(
     (
       await hq.db.queryOne("SELECT channel_id FROM blob_objects WHERE id = ?", [
@@ -159,6 +160,11 @@ test("old shared chats are split between the people in them", async () => {
     ).channel_id,
     chat("coder", "ben"),
   );
+  // Whoever has that name later does not get them.
+  await hq.db.exec("UPDATE users SET name = 'someone gone' WHERE id = 'ana'");
+  assert.equal(await splitAgentChats(hq.db), false);
+  await hq.db.exec("UPDATE users SET name = 'ana' WHERE id = 'ana'");
+  await check();
   // Again, also after the server from before the update stored one more.
   assert.equal(await splitAgentChats(hq.db), false);
   await old(`${at(9000)}-late`, "ben");
@@ -169,4 +175,141 @@ test("old shared chats are split between the people in them", async () => {
     (await seen("ben"))[chat("coder", "ben")].map((m) => m.id),
     [`${at(2000)}-ben`, `${at(2001)}-to-ben`, `${at(9000)}-late`],
   );
+});
+
+/** An old shared chat with an agent of its own, split. Gives who can open each of its
+    messages now. `rows` are `[seconds, author]`, with "@" for an answer. */
+const split = async (agent, rows, ...later) => {
+  const ids = [];
+  for (const some of [rows, ...later]) {
+    for (const [seconds, author] of some) {
+      const id = `msg-${1_710_000_000_000 + seconds * 1000}-${agent}-${ids.length}`;
+      ids.push(id);
+      await hq.db.insertMessage(`dm:agent:${agent}`, {
+        id,
+        author,
+        isAgent: author.startsWith("@"),
+        text: "x",
+      });
+    }
+    await splitAgentChats(hq.db);
+  }
+  const keys = await Promise.all(
+    ids.map(async (id) => (await hq.db.getMessage(id)).thread_key),
+  );
+  return keys.map((key) =>
+    key.startsWith("dm:to-agent:") ? key.split(":")[3] : null,
+  );
+};
+
+test("an answer whose asker is not sure goes to nobody", async () => {
+  // Answers used to be named after the moment they were there. Two people waited.
+  assert.deepEqual(
+    await split("both", [
+      [0, "ana"],
+      [5, "ben"],
+      [9, "@x"],
+      [12, "@x"],
+    ]),
+    ["ana", "ben", null, null],
+  );
+  // Here nobody else did, however long it took.
+  assert.deepEqual(
+    await split("turns", [
+      [0, "ana"],
+      [40, "@x"],
+      [60, "ben"],
+      [90, "@x"],
+    ]),
+    ["ana", "ana", "ben", "ben"],
+  );
+  assert.deepEqual(
+    await split("alone", [
+      [0, "ana"],
+      [4000, "@x"],
+    ]),
+    ["ana", "ana"],
+  );
+  assert.deepEqual(
+    await split("hours", [
+      [0, "ana"],
+      [9, "@x"],
+      [50, "ben"],
+      [59, "@x"],
+      [9000, "@x"],
+    ]),
+    ["ana", "ana", "ben", "ben", null],
+  );
+});
+
+test("an answer that is stored after its question was moved follows it", async () => {
+  assert.deepEqual(
+    await split(
+      "late",
+      [
+        [0, "ana"],
+        [1, "ben"],
+        [2, "someone gone"],
+      ],
+      [
+        [0.001, "@x"],
+        [1.001, "@x"],
+        [2.001, "@x"],
+      ],
+    ),
+    ["ana", "ben", null, "ana", "ben", null],
+  );
+});
+
+test("thousands of messages are split at once, by two servers at the same moment", async () => {
+  const people = ["ana", "ben", "someone gone"];
+  const count = 6_000;
+  const at = 1_720_000_000_000;
+  const rows = Array.from({ length: count }, (_, i) => {
+    const turn = Math.floor(i / 2);
+    const isAgent = i % 2;
+    return [
+      `msg-${at + turn * 5_000 + isAgent}-many`,
+      isAgent ? "@many" : people[turn % 3],
+      isAgent,
+      // Stored in some other order than they were written.
+      (i * 7) % count,
+    ];
+  });
+  for (let i = 0; i < count; i += 500) {
+    const part = rows.slice(i, i + 500);
+    await hq.db.exec(
+      `INSERT INTO messages (id, thread_key, author, is_agent, time_label, body, sort_order, created_at)
+       VALUES ${part.map(() => "(?, 'dm:agent:many', ?, ?, '', 'x', ?, '2026-01-01')").join(", ")}`,
+      part.flat(),
+    );
+  }
+  const started = Date.now();
+  await Promise.all([splitAgentChats(hq.db), splitAgentChats(hq.db)]);
+  assert.ok(
+    Date.now() - started < 5_000,
+    "HQ cannot start before this is done",
+  );
+
+  for (const [i, key] of [
+    chat("many", "ana"),
+    chat("many", "ben"),
+    "dm:agent-lost:many",
+  ].entries()) {
+    const theirs = await hq.db.queryAll(
+      "SELECT id, sort_order FROM messages WHERE thread_key = ? ORDER BY sort_order",
+      [key],
+    );
+    const expected = rows
+      .filter((_, n) => Math.floor(n / 2) % 3 === i)
+      .map(([id]) => id);
+    assert.deepEqual(
+      theirs.map((m) => m.id),
+      expected,
+    );
+    assert.deepEqual(
+      theirs.map((m) => Number(m.sort_order)),
+      expected.map((_, n) => n),
+    );
+  }
 });

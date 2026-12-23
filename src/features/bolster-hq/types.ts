@@ -151,6 +151,8 @@ export interface MessageAttachmentCard {
   panelLabel?: string;
   /** A page in Files that it opens, such as what was saved to the company brain. */
   fileId?: string;
+  /** HQ saved that page from this conversation, and whoever is in it can delete it. */
+  canTakeBack?: boolean;
 }
 
 export interface ChatMessage {

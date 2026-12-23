@@ -297,6 +297,18 @@ describe("a shared workspace", () => {
     dispatch.mockRestore();
   });
 
+  it("takes a message away with the page it tells about, once that is gone", async () => {
+    const [key, [message]] = Object.entries(hq().messages)[0];
+    const isThere = () => hq().messages[key].some((m) => m.id === message.id);
+    reachable = false;
+    await expect(hq().deleteSavedPage(key, message.id)).rejects.toThrow();
+    expect(isThere()).toBe(true);
+    reachable = true;
+    await hq().deleteSavedPage(key, message.id);
+    expect(deletes).toEqual([`/api/v1/messages/${message.id}/page`]);
+    expect(isThere()).toBe(false);
+  });
+
   it("gives an agent only the brains that all readers of its answer may read", async () => {
     const dispatch = vi
       .spyOn(agents, "dispatchAgentPrompt")

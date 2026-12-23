@@ -21,6 +21,7 @@ let model;
 
 before(async () => {
   hq = await startServer();
+  await hq.join("cleo");
   model = standInModel();
   await hq.db.upsertChannel({
     ...(await hq.db.getChannel("secret")),
@@ -73,6 +74,11 @@ const note = (brain, title, text) =>
 const chat = async (as = "ana", key = CHAT) =>
   (await hq.call("GET", "/workspace", { as })).body.workspace.messages[key] ??
   [];
+/** What was new to the model in the last question. */
+const fresh = () =>
+  model.requests
+    .at(-1)
+    .messages[0].content.match(/<messages>[\s\S]*<\/messages>/)[0];
 const find = async (as, query) =>
   (await hq.call("POST", "/brain/search", { as, body: { query } })).body.hits;
 const asked = () => JSON.stringify(model.requests);
@@ -131,9 +137,8 @@ test("new, changed and threaded words are read, and not the rest again", async (
 
   await post("Refunds take a week");
   await later(20);
-  const words = () => model.requests.at(-1).messages[0].content;
-  assert.match(JSON.stringify(words()), /Refunds/);
-  assert.doesNotMatch(JSON.stringify(words()), /Invoices/);
+  assert.match(fresh(), /Refunds/);
+  assert.doesNotMatch(fresh(), /Invoices/);
 
   await hq.call("PATCH", `/messages/${first}`, {
     as: "ana",
@@ -144,7 +149,7 @@ test("new, changed and threaded words are read, and not the rest again", async (
     body: { reply: { id: "r1", text: "Except in August" } },
   });
   await later(20);
-  assert.match(JSON.stringify(words()), /Fridays.*Except in August/);
+  assert.match(fresh(), /Fridays[\s\S]*Except in August/);
 });
 
 test("a note only goes to a brain that the person may read", async () => {
@@ -167,7 +172,7 @@ test("a note only goes to a brain that the person may read", async () => {
   model.forget();
   model.answers = ["<nothing/>"];
   await later(20);
-  assert.doesNotMatch(asked(), /closes in May/);
+  assert.doesNotMatch(asked(), /Osprey closes in May/);
 });
 
 test("in an open channel everyone is told, and it says who does what", async () => {
@@ -175,7 +180,10 @@ test("in an open channel everyone is told, and it says who does what", async () 
   await post("Great, Dunlin is yours", { as: "ben", threadKey: "bugs" });
   model.answers = [note("all", "Dunlin", "Ana looks after Dunlin billing.")];
   await later(20);
-  assert.match(asked(), /ana: I look after billing now.*ben: Great/);
+  assert.match(
+    fresh(),
+    /from="ana"[^>]*>\nI look after billing now[\s\S]*from="ben"[^>]*>\nGreat/,
+  );
   // What everyone can read already does not have to go in a private one.
   assert.deepEqual(offered(), ["all"]);
   assert.equal((await chat("ben", "bugs")).at(-1).card.title, "Dunlin");
@@ -188,7 +196,11 @@ test("what several people wrote in private names none of them", async () => {
     await post("In June", { as: "ben", threadKey });
     model.answers = [note("both", "Gannet", "Gannet moves to Oslo in June.")];
     await later(20);
-    assert.match(asked(), /Person 1: Gannet.*Person 2: In June/, threadKey);
+    assert.match(
+      fresh(),
+      /from="Person 1"[^>]*>\nGannet[\s\S]*from="Person 2"[^>]*>\nIn June/,
+      threadKey,
+    );
     // Only what all of them may read, as with the answers of an agent.
     assert.deepEqual(offered(), ["all", "both"], threadKey);
     for (const who of ["ana", "ben"])
@@ -289,4 +301,254 @@ test("someone who lost the agent is not read any more", async () => {
   await later(20);
   assert.equal(model.requests.length, 0);
   await hq.db.exec("UPDATE agents SET is_private = 0 WHERE id = 'coder'");
+});
+
+/** Answers with a note after something else happened, as while a model thinks. */
+const meanwhile = (happens, answer) => async () => {
+  await happens();
+  return answer;
+};
+
+test("what someone changes or deletes while the model thinks is not saved", async () => {
+  const kept = note("all", "Wigeon", "Wigeon is our new name.");
+  const first = await post("Wigeon is our new name");
+  model.answers = [
+    meanwhile(
+      () =>
+        hq.call("PATCH", `/messages/${first}`, {
+          as: "ana",
+          body: { text: "Forget that" },
+        }),
+      kept,
+    ),
+    "<nothing/>",
+  ];
+  await later(20);
+  assert.deepEqual(await find("ben", "Wigeon"), []);
+  // Read again, as it is now.
+  await later(100);
+  assert.match(fresh(), /Forget that/);
+
+  const second = await post("Wigeon it is");
+  model.answers = [
+    meanwhile(
+      () => hq.call("DELETE", `/messages/${second}`, { as: "ana" }),
+      kept,
+    ),
+  ];
+  await later(20);
+  assert.deepEqual(await find("ben", "Wigeon"), []);
+  await later(6000);
+  assert.equal(model.requests.length, 3);
+});
+
+test("nothing is saved where the readers changed while the model thought", async () => {
+  const leads = (isPrivate) =>
+    hq.db.exec("UPDATE repositories SET is_private = ? WHERE id = 'leads'", [
+      isPrivate ? 1 : 0,
+    ]);
+  await post("Scaup is only for the leads");
+  model.answers = [
+    meanwhile(() => leads(false), note("leads", "Scaup", "Scaup is secret.")),
+    "<nothing/>",
+  ];
+  await later(20);
+  assert.deepEqual(await find("ben", "Scaup"), []);
+  // The model is asked once more, and told who would read it now.
+  await later(100);
+  assert.match(asked(), /co\/leads, read by everyone/);
+  await leads(true);
+
+  const pair = await hq.db.getChannel("pair");
+  await post("Merlin is on hold", { threadKey: "pair" });
+  model.answers = [
+    meanwhile(
+      () => hq.db.upsertChannel({ ...pair, memberIds: ["ana", "ben", "cleo"] }),
+      note("both", "Merlin", "Merlin is on hold."),
+    ),
+  ];
+  await later(20);
+  assert.deepEqual(await find("ana", "Merlin"), []);
+  await hq.db.upsertChannel(pair);
+});
+
+test("nothing is saved that nobody is told about", async (t) => {
+  await post("Avocet starts on Monday");
+  model.answers = [note("all", "Avocet", "Avocet starts on Monday.")];
+  const failing = t.mock.method(hq.db, "insertMessage", async () => {
+    throw new Error("No connection");
+  });
+  await later(20);
+  failing.mock.restore();
+  assert.equal(model.requests.length, 1);
+  assert.deepEqual(await find("ben", "Avocet"), []);
+  const { files } = (await hq.call("GET", "/files", { as: "ben" })).body;
+  assert.ok(!files.some((f) => f.title === "Avocet"));
+});
+
+test("a server that ends tells about what it saved, and saves nothing after that", async () => {
+  const start = () =>
+    createHqServer(hq.db, { dataRoot: dataDir, disableScheduler: true });
+  const at = Date.now() + 20 * MINUTE;
+  const saved = note("all", "Grebe", "Grebe is live.");
+
+  await post("Grebe is live");
+  const early = start();
+  model.answers = [meanwhile(() => void early.chatReview.stop(), saved)];
+  await early.chatReview.run(at);
+  assert.deepEqual(await find("ben", "Grebe"), []);
+  await early.files.stop();
+
+  // The next one reads it. Asked to end just as it saves, it finishes that.
+  const next = start();
+  model.answers = [saved];
+  const running = next.chatReview.run(at + 100 * MINUTE);
+  while ((await find("ben", "Grebe")).length === 0)
+    await new Promise((r) => setTimeout(r, 1));
+  await next.chatReview.stop();
+  assert.equal((await chat()).at(-1).card.title, "Grebe");
+  await running;
+  await next.files.stop();
+});
+
+test("words that no model accepts are asked about less and less, in a busy chat too", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const start = Date.now();
+  await post("Something no model accepts", { threadKey: "bugs" });
+  let asks = 0;
+  for (let hours = 1; hours < 30 * 24; hours += 1) {
+    const now = start + hours * 60 * MINUTE;
+    const id = `hour${hours}`;
+    await hq.db.insertMessage("bugs", {
+      id,
+      author: "ben",
+      text: `Hour ${hours}.`,
+    });
+    await hq.db.exec(
+      "UPDATE messages SET created_at = ?, brain_review = ? WHERE id = ?",
+      [new Date(now).toISOString(), new Date(now).toISOString(), id],
+    );
+    model.answers = [
+      () => {
+        if (!/no model accepts/.test(fresh())) return "<nothing/>";
+        asks += 1;
+        throw new Error("Refused");
+      },
+    ];
+    await hq.server.chatReview.run(now);
+  }
+  // It was every hour, for as long as anyone wrote something new.
+  assert.ok(asks > 5 && asks < 40, `asked ${asks} times in 30 days`);
+  assert.match(fresh(), /Hour 7\d\d/, "The others are read all the same");
+});
+
+test("a very long conversation is read in parts, all of it", async () => {
+  for (const part of ["one", "two", "three"])
+    await post(`Part ${part} ${"x".repeat(35_000)}`);
+  model.answers = ["<nothing/>", "<nothing/>", "<nothing/>"];
+  for (const minutes of [20, 25, 30, 35]) await later(minutes);
+  assert.equal(model.requests.length, 3);
+  assert.match(fresh(), /Part three/);
+});
+
+test("the model is told what was said just before, for confidence that was asked for", async () => {
+  await hq.db.insertMessage("dm:person:ana:ben", {
+    id: "from-before-all-this",
+    author: "ana",
+    text: "Nobody said this would be read",
+  });
+  const threadKey = "dm:person:ana:ben";
+  await post("Between us: we may close Oslo", { threadKey });
+  model.answers = ["<nothing/>", "<nothing/>"];
+  await later(20);
+  await post("So it ends in March", { as: "ben", threadKey });
+  await later(40);
+  const before = asked()
+    .match(/<before>.*?<\/before>/g)
+    .at(-1);
+  assert.match(before, /Between us: we may close Oslo/);
+  assert.doesNotMatch(asked(), /Nobody said this/);
+  assert.doesNotMatch(fresh(), /Between us/);
+});
+
+const saveOne = async (word, { threadKey, brain = "all" }) => {
+  await post(`${word} ships in May`, { threadKey });
+  model.answers = [note(brain, `${word} plan`, `${word} ships in May.`)];
+  await later(20);
+  return (await chat("ana", threadKey)).at(-1);
+};
+const takeBack = async (as, id) =>
+  (await hq.call("DELETE", `/messages/${id}/page`, { as })).status;
+
+test("people in a private conversation can take back what was saved from it", async () => {
+  const threadKey = "dm:person:ana:ben";
+  const told = await saveOne("Pintail", { threadKey });
+  const { fileId } = told.card;
+  assert.equal(told.card.canTakeBack, true);
+  // Someone wrote in it, and someone put it in the trash, where all could still read it.
+  await hq.call("PATCH", `/files/${fileId}`, {
+    as: "cleo",
+    body: { title: "Pintail and more" },
+  });
+  await hq.call("POST", `/files/${fileId}/trash`, { as: "ben" });
+
+  assert.equal(await takeBack("cleo", told.id), 404);
+  const ben = await hq.listen("ben");
+  assert.equal(await takeBack("ana", told.id), 200);
+  const heard = await ben.stop();
+  assert.ok(heard.split("message_deleted")[1]?.includes(told.id));
+  for (const as of ["ana", "ben", "cleo"]) {
+    assert.equal(
+      (await hq.call("GET", `/files/${fileId}`, { as })).status,
+      404,
+    );
+    assert.deepEqual(await find(as, "Pintail"), []);
+  }
+  assert.doesNotMatch(JSON.stringify(await chat("ben", threadKey)), /plan/);
+  // Nor does the history of the brain say what it was about, which all can read.
+  const { commits } = (
+    await hq.call("GET", "/brain/commits?repoId=all&limit=50", { as: "cleo" })
+  ).body;
+  assert.ok(commits.length > 0);
+  assert.doesNotMatch(JSON.stringify(commits), /pintail/i);
+  const left = await hq.db.queryAll(
+    "SELECT * FROM brain_docs WHERE LOWER(title || summary) LIKE '%pintail%'",
+  );
+  assert.deepEqual(left, []);
+});
+
+test("nobody can delete a page that was not saved from their conversation", async () => {
+  const open = await saveOne("Garganey", { threadKey: "bugs" });
+  assert.equal(open.card.canTakeBack, false);
+  assert.equal(await takeBack("ana", open.id), 403);
+
+  // A message that only says it is about that page, or about no page.
+  const { fileId } = open.card;
+  for (const card of [{ title: "x", sub: "", fileId }, undefined]) {
+    const id = await post("Look", { isAgent: true, author: "@coder", card });
+    assert.notEqual(await takeBack("ana", id), 200);
+  }
+  assert.equal(await takeBack("ana", await post("My words")), 404);
+  assert.equal((await find("ben", "Garganey")).length, 1);
+});
+
+test("taking a page back never deletes what others put in it", async () => {
+  const told = await saveOne("Shoveler", { threadKey: CHAT });
+  const { file } = (
+    await hq.call("POST", "/files", {
+      as: "ben",
+      body: { kind: "page", title: "Ben's own", parentId: told.card.fileId },
+    })
+  ).body;
+  assert.equal(await takeBack("ana", told.id), 409);
+  assert.equal((await chat()).at(-1).id, told.id);
+  await hq.call("PATCH", `/files/${file.id}`, {
+    as: "ben",
+    body: { parentId: null },
+  });
+  assert.equal(await takeBack("ana", told.id), 200);
+  assert.equal(
+    (await hq.call("GET", `/files/${file.id}`, { as: "ben" })).status,
+    200,
+  );
 });

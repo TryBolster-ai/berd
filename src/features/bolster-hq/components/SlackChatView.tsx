@@ -23,6 +23,7 @@ import {
 } from "../chat/drafts";
 import { FileDrop } from "../chat/FileDrop";
 import { MessageText } from "../chat/MessageText";
+import { PageActions } from "../chat/PageActions";
 import { stickToBottom } from "../chat/stickToBottom";
 import { ThreadPane } from "../chat/ThreadPane";
 import { FaIcon } from "./FaIcon";
@@ -66,7 +67,6 @@ export function SlackChatView({
   const setActiveChannelTab = useBolsterHqStore((s) => s.setActiveChannelTab);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
   const openSidePanel = useBolsterHqStore((s) => s.openSidePanel);
-  const openFile = useBolsterHqStore((s) => s.openFile);
   const toggleReaction = useBolsterHqStore((s) => s.toggleReaction);
   const openMessageThread = useBolsterHqStore((s) => s.openMessageThread);
   const editMessage = useBolsterHqStore((s) => s.editMessage);
@@ -156,9 +156,9 @@ export function SlackChatView({
 
   const whoReads = channel?.private
     ? "Only its members can read this channel."
-    : dmPerson
+    : dmPerson && dmPerson.id !== currentUserId
       ? "Only the two of you can read this chat."
-      : dmAgent
+      : dmPerson || dmAgent
         ? "Only you can read this chat."
         : null;
 
@@ -963,17 +963,10 @@ export function SlackChatView({
                                     {msg.card.panelLabel ?? "Open"}
                                   </button>
                                 )}
-                                {msg.card.fileId && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      openFile(msg.card?.fileId ?? null)
-                                    }
-                                    className="b-btn b-btn-info-soft shrink-0"
-                                  >
-                                    Open page
-                                  </button>
-                                )}
+                                <PageActions
+                                  threadKey={threadKey}
+                                  message={msg}
+                                />
                               </div>
                             )}
 

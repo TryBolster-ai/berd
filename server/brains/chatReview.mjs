@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { canUserAccessThread, isOpenThread } from "../auth/auth.mjs";
-import { brainIdsForAnswer } from "../shared/brains/forAnswer.mjs";
+import { isDeepStrictEqual } from "node:util";
 import { findNotes } from "./reviewer.mjs";
+import { whoReads } from "./whoReads.mjs";
 
 /* Everything people work on should end up in the company brain, wherever they write
    it: in channels, to each other and to an agent. So a model reads a conversation once
@@ -25,44 +25,57 @@ const QUIET_MS = 15 * 60_000;
 /** After this a message is read although the others go on. */
 const LONGEST_MS = 4 * 3_600_000;
 const HOUR_MS = 3_600_000;
-/** Of one chat at a time. The rest follows an hour later. */
+const DAY_MS = 24 * HOUR_MS;
+/** Of one chat at a time. The rest follows in the next round. */
 const MAX_LETTERS = 60_000;
+/** What a model gets again of what it has read, to understand what is new. */
+const BEFORE = { messages: 20, letters: 10_000 };
+
+/* `messages.brain_review` holds the moment when a message is to be read, and this once
+   it was. Nothing is there for one from before all this. It comes after every moment
+   in the alphabet, so it is never due. */
+const READ = "read";
 
 const iso = (ms) => new Date(ms).toISOString();
+const listOf = (ids) => ids.map(() => "?").join(",");
 
 /** What people wrote in a message and in the thread under it. */
 const wordsIn = (row) =>
   [
-    { author: row.author, text: row.body, isAgent: Boolean(row.is_agent) },
-    ...JSON.parse(row.replies_json || "[]"),
+    {
+      author: row.author,
+      text: row.body,
+      isAgent: Boolean(row.is_agent),
+      on: row.created_at.slice(0, 10),
+    },
+    // An answer holds no day, and can be from much later than the message.
+    ...JSON.parse(row.replies_json || "[]").map((r) => ({ ...r, on: null })),
   ]
     .filter((w) => !w.isAgent)
     // Some old replies hold something else than text.
-    .map((w) => ({
-      author: w.author,
-      text: String(w.text ?? "").slice(0, MAX_LETTERS),
+    .map(({ author, text, on }) => ({
+      author: String(author ?? ""),
+      text: String(text ?? "").slice(0, MAX_LETTERS),
+      on,
     }));
 
-const lettersIn = (words) => words.reduce((sum, w) => sum + w.text.length, 0);
-
-const pathFor = (title, now) => {
-  const slug = title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48);
-  // Always a new page. Writing to a path replaces the whole document that is there.
-  const end = crypto.randomBytes(3).toString("hex");
-  return `notes/${[iso(now).slice(0, 10), slug, end].filter(Boolean).join("-")}.md`;
+/** The first of these that fit, and always one. A message costs something by itself. */
+const thatFit = (items, lettersOf, max) => {
+  let letters = 0;
+  const end = items.findIndex((item, i) => {
+    letters += lettersOf(item) + 20;
+    return i > 0 && letters > max;
+  });
+  return end < 0 ? items : items.slice(0, end);
 };
+const lettersIn = (row) =>
+  wordsIn(row).reduce((sum, w) => sum + w.text.length, 0);
 
 /**
- * `messages.brain_review` holds when a message is to be read, and nothing once it was.
- *
  * @param complete asks a model
  * @param connected whether there is one to ask. Until then chats wait
  * @param search finds documents in brains
- * @param save writes a document to a brain and returns the id of its page
+ * @param pages makes and deletes the pages, see savedPages.mjs
  * @param post puts a message in a conversation, for those who can read it
  */
 export function createChatReview({
@@ -70,108 +83,90 @@ export function createChatReview({
   complete,
   connected,
   search,
-  save,
+  pages,
   post,
 }) {
   let timer = null;
   let running = Promise.resolve();
+  /** What was found is being saved, which is not to be left half done. */
+  let saving = Promise.resolve();
+  let stopped = false;
 
   /** Takes what is due, so that no other server reads it too. It is due again if this
-      one does not get to the end. The wait grows with the age of the chat, so one
-      that no model accepts is not sent every hour for good. */
+      one does not get to the end: after an hour, and then after as long as the oldest
+      of it has waited, up to a day. So words that no model accepts cost one question a
+      day, and not one an hour for as long as others go on writing. What was read
+      together with them waits with them. */
   const take = async (threadKey, now) => {
-    const newest = await db.queryOne(
-      "SELECT MAX(created_at) AS at FROM messages WHERE thread_key = ? AND brain_review IS NOT NULL",
-      [threadKey],
+    const waiting = await db.queryAll(
+      "SELECT * FROM messages WHERE thread_key = ? AND brain_review <= ? ORDER BY sort_order, created_at",
+      [threadKey, iso(now)],
     );
-    const wait = Math.max(HOUR_MS, now - Date.parse(newest?.at ?? iso(now)));
+    if (waiting.length === 0) return [];
+    const some = thatFit(waiting, lettersIn, MAX_LETTERS);
+    const oldest = Math.min(...some.map((r) => Date.parse(r.created_at)));
+    const wait = Math.min(DAY_MS, Math.max(HOUR_MS, now - oldest));
     const rows = await db.queryAll(
-      "UPDATE messages SET brain_review = ? WHERE thread_key = ? AND brain_review <= ? RETURNING *",
-      [iso(now + wait), threadKey, iso(now)],
+      `UPDATE messages SET brain_review = ? WHERE id IN (${listOf(some)}) AND brain_review <= ? RETURNING *`,
+      [iso(now + wait), ...some.map((r) => r.id), iso(now)],
     );
     return rows.sort((a, b) => a.sort_order - b.sort_order);
   };
 
-  /** Unless its words changed meanwhile. Then it is read once more. */
-  const done = async (rows) => {
-    for (const { id, body, replies_json } of rows)
-      await db.exec(
-        "UPDATE messages SET brain_review = NULL WHERE id = ? AND body = ? AND replies_json = ?",
-        [id, body, replies_json],
-      );
-  };
-
-  /** Those that everyone in the conversation may read, as for an agent's answer there.
-      Nobody finds out here about a brain that is closed to them. */
-  const brainsFor = (workspace, userId, threadKey) => {
-    const ids = brainIdsForAnswer(workspace, userId, threadKey);
-    return workspace.connectedRepos
-      .filter((r) => ids.includes(r.id))
-      .map((r) => ({
-        id: r.id,
-        name: r.name,
-        open: !r.private,
-        readers: r.private
-          ? `only ${workspace.people
-              .filter((p) => r.memberIds.includes(p.id))
-              .map((p) => `${p.name} (${p.role})`)
-              .join(", ")}`
-          : "everyone in the company",
-      }));
-  };
-
-  const review = async (threadKey, now) => {
-    // Not those before them, which were read, or written when nobody knew.
-    const due = await take(threadKey, now);
-    if (due.length === 0) return;
-    // Read for each, because who may see what can change while a model thinks.
-    const workspace = await db.loadWorkspaceSnapshot();
-    // Nothing is saved when nobody could be told: the channel is gone, or the person
-    // may no longer use the agent.
-    const reader = workspace.people.find((p) =>
-      canUserAccessThread(workspace, threadKey, p.id),
+  /** The last of what was read already. Without it, "so it closes in March" had lost
+      that someone said an hour before to keep it between them. */
+  const beforeThem = async (threadKey, [first]) => {
+    const rows = await db.queryAll(
+      `SELECT * FROM messages WHERE thread_key = ? AND brain_review = ? AND sort_order < ?
+       ORDER BY sort_order DESC LIMIT ${BEFORE.messages}`,
+      [threadKey, READ, first.sort_order],
     );
-    if (!reader) return done(due);
-    const brains = brainsFor(workspace, reader.id, threadKey);
-    if (brains.length === 0) return done(due);
-    const open = isOpenThread(workspace, threadKey);
+    return thatFit(
+      rows.flatMap((row) => wordsIn(row).reverse()),
+      (w) => w.text.length,
+      BEFORE.letters,
+    ).reverse();
+  };
 
-    const reading = [];
-    let letters = 0;
-    for (const row of due) {
-      letters += lettersIn(wordsIn(row));
-      if (reading.length > 0 && letters > MAX_LETTERS) break;
-      reading.push(row);
-    }
-    const words = reading.flatMap(wordsIn);
-    if (words.length === 0) return done(reading);
-
-    const notes = await findNotes({
-      complete,
-      brains,
-      open,
-      // Only of open brains. It could repeat what a private one says to everyone.
-      known: search({
-        query: words
-          .map((w) => w.text)
-          .join(" ")
-          .slice(0, 2_000),
-        allowedRepoIds: brains.filter((b) => b.open).map((b) => b.id),
-        limit: 8,
-      }),
-      words,
-    });
-    if (!notes) return;
-
-    for (const { brainId, title, text } of notes) {
-      const brain = brains.find((b) => b.id === brainId);
-      const fileId = await save({
-        repoId: brainId,
-        relPath: pathFor(title, now),
-        title,
-        content: text,
+  /** Marks them as read, and tells whether they are still what the model read. If
+      someone changed or deleted one while it thought, all of them are read again
+      later. What they took back used to be saved all the same. */
+  const settle = (threadKey, rows) =>
+    db.transaction(async (tx) => {
+      const ids = rows.map((r) => r.id);
+      const now = new Map(
+        (
+          await tx.queryAll(
+            `SELECT id, thread_key, body, replies_json FROM messages WHERE id IN (${listOf(ids)}) ORDER BY id${tx.rowLock}`,
+            ids,
+          )
+        ).map((r) => [r.id, r]),
+      );
+      const isSame = rows.every((r) => {
+        const it = now.get(r.id);
+        return (
+          it?.thread_key === threadKey &&
+          it.body === r.body &&
+          it.replies_json === r.replies_json
+        );
       });
+      if (isSame)
+        await tx.exec(
+          `UPDATE messages SET brain_review = ? WHERE id IN (${listOf(ids)})`,
+          [READ, ...ids],
+        );
+      return isSame;
+    });
+
+  /** Saves a note and tells the people it came from. Never the one without the other:
+      they would not know of a page about their words, and could not delete it. */
+  const publish = async (threadKey, { open, brains }, note) => {
+    const id = `msg-${Date.now().toString(36)}-${crypto.randomUUID()}`;
+    const brain = brains.find((b) => b.id === note.brainId);
+    const fileId = await pages.save({ messageId: id, ...note });
+    try {
       await post(threadKey, {
+        id,
         author: "Bolster HQ",
         badge: "Agent",
         isAgent: true,
@@ -179,15 +174,71 @@ export function createChatReview({
           ? "Saved to the company brain. If it is not right, change or delete the page."
           : "Saved to the company brain, without saying who wrote it. If others should not see it, delete the page.",
         card: {
-          title,
+          title: note.title,
           sub: brain.open
             ? "Everyone in HQ can read it"
             : `Only for who can open ${brain.name}`,
           fileId,
+          // Everyone can read an open channel, so it is not theirs to take back.
+          canTakeBack: !open,
         },
       });
+    } catch (err) {
+      await pages.remove(fileId);
+      throw err;
     }
-    await done(reading);
+  };
+
+  const review = async (threadKey, now) => {
+    const reading = await take(threadKey, now);
+    if (reading.length === 0) return;
+    const place = await whoReads(db, threadKey);
+    const words = reading.flatMap(wordsIn);
+    // Nothing is saved when nobody could be told, or nowhere.
+    if (place.brains.length === 0 || words.length === 0) {
+      await settle(threadKey, reading);
+      return;
+    }
+
+    const answer = await findNotes({
+      complete,
+      brains: place.brains,
+      open: place.open,
+      today: iso(now).slice(0, 10),
+      // Only of open brains. It could repeat what a private one says to everyone.
+      known: search({
+        query: words
+          .map((w) => w.text)
+          .join(" ")
+          .slice(0, 2_000),
+        allowedRepoIds: place.brains.filter((b) => b.open).map((b) => b.id),
+        limit: 8,
+      }),
+      before: await beforeThem(threadKey, reading),
+      words,
+    });
+    // Due again when there is no AI any more, or when this server is on its way out.
+    if (!answer || stopped) return;
+    for (const why of answer.refused)
+      console.error("[brain] a note was not saved:", why);
+
+    // The model chose where to save for the people who could read it until now. With
+    // others, or with a brain that opened, it has to choose again.
+    if (
+      answer.notes.length > 0 &&
+      !isDeepStrictEqual(await whoReads(db, threadKey), place)
+    )
+      return;
+    // Before saving, so that a note is never there twice. If saving goes wrong it is
+    // lost, and the words are still in the conversation.
+    if (!(await settle(threadKey, reading))) return;
+    saving = (async () => {
+      for (const note of answer.notes)
+        await publish(threadKey, place, note).catch((err) =>
+          console.error("[brain] a note was not saved:", err.message),
+        );
+    })();
+    await saving;
   };
 
   const round = async (now) => {
@@ -196,10 +247,12 @@ export function createChatReview({
       [iso(now)],
     );
     if (chats.length === 0 || !(await connected())) return;
-    for (const { thread_key } of chats)
+    for (const { thread_key } of chats) {
+      if (stopped) return;
       await review(thread_key, now).catch((err) =>
         console.error("[brain] a chat was not read:", err.message),
       );
+    }
   };
 
   return {
@@ -209,8 +262,14 @@ export function createChatReview({
     async wrote(threadKey, messageId) {
       const now = Date.now();
       await db.exec(
-        "UPDATE messages SET brain_review = ? WHERE id = ? OR (thread_key = ? AND brain_review IS NOT NULL AND created_at > ?)",
-        [iso(now + QUIET_MS), messageId, threadKey, iso(now - LONGEST_MS)],
+        "UPDATE messages SET brain_review = ? WHERE id = ? OR (thread_key = ? AND brain_review < ? AND created_at > ?)",
+        [
+          iso(now + QUIET_MS),
+          messageId,
+          threadKey,
+          READ,
+          iso(now - LONGEST_MS),
+        ],
       );
     },
 
@@ -226,6 +285,13 @@ export function createChatReview({
       }, EVERY_MS);
       timer.unref?.();
     },
-    stop: () => clearInterval(timer),
+
+    /** Saves nothing new from here on. Done when what is being saved is there and its
+        people were told: a deploy could end the server between the two. */
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+      return saving;
+    },
   };
 }

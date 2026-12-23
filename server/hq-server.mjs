@@ -11,7 +11,6 @@
  */
 
 import { execFileSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -28,6 +27,7 @@ import {
   canUserAccessChannel,
 } from "./auth/auth.mjs";
 import { createChatReview } from "./brains/chatReview.mjs";
+import { createSavedPages } from "./brains/savedPages.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
 import { toJson } from "./jsonText.mjs";
 import {
@@ -66,7 +66,6 @@ import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
-import { HQ_ITSELF } from "./files/brain.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
@@ -549,20 +548,21 @@ export function createHqServer(adapter = db, options = {}) {
     return saved;
   };
 
+  const savedPages = createSavedPages({
+    files,
+    write: writeToBrain,
+    erase: removeFromBrain,
+  });
   const chatReview = createChatReview({
     db: adapter,
     complete: (request) =>
       modelGateway.complete({ effort: "medium", ...request }),
     connected: async () => Boolean(await modelCatalog.choose({})),
     search: searchBrain,
-    // Under HQ's own name, because the page is for others and the chat was not.
-    save: (doc) => writeToBrain({ ...doc, author: HQ_ITSELF }).page,
+    pages: savedPages,
     async post(threadKey, words) {
-      const now = Date.now();
       const message = {
-        // Holds the moment, like the ids that browsers give.
-        id: `msg-${now.toString(36)}${crypto.randomBytes(4).toString("hex")}`,
-        time: new Date(now).toLocaleTimeString([], {
+        time: new Date().toLocaleTimeString([], {
           hour: "numeric",
           minute: "2-digit",
         }),
@@ -1684,7 +1684,8 @@ export function createHqServer(adapter = db, options = {}) {
           );
           return sendJson(res, 200, { ok: true, msgId });
         }
-        if (req.method === "DELETE" && !action) {
+        // With "page", also the page that HQ saved from here and tells about in it.
+        if (req.method === "DELETE" && [undefined, "page"].includes(action)) {
           // Anyone in the channel may remove an agent's message.
           if (
             !existing.is_agent &&
@@ -1693,6 +1694,15 @@ export function createHqServer(adapter = db, options = {}) {
             return sendJson(res, 403, {
               error: "Only its author can delete a message",
             });
+          if (action === "page") {
+            // Everyone can read an open channel, and it is not up to any one of them
+            // to delete a page for all.
+            if (fullSnapshot && isOpenThread(fullSnapshot, threadKey))
+              return sendJson(res, 403, {
+                error: "Open the page and move it to the trash instead",
+              });
+            await savedPages.takeBack(existing);
+          }
           await adapter.deleteMessage(msgId);
           await deleteDroppedFiles({
             db: adapter,
@@ -1747,12 +1757,16 @@ export function createHqServer(adapter = db, options = {}) {
         // Never trust client-supplied allowedRepoIds alone: intersect with server RBAC!
         let allowedRepoIds = body.allowedRepoIds || [];
         if (fullSnapshot && auth.userId) {
-          const serverAllowed = new Set(
-            getAuthorizedBrainRepoIdsForUser(fullSnapshot, auth.userId),
+          const serverAllowed = getAuthorizedBrainRepoIdsForUser(
+            fullSnapshot,
+            auth.userId,
           );
-          allowedRepoIds = allowedRepoIds.length
-            ? allowedRepoIds.filter((id) => serverAllowed.has(id))
-            : Array.from(serverAllowed);
+          // An empty list is an answer too: this agent may use no brain here. It used
+          // to mean all that the person can read, so in an open channel an agent on
+          // their computer told everyone what a private brain says.
+          allowedRepoIds = Array.isArray(body.allowedRepoIds)
+            ? body.allowedRepoIds.filter((id) => serverAllowed.includes(id))
+            : serverAllowed;
         }
         const hits = searchBrain({
           query: body.query,
@@ -2687,7 +2701,7 @@ export function createHqServer(adapter = db, options = {}) {
     clearInterval(keepingOpen);
     routineEngine.stop();
     modelCatalog.stop();
-    chatReview.stop();
+    void chatReview.stop();
     workflows.stop();
     mods.stop();
     products.stop();
@@ -2720,10 +2734,14 @@ if (
           `[bolster-hq-server] listening on http://${HOST}:${PORT} (${db.engineKind}: ${db.engineKind === "postgres" ? "DATABASE_URL" : DB_PATH})`,
         );
       });
-      // A deploy ends the old server this way. Pages put what was typed in the
-      // last seconds in their history and the brain first.
+      // A deploy ends the old server this way. What was found in a conversation gets
+      // its page and its people are told, and pages put what was typed in the last
+      // seconds in their history and the brain first.
       process.once("SIGTERM", () => {
-        void server.files.stop().finally(() => process.exit(0));
+        void server.chatReview
+          .stop()
+          .then(() => server.files.stop())
+          .finally(() => process.exit(0));
       });
     })
     .catch((err) => {
