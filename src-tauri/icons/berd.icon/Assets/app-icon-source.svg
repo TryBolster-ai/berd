@@ -1,6 +1,5 @@
-<svg width="1200" height="1200" viewBox="0 0 1200 1200" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="631.081" height="631.081" rx="82.8417" transform="matrix(-1 0 0 1 914.813 274.098)" fill="white"/>
-  <circle cx="54.4446" cy="54.4446" r="54.4446" transform="matrix(-1 0 0 1 855.199 335.648)" fill="black"/>
-  <circle cx="54.4446" cy="54.4446" r="54.4446" transform="matrix(-1 0 0 1 452.227 335.648)" fill="black"/>
-  <rect width="257.519" height="257.519" rx="17.5927" transform="matrix(-0.707107 -0.707107 -0.707107 0.707107 781.43 588.871)" fill="black"/>
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <g transform="translate(512 512) scale(1.18) translate(-252.5 -256)">
+    <path fill="#1C1A1B" d="M61 10h383v258H330v234H61zm89 82v349h83V170h131V92z"/>
+  </g>
 </svg>

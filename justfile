@@ -414,6 +414,24 @@ _bundle-unix:
 
     if [[ "$(uname -s)" = "Darwin" ]]; then
       APP_PATH="$TAURI_CARGO_TARGET_DIR/release/bundle/macos/Bolster HQ.app"
+      if command -v xcrun >/dev/null 2>&1 && xcrun --find actool >/dev/null 2>&1 && [[ -d "src-tauri/icons/berd.icon" ]]; then
+        ACTOOL_PLIST="$(mktemp -t bolster-actool-plist.XXXXXX.plist)"
+        xcrun actool "src-tauri/icons/berd.icon" \
+          --compile "$APP_PATH/Contents/Resources" \
+          --output-format human-readable-text \
+          --notices --warnings --errors \
+          --output-partial-info-plist "$ACTOOL_PLIST" \
+          --app-icon berd \
+          --include-all-app-icons \
+          --enable-on-demand-resources NO \
+          --development-region en \
+          --target-device mac \
+          --minimum-deployment-target 14.0 \
+          --platform macosx >/dev/null
+        rm -f "$ACTOOL_PLIST"
+        /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$APP_PATH/Contents/Info.plist" >/dev/null 2>&1 || true
+        /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string berd" "$APP_PATH/Contents/Info.plist"
+      fi
       # Local Tauri builds are ad-hoc signed before resources are sealed. Re-sign
       # after app bundling so the local DMG contains a verifiable app bundle.
       codesign --force --deep --sign - "$APP_PATH"

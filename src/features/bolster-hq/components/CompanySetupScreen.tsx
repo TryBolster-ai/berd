@@ -122,9 +122,13 @@ export function CompanySetupScreen() {
 
   return (
     <div
-      className="bolster-hq-root bolster-dark h-screen w-screen overflow-y-auto flex items-center justify-center p-6"
+      className="relative bolster-hq-root bolster-dark h-screen w-screen overflow-y-auto flex items-center justify-center p-6 pt-14"
       style={{ background: "var(--b-page)", color: "var(--b-pitch)" }}
     >
+      <div
+        className="fixed inset-x-0 top-0 h-[52px] z-30 select-none"
+        data-tauri-drag-region="deep"
+      />
       <div
         className="w-full max-w-2xl b-card p-6 sm:p-8 space-y-6"
         style={{ boxShadow: "var(--b-shadow-md)" }}
