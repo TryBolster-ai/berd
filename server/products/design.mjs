@@ -70,6 +70,18 @@ export function cleanHtml(html) {
   return clean;
 }
 
+/**
+ * The two sizes of a drawing, clean. Always both: a mock-up that forgets the phone is how
+ * screens come out broken there. For whoever reads an answer as well, so that an agent is
+ * told while it can still draw it again.
+ */
+export function cleanDrawing({ desktop, phone }) {
+  const clean = { desktop: cleanHtml(desktop), phone: cleanHtml(phone) };
+  if (!clean.desktop || !clean.phone)
+    throw new ProductError("Draw it for desktop and for phone");
+  return clean;
+}
+
 /** Only values with a name and a type HQ can show, or the page could not draw them. */
 function readOwn(own) {
   const out = {};
@@ -355,17 +367,32 @@ export function createDesign({ db, store }) {
       return row?.id ?? null;
     },
 
-    /**
-     * Adds a mock-up, or the next version of one with `seriesId`. Always both sizes: a
-     * mock-up that forgets the phone is how screens come out broken there.
-     */
+    /** Every version of what was drawn for a change and not turned down, with the
+        drawings, oldest first. */
+    async drawnFor(changeId) {
+      return db.queryAll(
+        `SELECT * FROM pm_mockups
+         WHERE change_id = ? AND turned_down = 0 AND is_baseline = 0
+         ORDER BY created_at ASC, version ASC`,
+        [changeId],
+      );
+    },
+
+    /** Turns mock-ups down without removing them, so that a person can bring them
+        back. */
+    async putAside(mockups) {
+      for (const { id } of mockups)
+        await db.exec("UPDATE pm_mockups SET turned_down = 1 WHERE id = ?", [
+          id,
+        ]);
+    },
+
+    /** Adds a mock-up, or the next version of one with `seriesId`. */
     async addMockup(
       product,
       { seriesId, screenId, changeId, title, note, desktop, phone, isBaseline },
     ) {
-      const [desktopHtml, phoneHtml] = [cleanHtml(desktop), cleanHtml(phone)];
-      if (!desktopHtml || !phoneHtml)
-        throw new ProductError("Draw it for desktop and for phone");
+      const clean = cleanDrawing({ desktop, phone });
       const before = seriesId ? await this.newest(product.id, seriesId) : null;
       const place = await screen(product.id, before?.screen_id ?? screenId);
       const id = newId("mockup");
@@ -381,10 +408,10 @@ export function createDesign({ db, store }) {
           product.id,
           place.id,
           changeId ?? before?.change_id ?? null,
-          needed(title || before?.title, "A title for the mock-up", 120),
+          needed(title || before?.title || place.name, "A title", 120),
           text(note, 600),
-          desktopHtml,
-          phoneHtml,
+          clean.desktop,
+          clean.phone,
           before?.system_id ?? product.settings.designSystemId,
           isBaseline ? 1 : 0,
           nowIso(),

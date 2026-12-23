@@ -125,14 +125,16 @@ CREATE TABLE IF NOT EXISTS pm_changes (
   checks_json TEXT NOT NULL,
   files_json TEXT NOT NULL,
   cost_usd DOUBLE PRECISION NOT NULL,
-  -- Where building pauses. "Go on" raises it.
+  -- Where it stops and asks. Set again, as much further on, each time a person presses
+  -- a button that sets it to work.
   limit_usd DOUBLE PRECISION NOT NULL,
   -- What the next build does on the branch there is. Empty builds the plan.
   task TEXT NOT NULL,
   -- How often it repaired failing tests by itself, and was started again.
   repairs INTEGER NOT NULL,
   restarts INTEGER NOT NULL,
-  -- Renewed while a server builds it. An old one means that server is gone.
+  -- Renewed while a server plans or builds it. An old one means that server is gone,
+  -- and none that nobody has taken it on yet.
   heartbeat_at TEXT,
   -- Why it stopped, or why it was dropped.
   note TEXT NOT NULL,

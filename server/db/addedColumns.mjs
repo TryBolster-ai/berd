@@ -19,6 +19,13 @@ const ADDED = [
   // what happened before HQ kept steps. See server/files/database/past.mjs.
   ["hq_file_events", "database_id", "TEXT"],
   ["hq_file_events", "step", "INTEGER"],
+  // Whether several agents plan and check a change, and the models picked for it alone.
+  ["pm_changes", "deep", "INTEGER NOT NULL DEFAULT 0"],
+  ["pm_changes", "agents_json", "TEXT NOT NULL DEFAULT '{}'"],
+  // Which time a server took it on. Whoever holds another one has to let go of it.
+  ["pm_changes", "claim", "TEXT NOT NULL DEFAULT ''"],
+  // The part of input_tokens that a provider kept from before, which costs far less.
+  ["ai_usage_log", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 export const POSTGRES_COLUMNS = ADDED.map(

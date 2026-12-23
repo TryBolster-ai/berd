@@ -1,6 +1,8 @@
 /* What the server sends about products and their product managers. The server's own
    descriptions of each are in server/db/products-schema.sql. */
 
+import type { PickedModel } from "../models/types";
+
 /** "setup" is there until its product manager is on. */
 export type ProductTab =
   | "setup"
@@ -30,12 +32,21 @@ export interface ProductSpec {
   updatedAt: string | null;
 }
 
+/** What agents do for a product, from server/products/agents.mjs. */
+export type AgentRole = "plan" | "build" | "check";
+/** The model somebody picked for each. Without one, a change uses what its product
+    uses, and a product uses HQ's pick. */
+export type AgentPicks = Partial<Record<AgentRole, PickedModel | null>>;
+
 export interface ProductSettings {
   /** Ask before building anything, or start on fixes and its own ideas by itself. */
   build: "ask" | "auto";
   changeLimitUsd: number;
+  /** The same for a deep change. */
+  deepLimitUsd: number;
   monthLimitUsd: number;
   designSystemId: string;
+  agents: AgentPicks;
 }
 
 export interface ProductRepo {
@@ -143,6 +154,11 @@ export interface ChangePlan {
   what: string;
   mustStay: string[];
   workedIf: string;
+  /** When it was written, by how many agents, and the ways they decided against. All are
+      missing in a plan from the chat, and in one to undo or to count something. */
+  writtenAt?: string;
+  deep?: boolean;
+  others?: string[];
 }
 
 export interface ChangeStep {
@@ -183,7 +199,7 @@ export interface Change {
   /** Paths it changes, with how many lines were added and removed. */
   files: { path: string; added: number; removed: number }[];
   costUsd: number;
-  /** Where it stops. Each Go on moves it. */
+  /** Where it stops and asks. Each press of a button that sets it to work moves it. */
   limitUsd: number;
   note: string;
   readyAt: string | null;
@@ -192,6 +208,10 @@ export interface Change {
   createdAt: string;
   updatedAt: string;
   mockupId: string | null;
+  /** Several agents plan and check it, where one does otherwise. */
+  deep: boolean;
+  /** Picked for this change alone. They come before the product's. */
+  agents: AgentPicks;
 }
 
 export interface PmMessage {

@@ -56,7 +56,7 @@ export function createModelCatalog({ db, vault, broadcast }) {
     );
     return row && { provider: row.provider, model: JSON.parse(row.model_json) };
   };
-  const saveChoice = (scope, provider, model, userId) =>
+  const saveChoice = (scope, providerId, model, userId) =>
     db.exec(
       `INSERT INTO ai_model_choices (scope, provider, model_json, chosen_by, chosen_at)
        VALUES (?, ?, ?, ?, ?)
@@ -65,12 +65,26 @@ export function createModelCatalog({ db, vault, broadcast }) {
          chosen_by = excluded.chosen_by, chosen_at = excluded.chosen_at`,
       [
         scope,
-        provider.id,
+        providerId,
         JSON.stringify(model),
         userId,
         new Date().toISOString(),
       ],
     );
+
+  /** A model somebody picks, as `{ provider, model }` to store. The whole model is in
+      it, so that a relative can take over once it is gone. */
+  const findModel = async (providerId, modelId) => {
+    const provider = providerById(providerId);
+    if (!provider) throw new ModelChoiceError("Choose a provider");
+    const { models } = await readList(provider.id);
+    const model = models.find((m) => m.id === modelId);
+    if (!model)
+      throw new ModelChoiceError(
+        `${provider.label} does not offer that model to your account`,
+      );
+    return { provider: provider.id, model };
+  };
 
   /** Choices whose model is gone, to notice when a refresh adds one. */
   const missingFrom = async (providerId) => {
@@ -168,15 +182,17 @@ export function createModelCatalog({ db, vault, broadcast }) {
     /**
      * What to call for one request, or null when no provider has a key.
      *
-     * A model the caller named comes first and is sent exactly as named. Then the
-     * agent's own model. A provider without a model is only a hint, which chat
-     * gives for every Claude and Codex agent, so it comes after that. Last is the
-     * first connected provider.
+     * A model the caller named comes first and is sent exactly as named. Then
+     * `picks`, which people chose with `find` and the caller stores itself, the
+     * closest first. The catalog does not know those, so when one is gone the screen it
+     * was picked on has to say so. Then the agent's own model. A provider without a model is only a
+     * hint, which chat gives for every Claude and Codex agent, so it comes after that.
+     * Last is the first connected provider.
      *
      * A choice for a provider without a key is passed over, so removing a key never
      * stops an agent.
      */
-    async choose({ provider: wanted, model: named, agentId }) {
+    async choose({ provider: wanted, model: named, picks = [], agentId }) {
       const reach = async (provider, picked) => {
         const apiKey = provider && (await findKey(provider));
         if (!apiKey) return null;
@@ -216,6 +232,10 @@ export function createModelCatalog({ db, vault, broadcast }) {
               `No connected AI account can use the model ${named}`,
             );
         return null;
+      }
+      for (const { provider, model } of picks) {
+        const target = await reach(providerById(provider), model);
+        if (target) return target;
       }
       if (agentId) {
         // Routines know an agent by its handle, everything else by its id.
@@ -291,19 +311,14 @@ export function createModelCatalog({ db, vault, broadcast }) {
       return { providers, agents };
     },
 
+    find: findModel,
+
     /** Picks a model for a provider or an agent. No model goes back to HQ's pick. */
     async setChoice(userId, scope, providerId, modelId) {
       if (!modelId) {
         await db.exec("DELETE FROM ai_model_choices WHERE scope = ?", [scope]);
       } else {
-        const provider = providerById(providerId);
-        if (!provider) throw new ModelChoiceError("Choose a provider");
-        const { models } = await readList(provider.id);
-        const model = models.find((m) => m.id === modelId);
-        if (!model)
-          throw new ModelChoiceError(
-            `${provider.label} does not offer that model to your account`,
-          );
+        const { provider, model } = await findModel(providerId, modelId);
         await saveChoice(scope, provider, model, userId);
       }
       broadcast("models_changed", { replaced: false });

@@ -264,9 +264,11 @@ const mockupNote = (
   change: Change | undefined,
   handle: string,
 ) => {
-  if (change?.status === "ready") return "Built. Waiting for you to merge";
-  if (change?.status === "live") return "Built. Customers have it";
-  if (change?.status === "merged")
+  // One that was turned down is not what was built, whatever became of its change.
+  const status = mockup.turnedDown ? undefined : change?.status;
+  if (status === "ready") return "Built. Waiting for you to merge";
+  if (status === "live") return "Built. Customers have it";
+  if (status === "merged")
     return "Merged. Customers get it with the next release";
   const drawnFor = [
     mockup.desktopHtml && "desktop",
