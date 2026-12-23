@@ -12,8 +12,9 @@ import { clipboard, useClipboard } from "./clipboard";
 import { openDialog } from "./dialogs";
 import { fromFiles, nameCopied } from "./dropped";
 import { SEARCH_ID } from "./SearchBox";
-import { everything, NOTHING, step } from "./selection";
+import { everything, NOTHING, only, step } from "./selection";
 import { tellProblem } from "./tell";
+import { typeAhead } from "./typeAhead";
 import { undoLast } from "./undo";
 import { uploadTo } from "./uploads";
 import { driveActions, useDrive } from "./useDrive";
@@ -162,6 +163,14 @@ function press(e: KeyboardEvent, { files, columns, goUp }: Options): boolean {
       else return false;
       return true;
     default:
-      return false;
+      return typeTo(e, files, active);
   }
+}
+
+/** True for every letter, also when no name starts with it. */
+function typeTo(e: KeyboardEvent, files: HqFile[], active: HqFile | null) {
+  if (e.key.length !== 1 || e.altKey) return false;
+  const found = typeAhead(files, active, e.key);
+  if (found) driveActions.select(only(found.id));
+  return true;
 }

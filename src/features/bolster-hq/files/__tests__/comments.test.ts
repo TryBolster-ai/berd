@@ -1,12 +1,14 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dropDraft,
   giveBack,
   keepDraft,
+  sendDraft,
   useDraft,
 } from "../panels/comments/drafts";
+import { onDevice } from "../onDevice";
 import { nameBeing } from "../panels/comments/naming";
 import {
   anchorFor,
@@ -144,6 +146,36 @@ describe("words that were not sent", () => {
     useOpenFile.setState({ fileId: "other" });
     giveBack(file, "f", words);
     expect(said).toHaveBeenCalledOnce();
+  });
+});
+
+describe("words that were not sent when HQ was closed", () => {
+  const onThisDevice = onDevice("comment");
+  beforeEach(() => localStorage.clear());
+  const file = { id: "p", title: "Plan" } as HqFile;
+  const text = (key: string) =>
+    JSON.parse(onThisDevice.get(key) ?? "null")?.text;
+
+  it("are in their box again", () => {
+    const draft = { text: "Half a", on: null, problem: null };
+    onThisDevice.set("later", JSON.stringify(draft));
+    const { result } = renderHook(() => useDraft("later"));
+    expect(result.current).toEqual(draft);
+    act(() => dropDraft("later"));
+    expect(onThisDevice.list()).toEqual([]);
+  });
+
+  it("stay on this device until HQ has them", async () => {
+    let arrive = () => {};
+    const send = () =>
+      new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+    const sent = sendDraft(file, "p", { text: "All of it", on: null }, send);
+    expect(text("p")).toBe("All of it");
+    arrive();
+    await sent;
+    expect(onThisDevice.list()).toEqual([]);
   });
 });
 

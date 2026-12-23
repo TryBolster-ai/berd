@@ -115,7 +115,7 @@ export function createFilesForMods({
       const name = String(title ?? "").trim();
       if (!path) {
         if (!name) throw new FileError("The file needs a title");
-        const doc = writtenPage(String(text ?? ""), "");
+        const doc = await writtenPage(String(text ?? ""), "");
         const id = await content.create(userId, {
           kind: "page",
           title: name,
@@ -133,7 +133,11 @@ export function createFilesForMods({
         // Only addresses that show something in the page now. One that is just named in
         // it may have been put there by the mod itself.
         const given = outsideIn(await pages.json(file.id)).join("\n");
-        await pages.replace(userId, file.id, writtenPage(String(text), given));
+        await pages.replace(
+          userId,
+          file.id,
+          await writtenPage(String(text), given),
+        );
       }
       if (name && name !== file.title)
         await tree.update(userId, file.id, { title: name });

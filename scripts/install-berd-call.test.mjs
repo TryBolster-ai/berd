@@ -135,7 +135,7 @@ test("checksum, signature and missing releases preserve the installed executable
     join(f.assets, "berd-call_0.6.6_darwin-aarch64.tar.gz.sha256"),
     `${"0".repeat(64)}  berd-call_0.6.6_darwin-aarch64.tar.gz\n`,
   );
-  let r = f.run();
+  const r = f.run();
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /checksum mismatch/);
   assert.deepEqual(readFileSync(join(f.bin, "berd-call")), before);

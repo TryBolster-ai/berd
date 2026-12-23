@@ -14,6 +14,11 @@ const COMMON = new Set(
  * Files that a question may be about, for an agent to start from. Unlike search, not
  * every word has to be in them, as people write to agents in sentences.
  *
+ * Only files that everyone in HQ can open. An answer is posted where others read it: in
+ * a channel, or in the chat with an agent, which everyone who may use that agent can
+ * open. An agent of a workflow answers for whoever made the workflow, whoever wrote the
+ * message. It used to get the private files of the person it answers for.
+ *
  * Company brain documents are left out, because agents get those already.
  */
 export function createRelated({ db, lookup }) {
@@ -56,7 +61,7 @@ export function createRelated({ db, lookup }) {
     for (const r of best) {
       if (out.length === SHOWN) break;
       const seen = await lookup.open(userId, r.id).catch(() => null);
-      if (!seen || seen.trashed || seen.access.onlyAsAdmin(userId, r.id))
+      if (!seen || seen.trashed || !seen.access.audience(r.id).everyone)
         continue;
       const body = r.body ?? "";
       const at = Math.max(

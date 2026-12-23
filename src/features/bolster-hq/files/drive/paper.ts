@@ -18,9 +18,24 @@ const withoutMarks = (line: string) =>
     .replace(/\\([^\w\s])/g, "$1")
     .trim();
 
+/** The marks of the blocks that are more than text. A toggle has a title, and a table
+    has cells. Files, columns and the start of code have no words of their own. */
+const withoutBlocks = (line: string) => {
+  const block = /^\s*:{2,}\w*(?:\[(.*?)\])?/.exec(line);
+  if (block) return block[1] ?? "";
+  if (/^\s*(```|~~~)/.test(line)) return "";
+  const row = /^\s*\|(.*)\|\s*$/.exec(line);
+  return row
+    ? row[1]
+        .split(/(?<!\\)\|/)
+        .map((cell) => cell.trim())
+        .join("  ")
+    : line;
+};
+
 export function paperLines(markdown: string): PaperLine[] {
   const lines: PaperLine[] = [];
-  for (const line of markdown.split("\n")) {
+  for (const line of markdown.split("\n").map(withoutBlocks)) {
     if (lines.length === MOST_LINES) break;
     const heading = /^\s*#{1,6}\s+(.*)/.exec(line);
     const item = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?(.*)/.exec(line);

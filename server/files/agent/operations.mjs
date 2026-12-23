@@ -1,12 +1,14 @@
 import { FileError } from "../errors.mjs";
 import { PDF_STEPS } from "../pdf/steps.mjs";
+import { DATABASE_STEPS } from "./steps/database.mjs";
 import { DOCUMENT_STEPS } from "./steps/document.mjs";
 import { SHEET_STEPS } from "./steps/sheet.mjs";
 import { SLIDES_STEPS } from "./steps/slides.mjs";
 
-/* What an agent can do in files that only their open editor can change. Each kind has
-   a fixed list of steps. The model never writes code that runs: it fills in these,
-   they are checked here, and the editor in the browser carries them out. */
+/* What an agent can do in files that are changed step by step. Each kind has a fixed
+   list of steps. The model never writes code that runs: it fills in these, they are
+   checked here, and then the editor in the browser carries them out. Only databases are
+   changed by HQ itself, whether someone has them open or not. */
 
 const TYPES = {
   text: (v) => typeof v === "string",
@@ -22,6 +24,7 @@ export const STEPS = {
   sheet: SHEET_STEPS,
   slides: SLIDES_STEPS,
   pdf: PDF_STEPS,
+  database: DATABASE_STEPS,
 };
 
 /** The list of steps for a kind, in words for the model. */

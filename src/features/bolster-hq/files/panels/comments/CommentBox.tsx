@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { SuggestionMenu } from "../../../chat/SuggestionMenu";
 import type { FileSelection } from "../../screen/useOpenFile";
 import type { HqFile } from "../../types";
-import { dropDraft, giveBack, keepDraft, useDraft } from "./drafts";
+import { dropDraft, keepDraft, sendDraft, useDraft } from "./drafts";
 import { nameBeing, suggestPeople } from "./naming";
 import { ShutOut } from "./ShutOut";
 
@@ -99,10 +99,7 @@ export function CommentBox({
   const submit = () => {
     const said = text.trim();
     if (!said) return;
-    dropDraft(draftKey);
-    onSend(said).catch((err: Error) =>
-      giveBack(file, draftKey, { text: said, on, problem: err.message }),
-    );
+    void sendDraft(file, draftKey, { text: said, on }, onSend);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

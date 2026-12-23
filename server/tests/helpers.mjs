@@ -5,7 +5,7 @@ import { UnifiedDbAdapter } from "../db/adapter.mjs";
 import { ensureAdmin } from "../auth/permissions.mjs";
 import { createHqServer } from "../hq-server.mjs";
 
-const person = (id) => ({
+export const person = (id) => ({
   id,
   name: id,
   handle: `@${id}`,
@@ -44,6 +44,7 @@ export async function clearFiles(db) {
     "hq_file_versions",
     "hq_page_docs",
     "hq_page_updates",
+    "hq_brain_waiting",
     "hq_live_sessions",
     "hq_live_log",
   ])
@@ -129,11 +130,18 @@ export async function startServer(options = {}) {
     };
   };
 
+  /** Someone besides Ana and Ben, signed in. */
+  const join = async (id) => {
+    await db.upsertUser(person(id));
+    tokens[id] = (await db.createAuthSession(id)).token;
+  };
+
   return {
     db,
     server,
     base,
     tokens,
+    join,
     call,
     listen,
     async close() {

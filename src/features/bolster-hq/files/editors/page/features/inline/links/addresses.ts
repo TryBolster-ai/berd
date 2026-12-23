@@ -12,7 +12,9 @@ import { isForNewTab, openHqFile } from "../common/files";
 
 const ALLOWED = /^(https?:\/\/[^\s/]|mailto:[^\s])/i;
 
-export const isAllowedAddress = (url: string) => ALLOWED.test(url.trim());
+/** Nothing at all is not an address either. A link can come without one. */
+export const isAllowedAddress = (url: unknown) =>
+  typeof url === "string" && ALLOWED.test(url.trim());
 
 /** An address of a kind that is not allowed, such as "file:" or "javascript:". */
 export const isRefusedAddress = (typed: string) =>

@@ -8,7 +8,25 @@ const ASKING = {
   embed: ["url"],
   bookmark: ["url", "image"],
 };
-const isOutside = (address) => /^(https?:)?\/\//i.test(address);
+
+/* HQ itself, as a browser has it open with and without encryption. */
+const HERE = "hq.invalid";
+const PAGES = [`https://${HERE}/`, `http://${HERE}/`];
+/**
+ * Whether a browser would ask another website for this. Decided by reading the address
+ * as a browser does, which drops spaces before it and line breaks in it, and takes "\"
+ * for "/". Looking for "https://" in front missed " https://", "ht\ntps://" and "/\".
+ */
+const isOutside = (address) =>
+  PAGES.some((page) => {
+    try {
+      const { protocol, host } = new URL(address, page);
+      return ["http:", "https:"].includes(protocol) && host !== HERE;
+    } catch {
+      // Not an address, so nothing is asked.
+      return false;
+    }
+  });
 /** As it is written in the settings of a block, see shared/page/directives.mjs. */
 const inSettings = (address) => address.replace(/&/g, "&amp;");
 

@@ -64,6 +64,13 @@ export const FilesView = later(
   NoView,
 );
 
+/** In the sidebar, where it only shows when something is new. The names and pictures of
+    everyone in it are not worth waiting for before HQ shows. */
+export const SidebarInbox = later(
+  async () => (await import("./panels/inbox/FilesInbox")).FilesInbox,
+  null,
+  () => null,
+);
 export const ShareDialog = later(
   async () => (await import("./panels/ShareDialog")).ShareDialog,
   null,

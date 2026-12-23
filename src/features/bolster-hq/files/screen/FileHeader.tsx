@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { MiniPersonAvatar } from "../../components/DollArtwork";
 import { FaIcon, type FaIconName } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { FileMenu } from "../drive/FileMenu";
+import { parentsOf } from "../drive/tree";
 import { FileIcon } from "../FileIcon";
 import { canDo, type HqFile, titleOf } from "../types";
+import { FoldedSteps, foldPath } from "../ui/FoldedSteps";
+import { useWidth } from "../ui/useWidth";
 import { fileActions, useFiles } from "../useFiles";
 import { colorOf } from "./presence";
 import {
@@ -27,6 +30,10 @@ const PANELS: { id: FilePanel; icon: FaIconName; label: string }[] = [
   { id: "agent", icon: "sparkles", label: "Ask an agent" },
 ];
 
+/** What everything but the folders needs: the name, whether it is saved, who is here
+    and the buttons. */
+const ROOM_FOR_THE_REST = 640;
+
 export function FileHeader({
   file,
   onShare,
@@ -36,72 +43,78 @@ export function FileHeader({
 }) {
   const panel = useOpenFile((s) => s.panel);
   const isPrivate = file.everyone === null;
+  const [header, width] = useWidth<HTMLElement>();
   return (
     <header
+      ref={header}
       className="shrink-0 flex max-sm:flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2"
       style={{ borderBottom: "1px solid var(--b-line-card)" }}
     >
-      <Path file={file} />
-      <IconButton
-        icon="star"
-        label={file.starredAt ? "Remove star" : "Star"}
-        on={Boolean(file.starredAt)}
-        onClick={() =>
-          void fileActions.star(file.id, !file.starredAt).catch(() => {})
-        }
-      />
-      <Saved />
-      <div className="flex-1" />
-      <Visitors />
-      {PANELS.filter(
-        // An earlier version can hold what was taken out before it was shared.
-        ({ id }) => id !== "history" || canDo(file, "editor"),
-      ).map(({ id, icon, label }) => (
+      {/* On a phone each of these two gets a line. They used to be one row that wrapped,
+          and with a second person in the file its menu fell onto a third line. */}
+      <div className="flex items-center gap-2 min-w-0 flex-1 max-sm:basis-full">
+        <Path file={file} width={width} />
         <IconButton
-          key={id}
-          icon={icon}
-          label={label}
-          on={panel === id}
-          onClick={() => openFileActions.setPanel(panel === id ? null : id)}
+          icon="star"
+          label={file.starredAt ? "Remove star" : "Star"}
+          on={Boolean(file.starredAt)}
+          onClick={() =>
+            void fileActions.star(file.id, !file.starredAt).catch(() => {})
+          }
         />
-      ))}
-      <button
-        type="button"
-        className="b-btn b-btn-secondary"
-        onClick={onShare}
-        title={
-          isPrivate ? "Only people added to it" : "Everyone in the company"
-        }
-      >
-        <FaIcon name={isPrivate ? "lock" : "users"} className="w-3.5 h-3.5" />
-        Share
-      </button>
-      <FileMenu files={[file]} />
+        <Saved />
+      </div>
+      <div className="flex items-center gap-2 shrink-0 ml-auto">
+        <Visitors />
+        {PANELS.filter(
+          // An earlier version can hold what was taken out before it was shared.
+          ({ id }) => id !== "history" || canDo(file, "editor"),
+        ).map(({ id, icon, label }) => (
+          <IconButton
+            key={id}
+            icon={icon}
+            label={label}
+            on={panel === id}
+            onClick={() => openFileActions.setPanel(panel === id ? null : id)}
+          />
+        ))}
+        <button
+          type="button"
+          className="b-btn b-btn-secondary"
+          onClick={onShare}
+          title={
+            isPrivate ? "Only people added to it" : "Everyone in the company"
+          }
+        >
+          <FaIcon name={isPrivate ? "lock" : "users"} className="w-3.5 h-3.5" />
+          Share
+        </button>
+        <FileMenu files={[file]} />
+      </div>
     </header>
   );
 }
 
 /** Where the file is, with its name at the end, which can be changed in place. */
-function Path({ file }: { file: HqFile }) {
+function Path({ file, width }: { file: HqFile; width: number }) {
   const files = useFiles((s) => s.files);
   const openFile = useBolsterHqStore((s) => s.openFile);
-  const parents: HqFile[] = [];
-  for (
-    let up = files[file.parentId ?? ""];
-    up && !parents.includes(up);
-    up = files[up.parentId ?? ""]
-  )
-    parents.unshift(up);
+  const parents = parentsOf(files, file);
+  const { folded, shown } = foldPath(parents, width - ROOM_FOR_THE_REST);
   return (
-    // On a phone the name gets a line of its own.
-    <nav
-      aria-label="Location"
-      className="flex items-center min-w-0 text-sm max-sm:basis-full"
-    >
-      <Step onClick={() => openFile(null)}>Files</Step>
-      {parents.map((p) => (
-        <Step key={p.id} onClick={() => openFile(p.id)}>
-          {titleOf(p)}
+    <nav aria-label="Location" className="flex items-center min-w-0 text-sm">
+      <Up to={parents.at(-1) ?? null} />
+      <Step keeps>
+        <StepButton onClick={() => openFile(null)}>Files</StepButton>
+      </Step>
+      {folded.length > 0 && (
+        <Step keeps>
+          <FoldedSteps folders={folded} onOpen={openFile} />
+        </Step>
+      )}
+      {shown.map((p) => (
+        <Step key={p.id}>
+          <StepButton onClick={() => openFile(p.id)}>{titleOf(p)}</StepButton>
         </Step>
       ))}
       <Name key={`${file.id}:${file.title}`} file={file} />
@@ -109,7 +122,46 @@ function Path({ file }: { file: HqFile }) {
   );
 }
 
+/** On a phone, in place of the steps, which have no room there. Without it the only way
+    from a file to the folder it is in was through the sidebar. */
+function Up({ to }: { to: HqFile | null }) {
+  const openFile = useBolsterHqStore((s) => s.openFile);
+  return (
+    <button
+      type="button"
+      aria-label={`Back to ${to ? titleOf(to) : "Files"}`}
+      onClick={() => openFile(to?.id ?? null)}
+      className="sm:hidden p-2 -ml-1 rounded-(--b-radius) b-hover-btn shrink-0"
+      style={{ color: "var(--b-pitch-600)" }}
+    >
+      <FaIcon name="arrowLeft" className="w-4 h-4" />
+    </button>
+  );
+}
+
 function Step({
+  keeps = false,
+  children,
+}: {
+  /** Too short to be read with less room. */
+  keeps?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span
+      className={`hidden sm:flex items-center ${keeps ? "shrink-0" : "min-w-0"}`}
+    >
+      {children}
+      <FaIcon
+        name="chevronRight"
+        className="w-2.5 h-2.5 shrink-0"
+        style={{ color: "var(--b-pitch-400)" }}
+      />
+    </span>
+  );
+}
+
+function StepButton({
   children,
   onClick,
 }: {
@@ -117,21 +169,15 @@ function Step({
   onClick: () => void;
 }) {
   return (
-    <span className="hidden sm:flex items-center min-w-0">
-      <button
-        type="button"
-        onClick={onClick}
-        className="px-1.5 py-1 rounded-(--b-radius) b-hover-btn truncate max-w-40"
-        style={{ color: "var(--b-pitch-600)" }}
-      >
-        {children}
-      </button>
-      <FaIcon
-        name="chevronRight"
-        className="w-2.5 h-2.5 shrink-0"
-        style={{ color: "var(--b-pitch-400)" }}
-      />
-    </span>
+    <button
+      type="button"
+      onClick={onClick}
+      title={children}
+      className="px-1.5 py-1 rounded-(--b-radius) b-hover-btn truncate max-w-40"
+      style={{ color: "var(--b-pitch-600)" }}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -172,7 +218,7 @@ function Saved() {
   return (
     <span
       role="status"
-      className="text-xs truncate"
+      className="text-xs truncate shrink-0 max-w-[40%]"
       style={{
         color: save === "failed" ? "var(--b-danger-ink)" : "var(--b-pitch-500)",
       }}
@@ -208,7 +254,7 @@ function Visitors() {
             title={`${person.name} is here`}
             aria-label={`Go to ${person.name}`}
             onClick={() => follow?.(v)}
-            className="rounded-full"
+            className="block size-6 rounded-full"
             style={{ boxShadow: `0 0 0 2px ${colorOf(v.userId)}` }}
           >
             <MiniPersonAvatar person={person} size={24} showOnlineDot={false} />

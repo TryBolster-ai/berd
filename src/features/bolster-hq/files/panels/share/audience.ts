@@ -104,7 +104,7 @@ export type Setting = "same" | FileAccess;
 /** Whether the file is as open as something above it, or by itself. */
 export const followsAbove = (file: HqFile) =>
   file.access === null &&
-  Boolean(file.parentId || file.brain || file.accessFrom);
+  Boolean(file.parentId || file.brain || file.isInFolder);
 
 /** Which of the choices is on. At the top, without one, a file is public. */
 export const settingOf = (file: HqFile): Setting =>

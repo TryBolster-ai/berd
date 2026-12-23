@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
-import { markdownToPage } from "../shared/page/format.mjs";
 import { COLLECTIONS, loadCollection } from "../workspace/collections.mjs";
+import { atLeast } from "./access.mjs";
+import { FileError } from "./errors.mjs";
+import { readMarkdown } from "./reading/markdown.mjs";
 
 /* Saving to git blocks the server for a moment, so it waits for a longer pause
    than the history does. */
@@ -46,6 +48,12 @@ export function createBrain({ db, lookup, commit, remove, late }) {
   const forget = (fileId) => {
     clearTimeout(waiting.get(fileId));
     waiting.delete(fileId);
+  };
+
+  /** The brain has what the page says, or is not meant to. */
+  const settled = async (fileId) => {
+    forget(fileId);
+    await db.exec("DELETE FROM hq_brain_waiting WHERE file_id = ?", [fileId]);
   };
 
   const repos = async () =>
@@ -140,7 +148,7 @@ export function createBrain({ db, lookup, commit, remove, late }) {
   };
 
   const takeOut = async (file) => {
-    forget(file.id);
+    await settled(file.id);
     // First from what everyone's browser gets, whatever happens to git.
     await db.exec("DELETE FROM brain_docs WHERE path = ? AND repo_id = ?", [
       file.brain_path,
@@ -153,10 +161,14 @@ export function createBrain({ db, lookup, commit, remove, late }) {
     const file = await db.queryOne("SELECT * FROM hq_files WHERE id = ?", [
       fileId,
     ]);
-    if (!file?.brain_path || file.kind !== "page") return;
+    if (!file?.brain_path || file.kind !== "page") return settled(fileId);
     const repo = (await repos()).find((r) => r.id === file.brain_repo_id);
     if (!repo) return;
     if (!(await isOpen(file, repo))) return takeOut(file);
+    const owed = await db.queryOne(
+      "SELECT seq FROM hq_brain_waiting WHERE file_id = ?",
+      [fileId],
+    );
     const content = await late.pages.markdown(fileId);
     const author = await db.queryOne("SELECT name FROM users WHERE id = ?", [
       file.updated_by,
@@ -188,6 +200,12 @@ export function createBrain({ db, lookup, commit, remove, late }) {
         commitHash,
       ],
     );
+    // Unless someone wrote in it meanwhile.
+    if (owed)
+      await db.exec(
+        "DELETE FROM hq_brain_waiting WHERE file_id = ? AND seq = ?",
+        [fileId, owed.seq],
+      );
   };
 
   const save = (fileId) => inOrder(fileId, () => write(fileId));
@@ -216,6 +234,20 @@ export function createBrain({ db, lookup, commit, remove, late }) {
       return adopting;
     },
 
+    /** Throws when someone may look at the page of a document but not change it. Of a
+        page they cannot see they are not told, and `written` leaves that one alone. */
+    async mayWrite(userId, repoId, relPath) {
+      const file = await fileAt(repoId, relPath);
+      if (!file) return;
+      const access = await lookup.accessTo(await lookup.withParents(file.id));
+      const role = access.roleOf(userId, file.id);
+      if (role && !atLeast(role, "editor"))
+        throw new FileError(
+          "You can look at that document but not change it",
+          403,
+        );
+    },
+
     /** An agent, or a screen outside Files, wrote a document. */
     async written({ repoId, relPath, title, content, author }) {
       await brain.adopt();
@@ -223,9 +255,9 @@ export function createBrain({ db, lookup, commit, remove, late }) {
       if (!repo) return;
       const file = await fileAt(repoId, relPath);
       if (file && (await isOpen(file, repo))) {
-        await late.pages.replace(author, file.id, markdownToPage(content));
+        await late.pages.replace(author, file.id, await readMarkdown(content));
         // It came from git just now.
-        forget(file.id);
+        await settled(file.id);
         if (title && title !== file.title)
           await db.exec("UPDATE hq_files SET title = ? WHERE id = ?", [
             title,
@@ -243,8 +275,27 @@ export function createBrain({ db, lookup, commit, remove, late }) {
       await add(repo, relPath, title, content, author);
     },
 
-    /** Someone changed a page here. */
-    changed(fileId) {
+    /**
+     * Writes down, together with a change of a page, that the brain has to get it.
+     * Only a timer used to know. When the server died, or git failed, agents went on
+     * reading the old words until someone changed the page again.
+     *
+     * @param seq the number of the newest change in the page
+     */
+    expect: (tx, fileId, seq) =>
+      tx.exec(
+        `INSERT INTO hq_brain_waiting (file_id, seq) VALUES (?, ?)
+         ON CONFLICT(file_id) DO UPDATE SET seq = excluded.seq`,
+        [fileId, seq],
+      ),
+
+    /** Someone changed a page here. Does nothing for one that is not in the brain. */
+    async changed(fileId) {
+      const owed = await db.queryOne(
+        "SELECT seq FROM hq_brain_waiting WHERE file_id = ?",
+        [fileId],
+      );
+      if (!owed) return;
       forget(fileId);
       const timer = setTimeout(() => {
         waiting.delete(fileId);
@@ -288,6 +339,16 @@ export function createBrain({ db, lookup, commit, remove, late }) {
         if (belongs) await save(f.id);
         else await inOrder(f.id, () => takeOut(f));
       }
+    },
+
+    /** Saves the pages that were left waiting: the server died, or git failed. */
+    async recover() {
+      const rows = await db.queryAll("SELECT file_id FROM hq_brain_waiting");
+      for (const { file_id: fileId } of rows)
+        if (!waiting.has(fileId))
+          await save(fileId).catch((err) =>
+            console.error("[files] brain", err.message),
+          );
     },
 
     async flush() {

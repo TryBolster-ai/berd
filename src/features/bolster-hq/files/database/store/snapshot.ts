@@ -1,6 +1,6 @@
 import { useBolsterHqStore } from "../../../store/useBolsterHqStore";
 import type { HqFile } from "../../types";
-import { useFiles } from "../../useFiles";
+import { fileOf, useFiles } from "../../useFiles";
 import {
   createWorld,
   type DatabaseProps,
@@ -40,11 +40,11 @@ const known = new Map<string, Known>();
 
 /** Null when it is gone, or not theirs to see. */
 export function databaseNow(id: string): Database | null {
-  const { files, inPage } = useFiles.getState();
+  const { files } = useFiles.getState();
   const { steps } = usePending.getState();
   const had = known.get(id);
   if (had && had.files === files && had.steps === steps) return had.is;
-  const is = read(id, files[id] ?? inPage[id], files, steps, had?.is ?? null);
+  const is = read(id, fileOf(id), files, steps, had?.is ?? null);
   known.set(id, { files, steps, is });
   return is;
 }
@@ -142,8 +142,7 @@ const MAX_HOPS = 3;
 const worlds = new Map<string, { parts: unknown[]; world: World<HqFile> }>();
 
 const fileName = (id: string) => {
-  const { files, inPage } = useFiles.getState();
-  const file = files[id] ?? inPage[id];
+  const file = fileOf(id);
   if (!file) return "";
   const title = file.title || "Untitled";
   return file.ext ? `${title}.${file.ext}` : title;

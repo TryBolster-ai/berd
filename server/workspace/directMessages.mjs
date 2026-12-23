@@ -21,23 +21,13 @@ export function isInDirect(threadKey, userId) {
   );
 }
 
-/** Whether a new person may have this id. Everything that a former colleague wrote or
-    was given is stored under theirs, so it is never used again. */
-export async function isUnusedPersonId(db, id) {
-  if (String(id).includes(":")) return false;
+/** Whether someone with this id has ever written with anybody. */
+export async function hasConversations(db, id) {
   const rows = await db.queryAll(
     `SELECT DISTINCT thread_key FROM messages WHERE thread_key LIKE '${PREFIX}%'`,
   );
-  const removed = await db.queryOne(
-    "SELECT id FROM removed_people WHERE id = ?",
-    [id],
-  );
-  return (
-    !removed &&
-    // People removed before that was written down can still be told by these.
-    !rows.some(({ thread_key }) =>
-      thread_key.slice(PREFIX.length).split(":").includes(id),
-    )
+  return rows.some(({ thread_key }) =>
+    thread_key.slice(PREFIX.length).split(":").includes(id),
   );
 }
 

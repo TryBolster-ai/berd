@@ -5,6 +5,7 @@ import type * as Y from "yjs";
 import { Carets } from "./carets";
 import { FEATURES } from "./features";
 import type { OpenPage } from "./features/types";
+import { OwnUndo } from "./sync/ownUndo";
 
 /** The shared list of what a page can hold, with what each feature adds to it. */
 export function editorExtensions(page: OpenPage, doc: Y.Doc): Extensions {
@@ -25,7 +26,10 @@ export function editorExtensions(page: OpenPage, doc: Y.Doc): Extensions {
   );
   return [
     ...blocks,
-    Collaboration.configure({ document: doc }),
+    Collaboration.configure({
+      document: doc,
+      yUndoOptions: { undoManager: new OwnUndo(doc) },
+    }),
     Carets,
     ...FEATURES.flatMap((feature) => feature.extensions?.(page) ?? []),
   ];

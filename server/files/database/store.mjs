@@ -1,4 +1,5 @@
 import { FileError } from "../errors.mjs";
+import { logEvents } from "../events.mjs";
 
 /* Writes databases and rows within one transaction. Nothing here asks who is asking. */
 
@@ -20,8 +21,13 @@ export const saying = (work) => {
   }
 };
 
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
 export function createStore({ tree, now }) {
   return {
+    /** For the history. */
+    log: (tx, userId, events) => logEvents(tx, userId, now(), events),
+
     /** Kept from others until `tx` ends, so that changes come one after the other. */
     hold: (tx, databaseId) =>
       tx.queryOne(`SELECT * FROM hq_files WHERE id = ?${tx.rowLock ?? ""}`, [
@@ -45,9 +51,11 @@ export function createStore({ tree, now }) {
      *
      * @param file the row as it is in hq_files
      * @param change `title`, `icon`, `position` and `values`, where null empties a cell
+     * @returns the cells that say something else now, as `{ column, from, to }`
      */
     async saveRow(tx, userId, file, { title, icon, position, values }) {
       const set = {};
+      const cells = [];
       if (title !== undefined && title !== file.title) {
         set.title = title;
         await tree.log(tx, userId, file.id, "renamed", {
@@ -59,6 +67,10 @@ export function createStore({ tree, now }) {
       if (values && Object.keys(values).length > 0) {
         const props = file.props_json ? JSON.parse(file.props_json) : {};
         const next = { ...props.values, ...values };
+        for (const [column, to] of Object.entries(values)) {
+          const from = props.values?.[column] ?? null;
+          if (!same(from, to)) cells.push({ column, from, to });
+        }
         for (const [id, value] of Object.entries(next))
           if (value === null) delete next[id];
         set.props_json = written({ ...props, values: next });
@@ -70,13 +82,14 @@ export function createStore({ tree, now }) {
       }
       if (Number.isFinite(position)) set.position = position;
       const columns = Object.keys(set);
-      if (columns.length === 0) return;
+      if (columns.length === 0) return cells;
       await tx.exec(
         `UPDATE hq_files SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
         [...Object.values(set), file.id],
       );
       // For the next change to the same row.
       if (set.props_json) file.props_json = set.props_json;
+      return cells;
     },
 
     async saveNumber(tx, file, number) {

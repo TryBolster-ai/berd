@@ -342,9 +342,18 @@
   border-color: var(--b-focus);
   box-shadow: 0 0 0 3px var(--b-focus-glow);
 }
-.bolster-hq-root button:focus-visible {
-  outline: 2px solid var(--b-focus);
-  outline-offset: 1px;
+/* The ring around whatever has the keyboard. Berd's own styles draw it, in colours
+   that HQ does not have: white and grey, which could not be seen in the light and stood
+   out as a white box in the dark. An outline does nothing here, because those styles
+   take every outline away. */
+.bolster-hq-root {
+  --ring: var(--b-focus);
+}
+.bolster-hq-root :focus-visible {
+  --tw-ring-offset-width: 0px;
+}
+.bolster-hq-root input[type="radio"] {
+  border-radius: 50%;
 }
 .bolster-hq-root :is(b, strong) {
   font-weight: 500;

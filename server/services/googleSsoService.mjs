@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { ensureAdmin } from "../auth/permissions.mjs";
 import { COLLECTIONS, fromRow } from "../workspace/collections.mjs";
-import { isUnusedPersonId } from "../workspace/directMessages.mjs";
+import { isUnusedPersonId } from "../workspace/personIds.mjs";
 import { createDesktopSignIns } from "./desktopSignIn.mjs";
 import { VAULT_OWNERS } from "./vaultService.mjs";
 

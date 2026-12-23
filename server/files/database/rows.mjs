@@ -1,10 +1,16 @@
+import crypto from "node:crypto";
 import { FileError } from "../errors.mjs";
 import { checkValues, MAX_AT_ONCE } from "./cells.mjs";
-import { rowOf } from "./load.mjs";
+import { inChunks, rowOf } from "./load.mjs";
 import { cleanTitle, fillIn } from "./shared/index.mjs";
 
 const MAX_COPIES = 200;
 const isToday = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text ?? "");
+
+/** The id of a row for the same request each time it is made, or none for a new one. */
+const idFor = (key, i) =>
+  key &&
+  `file-${crypto.createHash("sha256").update(`${key}\n${i}`).digest("hex").slice(0, 36)}`;
 
 /** Makes, copies and deletes rows. */
 export function createRows({
@@ -52,6 +58,18 @@ export function createRows({
       return first;
     });
 
+  /** Which of some files are there, also in the trash. */
+  const already = async (ids) => {
+    const there = new Set();
+    for (const some of inChunks(ids))
+      for (const { id } of await db.queryAll(
+        `SELECT id FROM hq_files WHERE id IN (${some.map(() => "?").join(",")})`,
+        some,
+      ))
+        there.add(id);
+    return there;
+  };
+
   const lastPosition = async (databaseId) =>
     Number(
       (
@@ -72,11 +90,14 @@ export function createRows({
      *   the columns, unless a row says otherwise itself
      * @param asTemplate to make templates instead of rows
      * @param today the day it is for the person, which the server cannot know
+     * @param key the same when a browser asks again, because it got no answer. Rows that
+     *   are there from the first time are not made twice, also when the server died in
+     *   the middle of them. once.mjs forgets what it did by then
      */
     async add(
       userId,
       databaseId,
-      { list, template, asTemplate = false, today },
+      { list, template, asTemplate = false, today, key },
     ) {
       if (!Array.isArray(list) || list.length > MAX_AT_ONCE)
         throw new FileError(`Add at most ${MAX_AT_ONCE} rows at once`);
@@ -100,6 +121,9 @@ export function createRows({
       const mirrors = props.columns.filter((c) => c.mirrorOf).map((c) => c.id);
       const first = asTemplate ? null : await reserve(file.id, ready.length);
       const last = await lastPosition(file.id);
+      const there = key
+        ? await already(ready.map((_, i) => idFor(key, i)))
+        : new Set();
 
       const made = [];
       const linked = [];
@@ -108,18 +132,24 @@ export function createRows({
           ([, v]) => v !== null,
         );
         const isOther = ([id]) => mirrors.includes(id);
-        const id = await quiet.pages.create(userId, {
-          title: cleanTitle(row.title),
-          icon: row.icon ?? from.icon,
-          parentId: file.id,
-          position: Number.isFinite(row.position) ? row.position : last + i + 1,
-          props: {
-            ...(asTemplate && { template: true }),
-            ...(first !== null && { number: first + i }),
-            values: Object.fromEntries(entries.filter((e) => !isOther(e))),
-          },
-          ...(from.doc && { doc: from.doc }),
-        });
+        const newId = idFor(key, i);
+        const id = there.has(newId)
+          ? newId
+          : await quiet.pages.create(userId, {
+              newId,
+              title: cleanTitle(row.title),
+              icon: row.icon ?? from.icon,
+              parentId: file.id,
+              position: Number.isFinite(row.position)
+                ? row.position
+                : last + i + 1,
+              props: {
+                ...(asTemplate && { template: true }),
+                ...(first !== null && { number: first + i }),
+                values: Object.fromEntries(entries.filter((e) => !isOther(e))),
+              },
+              ...(from.doc && { doc: from.doc }),
+            });
         made.push(id);
         const others = Object.fromEntries(entries.filter(isOther));
         if (Object.keys(others).length > 0) linked.push({ id, values: others });

@@ -167,7 +167,8 @@ export function createAnswering({
       return {
         text: reply.reply,
         change,
-        operations: reply.operations,
+        // For their open editor to carry out, unless HQ just did.
+        operations: change ? null : reply.operations,
         ...(renamed && { renamed }),
         ...(change && suggestion && { suggestion: suggestion.id }),
       };

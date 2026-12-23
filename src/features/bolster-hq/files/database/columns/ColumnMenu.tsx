@@ -5,6 +5,7 @@ import { NameField } from "../cells/OptionMenu";
 import {
   canGroupBy,
   type Column,
+  type ColumnType,
   newId,
   RULES,
   type View,
@@ -18,6 +19,9 @@ import { TypeChanger } from "./TypePicker";
 
 type Screen = "main" | "type" | "settings";
 
+/** These hold nothing until they are set up. */
+const NEEDS_SETTINGS: ColumnType[] = ["formula", "rollup", "select", "multi"];
+
 /**
  * Everything that can be done with a column: what it is called, what goes in it, how
  * this view sorts by it, and whether it shows here.
@@ -27,7 +31,7 @@ export function ColumnMenu({
   column,
   view,
   world,
-  start = "main",
+  isNew = false,
   onClose,
   onInsert,
 }: {
@@ -36,14 +40,31 @@ export function ColumnMenu({
   /** Left out above the text of a row's page, which has no view. */
   view?: View;
   world: World<HqFile>;
-  /** A new formula goes straight to what it works out. */
-  start?: Screen;
+  /** Just made, so what it is called and what it needs come first: the options of a
+      select, or what a formula works out. */
+  isNew?: boolean;
   onClose: () => void;
   onInsert?: (side: "left" | "right") => void;
 }) {
-  const [screen, setScreen] = useState<Screen>(start);
+  const [screen, setScreen] = useState<Screen>(
+    isNew && NEEDS_SETTINGS.includes(column.type) ? "settings" : "main",
+  );
   const isTitle = column.type === "title";
   const shared = { databaseId, column, world };
+  const name = (
+    <NameField
+      name={column.name}
+      isNew={isNew}
+      onSave={(name) =>
+        void databaseActions.change(databaseId, {
+          do: "column.change",
+          id: column.id,
+          set: { name },
+        })
+      }
+      onEnter={onClose}
+    />
+  );
 
   if (screen === "type")
     return (
@@ -56,6 +77,7 @@ export function ColumnMenu({
     return (
       <div className="w-72 pb-1">
         <Back onClick={() => setScreen("main")} />
+        {isNew && <div className="px-2 pt-1">{name}</div>}
         <ColumnSettings {...shared} />
       </div>
     );
@@ -67,17 +89,7 @@ export function ColumnMenu({
   const change = databaseActions.change;
   return (
     <div className="w-60 p-1">
-      <NameField
-        name={column.name}
-        onSave={(name) =>
-          void change(databaseId, {
-            do: "column.change",
-            id: column.id,
-            set: { name },
-          })
-        }
-        onEnter={onClose}
-      />
+      {name}
       {!isTitle && (
         <Row
           icon={TYPES[column.type].icon}

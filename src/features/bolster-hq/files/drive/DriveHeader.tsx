@@ -2,6 +2,8 @@ import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { FilesInbox } from "../panels/inbox/FilesInbox";
 import { canDo, type HqFile, titleOf } from "../types";
+import { FoldedSteps, foldPath } from "../ui/FoldedSteps";
+import { useWidth } from "../ui/useWidth";
 import { useFiles } from "../useFiles";
 import type { Destination } from "./actions";
 import { isOver, useDrag } from "./drag";
@@ -12,6 +14,9 @@ import { PLACES, type Place } from "./places";
 import { SearchBox } from "./SearchBox";
 import { parentsOf } from "./tree";
 import { driveActions } from "./useDrive";
+
+/** The list it is in at the start of the path, and the open folder at its end. */
+const ROOM_FOR_THE_NAME = 370;
 
 /** The path to the open folder, the search box and the button for new things. */
 export function DriveHeader({
@@ -60,15 +65,27 @@ export function DriveHeader({
 function Path({ folder, place }: { folder: HqFile; place: Place }) {
   const files = useFiles((s) => s.files);
   const openFile = useBolsterHqStore((s) => s.openFile);
+  const [path, width] = useWidth<HTMLElement>();
+  const { folded, shown } = foldPath(
+    parentsOf(files, folder),
+    width - ROOM_FOR_THE_NAME,
+  );
   return (
-    <nav aria-label="Location" className="flex items-center min-w-0">
+    <nav ref={path} aria-label="Location" className="flex items-center min-w-0">
       <Step
+        keeps
         id={place === "all" ? null : undefined}
         onClick={() => driveActions.show(place)}
       >
         {PLACES[place].name}
       </Step>
-      {parentsOf(files, folder).map((p) => (
+      {folded.length > 0 && (
+        <span className="flex items-center shrink-0">
+          <FoldedSteps folders={folded} onOpen={openFile} />
+          <Arrow />
+        </span>
+      )}
+      {shown.map((p) => (
         <Step key={p.id} id={p.id} onClick={() => openFile(p.id)}>
           {titleOf(p)}
         </Step>
@@ -97,9 +114,12 @@ function Path({ folder, place }: { folder: HqFile; place: Place }) {
 /** A folder on the way to the open one. Files can be dropped on it. */
 function Step({
   id,
+  keeps = false,
   children,
   onClick,
 }: {
+  /** Too short to be read with less room. */
+  keeps?: boolean;
   /** Undefined for a list that files cannot be moved to. */
   id: string | null | undefined;
   children: string;
@@ -107,7 +127,9 @@ function Step({
 }) {
   const over = useDrag((s) => id !== undefined && isOver(s.over, id));
   return (
-    <span className="flex items-center min-w-0 shrink">
+    <span
+      className={`flex items-center ${keeps ? "shrink-0" : "min-w-0 shrink-[3]"}`}
+    >
       <button
         type="button"
         onClick={onClick}
@@ -121,11 +143,15 @@ function Step({
       >
         {children}
       </button>
-      <FaIcon
-        name="chevronRight"
-        className="w-2.5 h-2.5 mx-0.5 shrink-0"
-        style={{ color: "var(--b-pitch-400)" }}
-      />
+      <Arrow />
     </span>
   );
 }
+
+const Arrow = () => (
+  <FaIcon
+    name="chevronRight"
+    className="w-2.5 h-2.5 mx-0.5 shrink-0"
+    style={{ color: "var(--b-pitch-400)" }}
+  />
+);

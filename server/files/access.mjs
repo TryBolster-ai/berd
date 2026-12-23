@@ -32,7 +32,7 @@ export function createAccess({ files, members, brains, isAdmin }) {
     if (had) return had;
     const file = byId.get(id);
     // Set first, so that a loop in the data ends here instead of never.
-    known.set(id, { everyone: null, people: new Map(), from: id });
+    known.set(id, { everyone: null, people: new Map() });
     const base = openTo(file);
     const people = new Map(base.people);
     const give = (userId, role) =>
@@ -46,19 +46,17 @@ export function createAccess({ files, members, brains, isAdmin }) {
 
   const openTo = (file) => {
     if (file.access === "public")
-      return { everyone: file.everyone_role, people: new Map(), from: file.id };
-    if (file.access === "private")
-      return { everyone: null, people: new Map(), from: file.id };
+      return { everyone: file.everyone_role, people: new Map() };
+    if (file.access === "private") return { everyone: null, people: new Map() };
     if (byId.has(file.parent_id)) return audience(file.parent_id);
     if (!file.parent_id && !file.brain_repo_id)
-      return { everyone: "editor", people: new Map(), from: null };
+      return { everyone: "editor", people: new Map() };
     // Nobody but its owner, when what decided is gone. Opening it to everyone
     // could show what was private.
     const brain = brains.find((b) => b.id === file.brain_repo_id);
     return {
       everyone: brain && !brain.private ? "editor" : null,
       people: new Map((brain?.memberIds ?? []).map((id) => [id, "editor"])),
-      from: null,
     };
   };
 
@@ -92,3 +90,30 @@ export function audienceDiffers(a, b) {
     )
   );
 }
+
+/** Whether someone would own a file with the audience `after` who does not with
+    `before`. */
+export const makesOwner = (before, after) =>
+  [...after.people].some(
+    ([id, role]) => role === "owner" && before.people.get(id) !== "owner",
+  );
+
+/** Whether anyone could see a file with the audience `after` who cannot with `before`.
+    `userId` can anyway. */
+export const showsMore = (before, after, userId) =>
+  !before.everyone &&
+  (Boolean(after.everyone) ||
+    [...after.people.keys()].some(
+      (id) => id !== userId && !before.people.has(id),
+    ));
+
+/** The setting of its own and the people that keep a file for an audience, wherever
+    the file goes. A file has one owner, so whoever owned it only because of the folder
+    it was in may still edit it. */
+export const ownSetting = ({ everyone, people }, ownerId) => ({
+  access: everyone ? "public" : "private",
+  everyone: everyone ?? "editor",
+  people: [...people]
+    .filter(([id, role]) => id !== ownerId && !atLeast(everyone, role))
+    .map(([id, role]) => [id, role === "owner" ? "editor" : role]),
+});

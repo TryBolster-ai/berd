@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { HqServerError } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
+import { unsentPages } from "./unsentPages";
 import { fileApi, hasFileServer, type FileChange, type NewFile } from "./api";
+import { mayBeOld, nowShown } from "./freshness";
 import { type FileNotice, type HqFile, isInPage } from "./types";
 
 interface FilesState {
@@ -28,14 +30,8 @@ export const useFiles = create<FilesState>((set) => ({
     if (!hasFileServer()) return;
     try {
       const list = await fileApi.list();
-      const byId = (some: HqFile[]) =>
-        Object.fromEntries(some.map((f) => [f.id, f]));
-      set({
-        files: byId(list.filter((f) => !isInPage(f))),
-        inPage: byId(list.filter(isInPage)),
-        loaded: true,
-        problem: null,
-      });
+      const now = within(list, useFiles.getState());
+      set({ ...now, loaded: true, problem: null });
     } catch (err) {
       set({ problem: (err as Error).message });
     }
@@ -47,31 +43,62 @@ export const useFiles = create<FilesState>((set) => ({
 
 type Known = Pick<FilesState, "files" | "inPage">;
 
+/** Puts a file aside to be fetched again, see connectFiles. */
+let recheck = (_id: string) => {};
+
+/** The whole list in place of what is there, except for files that are on screen as
+    they are since after it was asked for. */
+function within(list: HqFile[], now: Known): Known {
+  const next = new Map(list.map((f) => [f.id, f]));
+  const shown = { ...now.files, ...now.inPage };
+  for (const id of new Set([...next.keys(), ...Object.keys(shown)]))
+    if (mayBeOld(id, list)) {
+      if (Object.hasOwn(shown, id)) next.set(id, shown[id]);
+      else next.delete(id);
+      recheck(id);
+    } else nowShown(id);
+  const all = [...next.values()];
+  const byId = (some: HqFile[]) =>
+    Object.fromEntries(some.map((f) => [f.id, f]));
+  return {
+    files: byId(all.filter((f) => !isInPage(f))),
+    inPage: byId(all.filter(isInPage)),
+  };
+}
+
 /** Ids come from links and from mods as well, so one can be any word. "constructor" is
     something on every object, and used to count as a file without a name or a kind. */
-const find = ({ files, inPage }: Known, id: string): HqFile | undefined =>
+const fileIn = ({ files, inPage }: Known, id: string): HqFile | undefined =>
   [files, inPage].find((some) => Object.hasOwn(some, id))?.[id];
 
 /** Any file this person may see, also one that is in a page. */
 export const useFile = (id: string | null | undefined): HqFile | undefined =>
-  useFiles((s) => (id ? find(s, id) : undefined));
+  useFiles((s) => (id ? fileIn(s, id) : undefined));
 
 export const fileOf = (id: string): HqFile | undefined =>
-  find(useFiles.getState(), id);
+  fileIn(useFiles.getState(), id);
 
-const put = (file: HqFile) =>
-  useFiles.setState((s) =>
-    isInPage(file)
-      ? { inPage: { ...s.inPage, [file.id]: file } }
-      : { files: { ...s.files, [file.id]: file } },
-  );
+/** Shows files as they are in an answer, or as someone just made them. */
+const put = (...some: HqFile[]) => {
+  useFiles.setState((s) => {
+    const [files, inPage] = [{ ...s.files }, { ...s.inPage }];
+    for (const file of some) (isInPage(file) ? inPage : files)[file.id] = file;
+    return { files, inPage };
+  });
+  for (const file of some) {
+    if (mayBeOld(file.id, file)) recheck(file.id);
+    nowShown(file.id);
+  }
+};
 
-const drop = (id: string) =>
+const drop = (id: string) => {
   useFiles.setState((s) => {
     const { [id]: _file, ...files } = s.files;
     const { [id]: _inPage, ...inPage } = s.inPage;
     return { files, inPage };
   });
+  nowShown(id);
+};
 
 /** Changes that come close together are fetched together. */
 const GATHER_MS = 150;
@@ -79,13 +106,33 @@ const GATHER_MS = 150;
     thousands of requests at once, and what it refused would be missing. */
 const MOST_ALONE = 20;
 
+/** The longest wait before the list is asked for again when it did not arrive. */
+const LONGEST_WAIT_MS = 15_000;
+
 /** Loads files and keeps them as they are on the server. */
 export function connectFiles() {
-  const { refresh, refreshNotices } = useFiles.getState();
+  const { refreshNotices } = useFiles.getState();
+  let failures = 0;
+  /** The list, again and again until it arrives. It used to be asked for once, and what
+      had changed stayed unseen until something else did. */
+  const refresh = async () => {
+    await useFiles.getState().refresh();
+    if (useFiles.getState().problem === null) failures = 0;
+    else {
+      failures += 1;
+      whole = true;
+      soon();
+    }
+  };
   const all = () => {
     void refresh();
     // The next one brings them, and nobody waits for these.
     void refreshNotices().catch(() => {});
+    // Loaded only when there is something, as it brings the page editor's parts.
+    if (unsentPages.list().length > 0)
+      void import("./editors/page/sync/leftovers").then((l) =>
+        l.sendLeftovers(),
+      );
   };
   const changed = new Set<string>();
   // A folder that moves is one change here and may be many for others at once.
@@ -111,7 +158,12 @@ export function connectFiles() {
     if (whole || changed.size) soon();
   };
   const soon = () => {
-    waiting ??= setTimeout(() => void catchUp(), GATHER_MS);
+    const ms = Math.min(LONGEST_WAIT_MS, GATHER_MS * 2 ** failures);
+    waiting ??= setTimeout(() => void catchUp(), ms);
+  };
+  recheck = (id) => {
+    changed.add(id);
+    soon();
   };
   all();
   window.addEventListener("online", all);
@@ -125,6 +177,7 @@ export function connectFiles() {
     }),
   ];
   return () => {
+    recheck = () => {};
     clearTimeout(waiting);
     window.removeEventListener("online", all);
     for (const stop of stops) stop();
@@ -142,7 +195,11 @@ async function attempt<T>(
   try {
     return await work();
   } catch (err) {
-    if (before) put(before);
+    if (before) {
+      put(before);
+      // Someone else may have changed it since.
+      recheck(id);
+    }
     throw err;
   }
 }

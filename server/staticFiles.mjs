@@ -1,15 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream";
-import { promisify } from "node:util";
-import zlib from "node:zlib";
+import { encodingsFor } from "./packing.mjs";
 
 /* Files that are the same for everyone: HQ's own page and everything it loads, from
    the folder `pnpm build` makes, and the office editors.
 
-   Only these files are compressed. Live updates and what people store in HQ go out
-   as they are: an event would wait in the compressor, and most stored files are
-   compressed already. */
+   These are compressed, as are long answers about Files, see packing.mjs. Live updates
+   and what people store in HQ go out as they are: an event would wait in the compressor,
+   and most stored files are compressed already. */
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -36,45 +35,6 @@ const SHRINKS = new Set(
   ".html .js .mjs .css .json .svg .wasm .ttf .txt".split(" "),
 );
 const TOO_SMALL = 1_024;
-
-const { BROTLI_PARAM_QUALITY, BROTLI_PARAM_SIZE_HINT } = zlib.constants;
-const brotli = promisify(zlib.brotliCompress);
-const gzip = promisify(zlib.gzip);
-/* Best first. `suffix` is the copy beside the file that a release makes ahead of time,
-   as small as it gets (scripts/compress-dist.mjs, office/build/compress.mjs).
-
-   `shrink` is for a build without copies, such as a local one. Quality 6 takes a fifth
-   of a second for the largest file, the PDF engine of 8 MB. The highest takes many
-   seconds and saves only another tenth. */
-const ENCODINGS = [
-  {
-    name: "br",
-    suffix: ".br",
-    shrink: (data) =>
-      brotli(data, {
-        params: {
-          [BROTLI_PARAM_QUALITY]: 6,
-          [BROTLI_PARAM_SIZE_HINT]: data.length,
-        },
-      }),
-  },
-  { name: "gzip", suffix: ".gz", shrink: gzip },
-];
-
-/** What this browser can read, best first. */
-function encodingsFor(header) {
-  const wanted = new Map(
-    String(header ?? "")
-      .toLowerCase()
-      .split(",")
-      .map((part) => {
-        const [name, ...params] = part.split(";").map((s) => s.trim());
-        const q = params.find((p) => p.startsWith("q="));
-        return [name, q ? Number(q.slice(2)) : 1];
-      }),
-  );
-  return ENCODINGS.filter(({ name }) => wanted.get(name) > 0);
-}
 
 /** Also null for a name no file can have, such as one with a zero in it. */
 function statOf(file) {

@@ -15,20 +15,28 @@ const handlesIn = (text) =>
 /** Comments on a file, in threads that can be resolved. */
 export function createComments({ db, lookup, tellOpen, notices, now }) {
   const body = (text) => {
-    const clean = String(text ?? "")
-      .trim()
-      .slice(0, MAX_BODY);
+    const clean = String(text ?? "").trim();
     if (!clean) throw new FileError("Write something first");
+    // The box gives the words back. The end of them used to be cut off without a word.
+    if (clean.length > MAX_BODY)
+      throw new FileError(
+        `A comment can have ${MAX_BODY.toLocaleString("en")} letters, and that is more`,
+      );
     return clean;
   };
-  const find = async (file, id) => {
-    const row = await db.queryOne(
-      "SELECT * FROM hq_file_comments WHERE id = ? AND file_id = ?",
+  const find = async (file, id, { on = db, lock = "" } = {}) => {
+    const row = await on.queryOne(
+      `SELECT * FROM hq_file_comments WHERE id = ? AND file_id = ?${lock}`,
       [String(id ?? ""), file.id],
     );
     if (!row) throw new FileError("That comment no longer exists", 404);
     return row;
   };
+  /** The first comment of a thread, which nobody can delete or answer until `tx` ends.
+      An answer that came while its thread was being deleted used to be stored where
+      nobody ever saw it. Now it is refused, and its words are in the box again. */
+  const holdThread = (tx, file, id) =>
+    find(file, id, { on: tx, lock: tx.rowLock ?? "" });
   const tell = (file) => tellOpen(file.id, "file_comments", {});
 
   const peopleWith = async (handles) =>
@@ -87,16 +95,19 @@ export function createComments({ db, lookup, tellOpen, notices, now }) {
       const where = anchor && !threadId ? JSON.stringify(anchor) : null;
       if (where && where.length > MAX_ANCHOR)
         throw new FileError("Select less text to comment on");
-      await db.exec(
-        "INSERT INTO hq_file_comments (id, file_id, thread_id, author_id, body, anchor_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        [id, file.id, thread, userId, said, where, now()],
-      );
-      // An answer to something settled opens it again.
-      if (threadId)
-        await db.exec(
-          "UPDATE hq_file_comments SET resolved_by = NULL, resolved_at = NULL WHERE id = ?",
-          [thread],
+      await db.transaction(async (tx) => {
+        if (threadId) await holdThread(tx, file, thread);
+        await tx.exec(
+          "INSERT INTO hq_file_comments (id, file_id, thread_id, author_id, body, anchor_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [id, file.id, thread, userId, said, where, now()],
         );
+        // An answer to something settled opens it again.
+        if (threadId)
+          await tx.exec(
+            "UPDATE hq_file_comments SET resolved_by = NULL, resolved_at = NULL WHERE id = ?",
+            [thread],
+          );
+      });
       tell(file);
       const canSee = access.canSee(file.id);
       const named = (await newlyNamed("", said)).filter(canSee);
@@ -157,14 +168,18 @@ export function createComments({ db, lookup, tellOpen, notices, now }) {
       const comment = await find(file, id);
       if (comment.author_id !== userId && !atLeast(role, "owner"))
         throw new FileError("Only its author can delete a comment", 403);
-      const gone = await db.queryAll(
-        "SELECT id FROM hq_file_comments WHERE id = ? OR (thread_id = ? AND file_id = ?)",
-        [comment.id, comment.id, file.id],
-      );
-      await db.exec(
-        "DELETE FROM hq_file_comments WHERE id = ? OR (thread_id = ? AND file_id = ?)",
-        [comment.id, comment.id, file.id],
-      );
+      const gone = await db.transaction(async (tx) => {
+        await holdThread(tx, file, comment.id);
+        const all = await tx.queryAll(
+          "SELECT id FROM hq_file_comments WHERE id = ? OR (thread_id = ? AND file_id = ?)",
+          [comment.id, comment.id, file.id],
+        );
+        await tx.exec(
+          "DELETE FROM hq_file_comments WHERE id = ? OR (thread_id = ? AND file_id = ?)",
+          [comment.id, comment.id, file.id],
+        );
+        return all;
+      });
       await notices.takeBack(
         file.id,
         gone.map((g) => g.id),

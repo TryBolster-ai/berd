@@ -9,7 +9,7 @@ import {
   SETTINGS,
   updateItem,
 } from "./collections.mjs";
-import { isUnusedPersonId } from "./directMessages.mjs";
+import { isUnusedPersonId } from "./personIds.mjs";
 import {
   adminRefusal,
   outcomeRefusal,

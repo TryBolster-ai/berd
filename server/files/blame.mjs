@@ -31,6 +31,14 @@ export function blameOf(fragment, people) {
   return texts;
 }
 
+/** How many letters each person has in a page, from its blame as it is stored. */
+export function lettersOf(blameJson) {
+  const letters = new Map();
+  for (const [length, author] of JSON.parse(blameJson).flat())
+    letters.set(author, (letters.get(author) ?? 0) + length);
+  return letters;
+}
+
 /** The clients that added something in an update. */
 export const clientsIn = (update) => [
   ...new Set(Y.decodeUpdate(update).structs.map((s) => String(s.id.client))),

@@ -134,6 +134,10 @@ function Name({
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const [isOpen, setOpen] = useState(false);
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
   const look = (
     <>
       <FaIcon name={TYPES[column.type].icon} className="h-3.5 w-3.5 shrink-0" />
@@ -160,19 +164,12 @@ function Name({
         {look}
       </button>
       {isOpen && (
-        <Anchored
-          at={button.current}
-          label={column.name}
-          onClose={() => {
-            setOpen(false);
-            button.current?.focus();
-          }}
-        >
+        <Anchored at={button.current} label={column.name} onClose={close}>
           <ColumnMenu
             databaseId={row.parentId ?? ""}
             column={column}
             world={world}
-            onClose={() => setOpen(false)}
+            onClose={close}
           />
         </Anchored>
       )}

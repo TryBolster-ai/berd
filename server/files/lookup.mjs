@@ -17,6 +17,9 @@ const DOWN = `WITH RECURSIVE down AS (
 /** Reads files together with who may use them. Every other part goes through
     this, so none can forget to ask. */
 export function createLookup({ db, admins }) {
+  /* Within a change, everything is asked through `tx`, who is an admin too. Ten changes
+     at once used to hold every connection to Postgres while each waited for one more,
+     and all of HQ stood still for good. */
   const accessTo = async (files, tx = db) => {
     const ids = files.map((f) => f.id);
     const members = ids.length
@@ -28,7 +31,7 @@ export function createLookup({ db, admins }) {
     const brains = files.some((f) => f.brain_repo_id)
       ? await loadCollection(tx, COLLECTIONS.connectedRepos)
       : [];
-    return createAccess({ files, members, brains, isAdmin: await admins() });
+    return createAccess({ files, members, brains, isAdmin: await admins(tx) });
   };
 
   const lookup = {
