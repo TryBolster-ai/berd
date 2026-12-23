@@ -1,0 +1,72 @@
+name: CI on a Mac
+
+# What only a Mac can check: the desktop app's code that is there for macOS alone, how a
+# release is packed, and the installer of berd-call. It runs when one of those changed.
+# On Linux their tests are skipped, so a green CI says nothing about them.
+#
+# It stands apart from CI because GitHub seldom has a Mac for this organization. Such a
+# run is cancelled after 15 minutes without checking anything, and must not make the
+# tests that did run look failed. Start it again under Actions, or run the same `just`
+# commands on a Mac of our own.
+on:
+  pull_request:
+    paths: &paths
+      - .cargo/**
+      - .github/workflows/ci-macos.yml
+      - crates/**
+      - justfile
+      - rust-toolchain.toml
+      - scripts/**
+      - src-tauri/**
+  push:
+    branches:
+      - main
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+  FORCE_COLOR: "1"
+
+jobs:
+  macos:
+    name: Tauri Rust checks and release packing (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      BERD_TAURI_CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Activate Hermit
+        uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run release script tests
+        run: just release-scripts-test
+
+      - name: Restore Rust cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Check Tauri and Rust crates
+        run: just tauri-check
+
+      - name: Run Rust tests
+        run: just tauri-test
+
+      - name: Run clippy
+        run: just clippy

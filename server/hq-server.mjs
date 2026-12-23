@@ -67,6 +67,7 @@ import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
+import { createProducts } from "./products/index.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
@@ -677,6 +678,24 @@ export function createHqServer(adapter = db, options = {}) {
     }),
   });
 
+  const products = createProducts({
+    db: adapter,
+    may: mayDo,
+    broadcast: broadcastScopedEvent,
+    complete: (request) => modelGateway.complete(request),
+    aiConnected: async () => Boolean(await modelCatalog.choose({})),
+    connections: workflows.connections,
+    // Everybody in HQ sees a product, so only pictures added to one can be in it. A
+    // file from a private channel must not become readable by naming its id here.
+    readPicture: async (id) => {
+      const blob = await blobStore.getBlob(id);
+      return blob?.meta.category === "product" &&
+        blob.meta.mimeType.startsWith("image/")
+        ? { mimeType: blob.meta.mimeType, base64: blob.data.toString("base64") }
+        : null;
+    },
+  });
+
   const mcpCatalog = new BolsterMcpCatalog({
     extraTools: [
       ...workflows.agentTools,
@@ -908,6 +927,9 @@ export function createHqServer(adapter = db, options = {}) {
     void Promise.all([workflows.start(), mods.start()]).catch((err) =>
       console.error("[workflows]", err.message),
     );
+    void products
+      .start()
+      .catch((err) => console.error("[products]", err.message));
     /* The server this one replaces goes on for a few minutes, and stores direct
        messages in a way that nobody could read here. */
     const collectLate = async () => {
@@ -1070,6 +1092,9 @@ export function createHqServer(adapter = db, options = {}) {
         mods,
       });
       if (modHook) return sendJson(res, modHook.status, modHook.body);
+      const productData = await products.handleData({ req, pathname });
+      if (productData)
+        return sendJson(res, productData.status, productData.body);
 
       if (req.method === "GET" && pathname === "/api/v1/auth/google/config") {
         return sendJson(res, 200, await googleSso.getConfig(requestOrigin));
@@ -1310,6 +1335,15 @@ export function createHqServer(adapter = db, options = {}) {
         mods,
       });
       if (modReply) return sendJson(res, modReply.status, modReply.body);
+
+      const productReply = await products.handleRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        readBody: () => readJsonBody(req),
+      });
+      if (productReply)
+        return sendJson(res, productReply.status, productReply.body);
 
       const modelReply = await handleModelRoute({
         req,
@@ -2571,10 +2605,12 @@ export function createHqServer(adapter = db, options = {}) {
     modelCatalog.stop();
     workflows.stop();
     mods.stop();
+    products.stop();
   });
   server.files = files;
   server.workflows = workflows;
   server.mods = mods;
+  server.products = products;
   server.modelCatalog = modelCatalog;
   return server;
 }

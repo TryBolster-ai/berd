@@ -13,6 +13,9 @@ export const ANCHORS = {
     about:
       "Under the first items of the sidebar. Empty until a mod adds to it.",
   },
+  "sidebar.products": {
+    about: "The Products section of the sidebar.",
+  },
   "sidebar.channels": {
     about: "The Channels section of the sidebar.",
   },

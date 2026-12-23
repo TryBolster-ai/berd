@@ -5,7 +5,7 @@ import {
 } from "../platform/bridge";
 import type { MessageFile } from "./files";
 
-const readBase64 = (file: Blob) =>
+export const readBase64 = (file: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");

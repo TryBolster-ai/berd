@@ -1,0 +1,378 @@
+import { ProductError } from "./errors.mjs";
+
+const API = "https://api.github.com";
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+const PATIENCE_MS = 60_000;
+/** Who the vault's log says asked. */
+const ACTOR = "product-manager";
+
+/** Where GitHub keeps the output of its tests. */
+const LOG_HOSTS =
+  /\.(blob\.core\.windows\.net|actions\.githubusercontent\.com)$/;
+const FAILED = ["failure", "timed_out", "startup_failure"];
+/** Ended without looking at anything, which its team decided. */
+const LEFT_OUT = ["skipped", "neutral"];
+/** How a test ended. Only "success" is a pass: one that was cancelled, or that waits for
+    somebody to allow it, has said nothing about the change. */
+const endOf = (conclusion) => ({
+  passed: conclusion === "success",
+  failed: FAILED.includes(conclusion),
+});
+/** Files in one question. GitHub gives up on questions that take ten seconds. */
+const TEXTS_AT_ONCE = 60;
+
+const at = (path) => path.split("/").map(encodeURIComponent).join("/");
+
+/** Rejects when GitHub takes too long. A request nobody answers would otherwise hold
+    its product manager for good. */
+function inTime(promise) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(
+      () => reject(new ProductError("GitHub took too long to answer", 504)),
+      PATIENCE_MS,
+    );
+  });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
+/** The lines before each error, which say what went wrong, without their times. */
+function aroundErrors(log) {
+  const lines = log
+    .split("\n")
+    .map((line) => line.replace(/^\uFEFF?\d{4}-\S+Z /, ""));
+  const errors = lines.flatMap((l, i) =>
+    l.startsWith("##[error]") ? [i] : [],
+  );
+  const near = new Set(
+    errors
+      .slice(0, 5)
+      .flatMap((at) => Array.from({ length: 81 }, (_, i) => at - 80 + i)),
+  );
+  return lines
+    .filter((_, i) => near.has(i))
+    .join("\n")
+    .slice(-12_000);
+}
+
+/**
+ * GitHub for product managers, through the connections people made for workflows. The
+ * token stays in the vault: neither this code nor any model sees it.
+ *
+ * Nothing here can merge, and that is on purpose. Only a person merges.
+ */
+export function createGitHub({ connections }) {
+  async function caller(connectionId) {
+    const connection = await connections.get(connectionId);
+    if (connection.connectorId !== "github")
+      throw new ProductError("That connection is not for GitHub");
+    const request = connections.requester(connection, ACTOR);
+    return (method, path, body) =>
+      inTime(
+        request({
+          method,
+          url: `${API}${path}`,
+          headers: {
+            Accept: "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "User-Agent": "bolster-hq",
+          },
+          body,
+        }),
+      );
+  }
+
+  /** Follows pages until one is not full. */
+  async function pages(call, path, most) {
+    const all = [];
+    for (let page = 1; page <= most; page++) {
+      const items = await call(
+        "GET",
+        `${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
+      );
+      all.push(...items);
+      if (items.length < 100) break;
+    }
+    return all;
+  }
+
+  return {
+    async connected() {
+      return (await connections.list())
+        .filter((c) => c.connectorId === "github")
+        .map(({ id, name }) => ({ id, name }));
+    },
+
+    /** Repositories a connection can reach, the ones worked on last first. */
+    async repos(connectionId) {
+      const call = await caller(connectionId);
+      return (await pages(call, "/user/repos?sort=pushed", 3)).map((r) => ({
+        name: r.full_name,
+        defaultBranch: r.default_branch,
+        private: r.private,
+      }));
+    },
+
+    async open({ connectionId, repo }) {
+      if (!REPO.test(repo))
+        throw new ProductError(`"${repo}" is not a repository. Use owner/name`);
+      const call = await caller(connectionId);
+      const base = `/repos/${repo}`;
+      const missing = (err) => {
+        if (err.answered === 404) return null;
+        throw err;
+      };
+      /** What GitHub Actions ran for a commit. One entry for a run that went well, and
+          one for each part that failed. */
+      async function actions(sha) {
+        const { workflow_runs: runs } = await call(
+          "GET",
+          `${base}/actions/runs?head_sha=${sha}&per_page=100`,
+        );
+        const all = await Promise.all(
+          runs.map(async (run) => {
+            const whole = {
+              name: run.name,
+              done: run.status === "completed",
+              ...endOf(run.conclusion),
+              words: "",
+            };
+            if (LEFT_OUT.includes(run.conclusion)) return [];
+            if (!whole.failed) return [whole];
+            const { jobs } = await call(
+              "GET",
+              `${base}/actions/runs/${run.id}/jobs?per_page=100`,
+            );
+            const failed = jobs.filter((job) =>
+              FAILED.includes(job.conclusion),
+            );
+            // A workflow with a mistake in it fails before it has any jobs.
+            if (!failed.length) return [whole];
+            return failed.map((job) => ({
+              ...whole,
+              jobId: job.id,
+              name: `${run.name}: ${job.name}`,
+              words: `Failed at: ${job.steps
+                .filter((s) => FAILED.includes(s.conclusion))
+                .map((s) => s.name)
+                .join(", ")}`,
+            }));
+          }),
+        );
+        return all.flat();
+      }
+
+      /** The part of a job's output around its errors. GitHub sends whoever asks to
+          another company's storage, with an address that opens it without the token. */
+      async function jobLog(jobId) {
+        const address = await call(
+          "GET",
+          `${base}/actions/jobs/${jobId}/logs`,
+        ).then(
+          () => null,
+          (err) => err.location,
+        );
+        const url = URL.canParse(address ?? "") ? new URL(address) : null;
+        if (url?.protocol !== "https:" || !LOG_HOSTS.test(url.hostname))
+          return "";
+        const res = await inTime(fetch(url));
+        if (!res.ok) return "";
+        return aroundErrors(await inTime(res.text()));
+      }
+
+      return {
+        repo,
+        info: () => call("GET", base),
+
+        /** The newest commit of a branch, or null when there is no such branch. */
+        head: async (branch) =>
+          (
+            await call("GET", `${base}/git/ref/heads/${at(branch)}`).catch(
+              missing,
+            )
+          )?.object.sha ?? null,
+        commitInfo: (sha) => call("GET", `${base}/git/commits/${sha}`),
+        tree: (sha) => call("GET", `${base}/git/trees/${sha}?recursive=1`),
+        blob: async (sha) =>
+          Buffer.from(
+            (await call("GET", `${base}/git/blobs/${sha}`)).content,
+            "base64",
+          ).toString("utf8"),
+        /** Many files with few requests, by their blob ids. What is not text, or too
+            large for GitHub to give whole, is left out. */
+        async texts(shas) {
+          const [owner, name] = repo.split("/");
+          const found = new Map();
+          const batches = [];
+          for (let i = 0; i < shas.length; i += TEXTS_AT_ONCE)
+            batches.push(shas.slice(i, i + TEXTS_AT_ONCE));
+          const ask = async (batch) => {
+            const objects = batch
+              .map(
+                (sha, i) =>
+                  `b${i}: object(oid: ${JSON.stringify(sha)}) { ... on Blob { oid isBinary isTruncated text } }`,
+              )
+              .join("\n");
+            const { data } = await call("POST", "/graphql", {
+              query: `query ($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${objects} } }`,
+              variables: { owner, name },
+            });
+            for (const blob of Object.values(data?.repository ?? {}))
+              if (blob?.oid && !blob.isBinary && !blob.isTruncated)
+                found.set(blob.oid, blob.text);
+          };
+          // A few at a time, which is what GitHub asks of everybody.
+          const next = async () => {
+            for (let b = batches.shift(); b; b = batches.shift()) await ask(b);
+          };
+          await Promise.all([next(), next(), next(), next()]);
+          return found;
+        },
+        /** GitHub's own search. It knows only the default branch, and nothing about a
+            repo that is a fork. */
+        search: (words) =>
+          call(
+            "GET",
+            `/search/code?per_page=30&q=${encodeURIComponent(`${words} repo:${repo}`)}`,
+          ),
+
+        /** Puts files on a branch in one commit, and returns the commit. `files` are
+            `{ path, mode, text }`, with text null for a file to remove. */
+        async commit({ branch, isNew, parents, baseTree, files, message }) {
+          const tree = await call("POST", `${base}/git/trees`, {
+            base_tree: baseTree,
+            tree: files.map(({ path, mode, text }) => ({
+              path,
+              mode,
+              type: "blob",
+              ...(text === null ? { sha: null } : { content: text }),
+            })),
+          });
+          const commit = await call("POST", `${base}/git/commits`, {
+            message,
+            tree: tree.sha,
+            parents,
+          });
+          if (isNew)
+            await call("POST", `${base}/git/refs`, {
+              ref: `refs/heads/${branch}`,
+              sha: commit.sha,
+            });
+          // Without force, so that what a person pushed meanwhile is never lost.
+          else
+            await call("PATCH", `${base}/git/refs/heads/${at(branch)}`, {
+              sha: commit.sha,
+              force: false,
+            });
+          return commit.sha;
+        },
+
+        openPull: (pull) => call("POST", `${base}/pulls`, pull),
+        pull: (number) => call("GET", `${base}/pulls/${number}`),
+        pullFiles: (number) => pages(call, `${base}/pulls/${number}/files`, 3),
+        closePull: (number) =>
+          call("PATCH", `${base}/pulls/${number}`, { state: "closed" }),
+
+        /** Every test GitHub ran for a commit, in each of the ways it reports them. */
+        async checks(sha) {
+          const [runs, statuses] = await Promise.all([
+            call("GET", `${base}/commits/${sha}/check-runs?per_page=100`).catch(
+              (err) => {
+                // The tokens HQ asks for may not read these, but what GitHub Actions ran.
+                if (err.answered === 403 || err.answered === 404) return null;
+                throw err;
+              },
+            ),
+            call("GET", `${base}/commits/${sha}/status?per_page=100`),
+          ]);
+          return [
+            ...(runs
+              ? runs.check_runs
+                  .filter((r) => !LEFT_OUT.includes(r.conclusion))
+                  .map((r) => ({
+                    checkId: r.id,
+                    name: r.name,
+                    done: r.status === "completed",
+                    ...endOf(r.conclusion),
+                    words: [r.output?.title, r.output?.summary, r.output?.text]
+                      .filter(Boolean)
+                      .join("\n"),
+                  }))
+              : await actions(sha)),
+            ...statuses.statuses.map((s) => ({
+              name: s.context,
+              done: s.state !== "pending",
+              passed: s.state === "success",
+              failed: ["failure", "error"].includes(s.state),
+              words: s.description ?? "",
+            })),
+          ];
+        },
+        /** What a failed test said, as much of it as there is to read. */
+        async failure({ words, checkId, jobId }) {
+          const more = checkId
+            ? (
+                await call(
+                  "GET",
+                  `${base}/check-runs/${checkId}/annotations?per_page=30`,
+                )
+              ).map((n) => `${n.path}:${n.start_line} ${n.message}`)
+            : jobId
+              ? [await jobLog(jobId)]
+              : [];
+          return [words, ...more].filter(Boolean).join("\n");
+        },
+
+        /** What `to` has that `from` does not: every commit, and up to 300 files. */
+        async compare(from, to) {
+          const page = (n) =>
+            call(
+              "GET",
+              `${base}/compare/${at(from)}...${at(to)}?per_page=100&page=${n}`,
+            );
+          const first = await page(1);
+          const commits = [...first.commits];
+          for (let n = 2; commits.length < first.total_commits; n++) {
+            const more = (await page(n)).commits;
+            if (!more.length) break;
+            commits.push(...more);
+          }
+          return { ...first, commits };
+        },
+        /** What was put on a branch and when, newest first. */
+        pushes: (branch) =>
+          call(
+            "GET",
+            `${base}/activity?per_page=30&time_period=quarter&ref=${encodeURIComponent(`refs/heads/${branch}`)}`,
+          ),
+        /** The commits that changed something in a folder, up to 1,000. */
+        commitsIn: (branch, folder, since) =>
+          pages(
+            call,
+            `${base}/commits?sha=${encodeURIComponent(branch)}&since=${since}&path=${encodeURIComponent(folder)}`,
+            10,
+          ),
+        /** Issues and pull requests that changed since, which is all GitHub can list. */
+        issuesSince: (since) =>
+          pages(
+            call,
+            `${base}/issues?state=all&sort=updated&direction=desc&since=${encodeURIComponent(since)}`,
+            5,
+          ),
+        /** Every open issue without the pull requests, up to the 1,000 it gives. */
+        async openIssues() {
+          const all = [];
+          for (let page = 1; page <= 10; page++) {
+            const { items } = await call(
+              "GET",
+              `/search/issues?q=${encodeURIComponent(`repo:${repo} is:issue is:open`)}&sort=created&per_page=100&page=${page}`,
+            );
+            all.push(...items);
+            if (items.length < 100) break;
+          }
+          return all;
+        },
+      };
+    },
+  };
+}

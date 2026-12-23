@@ -23,7 +23,14 @@ describe("the sidebar's order", () => {
   it("starts with HQ's own, and shows a new mod page by itself", () => {
     expect(
       ids(arrangeSidebar([], [{ key: "m/board", title: "Board" }])),
-    ).toEqual(["canvas", "myday", "mod:m/board", "channels", "files"]);
+    ).toEqual([
+      "canvas",
+      "myday",
+      "mod:m/board",
+      "products",
+      "channels",
+      "files",
+    ]);
   });
 
   it("keeps HQ's name for an item until someone gives it another", () => {

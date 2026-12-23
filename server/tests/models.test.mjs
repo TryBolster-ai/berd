@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { chooseModel } from "../models/choose.mjs";
+import { costOf } from "../models/prices.mjs";
 import { providerById } from "../models/providers.mjs";
 import { startServer } from "./helpers.mjs";
 
@@ -371,4 +372,72 @@ test("a key that cannot be sent is never written to the log", async (t) => {
     /secret/,
   );
   assert.match((await provider("anthropic")).error, /could not be reached/);
+});
+
+test("every provider takes a prompt in parts and pictures", () => {
+  const asked = (id) =>
+    JSON.stringify(
+      providerById(id).request({
+        apiKey: "k",
+        model: providerById(id).standard,
+        prompt: ["First part", "Second part"],
+        images: [{ mimeType: "image/png", base64: "QUJD" }],
+        maxTokens: 100,
+      }).body,
+    );
+  for (const id of ["anthropic", "openai", "google"]) {
+    assert.match(asked(id), /First part/);
+    assert.match(asked(id), /Second part/);
+    assert.match(asked(id), /QUJD/);
+  }
+  // OpenAI can use a request again up to the end of a message.
+  assert.deepEqual(
+    providerById("openai")
+      .request({
+        apiKey: "k",
+        model: providerById("openai").standard,
+        prompt: ["a", "b"],
+        maxTokens: 100,
+      })
+      .body.messages.map((m) => m.content),
+    ["a", "b"],
+  );
+  // Only the end is marked, so that the next request can start with all of it.
+  const { content } = providerById("anthropic").request({
+    apiKey: "k",
+    model: providerById("anthropic").standard,
+    prompt: ["a", "b"],
+    maxTokens: 100,
+  }).body.messages[0];
+  assert.deepEqual(
+    content.map((c) => Boolean(c.cache_control)),
+    [false, true],
+  );
+});
+
+test("text kept from an earlier request has its own price, and a search costs a cent", () => {
+  const more = { cacheRead: 1_000_000, searches: 2 };
+  // A tenth, unless the provider asks something else.
+  assert.equal(costOf("claude-opus-4-8", 0, 0, more).toFixed(4), "0.5200");
+  assert.equal(costOf("claude-opus-5-6", 0, 0, more).toFixed(4), "0.2200");
+  assert.equal(costOf("claude-opus-5-6", 0, 0, { cacheWritten: 1_000_000 }), 5);
+});
+
+test("kept text is taken out of the count of new text", () => {
+  const openai = providerById("openai").read({
+    choices: [],
+    usage: {
+      prompt_tokens: 1_000,
+      completion_tokens: 5,
+      prompt_tokens_details: { cached_tokens: 700, cache_write_tokens: 200 },
+    },
+  });
+  assert.deepEqual(
+    [openai.inputTokens, openai.cacheRead, openai.cacheWritten],
+    [100, 700, 200],
+  );
+  const google = providerById("google").read({
+    usageMetadata: { promptTokenCount: 1_000, cachedContentTokenCount: 900 },
+  });
+  assert.deepEqual([google.inputTokens, google.cacheRead], [100, 900]);
 });

@@ -10,14 +10,23 @@ const createdReactRoots = vi.hoisted(
 );
 
 vi.mock("react-dom/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("react-dom/client")>();
+  const actual = await importOriginal<
+    typeof import("react-dom/client") & {
+      default: typeof import("react-dom/client");
+    }
+  >();
+  const createRoot = (...args: Parameters<typeof actual.createRoot>) => {
+    const root = actual.createRoot(...args);
+    createdReactRoots.push(root);
+    return root;
+  };
+  // main.tsx takes createRoot from the default export. While only the named one was
+  // replaced, no root was ever recorded, so none was unmounted, and now and then React
+  // went on drawing after the window was gone and failed the whole run.
   return {
     ...actual,
-    createRoot: (...args: Parameters<typeof actual.createRoot>) => {
-      const root = actual.createRoot(...args);
-      createdReactRoots.push(root);
-      return root;
-    },
+    createRoot,
+    default: { ...actual.default, createRoot },
   };
 });
 
@@ -100,8 +109,9 @@ describe("main entrypoint telemetry startup", () => {
     // main.tsx owns these roots instead of Testing Library. Unmount them
     // before clearing the container so lazy startup work cannot update a
     // detached root after jsdom has torn down the window.
+    const roots = createdReactRoots.splice(0);
     await act(async () => {
-      for (const root of createdReactRoots.splice(0)) {
+      for (const root of roots) {
         root.unmount();
       }
     });
@@ -109,6 +119,8 @@ describe("main entrypoint telemetry startup", () => {
     localStorage.clear();
     globalThis.fetch = originalFetch;
     vi.restoreAllMocks();
+    // Last, so that a test that failed is still cleaned up after.
+    expect(roots).toHaveLength(1);
   });
 
   // The one native command the main window's boot may issue is the
