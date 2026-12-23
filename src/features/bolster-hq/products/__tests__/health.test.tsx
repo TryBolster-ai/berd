@@ -99,6 +99,8 @@ const product: Product = {
     changeLimitUsd: 10,
     monthLimitUsd: 100,
     designSystemId: "s1",
+    deepLimitUsd: 40,
+    agents: {},
   },
   spec: {
     purpose: "",

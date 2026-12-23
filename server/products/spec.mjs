@@ -1,3 +1,4 @@
+import { readPicks } from "./agents.mjs";
 import { ProductError } from "./errors.mjs";
 import { isTimezone, nextRun, readTime, ROUTINES } from "./schedule.mjs";
 import { needed, newId, nowIso, text, toKeep } from "./store.mjs";
@@ -5,7 +6,7 @@ import { needed, newId, nowIso, text, toKeep } from "./store.mjs";
 const BRANCH = /^[\w./-]{1,120}$/;
 
 /** What people decide about a product: its settings, repos, spec and must-keeps. */
-export function createSpec({ db, store, github }) {
+export function createSpec({ db, store, github, findModel }) {
   async function keep(productId, id) {
     const row = await db.queryOne(
       "SELECT * FROM pm_keeps WHERE id = ? AND product_id = ?",
@@ -89,6 +90,11 @@ export function createSpec({ db, store, github }) {
           wanted.changeLimitUsd,
           "The limit for a change",
         );
+      if (wanted.deepLimitUsd !== undefined)
+        settings.deepLimitUsd = dollars(
+          wanted.deepLimitUsd,
+          "The limit for a deep change",
+        );
       if (wanted.monthLimitUsd !== undefined)
         settings.monthLimitUsd = dollars(
           wanted.monthLimitUsd,
@@ -102,10 +108,12 @@ export function createSpec({ db, store, github }) {
           throw new ProductError("That design system is gone");
         settings.designSystemId = id;
       }
-      if (Object.keys(settings).length)
+      const agents = await readPicks(wanted.agents, findModel);
+      if (Object.keys({ ...settings, ...agents }).length)
         await store.updateJson(product.id, "settings_json", (now) => ({
           ...now,
           ...settings,
+          agents: { ...now.agents, ...agents },
         }));
       store.announce(product.id);
     },

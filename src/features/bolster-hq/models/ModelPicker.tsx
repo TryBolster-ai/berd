@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/shared/lib/cn";
 import { ErrorText, errorMessage } from "../workflows/fields";
-import type { ModelInUse, ModelProvider } from "./types";
+import type { ModelInUse, ModelProvider, PickedModel } from "./types";
 import { modelApi, useModels } from "./useModels";
 
 const labelOf = (model: ModelProvider["models"][number]) =>
@@ -57,6 +57,71 @@ export function ModelNotice({ state }: { state: ModelInUse }) {
   );
 }
 
+/** Whether a picked model can no longer be used: its account was disconnected or stopped
+    offering it. Not while an account has sent no list yet. */
+export function isGone(providers: ModelProvider[], picked: PickedModel) {
+  if (!providers.length) return false;
+  const from = providers.find((p) => p.id === picked.provider);
+  return (
+    !from ||
+    (from.models.length > 0 &&
+      !from.models.some((m) => m.id === picked.model.id))
+  );
+}
+
+/** Any model of the AI accounts given, or none, which `automaticLabel` puts in words. */
+export function ModelSelect({
+  automaticLabel,
+  value,
+  providers,
+  onChange,
+  className,
+  ...rest
+}: {
+  automaticLabel: string;
+  value: PickedModel | null;
+  providers: ModelProvider[];
+  onChange: (picked: PickedModel | null) => void;
+  className?: string;
+  id?: string;
+  "aria-label"?: string;
+}) {
+  const all = providers.flatMap((p) =>
+    p.models.map((model) => ({ provider: p.id, model })),
+  );
+  const idOf = ({ provider, model }: PickedModel) => `${provider}/${model.id}`;
+  const now = value ? idOf(value) : "";
+  return (
+    <select
+      {...rest}
+      value={now}
+      onChange={(e) =>
+        onChange(all.find((m) => idOf(m) === e.target.value) ?? null)
+      }
+      className={cn("b-input", className)}
+    >
+      <option value="">{automaticLabel}</option>
+      {value && !all.some((m) => idOf(m) === now) && (
+        // Still in use when its provider has sent no list yet.
+        <option value={now} disabled>
+          {value.model.name}
+          {isGone(providers, value) ? " (not available)" : ""}
+        </option>
+      )}
+      {providers.length === 1 ? (
+        <ModelOptions provider={providers[0]} />
+      ) : (
+        providers.map((p) => (
+          <optgroup key={p.id} label={p.label}>
+            <ModelOptions provider={p} />
+          </optgroup>
+        ))
+      )}
+    </select>
+  );
+}
+
+/** A choice that HQ keeps itself, for one provider or one agent. */
 function PickerSelect({
   label,
   automaticLabel,
@@ -76,50 +141,28 @@ function PickerSelect({
 }) {
   const [error, setError] = useState("");
   const picked = state?.picked;
-  const value = picked ? `${providerId}/${picked.id}` : "";
-  const listed = providers.some(
-    (p) => p.id === providerId && p.models.some((m) => m.id === picked?.id),
-  );
-  const choose = (next: string) => {
+  const choose = (next: PickedModel | null) => {
     setError("");
-    // A model id may itself contain a slash. A provider id never does.
-    const slash = next.indexOf("/");
     modelApi
       .choose({
         agentId,
-        provider: next ? next.slice(0, slash) : providerId,
-        model: next ? next.slice(slash + 1) : null,
+        provider: next?.provider ?? providerId,
+        model: next?.model.id ?? null,
       })
       .catch((err) => setError(errorMessage(err)));
   };
   return (
     <>
-      <select
-        value={value}
-        onChange={(e) => choose(e.target.value)}
+      <ModelSelect
         aria-label={label}
-        className={cn("b-input", className)}
-      >
-        <option value="">{automaticLabel}</option>
-        {picked && !listed && (
-          // Still in use when its provider has sent no list yet.
-          <option value={value} disabled>
-            {picked.name}
-            {state?.missing || !providers.some((p) => p.id === providerId)
-              ? " (not available)"
-              : ""}
-          </option>
-        )}
-        {providers.length === 1 ? (
-          <ModelOptions provider={providers[0]} />
-        ) : (
-          providers.map((p) => (
-            <optgroup key={p.id} label={p.label}>
-              <ModelOptions provider={p} />
-            </optgroup>
-          ))
-        )}
-      </select>
+        automaticLabel={automaticLabel}
+        value={
+          picked && providerId ? { provider: providerId, model: picked } : null
+        }
+        providers={providers}
+        onChange={choose}
+        className={className}
+      />
       <ErrorText>{error}</ErrorText>
     </>
   );

@@ -12,6 +12,18 @@ const NOT_CONNECTED = {
     "No AI account is connected. Add an Anthropic, OpenAI or Gemini key in Settings, Vault & credentials.",
 };
 
+/** Too much was asked of a provider at once, or it is down for a moment. */
+const BUSY = [429, 500, 502, 503, 504, 529];
+
+/** A model that did not answer. `busy` says that asking again later may help. */
+export class ModelError extends Error {
+  constructor(message, { model, busy = false }) {
+    super(message);
+    this.model = model.name;
+    this.busy = busy;
+  }
+}
+
 /**
  * Sends text requests to whichever model the catalog chooses, and turns text into
  * speech with ElevenLabs. Keys come from the server's settings or the Vault and
@@ -43,8 +55,8 @@ export class ModelGatewayService {
     });
     await this.db.exec(
       `INSERT INTO ai_usage_log
-       (id, provider, model, agent_id, user_id, input_tokens, output_tokens, estimated_cost_usd, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, provider, model, agent_id, user_id, input_tokens, cached_tokens, output_tokens, estimated_cost_usd, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         `aiu-${crypto.randomBytes(6).toString("hex")}`,
         provider,
@@ -52,6 +64,7 @@ export class ModelGatewayService {
         agentId,
         userId,
         inputTokens + cacheRead + cacheWritten,
+        cacheRead,
         outputTokens,
         cost ?? 0,
         new Date().toISOString(),
@@ -96,14 +109,17 @@ export class ModelGatewayService {
    * wait for one in a single piece.
    *
    * `prompt` is text, or a list of texts when the next request will start with the
-   * same ones. `images` are `{ mimeType, base64 }`. With `searches` the model may look
-   * things up on the web that many times, and `links` holds every page it was given.
+   * same ones. `picks` are the models a person chose for this kind of work, as the
+   * catalog's `find` gives them. `images` are `{ mimeType, base64 }`. With `searches`
+   * the model may look things up on the web that many times, and `links` holds every
+   * page it was given.
    * Only Anthropic can do that here, so another provider is passed over for it.
    * `cutOff` says that the answer ended before the model was done.
    */
   async complete({
     provider: wantedProvider,
     model: wantedModel,
+    picks = [],
     systemPrompt = "",
     prompt = "",
     images = [],
@@ -114,18 +130,27 @@ export class ModelGatewayService {
     effort = "low",
     onChunk,
   }) {
-    const wanted = { provider: wantedProvider, model: wantedModel, agentId };
-    let target = await this.catalog.choose(wanted);
+    const wanted = {
+      provider: wantedProvider,
+      model: wantedModel,
+      picks,
+      agentId,
+    };
+    const searcher = PROVIDERS.find((p) => p.searchesWeb);
+    const fits = ({ provider }) => !searches || provider.searchesWeb;
+    const choose = async () => {
+      const chosen = await this.catalog.choose(wanted);
+      return !chosen || fits(chosen)
+        ? chosen
+        : this.catalog.choose({ provider: searcher.id });
+    };
+    let target = await choose();
     if (!target) return { ...NOT_CONNECTED };
-    if (searches && !target.provider.searchesWeb) {
-      const searcher = PROVIDERS.find((p) => p.searchesWeb);
-      target = await this.catalog.choose({ provider: searcher.id });
-      if (!target?.provider.searchesWeb)
-        return {
-          ...NOT_CONNECTED,
-          reason: `Looking things up on the web needs an ${searcher.label} key in Settings, Vault & credentials.`,
-        };
-    }
+    if (!fits(target))
+      return {
+        ...NOT_CONNECTED,
+        reason: `Looking things up on the web needs an ${searcher.label} key in Settings, Vault & credentials.`,
+      };
     const send = ({ provider, apiKey, model }) => {
       const { url, headers, body } = provider.request({
         apiKey,
@@ -148,8 +173,8 @@ export class ModelGatewayService {
     if (res.status === 404 && !target.asked) {
       // Retired since the last daily check. Look again and use what is there now.
       await this.catalog.refresh(target.provider.id);
-      const next = await this.catalog.choose(wanted);
-      if (next && next.model.id !== target.model.id) {
+      const next = await choose();
+      if (next && fits(next) && next.model.id !== target.model.id) {
         await res.body?.cancel();
         target = next;
         res = await send(target);
@@ -158,8 +183,9 @@ export class ModelGatewayService {
     const { provider, model } = target;
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => "");
-      throw new Error(
+      throw new ModelError(
         `${provider.label} error (${res.status}): ${detail.slice(0, 200)}`,
+        { model, busy: BUSY.includes(res.status) },
       );
     }
 
@@ -172,9 +198,15 @@ export class ModelGatewayService {
     const counted = { cacheRead: 0, cacheWritten: 0, searches: 0 };
     for await (const event of readEvents(res.body)) {
       const part = provider.read(event);
-      if (part.error) throw new Error(`${provider.label}: ${part.error}`);
+      if (part.error)
+        throw new ModelError(`${provider.label}: ${part.error}`, {
+          model,
+          busy: /overloaded|rate limit/i.test(part.error),
+        });
       if (part.declined)
-        throw new Error("The model declined to answer this request.");
+        throw new ModelError("The model declined to answer this request.", {
+          model,
+        });
       if (part.inputTokens) inputTokens = Number(part.inputTokens);
       if (part.outputTokens) outputTokens = Number(part.outputTokens);
       for (const key of Object.keys(counted))
@@ -205,11 +237,14 @@ export class ModelGatewayService {
       live: true,
       provider: provider.id,
       model: model.id,
+      modelName: model.name,
       text: text.trim(),
       cutOff,
       links: [...links],
       inputTokens,
       outputTokens,
+      cacheRead: counted.cacheRead,
+      cacheWritten: counted.cacheWritten,
       costUsd,
     };
   }

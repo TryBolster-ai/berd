@@ -558,6 +558,7 @@ export function createHqServer(adapter = db, options = {}) {
     may: mayDo,
     broadcast: broadcastScopedEvent,
     complete: (request) => modelGateway.complete(request),
+    findModel: modelCatalog.find,
     aiConnected: async () => Boolean(await modelCatalog.choose({})),
     connections: workflows.connections,
     // Everybody in HQ sees a product, so only pictures added to one can be in it. A

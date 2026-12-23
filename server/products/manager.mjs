@@ -1,20 +1,24 @@
 import { lookHelp, work as runAgent } from "./agent.mjs";
-import { blockText, inChat, quoted, readBlocks } from "./blocks.mjs";
+import { blockText, inChat, quoted, readBlocks, sentence } from "./blocks.mjs";
 import { openCode } from "./code.mjs";
 import {
   RULES,
   describeProduct,
   describeSystem,
   outside,
+  planWords,
   titleOf,
 } from "./describe.mjs";
+import { cleanDrawing } from "./design.mjs";
 import { ProductError } from "./errors.mjs";
+import { COMPARE_INTRO, OTHERS_HELP, planDeep } from "./planning.mjs";
 import { newId, nowIso, text } from "./store.mjs";
 
 const HISTORY = 16;
 const MOST_REPOS = 4;
 const MOST_SCREENS = 12;
 const MOST_DRAWN = 4;
+const MOST_MOCKUPS = 4;
 const MOST_KEEPS = 40;
 
 const PLAN_HELP = `<plan title="what changes, as a customer would say it" kind="change or fix" repo="owner/name when there are several" bug="id of the bug it fixes, if any">
@@ -41,7 +45,15 @@ ${PLAN_HELP}
 - A mock-up, when a screen changes or they ask to see or redraw one.
 ${MOCKUP_HELP}
 - <lesson>one short sentence</lesson> when they tell you something to do differently from now on.
-- <keep place="where" why="why it matters">what customers can do</keep> to suggest a must-keep. A person confirms it.`;
+- <keep place="where" why="why it matters">what customers can do</keep> to suggest a must-keep. A person confirms it.
+When a change is large or could break a lot, say in the reply that whoever decides about this product can press Options under its plan and pick Deep. Several agents then plan and check it, which costs more.`;
+
+const planRules = (intro, more = "") => `# Your answer
+${intro} Answer with a plan, and with a mock-up when a screen changes in a way worth seeing first:
+<reply>One or two sentences to go with the plan</reply>
+${PLAN_HELP}
+${more}${MOCKUP_HELP}
+If it cannot be done well, or is there already, answer with <cannot>why, in plain words</cannot>.`;
 
 /* Every tag an answer can be made of. All are looked for at once, because a tag inside
    another one is only text: a reply that repeats a customer's "<lesson>…</lesson>" must
@@ -49,7 +61,9 @@ ${MOCKUP_HELP}
 const PARTS = [
   "reply",
   "cannot",
+  "notes",
   "plan",
+  "other",
   "mockup",
   "lesson",
   "keep",
@@ -126,7 +140,7 @@ export function createManager({
   /** Thinks with everything about the product and its code at hand. */
   async function think(
     product,
-    { rules, task, finish, images, turns, change, strangers },
+    { rules, task, finish, images, turns, change, strangers, onLook },
   ) {
     const code = await openAll(product);
     return runAgent({
@@ -134,7 +148,7 @@ export function createManager({
         asker.ask(
           product.id,
           { ...request, effort: "high", maxTokens: 32_000 },
-          change?.id,
+          change,
         ),
       system: [RULES, rules].join("\n\n"),
       parts: [
@@ -148,6 +162,7 @@ export function createManager({
       images,
       code,
       mostTurns: turns ?? 16,
+      onLook,
       finish: (answer, about) => {
         if (about.cutOff && partsOf(answer, "mockup").some((b) => b.open))
           throw new ProductError(
@@ -188,20 +203,25 @@ export function createManager({
     };
   }
 
+  /** The mock-ups in an answer. One that cannot be shown goes back to the agent. */
   const readMockups = (answer) =>
-    partsOf(answer, "mockup").map(({ attrs, body }) => ({
-      screen: attrs.screen,
-      seriesId: attrs.series,
-      title: attrs.title,
-      note: blockText(body, "note"),
-      desktop: blockText(body, "desktop"),
-      phone: blockText(body, "phone"),
-    }));
+    partsOf(answer, "mockup")
+      .slice(0, MOST_MOCKUPS)
+      .map(({ attrs, body }) => ({
+        screen: attrs.screen,
+        seriesId: attrs.series,
+        title: attrs.title,
+        note: blockText(body, "note"),
+        ...cleanDrawing({
+          desktop: blockText(body, "desktop"),
+          phone: blockText(body, "phone"),
+        }),
+      }));
 
   /** Puts mock-ups on the canvas. One for a screen that is not there makes it. */
   async function draw(product, mockups, more = {}) {
     let last = null;
-    for (const mockup of mockups.slice(0, 4)) {
+    for (const mockup of mockups) {
       const screens = await design.screens(product.id);
       const redrawn = mockup.seriesId
         ? await design.newest(product.id, mockup.seriesId)
@@ -229,15 +249,16 @@ export function createManager({
     return last;
   }
 
-  /** The mock-up a message is about, with its drawing, so that it can be redrawn. */
+  /** A mock-up with its drawing, for an agent that may draw it again. */
+  const drawingWords = (m) =>
+    `the mock-up "${m.title}" (series ${m.series_id}, version ${m.version}). To change it, draw a <mockup series="${m.series_id}">.\nDesktop:\n${m.desktop_html}\nPhone:\n${m.phone_html}`;
+
+  /** What a message is about, so that nobody has to describe it. */
   async function aboutWords(product, about) {
     const words = [];
     if (about.seriesId) {
       const m = await design.newest(product.id, about.seriesId);
-      if (m)
-        words.push(
-          `This is about the mock-up "${m.title}" (series ${m.series_id}, version ${m.version}). To change it, draw a <mockup series="${m.series_id}">.\nDesktop:\n${m.desktop_html}\nPhone:\n${m.phone_html}`,
-        );
+      if (m) words.push(`This is about ${drawingWords(m)}`);
     } else if (about.screenId) {
       const screen = (await design.screens(product.id)).find(
         (s) => s.id === about.screenId,
@@ -253,6 +274,20 @@ export function createManager({
         );
     }
     return words;
+  }
+
+  /** What was drawn for the plan a change has, for whoever writes a new one. Each
+      mock-up once, as it was drawn last. */
+  function drawnWords(drawn) {
+    const last = [...new Map(drawn.map((m) => [m.series_id, m])).values()];
+    return last.length
+      ? [
+          ...last.map(
+            (m) => `Drawn for the plan from before: ${drawingWords(m)}`,
+          ),
+          "What was drawn for that plan goes away with it. Draw again what still fits yours, changed or not.",
+        ]
+      : [];
   }
 
   return {
@@ -332,41 +367,88 @@ export function createManager({
       await say(product.id, result.reply, { changeId: change?.id, mockupId });
     },
 
-    /** Writes the plan for a suggestion or a bug. */
+    /** Writes the plan for a suggestion or a bug, or a new one for a change that has
+        one. */
     async plan(change) {
       const product = await store.get(change.productId);
       const bug = change.bugId
         ? (await store.bugs(product.id)).find((b) => b.id === change.bugId)
         : null;
-      const result = await think(product, {
-        change,
-        strangers: change.fromCustomer || product.settings.build !== "auto",
-        rules: `# Your answer
-Read the code until you know what is there now and what has to change. Then answer with a plan, and with a mock-up when a screen changes in a way worth seeing first:
-<reply>One or two sentences to go with the plan</reply>
-${PLAN_HELP}
-${MOCKUP_HELP}
-If it cannot be done well, or is there already, answer with <cannot>why, in plain words</cannot>.`,
-        task: [
-          bug
-            ? `# Plan a fix for this bug\nIt was reported ${bug.reportedAt.slice(0, 10)}. ${bug.stopsWork ? "It stops people working." : ""}\n${outside(`${bug.title}\n${bug.page ? `On ${bug.page}\n` : ""}${bug.body}`)}\nFind out in the code why it happens. Say so when you cannot find it.`
-            : `# Plan this\n${change.title}\nProblem: ${change.problem}\nSolution: ${change.solution}\nProof: ${change.proof}`,
-        ],
-        finish: (answer) => {
-          const cannot = partText(answer, "cannot");
-          if (cannot) return { cannot };
-          const plan = readPlan(product, answer);
-          return (
-            plan && {
-              ...plan,
-              reply: partText(answer, "reply"),
-              mockups: readMockups(answer),
-            }
-          );
-        },
+      const task = [
+        bug
+          ? `# Plan a fix for this bug\nIt was reported ${bug.reportedAt.slice(0, 10)}. ${bug.stopsWork ? "It stops people working." : ""}\n${outside(`${bug.title}\n${bug.page ? `On ${bug.page}\n` : ""}${bug.body}`)}\nFind out in the code why it happens. Say so when you cannot find it.`
+          : `# Plan this\n${change.title}\nProblem: ${change.problem}\nSolution: ${change.solution}\nProof: ${change.proof}`,
+        change.plan &&
+          `A person read this plan and wants a better one. Keep what is good in it.\n${planWords(change)}`,
+      ].filter(Boolean);
+      const write = ({ rules, about = [], read = () => ({}), ...more }) =>
+        think(product, {
+          change,
+          strangers: change.fromCustomer || product.settings.build !== "auto",
+          rules,
+          task: [...task, ...about],
+          finish: (answer) => {
+            const cannot = partText(answer, "cannot");
+            const plan = cannot ? { cannot } : readPlan(product, answer);
+            return plan && { ...plan, ...read(answer) };
+          },
+          ...more,
+        });
+      const forPeople = (answer) => ({
+        reply: partText(answer, "reply"),
+        mockups: readMockups(answer),
       });
-      const now = await store.change(change.id);
-      if (now.status !== "planning") return null;
+      const step = (words) => work.step(change, words);
+      const before = await design.drawnFor(change.id);
+      const drawn = drawnWords(before);
+      const writing = () => step("One agent writes the plan");
+      const result = change.deep
+        ? await planDeep({
+            planHelp: PLAN_HELP,
+            step,
+            suggest: (rules, onLook) =>
+              write({
+                rules,
+                turns: 24,
+                onLook,
+                read: (answer) => ({ notes: partText(answer, "notes") }),
+              }),
+            decide: (plans, onLook) =>
+              write({
+                rules: planRules(COMPARE_INTRO, OTHERS_HELP),
+                about: [...plans, ...drawn],
+                onLook,
+                read: (answer) => ({
+                  ...forPeople(answer),
+                  others: partsOf(answer, "other")
+                    .map((b) => b.body.trim().slice(0, 400))
+                    .filter(Boolean)
+                    .slice(0, 2),
+                }),
+              }),
+          })
+        : await writing().then(() =>
+            write({
+              rules: planRules(
+                "Read the code until you know what is there now and what has to change.",
+              ),
+              about: drawn,
+              onLook: writing,
+              read: forPeople,
+            }),
+          );
+      const now = await work.mine(change);
+      if (!now) return null;
+      if (result.cannot && now.plan) {
+        // Somebody may still want it as it was planned before.
+        await work.move(now, "plan", { steps_json: "[]" });
+        await say(
+          product.id,
+          `I found no better plan for "${inChat(change.title)}". ${sentence(result.cannot)} The plan from before is still there.`,
+          { changeId: change.id },
+        );
+        return null;
+      }
       if (result.cannot) {
         await work.move(now, "dropped", { note: result.cannot.slice(0, 500) });
         await say(
@@ -378,15 +460,32 @@ If it cannot be done well, or is there already, answer with <cannot>why, in plai
       const planned = await work.move(now, "plan", {
         title: result.title,
         repo: result.repo,
-        plan_json: JSON.stringify(result.plan),
+        plan_json: JSON.stringify({
+          ...result.plan,
+          deep: change.deep,
+          others: result.others ?? [],
+          // An answer in the chat from before this showed another plan.
+          writtenAt: nowIso(),
+        }),
+        steps_json: "[]",
       });
-      const mockupId = await draw(product, result.mockups, {
-        changeId: change.id,
-      });
-      await say(product.id, result.reply || "Here is a plan.", {
-        changeId: change.id,
-        mockupId,
-      });
+      // They are pictures of the plan from before, and whoever builds this one would be
+      // told to make it look like them. Only what this agent was shown: what a person had
+      // drawn while it was writing stays, because they asked for it last. This agent's own
+      // would lie on top of that and be built instead, so it is left out then.
+      await design.putAside(before);
+      const redrawn = (await design.drawnFor(change.id)).length > 0;
+      const mockupId = redrawn
+        ? null
+        : await draw(product, result.mockups, { changeId: change.id });
+      const reply = result.reply || "Here is a plan.";
+      await say(
+        product.id,
+        redrawn && result.mockups.length
+          ? `${sentence(reply)} The mock-up was redrawn while I wrote this, so I kept that one and not mine.`
+          : reply,
+        { changeId: change.id, mockupId },
+      );
       return planned;
     },
 
@@ -524,10 +623,7 @@ ${MOCKUP_HELP}`,
       task: [`# Draw the screen "${name}" as it is\nStart at: ${file}`],
       finish: (answer) => {
         const drawn = readMockups(answer);
-        if (!drawn.length) return null;
-        if (!drawn[0].desktop || !drawn[0].phone)
-          throw new ProductError("Draw it for desktop and for phone");
-        return drawn;
+        return drawn.length ? drawn : null;
       },
     });
     await draw(product, [{ ...mockups[0], screen: name, seriesId: "" }], {

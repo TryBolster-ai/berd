@@ -2,9 +2,10 @@ import { useState } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { ErrorText } from "../../workflows/fields";
 import { Empty, Muted, Pill, Section, useAction } from "../parts";
-import type { Change, ProductDetail } from "../types";
+import type { Change, Product, ProductDetail } from "../types";
 import { openProduct, productApi } from "../useProducts";
 import { DropForm } from "./changeParts";
+import { HowDialog } from "./HowDialog";
 
 /** What the product manager thinks is worth doing, each as a problem, a solution and
     the proof. A plan costs money to write, so none starts from here by itself unless
@@ -40,7 +41,7 @@ export function Suggestions({ detail }: { detail: ProductDetail }) {
       {ideas.length ? (
         <ul>
           {ideas.map((idea) => (
-            <Suggestion key={idea.id} idea={idea} mayDrop={product.mayDecide} />
+            <Suggestion key={idea.id} idea={idea} product={product} />
           ))}
         </ul>
       ) : (
@@ -53,10 +54,12 @@ export function Suggestions({ detail }: { detail: ProductDetail }) {
 }
 
 /** Anyone may ask for its plan, because a plan changes nothing. Putting it away is for
-    people who may decide, because it is gone from this list for everybody. */
-function Suggestion({ idea, mayDrop }: { idea: Change; mayDrop: boolean }) {
+    people who may decide, because it is gone from this list for everybody. So is having
+    several agents plan it, because of what that costs. */
+function Suggestion({ idea, product }: { idea: Change; product: Product }) {
   const { busy, error, run } = useAction();
   const [dropping, setDropping] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   return (
     <li
       aria-label={idea.title}
@@ -95,15 +98,25 @@ function Suggestion({ idea, mayDrop }: { idea: Change; mayDrop: boolean }) {
             >
               Make a plan
             </button>
-            {mayDrop && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setDropping(true)}
-                className="b-btn b-btn-ghost"
-              >
-                Not now
-              </button>
+            {product.mayDecide && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setChoosing(true)}
+                  className="b-btn b-btn-ghost"
+                >
+                  Options
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setDropping(true)}
+                  className="b-btn b-btn-ghost"
+                >
+                  Not now
+                </button>
+              </>
             )}
           </div>
         )}
@@ -116,6 +129,13 @@ function Suggestion({ idea, mayDrop }: { idea: Change; mayDrop: boolean }) {
         />
       )}
       <ErrorText>{error}</ErrorText>
+      {choosing && (
+        <HowDialog
+          change={idea}
+          product={product}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </li>
   );
 }

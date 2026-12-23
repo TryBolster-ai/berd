@@ -21,6 +21,7 @@ export function Message({
   const nameOf = usePersonName();
   const change = detail.changes.find((c) => c.id === message.changeId);
   const { authorId, mockupId, pictureIds } = message;
+  const plannedAgain = change?.plan?.writtenAt;
   return (
     <Row
       face={authorId ? <Initials personId={authorId} /> : <Sparkles />}
@@ -56,7 +57,12 @@ export function Message({
       )}
       {change && (
         <div className="mt-2">
-          <PlanCard change={change} detail={detail} past={past} />
+          <PlanCard
+            change={change}
+            detail={detail}
+            past={past}
+            replaced={Boolean(plannedAgain && message.createdAt < plannedAgain)}
+          />
         </div>
       )}
     </Row>
