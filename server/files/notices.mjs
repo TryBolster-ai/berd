@@ -4,7 +4,7 @@ const MAX_SHOWN = 100;
 
 /**
  * Tells people about files, in their Files inbox. Only ever about a file they can
- * open, except for a request, which goes to its owner.
+ * open, except for a request, which goes to whoever decides about the file.
  *
  * A request stays unread until it is answered, however often the inbox is opened,
  * because someone is waiting for it. Every other notice is read once it was seen.
@@ -27,9 +27,12 @@ export function createNotices({ db, broadcast, now, lookup }) {
   };
 
   return {
+    /** Leaves out people who left. They are still the owners of files and the authors
+        of comments, and nobody would ever read what they were sent. */
     async send(fromId, fileId, userIds, kind, detail = {}) {
+      const here = await lookup.people();
       for (const userId of new Set(userIds)) {
-        if (userId === fromId) continue;
+        if (userId === fromId || !here.has(userId)) continue;
         await db.exec(
           "INSERT INTO hq_file_notices (id, user_id, file_id, kind, from_id, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
           [
@@ -93,6 +96,21 @@ export function createNotices({ db, broadcast, now, lookup }) {
         "UPDATE hq_file_notices SET read_at = ? WHERE id = ? AND user_id = ? AND kind = 'request'",
         [answered ? now() : null, String(id ?? ""), userId],
       );
+    },
+
+    /** Someone was removed. Their inbox goes, and so does what they asked for and will
+        not come to use. What they said in comments stays in the inboxes of others. */
+    async forgetPerson(userId) {
+      const asked = await db.queryAll(
+        "SELECT user_id, file_id FROM hq_file_notices WHERE from_id = ? AND kind = 'request'",
+        [userId],
+      );
+      await db.exec(
+        "DELETE FROM hq_file_notices WHERE user_id = ? OR (from_id = ? AND kind = 'request')",
+        [userId, userId],
+      );
+      for (const { user_id, file_id } of asked)
+        tell(user_id, file_id, "request");
     },
 
     /** For a comment that was deleted: what it said goes from the inbox too. */

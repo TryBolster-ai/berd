@@ -1,4 +1,5 @@
 import {
+  Component,
   createContext,
   type ReactNode,
   useContext,
@@ -9,15 +10,18 @@ import {
 } from "react";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ModProcess } from "./runtime/ModProcess";
-import { renderTree } from "./runtime/renderTree";
-import type {
-  ModAnchorName,
-  ModNode,
-  ModPageSpec,
-  ModProps,
-  RunningMod,
+import { type RenderContext, renderTree } from "./runtime/renderTree";
+import { seesScreen } from "./runtime/sdk";
+import {
+  isBroken,
+  type ModNode,
+  type ModPageSpec,
+  type ModProps,
+  type RunningMod,
+  winner,
 } from "./types";
 import { MODS_OFF, runningMods, useMods } from "./useMods";
+import { useSees } from "./useSees";
 
 interface ActiveMod extends RunningMod {
   process: ModProcess;
@@ -25,7 +29,7 @@ interface ActiveMod extends RunningMod {
 
 const ActiveMods = createContext<ActiveMod[]>([]);
 
-/* Runs the person's mods and gives the anchors below what to draw. Mods draw and
+/* Runs the person's mods and gives each ModSlot what to draw. Mods draw and
    style nothing while Settings is open, so the place that turns them off always
    works. They keep running, so nothing is lost on the way back. */
 export function ModHost({ children }: { children: ReactNode }) {
@@ -49,11 +53,13 @@ export function ModHost({ children }: { children: ReactNode }) {
       keep.add(key);
       const existing = running.get(key);
       if (existing) return existing;
-      const { setProblem } = useMods.getState();
-      setProblem(mod.id, null);
+      const { addProblem, clearProblem } = useMods.getState();
+      clearProblem(mod.id);
       const started = {
         ...mod,
-        process: new ModProcess(mod, (problem) => setProblem(mod.id, problem)),
+        process: new ModProcess(mod, (message, broken) =>
+          addProblem(mod.id, message, broken),
+        ),
       };
       running.set(key, started);
       return started;
@@ -83,40 +89,57 @@ export function ModHost({ children }: { children: ReactNode }) {
 }
 
 /* The server has already refused anything that loads or leaves its scope. The
-   parts of HQ that control mods stay out of reach of a restyle. */
+   parts of HQ that control mods stay out of reach of a restyle: `data-mod-safe`
+   keeps its rules out, and `b-own-colors` the variables it changes. */
 function ModStyles({ mod: { id, manifest } }: { mod: RunningMod }) {
+  const variables = Object.entries(useMods((s) => s.styles[id]) ?? {});
   return (
     <style>
       {`@scope (.bolster-hq-root) to ([data-mod-safe]) {\n${manifest.appCss}\n}
-@scope ([data-mod="${id}"]) {\n${manifest.css}\n}`}
+@scope ([data-mod="${id}"]) {\n${manifest.css}\n}
+.bolster-hq-root {\n${variables
+        // HQ sets these again for dark mode, with more weight.
+        .map(([name, value]) => `${name}: ${value} !important;`)
+        .join("\n")}\n}`}
     </style>
   );
 }
 
-/** A spot in HQ where mods may add something. Draws nothing when none do. */
-export function ModAnchor({
-  name,
-  props = {},
-}: {
-  name: ModAnchorName;
-  props?: ModProps;
-}) {
-  const mods = useContext(ActiveMods);
-  return mods.flatMap((mod) =>
-    mod.manifest.inject
-      .filter((i) => i.anchor === name)
-      .map((i) => (
-        <ModMount
-          key={`${mod.id}/${i.component}`}
-          mod={mod}
-          component={i.component}
-          props={props}
-        />
-      )),
-  );
+/** The mods that are running and may draw now, oldest first. */
+export const useActiveMods = () => useContext(ActiveMods);
+
+interface DrawingProps extends RenderContext {
+  tree: ModNode[];
+  onError: (message: string) => void;
+}
+const Drawing = ({ tree, ...ctx }: DrawingProps) => renderTree(tree, ctx);
+
+/** What a mod sent, drawn. It can send anything, and what cannot be drawn used to
+    take all of HQ down with it. Now that part stays empty until its next drawing. */
+class SafeDrawing extends Component<DrawingProps, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError = () => ({ failed: true });
+  componentDidCatch(err: Error) {
+    this.props.onError(err.message);
+  }
+  componentDidUpdate(before: DrawingProps) {
+    if (this.state.failed && before.tree !== this.props.tree)
+      this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? null : <Drawing {...this.props} />;
+  }
 }
 
-function ModMount({
+/**
+ * One component of a mod.
+ *
+ * While a private conversation or file is open that it may not see, it
+ * gets clicks and ticks only: its text fields and lists are off, and it does not hear
+ * where the mouse goes. A mod's app_css can put its own field over HQ's message box,
+ * and used to get what was meant for a colleague.
+ */
+export function ModMount({
   mod,
   component,
   props,
@@ -128,6 +151,7 @@ function ModMount({
   fill?: boolean;
 }) {
   const { process } = mod;
+  const mayType = useSees(() => seesScreen(mod));
   const [tree, setTree] = useState<ModNode[]>([]);
   const handle = useRef<ReturnType<ModProcess["mount"]> | null>(null);
   const latest = useRef(props);
@@ -154,18 +178,24 @@ function ModMount({
     <div
       data-mod={mod.id}
       className={fill ? "h-full overflow-y-auto b-scroll" : undefined}
-      // Clips what the mod draws to its own box, so it cannot cover HQ with a
-      // fake screen. Set here, where the mod's stylesheet cannot undo it.
+      // Clips what the mod draws to its own box. Set here, where the mod's
+      // stylesheet cannot undo it. Its app_css can still move that box.
       style={{ contain: "layout paint" }}
       ref={(el) => {
         el?.style.setProperty("contain", "layout paint", "important");
       }}
     >
-      {renderTree(tree, {
-        linkHosts: mod.manifest.linkHosts,
-        send: (type, handler, detail) =>
-          handle.current?.event(type, handler, detail),
-      })}
+      <SafeDrawing
+        tree={tree}
+        linkHosts={mod.manifest.linkHosts}
+        mayType={mayType}
+        send={(type, handler, detail) =>
+          handle.current?.event(type, handler, detail)
+        }
+        onError={(message) =>
+          useMods.getState().addProblem(mod.id, message, component)
+        }
+      />
     </div>
   );
 }
@@ -211,8 +241,11 @@ export function ReplaceableView({
 }) {
   const problems = useMods((s) => s.problems);
   // The built-in screen comes back when the mod breaks.
-  const found = useModPages().find(
-    ({ page, mod }) => page.replaces === view && !problems[mod.id],
+  const found = winner(
+    useModPages().filter(
+      ({ page, mod }) =>
+        page.replaces === view && !isBroken(problems[mod.id], page.component),
+    ),
   );
   if (!found) return children;
   return (

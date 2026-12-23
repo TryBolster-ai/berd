@@ -1,6 +1,5 @@
 import crypto from "node:crypto";
 import { atLeast, audienceDiffers, GIVEN_ROLES } from "./access.mjs";
-import { HQ_ITSELF } from "./brain.mjs";
 import { FileError } from "./errors.mjs";
 import { NEW_KINDS } from "./kinds.mjs";
 
@@ -154,16 +153,8 @@ export function createTree({
     /** Everything this person may see, in the trash or not. */
     async list(userId) {
       await brain.adopt();
-      const { files, access } = await lookup.all();
+      const { files, access, inTrash } = await lookup.all();
       const marks = await marksOf(userId);
-      const byId = new Map(files.map((f) => [f.id, f]));
-      const inTrash = (f, seen = new Set()) => {
-        if (!f || seen.has(f.id)) return false;
-        return (
-          Boolean(f.trashed_at) ||
-          inTrash(byId.get(f.parent_id), seen.add(f.id))
-        );
-      };
       return files
         .filter((f) => access.canSee(f.id)(userId))
         .map((f) => describe(f, access, userId, marks.get(f.id), inTrash(f)));
@@ -362,12 +353,14 @@ export function createTree({
             ownerId,
             file.id,
           ]);
-          // They gave it away and did not ask to be shut out.
-          await tx.exec(
-            `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, 'editor')
-             ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
-            [file.id, file.owner_id],
-          );
+          // They gave it away and did not ask to be shut out. When they left HQ, an
+          // admin did it for them.
+          if ((await lookup.people(tx)).has(file.owner_id))
+            await tx.exec(
+              `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, 'editor')
+               ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
+              [file.id, file.owner_id],
+            );
         }
         await log(tx, userId, file.id, "shared", {
           access: setting,
@@ -388,8 +381,7 @@ export function createTree({
         });
     },
 
-    /** Asks its owner to let them in, or every admin when it belongs to HQ itself.
-        Says nothing about whether there is such a file, because the person may only
+    /** Asks whoever decides about it to let them in. Says nothing about whether there is such a file, because the person may only
         have a link to it. */
     async request(userId, id, message) {
       const [file, ...parents] = await lookup.withParents(id);
@@ -401,13 +393,7 @@ export function createTree({
         [file.id, userId],
       );
       if (asked) return;
-      const people = await db.queryAll("SELECT id FROM users");
-      const asks =
-        file.owner_id === HQ_ITSELF
-          ? people
-              .map((p) => p.id)
-              .filter((p) => access.roleOf(p, file.id) === "owner")
-          : [file.owner_id];
+      const asks = await lookup.decidersOf(file, access);
       await notices.send(userId, file.id, asks, "request", {
         message: String(message ?? "").slice(0, 1_000),
       });

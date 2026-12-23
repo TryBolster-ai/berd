@@ -6,7 +6,9 @@ import { createBrain } from "./brain.mjs";
 import { createComments } from "./comments.mjs";
 import { createContent } from "./content.mjs";
 import { createDatabases } from "./database/index.mjs";
+import { createFilesForMods } from "./forMods.mjs";
 import { createHistory } from "./history.mjs";
+import { createLeaving } from "./leaving.mjs";
 import { createLinks } from "./links.mjs";
 import { createLive } from "./live.mjs";
 import { createLookup } from "./lookup.mjs";
@@ -143,6 +145,8 @@ export function createFiles({
     now,
   });
 
+  const playing = createPlaying({ lookup, versions, blobs });
+
   const timers = [];
   return {
     chats,
@@ -175,7 +179,25 @@ export function createFiles({
       now,
     }),
     notices,
-    playing: createPlaying({ lookup, versions, blobs }),
+    playing,
+    forgetPerson: createLeaving({
+      db,
+      lookup,
+      presence,
+      playing,
+      chats,
+      notices,
+      settleBrain,
+    }),
+    forMods: createFilesForMods({
+      db,
+      lookup,
+      tree,
+      pages,
+      content,
+      databases,
+      search,
+    }),
     async start() {
       timers.push(
         setInterval(pages.sweep, SWEEP_MS),

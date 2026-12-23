@@ -17,9 +17,9 @@
     "windows": [
       {
         "title": "Bolster HQ",
-        "width": 800,
-        "height": 600,
-        "minWidth": 608,
+        "width": 1240,
+        "height": 820,
+        "minWidth": 680,
         "minHeight": 600,
         "visible": false,
         "titleBarStyle": "Overlay",

@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@embedpdf/engine": "3.9.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@tiptap/core": "3.35.3",
     "@tiptap/extension-code": "3.35.3",
     "@tiptap/extension-code-block": "3.35.3",
@@ -24,6 +25,7 @@
     "fflate": "0.8.3",
     "katex": "0.16.47",
     "pg": "8.23.1",
+    "quickjs-emscripten-core": "0.32.0",
     "yjs": "13.6.33"
   }
 }

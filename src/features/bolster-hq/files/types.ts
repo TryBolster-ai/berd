@@ -209,6 +209,13 @@ export interface FileVisitor {
   state: string | null;
 }
 
+/** What a page with one empty line in it takes up at most. A single letter takes more, and
+    a test holds the server's way of writing pages to that. */
+const EMPTY_PAGE_SIZE = 150;
+/** A page nobody has written in. */
+export const isEmptyPage = (file: HqFile) =>
+  file.kind === "page" && file.size <= EMPTY_PAGE_SIZE;
+
 /** A picture or file in the text of a page. It is a file in every way, but only shown
     in its page. */
 export const isInPage = (file: Pick<HqFile, "props">) =>

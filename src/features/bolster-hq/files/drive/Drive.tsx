@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
-import { Notice } from "../FilesView";
+import { Notice } from "../ui/Notice";
 import { titleOf } from "../types";
 import { useFiles } from "../useFiles";
 import { DriveHeader } from "./DriveHeader";

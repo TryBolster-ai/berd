@@ -340,4 +340,20 @@ test("a schedule fires once a minute, in UTC", async () => {
   await settle();
   const { runs } = await api("GET", `/item/${workflow.id}/runs`, "ana");
   assert.equal(runs.length, 1);
+
+  // One saved before schedules were checked can still be turned off.
+  await hq.db.exec(
+    "UPDATE wf_workflows SET definition_json = REPLACE(definition_json, '30 14', '30 8-24') WHERE id = ?",
+    [workflow.id],
+  );
+  const off = await api("POST", "/save", "ana", {
+    id: workflow.id,
+    enabled: false,
+  });
+  assert.equal(off.workflow.enabled, false);
+  const on = await hq.call("POST", "/workflows/save", {
+    as: "ana",
+    body: { id: workflow.id, enabled: true },
+  });
+  assert.equal(on.status, 400);
 });

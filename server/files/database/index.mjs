@@ -87,6 +87,14 @@ export function createDatabases({ announce, ...parts }) {
       return done.databases;
     }),
 
+    /** The same as a table for everyone who can open it: without rows that are for fewer
+        people, and without what is in other databases. */
+    async openMarkdown(databaseId) {
+      const world = await loader.world(null, databaseId);
+      const { columns, rows: list } = world.databases.get(databaseId);
+      return toMarkdown(columns, list, world);
+    },
+
     /** All its rows as a table, as this person sees them. */
     async markdown(userId, databaseId) {
       const { file } = await loader.open(userId, databaseId);

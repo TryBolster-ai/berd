@@ -1,7 +1,7 @@
 /* Live server events for features that keep their own state. The main store owns
    the one connection and passes these on, so a feature never opens another. */
 export type RealtimeEvent =
-  /** Also after a break, when anything may have been missed. */
+  /** Connected, also again: whatever happened during a break was missed. */
   | "connected"
   | "list_changed"
   | "workflow_changed"

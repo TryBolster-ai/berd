@@ -17,6 +17,7 @@ const MIME = {
   ".mjs": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
   ".svg": "image/svg+xml",
   // Browsers only compile it while it arrives when it has this type.
   ".wasm": "application/wasm",
@@ -25,12 +26,11 @@ const MIME = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".webm": "video/webm",
   ".woff2": "font/woff2",
   ".woff": "font/woff",
   ".ico": "image/x-icon",
 };
-/** Such a file beside the real one was compressed when it was built. */
-const BUILT = { br: ".br" };
 /** The rest is made small already. */
 const SHRINKS = new Set(
   ".html .js .mjs .css .json .svg .wasm .ttf .txt".split(" "),
@@ -40,21 +40,29 @@ const TOO_SMALL = 1_024;
 const { BROTLI_PARAM_QUALITY, BROTLI_PARAM_SIZE_HINT } = zlib.constants;
 const brotli = promisify(zlib.brotliCompress);
 const gzip = promisify(zlib.gzip);
-/* Best first. Quality 6 takes a fifth of a second for the largest file, the PDF
-   engine of 8 MB. The highest takes many seconds and saves only another tenth. */
-const ENCODINGS = {
-  br: (data) =>
-    brotli(data, {
-      params: {
-        [BROTLI_PARAM_QUALITY]: 6,
-        [BROTLI_PARAM_SIZE_HINT]: data.length,
-      },
-    }),
-  gzip,
-};
+/* Best first. `suffix` is the copy beside the file that a release makes ahead of time,
+   as small as it gets (scripts/compress-dist.mjs, office/build/compress.mjs).
 
-/** What the browser takes, or null to send the file as it is. */
-function encodingFor(header) {
+   `shrink` is for a build without copies, such as a local one. Quality 6 takes a fifth
+   of a second for the largest file, the PDF engine of 8 MB. The highest takes many
+   seconds and saves only another tenth. */
+const ENCODINGS = [
+  {
+    name: "br",
+    suffix: ".br",
+    shrink: (data) =>
+      brotli(data, {
+        params: {
+          [BROTLI_PARAM_QUALITY]: 6,
+          [BROTLI_PARAM_SIZE_HINT]: data.length,
+        },
+      }),
+  },
+  { name: "gzip", suffix: ".gz", shrink: gzip },
+];
+
+/** What this browser can read, best first. */
+function encodingsFor(header) {
   const wanted = new Map(
     String(header ?? "")
       .toLowerCase()
@@ -65,65 +73,104 @@ function encodingFor(header) {
         return [name, q ? Number(q.slice(2)) : 1];
       }),
   );
-  return Object.keys(ENCODINGS).find((name) => wanted.get(name) > 0) ?? null;
+  return ENCODINGS.filter(({ name }) => wanted.get(name) > 0);
+}
+
+/** Also null for a name no file can have, such as one with a zero in it. */
+function statOf(file) {
+  try {
+    const stat = fs.statSync(file, { throwIfNoEntry: false });
+    return stat?.isFile() ? stat : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Each file is compressed once, the first time someone asks, and then kept. */
 const shrunk = new Map();
-function compressed(filePath, encoding, etag) {
-  const key = `${encoding}:${filePath}`;
+function compressed(filePath, { name, shrink }, etag) {
+  const key = `${name}:${filePath}`;
   const had = shrunk.get(key);
   if (had?.etag === etag) return had.data;
-  const data = fs.promises.readFile(filePath).then(ENCODINGS[encoding]);
+  const data = fs.promises.readFile(filePath).then(shrink);
   shrunk.set(key, { etag, data });
   data.catch(() => shrunk.delete(key));
   return data;
 }
 
-/* The build puts a hash of the content in these names, so such a file never
-   changes. */
-const HASHED = /[\\/]assets[\\/].*-[\w-]{8}\.\w+$/;
-/* Bolster's fonts and pictures have no hash. A new one may take a day to show. */
-const LOOKS = /\.(woff2?|ttf|png|jpe?g|webp|svg|ico)$/i;
-const cachingOf = (filePath) => {
-  if (HASHED.test(filePath)) return "public, max-age=31536000, immutable";
+/* A release makes a copy of everything that gets smaller, so there a file without one
+   goes out as it is and nobody waits for a compressor. */
+const hasCopies = (dir, { suffix }) =>
+  fs.readdirSync(dir).some((name) => name.endsWith(suffix));
+
+/** How to send a file: the copy a release made, one made now, or null for as it is. */
+function packed(filePath, header) {
+  const encodings = encodingsFor(header);
+  for (const encoding of encodings) {
+    const copy = statOf(filePath + encoding.suffix);
+    if (copy) return { encoding, copy };
+  }
+  const [encoding] = encodings;
+  return encoding && !hasCopies(path.dirname(filePath), encoding)
+    ? { encoding }
+    : null;
+}
+
+/* What the build makes itself is right in this folder, with a hash of its content in its
+   name: a new version has a new name. Bolster's fonts and pictures are in folders of
+   their own and have no hash, so a new one may take a day to show. */
+const BUILT = "assets";
+const LOOKS = /\.(woff2?|ttf|png|jpe?g|webp|webm|svg|ico)$/i;
+const cachingOf = (filePath, dir) => {
+  if (path.dirname(filePath) === path.join(dir, BUILT))
+    return "public, max-age=31536000, immutable";
   if (LOOKS.test(filePath)) return "public, max-age=86400";
   // Asked about each time, so a new version of HQ shows at once.
   return "no-cache";
 };
 
-function find(pathname, staticDir, isApp) {
+/** The file at an address, or null. */
+function find(pathname, dir) {
   let wanted;
   try {
-    wanted = decodeURIComponent(pathname);
+    wanted = path.resolve(dir, `.${decodeURIComponent(pathname)}`);
   } catch {
-    return null;
+    return null; // Not a real address.
   }
-  const relative = path.posix.normalize(wanted).replace(/^\/+/, "");
-  const candidate = path.resolve(staticDir, relative || "index.html");
-  const inside =
-    candidate === staticDir || candidate.startsWith(`${staticDir}${path.sep}`);
-  if (!inside) return null;
-  const stat = fs.statSync(candidate, { throwIfNoEntry: false });
-  if (stat?.isFile()) return { filePath: candidate, stat };
-  if (!isApp) return null;
-  // Any other address is a place in HQ, which the page itself finds.
-  const index = path.join(staticDir, "index.html");
-  return { filePath: index, stat: fs.statSync(index) };
+  if (!wanted.startsWith(dir + path.sep)) return null;
+  const stat = statOf(wanted);
+  return stat && { filePath: wanted, stat };
 }
 
-/** Answers with a file of HQ's page. False when this is not a request for one. */
-export function serveStatic(req, res, pathname, staticDir) {
-  if (pathname.startsWith("/api/")) return false;
-  if (!staticDir || !fs.existsSync(path.join(staticDir, "index.html")))
+/* Every other address is a page of HQ, which the page itself finds. Not a missing file
+   of a build, though: a tab opened before a release asks for files that are gone, and
+   used to get this page as if it were the code it asked for. */
+function isPage(pathname) {
+  if (pathname.startsWith(`/${BUILT}/`)) return false;
+  try {
+    decodeURIComponent(pathname);
+    return true;
+  } catch {
     return false;
-  return serveFile(req, res, pathname, staticDir, { isApp: true });
+  }
+}
+
+/** Answers with HQ's own page or a file of it. False when there is no build of HQ here,
+    or when this is not a request for one. */
+export function serveStatic(req, res, pathname, staticDir) {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  if (pathname.startsWith("/api/") || !staticDir) return false;
+  if (!statOf(path.join(staticDir, "index.html"))) return false;
+  if (serveFile(req, res, pathname, staticDir)) return true;
+  if (isPage(pathname)) return serveFile(req, res, "/index.html", staticDir);
+  // Not remembered: it may be there after the next release.
+  res.writeHead(404, { "Cache-Control": "no-store" }).end();
+  return true;
 }
 
 /**
  * Answers with a file from a folder. False when there is none.
  *
- * @param isApp an address without a file gets index.html
  * @param headers for every answer
  * @param caching the `Cache-Control` for a file
  */
@@ -132,12 +179,15 @@ export function serveFile(
   res,
   pathname,
   dir,
-  { isApp = false, headers = {}, caching = cachingOf } = {},
+  { headers = {}, caching = cachingOf } = {},
 ) {
   if (req.method !== "GET" && req.method !== "HEAD") return false;
-  const found = find(pathname, dir, isApp);
+  const found = find(pathname, dir);
   if (!found) return false;
-  void send(req, res, { ...found, more: headers, caching }).catch((err) => {
+  void send(req, res, {
+    ...found,
+    headers: { ...headers, "Cache-Control": caching(found.filePath, dir) },
+  }).catch((err) => {
     console.error("[static]", err.message);
     if (res.headersSent) return res.destroy();
     res.writeHead(500).end();
@@ -145,41 +195,39 @@ export function serveFile(
   return true;
 }
 
-async function send(req, res, { filePath, stat, more, caching }) {
+async function send(req, res, { filePath, stat, headers: more }) {
   const ext = path.extname(filePath).toLowerCase();
   const etag = `W/"${stat.size.toString(36)}-${Math.round(stat.mtimeMs).toString(36)}"`;
   const shrinks = SHRINKS.has(ext) && stat.size >= TOO_SMALL;
-  const encoding = shrinks ? encodingFor(req.headers["accept-encoding"]) : null;
   const headers = {
     ...more,
-    "Content-Type": MIME[ext] || "application/octet-stream",
+    "Content-Type": MIME[ext] ?? "application/octet-stream",
     "X-Content-Type-Options": "nosniff",
-    "Cache-Control": caching(filePath),
     ETag: etag,
+    // Or a cache in between could hand the compressed copy to someone who can't read it.
     ...(shrinks && { Vary: "Accept-Encoding" }),
   };
   if (req.headers["if-none-match"] === etag) {
     res.writeHead(304, headers).end();
     return;
   }
-  const stream = (from, size, extra) => {
-    res.writeHead(200, { ...headers, ...extra, "Content-Length": size });
-    if (req.method === "HEAD") return void res.end();
-    pipeline(fs.createReadStream(from), res, (err) => {
-      // They closed the page.
-      if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE")
-        console.error("[static]", err.message);
-    });
-  };
-  if (!encoding) return stream(filePath, stat.size);
-  const built = filePath + BUILT[encoding];
-  const { size } = fs.statSync(built, { throwIfNoEntry: false }) ?? {};
-  if (size) return stream(built, size, { "Content-Encoding": encoding });
-  const data = await compressed(filePath, encoding, etag);
+  const as = shrinks ? packed(filePath, req.headers["accept-encoding"]) : null;
+  if (as) headers["Content-Encoding"] = as.encoding.name;
+  if (as && !as.copy) {
+    const data = await compressed(filePath, as.encoding, etag);
+    res.writeHead(200, { ...headers, "Content-Length": data.length });
+    res.end(req.method === "HEAD" ? undefined : data);
+    return;
+  }
+  const from = as ? filePath + as.encoding.suffix : filePath;
   res.writeHead(200, {
     ...headers,
-    "Content-Encoding": encoding,
-    "Content-Length": data.length,
+    "Content-Length": (as?.copy ?? stat).size,
   });
-  res.end(req.method === "HEAD" ? undefined : data);
+  if (req.method === "HEAD") return void res.end();
+  pipeline(fs.createReadStream(from), res, (err) => {
+    // They closed the page.
+    if (err && err.code !== "ERR_STREAM_PREMATURE_CLOSE")
+      console.error("[static]", err.message);
+  });
 }

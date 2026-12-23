@@ -43,3 +43,18 @@ CREATE TABLE IF NOT EXISTS hq_mod_storage (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (mod_id, key)
 );
+
+-- When a mod's server code ran and how that went. mod_id is a mod, or a person's
+-- draft of it. The last 50 that pages asked for are kept, and the last 50 that ran by
+-- themselves.
+CREATE TABLE IF NOT EXISTS hq_mod_runs (
+  id TEXT PRIMARY KEY,
+  mod_id TEXT NOT NULL,
+  trigger_kind TEXT NOT NULL,
+  fn TEXT NOT NULL,
+  error TEXT,
+  log TEXT,
+  started_at TEXT NOT NULL,
+  ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS hq_mod_runs_by_mod ON hq_mod_runs (mod_id, started_at);

@@ -12,6 +12,15 @@ const isOutside = (address) => /^(https?:)?\/\//i.test(address);
 /** As it is written in the settings of a block, see shared/page/directives.mjs. */
 const inSettings = (address) => address.replace(/&/g, "&amp;");
 
+const addressesOf = (block) =>
+  (ASKING[block.type] ?? []).map((a) => block.attrs?.[a]).filter(Boolean);
+
+/** The addresses that a page, or a block in it, asks other websites for already. */
+export const outsideIn = (node) => [
+  ...addressesOf(node).filter(isOutside),
+  ...(node.content ?? []).flatMap(outsideIn),
+];
+
 /**
  * What an agent wrote, with pictures and websites only from addresses it was given.
  * Any other becomes a link, which asks nothing of anyone until a person clicks it.
@@ -24,13 +33,12 @@ const inSettings = (address) => address.replace(/&/g, "&amp;");
  */
 export function withoutOutside(node, given) {
   const isKnown = (address) =>
-    !address ||
     !isOutside(address) ||
     given.includes(address) ||
     given.includes(inSettings(address));
   const visit = (block) => {
-    const addresses = (ASKING[block.type] ?? []).map((a) => block.attrs?.[a]);
-    if (!addresses.every(isKnown)) return linkTo(addresses.find(Boolean));
+    const addresses = addressesOf(block);
+    if (!addresses.every(isKnown)) return linkTo(addresses[0]);
     return block.content
       ? { ...block, content: block.content.map(visit) }
       : block;

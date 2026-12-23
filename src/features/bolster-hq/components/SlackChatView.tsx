@@ -1,5 +1,5 @@
 import { dmThreadKey } from "../lib/directMessages";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
 import {
   canUserSeeAgent,
@@ -26,7 +26,8 @@ import { MessageText } from "../chat/MessageText";
 import { stickToBottom } from "../chat/stickToBottom";
 import { ThreadPane } from "../chat/ThreadPane";
 import { FaIcon } from "./FaIcon";
-import { ModAnchor } from "../mods/ModHost";
+import { ModSlot } from "../mods/ModSlot";
+import type { ModAnchorName } from "../mods/types";
 import { ListView } from "../workflows/ListView";
 import { useWorkflows } from "../workflows/useWorkflows";
 import { WorkflowForms } from "../workflows/WorkflowForms";
@@ -333,7 +334,7 @@ export function SlackChatView({
             </div>
 
             {channel && (
-              <ModAnchor
+              <ModSlot
                 name="channel.header"
                 props={{ channelId: channel.id }}
               />
@@ -779,663 +780,673 @@ export function SlackChatView({
               data-part="messages"
               className="flex-1 overflow-y-auto b-scroll py-3"
             >
-              {threadMessages.length === 0 ? (
-                <div
-                  className="px-5 py-10 text-xs text-center"
-                  style={{ color: "var(--b-pitch-500)" }}
-                >
-                  This is the beginning of {placeholderTarget}.
-                </div>
-              ) : (
-                threadMessages.map((msg) => {
-                  const isMenuOpen = openMenu?.msgId === msg.id;
-                  const isUnreadMarker = unreadFrom[threadKey] === msg.id;
-                  const isEditingThis = editing?.id === msg.id;
-                  return (
-                    <div key={msg.id}>
-                      {isUnreadMarker && (
-                        <div className="px-5 py-1 flex items-center gap-2">
-                          <span
-                            className="flex-1 h-px"
-                            style={{ background: "var(--b-red)" }}
-                          />
-                          <span
-                            className="text-xs font-medium"
-                            style={{ color: "var(--b-danger-ink)" }}
-                          >
-                            New
-                          </span>
-                        </div>
-                      )}
-                      <div
-                        data-menu-open={isMenuOpen}
-                        className="slack-msg-row px-5 py-2 flex items-start gap-3"
-                      >
-                        <div
-                          className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center text-xs font-medium shrink-0 mt-0.5"
-                          style={
-                            msg.isAgent
-                              ? {
-                                  background: "var(--b-ai-bg)",
-                                  color: "var(--b-ai-fg)",
-                                  border: "1px solid var(--b-ai-border)",
-                                }
-                              : {
-                                  background: "var(--b-cement-200)",
-                                  color: "var(--b-pitch)",
-                                }
-                          }
-                        >
-                          {msg.isAgent ? (
-                            <FaIcon name="sparkles" className="w-3.5 h-3.5" />
-                          ) : (
-                            msg.author.slice(0, 2).toUpperCase()
-                          )}
-                        </div>
-
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center flex-wrap gap-1.5">
+              <ChannelSlot name="channel.messages" channelId={channel?.id}>
+                {" "}
+                {threadMessages.length === 0 ? (
+                  <div
+                    className="px-5 py-10 text-xs text-center"
+                    style={{ color: "var(--b-pitch-500)" }}
+                  >
+                    This is the beginning of {placeholderTarget}.
+                  </div>
+                ) : (
+                  threadMessages.map((msg) => {
+                    const isMenuOpen = openMenu?.msgId === msg.id;
+                    const isUnreadMarker = unreadFrom[threadKey] === msg.id;
+                    const isEditingThis = editing?.id === msg.id;
+                    return (
+                      <div key={msg.id}>
+                        {isUnreadMarker && (
+                          <div className="px-5 py-1 flex items-center gap-2">
+                            <span
+                              className="flex-1 h-px"
+                              style={{ background: "var(--b-red)" }}
+                            />
                             <span
                               className="text-xs font-medium"
-                              style={{ color: "var(--b-pitch)" }}
+                              style={{ color: "var(--b-danger-ink)" }}
                             >
-                              {msg.author}
+                              New
                             </span>
-                            <span
-                              className="text-xs px-1.5 py-0.2 rounded-(--b-radius)"
-                              style={{
-                                background: "var(--b-cement-200)",
-                                color: "var(--b-pitch-600)",
-                              }}
-                            >
-                              {msg.badge}
-                            </span>
-                            <span
-                              className="text-xs"
-                              style={{ color: "var(--b-pitch-500)" }}
-                            >
-                              {msg.time}
-                            </span>
-                            {msg.edited && (
+                          </div>
+                        )}
+                        <div
+                          data-menu-open={isMenuOpen}
+                          className="slack-msg-row px-5 py-2 flex items-start gap-3"
+                        >
+                          <div
+                            className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center text-xs font-medium shrink-0 mt-0.5"
+                            style={
+                              msg.isAgent
+                                ? {
+                                    background: "var(--b-ai-bg)",
+                                    color: "var(--b-ai-fg)",
+                                    border: "1px solid var(--b-ai-border)",
+                                  }
+                                : {
+                                    background: "var(--b-cement-200)",
+                                    color: "var(--b-pitch)",
+                                  }
+                            }
+                          >
+                            {msg.isAgent ? (
+                              <FaIcon name="sparkles" className="w-3.5 h-3.5" />
+                            ) : (
+                              msg.author.slice(0, 2).toUpperCase()
+                            )}
+                          </div>
+
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center flex-wrap gap-1.5">
+                              <span
+                                className="text-xs font-medium"
+                                style={{ color: "var(--b-pitch)" }}
+                              >
+                                {msg.author}
+                              </span>
+                              <span
+                                className="text-xs px-1.5 py-0.2 rounded-(--b-radius)"
+                                style={{
+                                  background: "var(--b-cement-200)",
+                                  color: "var(--b-pitch-600)",
+                                }}
+                              >
+                                {msg.badge}
+                              </span>
                               <span
                                 className="text-xs"
                                 style={{ color: "var(--b-pitch-500)" }}
                               >
-                                (edited)
+                                {msg.time}
                               </span>
-                            )}
-                            {msg.pinned && (
-                              <span
-                                className="text-xs"
-                                style={{ color: "var(--b-blueprint)" }}
-                              >
-                                Pinned
-                              </span>
-                            )}
-                            {msg.saved && (
-                              <span
-                                className="text-xs"
-                                style={{ color: "var(--b-blueprint)" }}
-                              >
-                                Saved
-                              </span>
-                            )}
-                            {msg.reminder && (
-                              <span
-                                className="text-xs"
-                                style={{ color: "var(--b-orange-900)" }}
-                              >
-                                Reminder: {msg.reminder}
-                              </span>
-                            )}
-                            <DeliveryPill status={msg.deliveryStatus} />
-                          </div>
-
-                          {isEditingThis ? (
-                            <div className="mt-1.5">
-                              <Composer
-                                threadKey={threadKey}
-                                draftKey={editDraftKey(msg.id)}
-                                sentText={msg.text}
-                                onSubmit={(text) => {
-                                  editMessage(threadKey, msg.id, text);
-                                  // Saved, so its files must stay.
-                                  writeDraft(editDraftKey(msg.id), "");
-                                  endEdit();
-                                }}
-                                onCancel={endEdit}
-                                placeholder="Edit message"
-                                autoFocus
-                              />
-                            </div>
-                          ) : (
-                            <MessageText text={msg.text} />
-                          )}
-
-                          {msg.card && (
-                            <div
-                              className="mt-2 p-3 rounded-(--b-radius) flex items-center justify-between gap-3 max-w-lg"
-                              style={{
-                                background: "var(--b-page)",
-                                border: "1px solid var(--b-pitch-200)",
-                              }}
-                            >
-                              <div className="min-w-0">
-                                <div
-                                  className="text-xs font-medium truncate"
-                                  style={{ color: "var(--b-pitch)" }}
-                                >
-                                  {msg.card.title}
-                                </div>
-                                <div
-                                  className="text-xs truncate"
+                              {msg.edited && (
+                                <span
+                                  className="text-xs"
                                   style={{ color: "var(--b-pitch-500)" }}
                                 >
-                                  {msg.card.sub}
-                                </div>
-                              </div>
-                              {msg.card.panel && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const card = msg.card;
-                                    if (!card?.panel) return;
-                                    openSidePanel(
-                                      card.panel,
-                                      card.panelMode,
-                                      card.title,
-                                    );
-                                  }}
-                                  className="b-btn b-btn-info-soft shrink-0"
-                                >
-                                  {msg.card.panelLabel ?? "Open"}
-                                </button>
+                                  (edited)
+                                </span>
                               )}
-                            </div>
-                          )}
-
-                          {/* Reactions + Thread Reply Count */}
-                          {(msg.reactions.length > 0 ||
-                            msg.replies.length > 0) && (
-                            <div className="mt-1.5 flex items-center flex-wrap gap-1.5">
-                              {msg.reactions.map((r) => (
-                                <button
-                                  key={r.label}
-                                  type="button"
-                                  onClick={() =>
-                                    toggleReaction(threadKey, msg.id, r.label)
-                                  }
-                                  className="px-2 py-0.5 rounded-full text-xs font-medium transition"
-                                  style={{
-                                    background: r.mine
-                                      ? "var(--b-blueprint-50)"
-                                      : "var(--b-cement-200)",
-                                    color: r.mine
-                                      ? "var(--b-blueprint)"
-                                      : "var(--b-pitch-700)",
-                                    border: r.mine
-                                      ? "1px solid var(--b-blueprint-100)"
-                                      : "1px solid transparent",
-                                  }}
-                                >
-                                  {r.label} {r.count}
-                                </button>
-                              ))}
-                              {msg.replies.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openMessageThread(threadKey, msg.id)
-                                  }
-                                  className="text-xs font-medium hover:underline ml-1"
+                              {msg.pinned && (
+                                <span
+                                  className="text-xs"
                                   style={{ color: "var(--b-blueprint)" }}
                                 >
-                                  {msg.replies.length}{" "}
-                                  {msg.replies.length === 1
-                                    ? "reply"
-                                    : "replies"}
-                                </button>
+                                  Pinned
+                                </span>
                               )}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Floating Slack 6-Action Hover Bar */}
-                        <div
-                          className="slack-msg-actions absolute right-4 -top-2.5 z-20 b-card p-0.5 flex items-center gap-0.5"
-                          style={{ boxShadow: "var(--b-shadow-sm)" }}
-                        >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenu(
-                                openMenu?.msgId === msg.id &&
-                                  openMenu.kind === "react"
-                                  ? null
-                                  : { msgId: msg.id, kind: "react" },
-                              );
-                            }}
-                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
-                            title="Add reaction"
-                            aria-label="Add reaction"
-                          >
-                            <FaIcon name="smilePlus" className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openMessageThread(threadKey, msg.id);
-                            }}
-                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
-                            title="Reply in thread"
-                            aria-label="Reply in thread"
-                          >
-                            <FaIcon name="message" className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenu(
-                                openMenu?.msgId === msg.id &&
-                                  openMenu.kind === "forward"
-                                  ? null
-                                  : { msgId: msg.id, kind: "forward" },
-                              );
-                            }}
-                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
-                            title="Forward message"
-                            aria-label="Forward message"
-                          >
-                            <FaIcon name="forward" className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              createTaskFromMessage(threadKey, msg.id, false);
-                            }}
-                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
-                            title="Create synced task"
-                            aria-label="Create synced task"
-                          >
-                            <FaIcon
-                              name="checkCircle"
-                              className="w-3.5 h-3.5"
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenu(
-                                openMenu?.msgId === msg.id &&
-                                  openMenu.kind === "agent"
-                                  ? null
-                                  : { msgId: msg.id, kind: "agent" },
-                              );
-                            }}
-                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
-                            title="Ask agent"
-                            aria-label="Ask agent"
-                          >
-                            <FaIcon name="sparkles" className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenu(
-                                openMenu?.msgId === msg.id &&
-                                  openMenu.kind === "more"
-                                  ? null
-                                  : { msgId: msg.id, kind: "more" },
-                              );
-                            }}
-                            className="p-1.5 rounded-(--b-radius) b-hover-btn"
-                            title="More actions"
-                            aria-label="More actions"
-                          >
-                            <FaIcon
-                              name="moreVertical"
-                              className="w-3.5 h-3.5"
-                            />
-                          </button>
-
-                          {/* Popovers */}
-                          {isMenuOpen && openMenu?.kind === "react" && (
-                            <div
-                              className="absolute right-0 top-full mt-1 b-card p-1.5 flex items-center gap-1 z-30"
-                              style={{ boxShadow: "var(--b-shadow-md)" }}
-                            >
-                              {REACTION_PRESETS.map((label) => (
-                                <button
-                                  key={label}
-                                  type="button"
-                                  onClick={() => {
-                                    toggleReaction(threadKey, msg.id, label);
-                                    setOpenMenu(null);
-                                  }}
-                                  className="px-2 py-1 rounded-(--b-radius) text-xs b-hover-btn"
+                              {msg.saved && (
+                                <span
+                                  className="text-xs"
+                                  style={{ color: "var(--b-blueprint)" }}
                                 >
-                                  {label}
-                                </button>
-                              ))}
+                                  Saved
+                                </span>
+                              )}
+                              {msg.reminder && (
+                                <span
+                                  className="text-xs"
+                                  style={{ color: "var(--b-orange-900)" }}
+                                >
+                                  Reminder: {msg.reminder}
+                                </span>
+                              )}
+                              <DeliveryPill status={msg.deliveryStatus} />
                             </div>
-                          )}
 
-                          {isMenuOpen && openMenu?.kind === "forward" && (
-                            <div
-                              className="absolute right-0 top-full mt-1 w-52 b-card p-1.5 z-30 space-y-0.5"
-                              style={{ boxShadow: "var(--b-shadow-md)" }}
-                            >
-                              <div className="b-eyebrow px-2 py-1">
-                                Forward to
+                            {isEditingThis ? (
+                              <div className="mt-1.5">
+                                <Composer
+                                  threadKey={threadKey}
+                                  draftKey={editDraftKey(msg.id)}
+                                  sentText={msg.text}
+                                  onSubmit={(text) => {
+                                    editMessage(threadKey, msg.id, text);
+                                    // Saved, so its files must stay.
+                                    writeDraft(editDraftKey(msg.id), "");
+                                    endEdit();
+                                  }}
+                                  onCancel={endEdit}
+                                  placeholder="Edit message"
+                                  autoFocus
+                                />
                               </div>
-                              {visibleChannels.map((c) => (
-                                <button
-                                  key={c.id}
-                                  type="button"
-                                  onClick={() => {
-                                    forwardMessage(
-                                      threadKey,
-                                      msg.id,
-                                      c.id,
-                                      `#${c.name}`,
-                                    );
-                                    setOpenMenu(null);
-                                  }}
-                                  className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn"
-                                >
-                                  #{c.name}
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                            ) : (
+                              <MessageText text={msg.text} />
+                            )}
 
-                          {isMenuOpen && openMenu?.kind === "agent" && (
-                            <div
-                              className="absolute right-0 top-full mt-1 w-56 b-card p-1.5 z-30 space-y-0.5"
-                              style={{ boxShadow: "var(--b-shadow-md)" }}
-                            >
-                              <div className="b-eyebrow px-2 py-1">
-                                Ask agent in thread
+                            {msg.card && (
+                              <div
+                                className="mt-2 p-3 rounded-(--b-radius) flex items-center justify-between gap-3 max-w-lg"
+                                style={{
+                                  background: "var(--b-page)",
+                                  border: "1px solid var(--b-pitch-200)",
+                                }}
+                              >
+                                <div className="min-w-0">
+                                  <div
+                                    className="text-xs font-medium truncate"
+                                    style={{ color: "var(--b-pitch)" }}
+                                  >
+                                    {msg.card.title}
+                                  </div>
+                                  <div
+                                    className="text-xs truncate"
+                                    style={{ color: "var(--b-pitch-500)" }}
+                                  >
+                                    {msg.card.sub}
+                                  </div>
+                                </div>
+                                {msg.card.panel && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const card = msg.card;
+                                      if (!card?.panel) return;
+                                      openSidePanel(
+                                        card.panel,
+                                        card.panelMode,
+                                        card.title,
+                                      );
+                                    }}
+                                    className="b-btn b-btn-info-soft shrink-0"
+                                  >
+                                    {msg.card.panelLabel ?? "Open"}
+                                  </button>
+                                )}
                               </div>
-                              {visibleAgents.slice(0, 6).map((a) => (
-                                <button
-                                  key={a.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenu(null);
-                                    void runAgentOnMessage(
-                                      threadKey,
-                                      msg.id,
-                                      a.handle,
-                                    );
-                                  }}
-                                  className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn flex items-center justify-between"
-                                >
-                                  <span style={{ color: "var(--b-blueprint)" }}>
-                                    {a.handle}
-                                  </span>
-                                  <span style={{ color: "var(--b-pitch-500)" }}>
-                                    {a.harness}
-                                  </span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                            )}
 
-                          {isMenuOpen && openMenu?.kind === "more" && (
-                            <div
-                              className="absolute right-0 top-full mt-1 w-60 b-card p-1.5 z-30 space-y-0.5 text-xs"
-                              style={{ boxShadow: "var(--b-shadow-md)" }}
+                            {/* Reactions + Thread Reply Count */}
+                            {(msg.reactions.length > 0 ||
+                              msg.replies.length > 0) && (
+                              <div className="mt-1.5 flex items-center flex-wrap gap-1.5">
+                                {msg.reactions.map((r) => (
+                                  <button
+                                    key={r.label}
+                                    type="button"
+                                    onClick={() =>
+                                      toggleReaction(threadKey, msg.id, r.label)
+                                    }
+                                    className="px-2 py-0.5 rounded-full text-xs font-medium transition"
+                                    style={{
+                                      background: r.mine
+                                        ? "var(--b-blueprint-50)"
+                                        : "var(--b-cement-200)",
+                                      color: r.mine
+                                        ? "var(--b-blueprint)"
+                                        : "var(--b-pitch-700)",
+                                      border: r.mine
+                                        ? "1px solid var(--b-blueprint-100)"
+                                        : "1px solid transparent",
+                                    }}
+                                  >
+                                    {r.label} {r.count}
+                                  </button>
+                                ))}
+                                {msg.replies.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openMessageThread(threadKey, msg.id)
+                                    }
+                                    className="text-xs font-medium hover:underline ml-1"
+                                    style={{ color: "var(--b-blueprint)" }}
+                                  >
+                                    {msg.replies.length}{" "}
+                                    {msg.replies.length === 1
+                                      ? "reply"
+                                      : "replies"}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Floating Slack 6-Action Hover Bar */}
+                          <div
+                            className="slack-msg-actions absolute right-4 -top-2.5 z-20 b-card p-0.5 flex items-center gap-0.5"
+                            style={{ boxShadow: "var(--b-shadow-sm)" }}
+                          >
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenu(
+                                  openMenu?.msgId === msg.id &&
+                                    openMenu.kind === "react"
+                                    ? null
+                                    : { msgId: msg.id, kind: "react" },
+                                );
+                              }}
+                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              title="Add reaction"
+                              aria-label="Add reaction"
                             >
-                              {isOwn(msg) && (
+                              <FaIcon
+                                name="smilePlus"
+                                className="w-3.5 h-3.5"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openMessageThread(threadKey, msg.id);
+                              }}
+                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              title="Reply in thread"
+                              aria-label="Reply in thread"
+                            >
+                              <FaIcon name="message" className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenu(
+                                  openMenu?.msgId === msg.id &&
+                                    openMenu.kind === "forward"
+                                    ? null
+                                    : { msgId: msg.id, kind: "forward" },
+                                );
+                              }}
+                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              title="Forward message"
+                              aria-label="Forward message"
+                            >
+                              <FaIcon name="forward" className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                createTaskFromMessage(threadKey, msg.id, false);
+                              }}
+                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              title="Create synced task"
+                              aria-label="Create synced task"
+                            >
+                              <FaIcon
+                                name="checkCircle"
+                                className="w-3.5 h-3.5"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenu(
+                                  openMenu?.msgId === msg.id &&
+                                    openMenu.kind === "agent"
+                                    ? null
+                                    : { msgId: msg.id, kind: "agent" },
+                                );
+                              }}
+                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              title="Ask agent"
+                              aria-label="Ask agent"
+                            >
+                              <FaIcon name="sparkles" className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenMenu(
+                                  openMenu?.msgId === msg.id &&
+                                    openMenu.kind === "more"
+                                    ? null
+                                    : { msgId: msg.id, kind: "more" },
+                                );
+                              }}
+                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              title="More actions"
+                              aria-label="More actions"
+                            >
+                              <FaIcon
+                                name="moreVertical"
+                                className="w-3.5 h-3.5"
+                              />
+                            </button>
+
+                            {/* Popovers */}
+                            {isMenuOpen && openMenu?.kind === "react" && (
+                              <div
+                                className="absolute right-0 top-full mt-1 b-card p-1.5 flex items-center gap-1 z-30"
+                                style={{ boxShadow: "var(--b-shadow-md)" }}
+                              >
+                                {REACTION_PRESETS.map((label) => (
+                                  <button
+                                    key={label}
+                                    type="button"
+                                    onClick={() => {
+                                      toggleReaction(threadKey, msg.id, label);
+                                      setOpenMenu(null);
+                                    }}
+                                    className="px-2 py-1 rounded-(--b-radius) text-xs b-hover-btn"
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {isMenuOpen && openMenu?.kind === "forward" && (
+                              <div
+                                className="absolute right-0 top-full mt-1 w-52 b-card p-1.5 z-30 space-y-0.5"
+                                style={{ boxShadow: "var(--b-shadow-md)" }}
+                              >
+                                <div className="b-eyebrow px-2 py-1">
+                                  Forward to
+                                </div>
+                                {visibleChannels.map((c) => (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() => {
+                                      forwardMessage(
+                                        threadKey,
+                                        msg.id,
+                                        c.id,
+                                        `#${c.name}`,
+                                      );
+                                      setOpenMenu(null);
+                                    }}
+                                    className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn"
+                                  >
+                                    #{c.name}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {isMenuOpen && openMenu?.kind === "agent" && (
+                              <div
+                                className="absolute right-0 top-full mt-1 w-56 b-card p-1.5 z-30 space-y-0.5"
+                                style={{ boxShadow: "var(--b-shadow-md)" }}
+                              >
+                                <div className="b-eyebrow px-2 py-1">
+                                  Ask agent in thread
+                                </div>
+                                {visibleAgents.slice(0, 6).map((a) => (
+                                  <button
+                                    key={a.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenu(null);
+                                      void runAgentOnMessage(
+                                        threadKey,
+                                        msg.id,
+                                        a.handle,
+                                      );
+                                    }}
+                                    className="w-full text-left px-2 py-1.5 rounded-(--b-radius) text-xs b-hover-btn flex items-center justify-between"
+                                  >
+                                    <span
+                                      style={{ color: "var(--b-blueprint)" }}
+                                    >
+                                      {a.handle}
+                                    </span>
+                                    <span
+                                      style={{ color: "var(--b-pitch-500)" }}
+                                    >
+                                      {a.harness}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+
+                            {isMenuOpen && openMenu?.kind === "more" && (
+                              <div
+                                className="absolute right-0 top-full mt-1 w-60 b-card p-1.5 z-30 space-y-0.5 text-xs"
+                                style={{ boxShadow: "var(--b-shadow-md)" }}
+                              >
+                                {isOwn(msg) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      startEdit(msg);
+                                      setOpenMenu(null);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                  >
+                                    <FaIcon
+                                      name="pencil"
+                                      className="w-3.5 h-3.5"
+                                    />
+                                    <span>Edit message</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    startEdit(msg);
+                                    markUnreadFrom(threadKey, msg.id);
                                     setOpenMenu(null);
                                   }}
                                   className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
                                 >
                                   <FaIcon
-                                    name="pencil"
+                                    name="clock"
                                     className="w-3.5 h-3.5"
                                   />
-                                  <span>Edit message</span>
+                                  <span>Mark unread</span>
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  markUnreadFrom(threadKey, msg.id);
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon name="clock" className="w-3.5 h-3.5" />
-                                <span>Mark unread</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  toggleSaveMessage(threadKey, msg.id);
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon
-                                  name="bookmark"
-                                  className="w-3.5 h-3.5"
-                                />
-                                <span>
-                                  {msg.saved
-                                    ? "Remove from saved"
-                                    : "Add to saved"}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setReminderOnMessage(
-                                    threadKey,
-                                    msg.id,
-                                    "Tomorrow 9:00 am",
-                                  );
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon name="clock" className="w-3.5 h-3.5" />
-                                <span>Remind tomorrow 9 am</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  toggleMuteMessage(threadKey, msg.id);
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon
-                                  name="bellOff"
-                                  className="w-3.5 h-3.5"
-                                />
-                                <span>
-                                  {msg.muted
-                                    ? "Resume reply notifications"
-                                    : "Turn off notifications for replies"}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void copyMessageLink(threadKey, msg.id);
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon name="link" className="w-3.5 h-3.5" />
-                                <span>Copy link</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  void copyMessageText(threadKey, msg.id);
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon name="copy" className="w-3.5 h-3.5" />
-                                <span>Copy message</span>
-                              </button>
-                              <div
-                                className="my-1"
-                                style={{
-                                  borderTop: "1px solid var(--b-pitch-200)",
-                                }}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  togglePinMessage(threadKey, msg.id);
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon name="pin" className="w-3.5 h-3.5" />
-                                <span>
-                                  {msg.pinned
-                                    ? "Unpin message"
-                                    : "Pin to channel"}
-                                </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenu(null);
-                                  void saveMessageToMemory(threadKey, msg.id);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon
-                                  name="sparkles"
-                                  className="w-3.5 h-3.5"
-                                />
-                                <span>Save to memory & Brain</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  createTaskFromMessage(
-                                    threadKey,
-                                    msg.id,
-                                    true,
-                                  );
-                                  setOpenMenu(null);
-                                }}
-                                className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                              >
-                                <FaIcon
-                                  name="checkSquare"
-                                  className="w-3.5 h-3.5"
-                                />
-                                <span>Add task to My day</span>
-                              </button>
-                              <div
-                                className="my-1"
-                                style={{
-                                  borderTop: "1px solid var(--b-pitch-200)",
-                                }}
-                              />
-                              {(isOwn(msg) || msg.isAgent) && (
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    deleteMessage(threadKey, msg.id);
+                                    toggleSaveMessage(threadKey, msg.id);
                                     setOpenMenu(null);
                                   }}
                                   className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
-                                  style={{ color: "var(--b-danger-ink)" }}
                                 >
                                   <FaIcon
-                                    name="trash"
+                                    name="bookmark"
                                     className="w-3.5 h-3.5"
                                   />
-                                  <span>Delete message</span>
+                                  <span>
+                                    {msg.saved
+                                      ? "Remove from saved"
+                                      : "Add to saved"}
+                                  </span>
                                 </button>
-                              )}
-                            </div>
-                          )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReminderOnMessage(
+                                      threadKey,
+                                      msg.id,
+                                      "Tomorrow 9:00 am",
+                                    );
+                                    setOpenMenu(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon
+                                    name="clock"
+                                    className="w-3.5 h-3.5"
+                                  />
+                                  <span>Remind tomorrow 9 am</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    toggleMuteMessage(threadKey, msg.id);
+                                    setOpenMenu(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon
+                                    name="bellOff"
+                                    className="w-3.5 h-3.5"
+                                  />
+                                  <span>
+                                    {msg.muted
+                                      ? "Resume reply notifications"
+                                      : "Turn off notifications for replies"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void copyMessageLink(threadKey, msg.id);
+                                    setOpenMenu(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon name="link" className="w-3.5 h-3.5" />
+                                  <span>Copy link</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void copyMessageText(threadKey, msg.id);
+                                    setOpenMenu(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon name="copy" className="w-3.5 h-3.5" />
+                                  <span>Copy message</span>
+                                </button>
+                                <div
+                                  className="my-1"
+                                  style={{
+                                    borderTop: "1px solid var(--b-pitch-200)",
+                                  }}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    togglePinMessage(threadKey, msg.id);
+                                    setOpenMenu(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon name="pin" className="w-3.5 h-3.5" />
+                                  <span>
+                                    {msg.pinned
+                                      ? "Unpin message"
+                                      : "Pin to channel"}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenu(null);
+                                    void saveMessageToMemory(threadKey, msg.id);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon
+                                    name="sparkles"
+                                    className="w-3.5 h-3.5"
+                                  />
+                                  <span>Save to memory & Brain</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    createTaskFromMessage(
+                                      threadKey,
+                                      msg.id,
+                                      true,
+                                    );
+                                    setOpenMenu(null);
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                >
+                                  <FaIcon
+                                    name="checkSquare"
+                                    className="w-3.5 h-3.5"
+                                  />
+                                  <span>Add task to My day</span>
+                                </button>
+                                <div
+                                  className="my-1"
+                                  style={{
+                                    borderTop: "1px solid var(--b-pitch-200)",
+                                  }}
+                                />
+                                {(isOwn(msg) || msg.isAgent) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      deleteMessage(threadKey, msg.id);
+                                      setOpenMenu(null);
+                                    }}
+                                    className="w-full text-left px-2.5 py-1.5 rounded-(--b-radius) b-hover-btn flex items-center gap-2"
+                                    style={{ color: "var(--b-danger-ink)" }}
+                                  >
+                                    <FaIcon
+                                      name="trash"
+                                      className="w-3.5 h-3.5"
+                                    />
+                                    <span>Delete message</span>
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })
-              )}
+                    );
+                  })
+                )}
+              </ChannelSlot>
               <div ref={endRef} />
             </div>
 
             <div data-part="composer" className="px-5 pt-2 relative shrink-0">
-              {channel && (
-                <>
-                  <ModAnchor
-                    name="channel.composer"
-                    props={{ channelId: channel.id }}
-                  />
-                  <WorkflowForms channelId={channel.id} />
-                </>
-              )}
-              {activeTurn && (
-                <div
-                  className="mb-1.5 px-2.5 py-1 rounded-full text-xs inline-flex items-center gap-2"
-                  style={{
-                    background: "var(--b-cement-100)",
-                    border: "1px solid var(--b-yellow)",
-                    color: "var(--b-pitch)",
-                  }}
-                >
-                  <span
-                    className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
-                    style={{ background: "var(--b-yellow)" }}
-                  />
-                  <span>
-                    <strong>{activeTurn.agentHandle}</strong> running via{" "}
-                    <code>{activeTurn.pluginId}</code> — send a message to steer
-                    mid-turn
-                  </span>
-                </div>
-              )}
-              {activeTypers.length > 0 && (
-                <div
-                  className="mb-1.5 px-1 text-xs flex items-center gap-1.5"
-                  style={{ color: "var(--b-pitch-500)" }}
-                >
-                  <span
-                    className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
-                    style={{ background: "var(--b-yellow)" }}
-                  />
-                  <span>
-                    {activeTypers.length === 1
-                      ? `${activeTypers[0].userName} is typing…`
-                      : `${activeTypers.map((t) => t.userName).join(" and ")} are typing…`}
-                  </span>
-                </div>
-              )}
-              <ConversationComposer
-                key={threadKey}
-                ref={composerRef}
-                threadKey={threadKey}
-                channelId={channel?.id ?? null}
-                target={placeholderTarget}
-                activeVoiceTarget={activeVoiceTarget}
-                onToggleVoice={onToggleVoice}
-                onEditLast={editLastMessage}
-              />
+              <ChannelSlot name="channel.composer" channelId={channel?.id}>
+                {channel && <WorkflowForms channelId={channel.id} />}
+                {activeTurn && (
+                  <div
+                    className="mb-1.5 px-2.5 py-1 rounded-full text-xs inline-flex items-center gap-2"
+                    style={{
+                      background: "var(--b-cement-100)",
+                      border: "1px solid var(--b-yellow)",
+                      color: "var(--b-pitch)",
+                    }}
+                  >
+                    <span
+                      className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
+                      style={{ background: "var(--b-yellow)" }}
+                    />
+                    <span>
+                      <strong>{activeTurn.agentHandle}</strong> running via{" "}
+                      <code>{activeTurn.pluginId}</code> — send a message to
+                      steer mid-turn
+                    </span>
+                  </div>
+                )}
+                {activeTypers.length > 0 && (
+                  <div
+                    className="mb-1.5 px-1 text-xs flex items-center gap-1.5"
+                    style={{ color: "var(--b-pitch-500)" }}
+                  >
+                    <span
+                      className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
+                      style={{ background: "var(--b-yellow)" }}
+                    />
+                    <span>
+                      {activeTypers.length === 1
+                        ? `${activeTypers[0].userName} is typing…`
+                        : `${activeTypers.map((t) => t.userName).join(" and ")} are typing…`}
+                    </span>
+                  </div>
+                )}
+                <ConversationComposer
+                  key={threadKey}
+                  ref={composerRef}
+                  threadKey={threadKey}
+                  channelId={channel?.id ?? null}
+                  target={placeholderTarget}
+                  activeVoiceTarget={activeVoiceTarget}
+                  onToggleVoice={onToggleVoice}
+                  onEditLast={editLastMessage}
+                />
+              </ChannelSlot>
             </div>
           </FileDrop>
 
@@ -1451,5 +1462,25 @@ export function SlackChatView({
         </div>
       )}
     </div>
+  );
+}
+
+/* Mods change channels and never direct messages, which are private to the people
+   in them. */
+function ChannelSlot({
+  name,
+  channelId,
+  children,
+}: {
+  name: ModAnchorName;
+  channelId: string | undefined;
+  children: ReactNode;
+}) {
+  return channelId ? (
+    <ModSlot name={name} props={{ channelId }}>
+      {children}
+    </ModSlot>
+  ) : (
+    children
   );
 }

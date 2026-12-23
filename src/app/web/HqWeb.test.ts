@@ -1,0 +1,61 @@
+// @vitest-environment node
+
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  collectStaticValueImportGraph,
+  SRC_ROOT,
+} from "../__tests__/importGraph";
+
+describe("Bolster HQ in a browser", () => {
+  const graph = collectStaticValueImportGraph(
+    path.join(SRC_ROOT, "app/web/HqWeb.tsx"),
+  );
+  const files = [...graph].map((file) => path.relative(SRC_ROOT, file));
+
+  it("downloads nothing of the Berd desktop app", () => {
+    expect(files).toContain("features/bolster-hq/BolsterHqApp.tsx");
+
+    const allowed = [
+      "app/web/",
+      "app/shellMode.ts",
+      "app/hooks/usePreventFileNavigation.ts",
+      "features/bolster-hq/",
+      "shared/",
+    ];
+    expect(
+      files.filter((file) => !allowed.some((start) => file.startsWith(start))),
+    ).toEqual([]);
+  });
+
+  it("downloads what opens a file only when someone opens one", () => {
+    const start = "features/bolster-hq/files/";
+    const inFiles = files
+      .filter((file) => file.startsWith(start))
+      .map((file) => file.slice(start.length));
+    // The sidebar shows the company's pages.
+    expect(inFiles).toContain("drive/SidebarTree.tsx");
+    const later = [
+      "FilesView.tsx",
+      "drive/Drive.tsx",
+      "drive/MoveDialog.tsx",
+      "panels/",
+      "database/",
+      "import/",
+      "screen/FileScreen.tsx",
+      "editors/",
+    ];
+    // Small, and about the icons of files.
+    const allowed = [
+      "editors/media/address.ts",
+      "editors/page/features/inline/common/",
+    ];
+    expect(
+      inFiles.filter(
+        (file) =>
+          later.some((part) => file.startsWith(part)) &&
+          !allowed.some((part) => file.startsWith(part)),
+      ),
+    ).toEqual([]);
+  });
+});

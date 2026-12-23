@@ -19,8 +19,8 @@ const idOf = (repoId, path) =>
  * goes back to git for the agents. They used to be two copies that only met when
  * someone saved a whole document.
  *
- * Agents, mods and every browser read the brain as a whole, without asking who may
- * open a page. So a page is only in it while everyone who can read that brain can also
+ * Agents and every browser read the brain as a whole, without asking who may open a
+ * page. So a page is only in it while everyone who can read that brain can also
  * open the page. Made private, or moved somewhere private, it leaves the brain, and
  * it is back once it is open again. Git keeps what it said before.
  *
@@ -274,13 +274,7 @@ export function createBrain({ db, lookup, commit, remove, late }) {
     async settle(some = null) {
       const brains = new Map((await repos()).map((r) => [r.id, r]));
       if (brains.size === 0 || some?.every((f) => !f.brain_path)) return;
-      const { files, access } = await lookup.all();
-      const byId = new Map(files.map((f) => [f.id, f]));
-      const inTrash = (f, seen = new Set()) =>
-        Boolean(f) &&
-        !seen.has(f.id) &&
-        (Boolean(f.trashed_at) ||
-          inTrash(byId.get(f.parent_id), seen.add(f.id)));
+      const { files, access, inTrash } = await lookup.all();
       const wanted = some && new Set(some.map((f) => f.id));
       const docs = await db.queryAll("SELECT repo_id, path FROM brain_docs");
       const there = new Set(docs.map((d) => `${d.repo_id}\n${d.path}`));

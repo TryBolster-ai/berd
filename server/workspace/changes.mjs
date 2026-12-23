@@ -10,7 +10,12 @@ import {
   updateItem,
 } from "./collections.mjs";
 import { isUnusedPersonId } from "./directMessages.mjs";
-import { adminRefusal, refusal, sidebarProblem } from "./rights.mjs";
+import {
+  adminRefusal,
+  outcomeRefusal,
+  refusal,
+  sidebarProblem,
+} from "./rights.mjs";
 
 /* Applies one person's change to shared data. A change names one item and only
    what is different about it, so whatever else is stored stays as it is.
@@ -211,6 +216,10 @@ async function remove(tx, name, change, userId) {
     await tx.exec("DELETE FROM user_credentials WHERE user_id = ?", [
       change.key,
     ]);
+    await tx.exec(
+      "INSERT INTO removed_people (id) VALUES (?) ON CONFLICT(id) DO NOTHING",
+      [change.key],
+    );
     // Or their Google account would open whoever has a similar name next.
     await tx.exec("DELETE FROM sso_identities WHERE user_id = ?", [change.key]);
     // Including private places the person deleting them cannot see.
@@ -332,8 +341,8 @@ async function applyIfAllowed(db, tx, change, userId, signInRequired) {
   const reason = refusal(change, actor);
   if (reason) throw new Refused(reason);
   const done = await apply(db, tx, change, userId);
-  const takesAdmin = adminRefusal(done, actor, people);
-  if (takesAdmin) throw new Refused(takesAdmin);
+  const undone = outcomeRefusal(done, actor) ?? adminRefusal(done, people);
+  if (undone) throw new Refused(undone);
   return done;
 }
 
@@ -364,7 +373,9 @@ export async function applyChange(
     id: usableId(sent?.id) ? sent.id : crypto.randomUUID(),
     collection: String(sent?.collection ?? ""),
     key: String(sent?.key ?? ""),
-    op: sent?.op,
+    // As text, like the rest: a list with one word in it was let through by the
+    // rules, which compare it, and still found the right function here.
+    op: String(sent?.op ?? ""),
     ...(sent?.value && typeof sent.value === "object"
       ? { value: sent.value }
       : {}),

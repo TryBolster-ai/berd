@@ -2,6 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AppShell } from "@/app/AppShell";
 import { TopBarActionsProvider } from "@/app/contexts/TopBarActionsContext";
+import { usePreventFileNavigation } from "@/app/hooks/usePreventFileNavigation";
+import {
+  readInitialShellMode,
+  type ShellMode,
+  storeShellMode,
+} from "@/app/shellMode";
 import { SelectedTextContextMenu } from "@/app/ui/SelectedTextContextMenu";
 import { StartupLoadingView } from "@/app/ui/StartupLoadingView";
 import { useAuthGate } from "@/features/auth/hooks/useAuthGate";
@@ -14,23 +20,6 @@ import { useZoom } from "@/shared/hooks/useZoom";
 import { Toaster } from "@/shared/ui/sonner";
 import { SecurityConfirmationFallback } from "@/features/security/ui/SecurityConfirmationPanel";
 
-const SHELL_MODE_STORAGE_KEY = "bolster-hq:shell-mode";
-
-type ShellMode = "bolster-hq" | "classic";
-
-function readInitialShellMode(): ShellMode {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("mode") === "classic") return "classic";
-    if (params.get("mode") === "hq") return "bolster-hq";
-    const stored = window.localStorage.getItem(SHELL_MODE_STORAGE_KEY);
-    if (stored === "classic" || stored === "bolster-hq") return stored;
-  } catch {
-    // Ignore storage read errors in restricted contexts.
-  }
-  return import.meta.env.MODE === "test" ? "classic" : "bolster-hq";
-}
-
 export function App() {
   useZoom();
   const [shellMode, setShellMode] = useState<ShellMode>(readInitialShellMode);
@@ -40,21 +29,12 @@ export function App() {
 
   const switchShellMode = (next: ShellMode) => {
     setShellMode(next);
-    try {
-      window.localStorage.setItem(SHELL_MODE_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage write errors.
-    }
+    storeShellMode(next);
   };
 
+  usePreventFileNavigation();
+
   useEffect(() => {
-    const preventWindowFileNavigation = (event: DragEvent) => {
-      event.preventDefault();
-    };
-
-    window.addEventListener("dragover", preventWindowFileNavigation);
-    window.addEventListener("drop", preventWindowFileNavigation);
-
     // Dynamic import to avoid crash in non-Tauri environments (e.g., Playwright E2E)
     if (window.__TAURI_INTERNALS__) {
       void Promise.all([
@@ -81,11 +61,6 @@ export function App() {
             .catch(() => {});
       });
     }
-
-    return () => {
-      window.removeEventListener("dragover", preventWindowFileNavigation);
-      window.removeEventListener("drop", preventWindowFileNavigation);
-    };
   }, []);
 
   let content: ReactNode;

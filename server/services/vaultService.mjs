@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { keyFetch } from "./keyFetch.mjs";
+import { createRedactor } from "./redact.mjs";
 
 const PROVIDER_DEFAULT_DOMAINS = {
   anthropic: ["api.anthropic.com"],
@@ -49,6 +51,11 @@ function loadOrCreateMasterKey(dataRoot) {
   return fresh;
 }
 
+/* Under amazonaws.com anyone can run a server of their own, so there it only ever
+   means S3. Also for secrets saved with that domain before. */
+const S3_HOST =
+  /(^|\.)s3([.-](dualstack\.)?[a-z]{2}(-[a-z]+)+-\d)?\.amazonaws\.com$/;
+
 function hostMatchesDomain(hostname, allowed) {
   const host = hostname.toLowerCase();
   const pattern = String(allowed || "")
@@ -56,12 +63,36 @@ function hostMatchesDomain(hostname, allowed) {
     .toLowerCase()
     .replace(/^\*\./, "");
   if (!pattern) return false;
+  if (pattern === "amazonaws.com") return S3_HOST.test(host);
   return host === pattern || host.endsWith(`.${pattern}`);
 }
 
-function redactSecret(text, secret) {
-  if (!text || !secret || secret.length < 6) return text;
-  return text.split(secret).join("[REDACTED_VAULT_SECRET]");
+/**
+ * Handles that belong to one part of HQ, which has its own rules about who may
+ * enter and use them: a folder, or one name.
+ *
+ * Everything that takes a handle from a request refuses these. Each route used to
+ * be trusted to check that itself, and Git sync did not: anyone signed in could
+ * name another part's secret there and have it sent to an address of their own.
+ */
+export const VAULT_OWNERS = {
+  mods: "mods/",
+  workflows: "workflows/",
+  googleSignIn: "google_oauth_client_secret",
+};
+const ownerOf = (handle) => {
+  const name = handle.replace(/^vault:\/\//, "");
+  return (
+    Object.values(VAULT_OWNERS).find((owner) =>
+      owner.endsWith("/") ? name.startsWith(owner) : name === owner,
+    ) ?? null
+  );
+};
+
+function refuse(message, statusCode) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  throw err;
 }
 
 /**
@@ -69,10 +100,14 @@ function redactSecret(text, secret) {
  *
  * Raw secrets are encrypted at rest in `vault_secrets` and NEVER returned by any
  * read API or placed into LLM/agent context windows.
+ *
+ * `allowLoopback` lets a secret go to this machine over plain http, for working on
+ * HQ. It is off where people sign in: there it reached HQ's own server from inside.
  */
 export class VaultService {
-  constructor(db, dataRoot) {
+  constructor(db, dataRoot, { allowLoopback = false } = {}) {
     this.db = db;
+    this.allowLoopback = allowLoopback;
     this.masterKey = loadOrCreateMasterKey(dataRoot);
     this.changeListeners = new Set();
   }
@@ -81,6 +116,30 @@ export class VaultService {
   onChange(listener) {
     this.changeListeners.add(listener);
     return () => this.changeListeners.delete(listener);
+  }
+
+  /**
+   * The vault for the part of HQ that owns a folder or name in it. It reaches
+   * nothing else, and nothing else reaches it.
+   */
+  ownedBy(owner) {
+    return {
+      setSecret: (secret) => this.setSecret(secret, owner),
+      listSecrets: () => this.listSecrets(owner),
+      deleteSecret: (handle, actorId) =>
+        this.deleteSecret(handle, actorId, owner),
+      getDecryptedSecretInternal: (handle) =>
+        this.getDecryptedSecretInternal(handle, owner),
+      proxyRequest: (request) => this.proxyRequest(request, owner),
+    };
+  }
+
+  /** The handle as it is stored, if `owner` may touch it. */
+  handleFor(handle, owner) {
+    const normHandle = normalizeHandle(handle);
+    if (ownerOf(normHandle) !== owner)
+      refuse("This key is set and used in its own place in HQ", 403);
+    return normHandle;
   }
 
   announceChange() {
@@ -140,18 +199,21 @@ export class VaultService {
     );
   }
 
-  async setSecret({
-    handle,
-    label,
-    provider = "custom",
-    scope = "workspace",
-    injectMode = "bearer",
-    headerName = "Authorization",
-    allowedDomains,
-    secretValue,
-    actorId = "system",
-  }) {
-    const normHandle = normalizeHandle(handle);
+  async setSecret(
+    {
+      handle,
+      label,
+      provider = "custom",
+      scope = "workspace",
+      injectMode = "bearer",
+      headerName = "Authorization",
+      allowedDomains,
+      secretValue,
+      actorId = "system",
+    },
+    owner = null,
+  ) {
+    const normHandle = this.handleFor(handle, owner);
     if (!secretValue || typeof secretValue !== "string") {
       throw new Error("secretValue is required");
     }
@@ -213,12 +275,13 @@ export class VaultService {
     };
   }
 
-  async listSecrets() {
+  async listSecrets(owner = null) {
     const rows = await this.db.queryAll(
       `SELECT handle, label, provider, scope, inject_mode, header_name, allowed_domains_json, rotated_at, created_by, created_at
        FROM vault_secrets ORDER BY handle ASC`,
     );
-    return rows.map((r) => ({
+    const mine = rows.filter((r) => ownerOf(r.handle) === owner);
+    return mine.map((r) => ({
       handle: r.handle,
       label: r.label,
       provider: r.provider,
@@ -233,8 +296,8 @@ export class VaultService {
     }));
   }
 
-  async deleteSecret(handle, actorId = "system") {
-    const normHandle = normalizeHandle(handle);
+  async deleteSecret(handle, actorId = "system", owner = null) {
+    const normHandle = this.handleFor(handle, owner);
     await this.db.exec("DELETE FROM vault_secrets WHERE handle = ?", [
       normHandle,
     ]);
@@ -250,8 +313,8 @@ export class VaultService {
   /**
    * Server-internal helper ONLY. Never return this value over HTTP.
    */
-  async getDecryptedSecretInternal(handle) {
-    const normHandle = normalizeHandle(handle);
+  async getDecryptedSecretInternal(handle, owner = null) {
+    const normHandle = this.handleFor(handle, owner);
     const row = await this.db.queryOne(
       "SELECT * FROM vault_secrets WHERE handle = ?",
       [normHandle],
@@ -285,54 +348,64 @@ export class VaultService {
   }
 
   /**
-   * Zero-Context HTTP Proxy: injects decrypted secret server-side into an allowlisted outbound API request.
+   * A secret, if it may be sent to that address. Everything that sends one asks
+   * here first. Server-internal, like `getDecryptedSecretInternal`.
    */
-  async proxyRequest({
-    handle,
-    url,
-    method = "GET",
-    headers = {},
-    body,
-    actorId = "system",
-  }) {
-    const entry = await this.getDecryptedSecretInternal(handle);
-    if (!entry) {
-      throw new Error(`Vault secret ${handle} is not configured`);
-    }
+  async secretFor(handle, url, actorId = "system", owner = null) {
+    const entry = await this.getDecryptedSecretInternal(handle, owner);
+    if (!entry) refuse(`Vault secret ${handle} is not configured`, 400);
 
-    let parsedUrl;
+    let target;
     try {
-      parsedUrl = new URL(url);
+      target = new URL(url);
     } catch {
-      throw new Error("Invalid proxy target URL");
+      refuse("Invalid proxy target URL", 400);
     }
-
-    const isLocalLoopback =
-      parsedUrl.protocol === "http:" &&
-      (parsedUrl.hostname === "127.0.0.1" ||
-        parsedUrl.hostname === "localhost");
-    if (parsedUrl.protocol !== "https:" && !isLocalLoopback) {
-      throw new Error("Vault proxy only permits HTTPS target URLs");
-    }
-
-    const allowed = entry.allowedDomains || [];
+    if (target.username || target.password)
+      refuse("The address may not hold a name or password", 400);
     if (
-      !isLocalLoopback &&
-      (allowed.length === 0 ||
-        !allowed.some((d) => hostMatchesDomain(parsedUrl.hostname, d)))
+      this.allowLoopback &&
+      target.protocol === "http:" &&
+      ["127.0.0.1", "localhost"].includes(target.hostname)
+    )
+      return { ...entry, target };
+    if (target.protocol !== "https:")
+      refuse("Vault proxy only permits HTTPS target URLs", 400);
+    if (
+      !entry.allowedDomains.some((d) => hostMatchesDomain(target.hostname, d))
     ) {
       await this.logAudit({
         handle: entry.handle,
         actorId,
         action: "proxy_blocked",
-        targetUrl: parsedUrl.origin + parsedUrl.pathname,
+        targetUrl: target.origin + target.pathname,
         statusCode: 403,
-        detail: `Hostname ${parsedUrl.hostname} is not in allowedDomains [${allowed.join(", ")}]`,
+        detail: `Hostname ${target.hostname} is not in allowedDomains [${entry.allowedDomains.join(", ")}]`,
       });
-      throw new Error(
-        `Domain ${parsedUrl.hostname} is not allowlisted for ${entry.handle}`,
+      refuse(
+        `Domain ${target.hostname} is not allowlisted for ${entry.handle}`,
+        403,
       );
     }
+    return { ...entry, target };
+  }
+
+  /**
+   * Zero-Context HTTP Proxy: injects decrypted secret server-side into an allowlisted outbound API request.
+   *
+   * A redirect to another host is not followed but reported, with its address in
+   * `location`.
+   */
+  async proxyRequest(
+    { handle, url, method = "GET", headers = {}, body, actorId = "system" },
+    owner = null,
+  ) {
+    const { target: parsedUrl, ...entry } = await this.secretFor(
+      handle,
+      url,
+      actorId,
+      owner,
+    );
 
     const outboundHeaders = { ...headers };
     if (entry.injectMode === "bearer") {
@@ -342,32 +415,44 @@ export class VaultService {
       outboundHeaders[entry.headerName || "x-api-key"] = entry.secret;
     } else if (entry.injectMode === "basic") {
       outboundHeaders.Authorization = `Basic ${Buffer.from(entry.secret).toString("base64")}`;
-    } else if (entry.injectMode === "query") {
-      parsedUrl.searchParams.set(entry.headerName || "key", entry.secret);
     }
+    const addKey = (address) => {
+      if (entry.injectMode === "query")
+        address.searchParams.set(entry.headerName || "key", entry.secret);
+    };
 
-    const res = await fetch(parsedUrl.toString(), {
-      method: String(method || "GET").toUpperCase(),
-      headers: outboundHeaders,
-      body:
-        body === undefined || body === null
-          ? undefined
-          : typeof body === "string"
-            ? body
-            : JSON.stringify(body),
-    });
+    const redact = createRedactor(entry.secret);
+    const verb = String(method || "GET").toUpperCase();
+    const audit = (statusCode, detail) =>
+      this.logAudit({
+        handle: entry.handle,
+        actorId,
+        action: "proxy_request",
+        targetUrl: `${parsedUrl.origin}${parsedUrl.pathname}`,
+        statusCode,
+        detail: `${verb} -> ${detail}`,
+      });
 
-    const rawText = await res.text();
-    const safeText = redactSecret(rawText, entry.secret);
-
-    await this.logAudit({
-      handle: entry.handle,
-      actorId,
-      action: "proxy_request",
-      targetUrl: `${parsedUrl.origin}${parsedUrl.pathname}`,
-      statusCode: res.status,
-      detail: `${method.toUpperCase()} -> ${res.status}`,
-    });
+    let res;
+    let rawText;
+    try {
+      const request = {
+        method: verb,
+        headers: outboundHeaders,
+        body:
+          body === undefined || body === null
+            ? undefined
+            : typeof body === "string"
+              ? body
+              : JSON.stringify(body),
+      };
+      res = await keyFetch(parsedUrl.hostname, parsedUrl, request, addKey);
+      rawText = await res.text();
+    } catch (err) {
+      await audit(null, "no answer");
+      throw err;
+    }
+    await audit(res.status, res.status);
 
     // Update matching workspace vault_handle last_used timestamp if present
     await this.db.exec(
@@ -375,11 +460,11 @@ export class VaultService {
       ["just now", entry.handle],
     );
 
-    let parsedBody = safeText;
+    let parsedBody;
     try {
-      parsedBody = JSON.parse(safeText);
+      parsedBody = redact.json(JSON.parse(rawText));
     } catch {
-      // Keep text response
+      parsedBody = redact.text(rawText);
     }
 
     return {
@@ -387,14 +472,25 @@ export class VaultService {
       status: res.status,
       handle: entry.handle,
       body: parsedBody,
+      ...(res.headers.has("location")
+        ? { location: redact.text(res.headers.get("location")) }
+        : {}),
     };
   }
 
+  /** Without what other parts of HQ did with their own secrets. */
   async getAuditLog(limit = 40) {
+    const owned = Object.values(VAULT_OWNERS).map((o) => `vault://${o}`);
+    // A folder with all in it, or exactly that name.
+    const outside = owned.map((o) =>
+      o.endsWith("/") ? `substr(handle, 1, ${o.length}) <> ?` : "handle <> ?",
+    );
     const rows = await this.db.queryAll(
       `SELECT id, handle, actor_id, action, target_url, status_code, detail, created_at
-       FROM vault_audit_log ORDER BY created_at DESC LIMIT ?`,
-      [Math.min(Math.max(Number(limit) || 40, 1), 200)],
+       FROM vault_audit_log
+       WHERE ${outside.join(" AND ")}
+       ORDER BY created_at DESC LIMIT ?`,
+      [...owned, Math.min(Math.max(Number(limit) || 40, 1), 200)],
     );
     return rows.map((r) => ({
       id: r.id,

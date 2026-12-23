@@ -98,6 +98,11 @@ export interface SidebarItem {
   hidden: boolean;
 }
 
+/** What is saved of one: for an item HQ or a mod shows by itself, only what
+    someone changed about it. */
+export type SavedSidebarItem = Pick<SidebarItem, "id" | "kind"> &
+  Partial<Omit<SidebarItem, "position">> & { position?: number | null };
+
 export interface HqAgent {
   id: string;
   handle: string;
@@ -391,7 +396,7 @@ export interface PersistedHqData {
   agents: HqAgent[];
   canvasWidgets: CanvasWidgetItem[];
   channels: HqChannel[];
-  sidebarItems: SidebarItem[];
+  sidebarItems: SavedSidebarItem[];
   messages: Record<string, ChatMessage[]>;
   tasks: HqTask[];
   dailyNotepads: Record<string, NotepadBlock[]>;

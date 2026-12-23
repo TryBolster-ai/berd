@@ -1,19 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ShareDialog } from "../panels/ShareDialog";
+import { ImportDialog, MoveDialog, RenameDialog, ShareDialog } from "../later";
 import { useFiles } from "../useFiles";
 import { AskDialog } from "./AskDialog";
 import { DragBadge } from "./DragBadge";
 import { closeDialog, useFileDialog } from "./dialogs";
 import { useIgnoreStrayDrops } from "./fileDrops";
-import { MoveDialog } from "./MoveDialog";
-import { RenameDialog } from "./RenameDialog";
 import { UploadPanel } from "./UploadPanel";
-
-/** Reads zips, Markdown and tables, which nobody needs until they import. */
-const ImportDialog = lazy(async () => ({
-  default: (await import("../import/ImportDialog")).ImportDialog,
-}));
 
 let shownBy: object | null = null;
 const waiting = new Set<() => void>();
@@ -74,9 +67,7 @@ function Layer() {
         <MoveDialog files={dialog.files} onClose={closeDialog} />
       )}
       {dialog?.kind === "import" && (
-        <Suspense>
-          <ImportDialog parentId={dialog.parentId} onClose={closeDialog} />
-        </Suspense>
+        <ImportDialog parentId={dialog.parentId} onClose={closeDialog} />
       )}
       {dialog?.kind === "rename" && file && (
         <RenameDialog file={file} onClose={closeDialog} />

@@ -27,7 +27,8 @@ before(async () => {
   globalThis.fetch = async (url, init) => {
     if (String(url).startsWith("http://127.0.0.1")) return realFetch(url, init);
     model.requests.push(JSON.parse(init.body));
-    return new Response(sse(model.answers.shift()));
+    // With no answer waiting it is the check before publishing, which finds nothing.
+    return new Response(sse(model.answers.shift() ?? '{"findings":[]}'));
   };
   hq = await startServer();
   await hq.db.exec("UPDATE users SET permissions_json = ? WHERE id = 'ben'", [
@@ -49,6 +50,11 @@ const api = async (method, path, as, body) => {
   const res = await hq.call(method, `/mods${path}`, { as, body });
   assert.equal(res.status, 200, JSON.stringify(res.body));
   return res.body;
+};
+/** The way the dialog does it: look at what the check found, then publish. */
+const publish = async (as, id, body) => {
+  await api("POST", `/${id}/review`, as, {});
+  return api("POST", `/${id}/publish`, as, body);
 };
 const settings = (extra = {}) =>
   JSON.stringify({
@@ -80,7 +86,7 @@ test("a change is a private draft until it is published, and can be undone", asy
     404,
   );
 
-  await api("POST", `/${modId}/publish`, "ana", {});
+  await publish("ana", modId, {});
   assert.equal((await mine("ben", modId)).live.author, "ana");
   assert.equal((await mine("ana", modId)).draft, null);
 
@@ -88,7 +94,7 @@ test("a change is a private draft until it is published, and can be undone", asy
   await api("POST", "/ask", "ben", { modId, message: "Rename it" });
   await hq.server.mods.idle();
   assert.match(model.requests.at(-1).messages[0].content, /"name": "Hello"/);
-  await api("POST", `/${modId}/publish`, "ben", {});
+  await publish("ben", modId, {});
   assert.equal((await mine("ana", modId)).live.manifest.name, "Howdy");
   await api("POST", `/${modId}/undo`, "ana", {});
   assert.equal((await mine("ana", modId)).live.manifest.name, "Hello");
@@ -155,16 +161,16 @@ test("publishing over a colleague's newer version asks first", async () => {
       manifest: { ...JSON.parse(settings({ name })), code: CODE },
     });
   const { modId } = await save("ana", undefined, "One");
-  await api("POST", `/${modId}/publish`, "ana", {});
+  await publish("ana", modId, {});
   await save("ana", modId, "Ana's");
   await save("ben", modId, "Ben's");
-  await api("POST", `/${modId}/publish`, "ben", {});
+  await publish("ben", modId, {});
   const refused = await hq.call("POST", `/mods/${modId}/publish`, {
     as: "ana",
     body: {},
   });
   assert.equal(refused.status, 409);
-  await api("POST", `/${modId}/publish`, "ana", { replaceNewer: true });
+  await publish("ana", modId, { replaceNewer: true });
   assert.equal((await mine("ben", modId)).live.manifest.name, "Ana's");
 });
 
@@ -172,21 +178,29 @@ test("mods share what they store, and it goes when they do", async () => {
   const { modId } = await hq.server.mods.saveDraft("ana", {
     manifest: { ...JSON.parse(settings()), code: CODE },
   });
-  await api("POST", `/${modId}/publish`, "ana", {});
+  await publish("ana", modId, {});
   await api("POST", `/${modId}/storage`, "ana", { key: "n", value: [1] });
   assert.deepEqual((await api("GET", `/${modId}/storage`, "ben")).values, {
     n: [1],
   });
   await api("DELETE", `/${modId}`, "ben");
   assert.equal(
-    (await hq.db.queryAll("SELECT * FROM hq_mod_storage")).length,
+    (
+      await hq.db.queryAll("SELECT * FROM hq_mod_storage WHERE mod_id = ?", [
+        modId,
+      ])
+    ).length,
     0,
   );
 });
 
 test("styles cannot load anything or leave their scope", () => {
   const css = (appCss) => () => checkManifest({ name: "x", appCss });
-  assert.doesNotThrow(css(':scope { --b-yellow: #0af; content: "}" }'));
+  for (const fine of [
+    ':scope { --b-yellow: #0af; content: "}" }',
+    `[data-part="main"] [class*='x'] [aria-selected="true" i], [disabled] {}`,
+  ])
+    assert.doesNotThrow(css(fine), fine);
   for (const bad of [
     "a { background: url(https://x.test) }",
     "a { background: URL('//x.test') }",
@@ -196,6 +210,13 @@ test("styles cannot load anything or leave their scope", () => {
     "} body { color: red",
     'a { content: "x }',
     "</style><script>",
+    // What people type into HQ is in these.
+    'main:has(input[value$="a"]) p {}',
+    "[ VALUE ^= a ] {}",
+    "[/**/value] {}",
+    "[*|value] {}",
+    "[title*=a] {}",
+    "p { width: attr(value px) }",
   ])
     assert.throws(css(bad), bad);
 });

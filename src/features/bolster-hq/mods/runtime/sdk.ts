@@ -1,12 +1,22 @@
-import { useFiles } from "../../files/useFiles";
+import { useOpenFile } from "../../files/screen/useOpenFile";
+import { fileActions, useFiles } from "../../files/useFiles";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
-  getAuthorizedBrainRepoIds,
   useBolsterHqStore,
 } from "../../store/useBolsterHqStore";
 import { useWorkflows, workflowApi } from "../../workflows/useWorkflows";
-import type { RunningMod } from "../types";
+import type { TaskStatus } from "../../types";
+import type { ModProps, RunningMod } from "../types";
+import { modServer } from "../useMods";
+import {
+  fileFor,
+  listFiles,
+  mayHearOf,
+  pathOf,
+  readFile,
+  seesOpenFiles,
+} from "./modFiles";
 
 type Args = Record<string, unknown>;
 
@@ -36,7 +46,43 @@ const visibleLists = (mod: RunningMod) => {
   return useWorkflows.getState().lists.filter((l) => channels.has(l.channelId));
 };
 
-/** Everything `hq.read` and `hq.watch` can return. Names match the catalog. */
+/** Whether a mod may be told about the channel or file that `props` names. What it
+    is told and where it draws follow the same rule as what it reads. */
+export const maySee = (mod: RunningMod, { channelId, filePath }: ModProps) =>
+  (!channelId || visibleChannels(mod).some((c) => c.id === channelId)) &&
+  (!filePath || mayHearOf(mod, filePath));
+
+/** Whether a mod may see what is on screen now. */
+export const seesScreen = (mod: RunningMod) => {
+  const { view, activeChannelId } = useBolsterHqStore.getState();
+  if (view === "dm") return mod.isAuthor;
+  return (
+    maySee(mod, {
+      channelId: view === "channel" ? activeChannelId : undefined,
+    }) && seesOpenFiles(mod)
+  );
+};
+
+const requireTask = (mod: RunningMod, id: unknown) => {
+  const seen = reads.tasks(mod, {}) as { id: string }[];
+  if (!seen.some((t) => t.id === id))
+    throw new Error("That task is not available to this mod");
+  return text(id);
+};
+const requirePerson = (id: unknown) => {
+  if (!useBolsterHqStore.getState().people.some((p) => p.id === id))
+    throw new Error("There is no such person");
+  return text(id);
+};
+const STATUSES: TaskStatus[] = ["todo", "in_progress", "review", "done"];
+const requireStatus = (value: unknown) => {
+  const status = STATUSES.find((s) => s === value);
+  if (!status) throw new Error(`A status is one of: ${STATUSES.join(", ")}`);
+  return status;
+};
+
+/** Everything `hq.read` and `hq.watch` can return, some of it only after asking the
+    server. Names match the catalog. */
 export const reads: Record<string, (mod: RunningMod, query: Args) => unknown> =
   {
     me: () => {
@@ -108,20 +154,8 @@ export const reads: Record<string, (mod: RunningMod, query: Args) => unknown> =
           channelId,
         }));
     },
-    files: (mod) => {
-      const s = useBolsterHqStore.getState();
-      const repos = getAuthorizedBrainRepoIds(s);
-      return Object.values(s.brainDocs)
-        .filter(
-          (d) => repos.includes(d.repoId) && (!d.restricted || mod.isAuthor),
-        )
-        .map(({ path, title, summary, updated }) => ({
-          path,
-          title,
-          summary,
-          updated,
-        }));
-    },
+    files: listFiles,
+    file: (mod, query) => readFile(mod, query.path),
     lists: visibleLists,
     items: (mod, query) => {
       const list = visibleLists(mod).find((l) => l.id === query.listId);
@@ -148,12 +182,10 @@ export const reads: Record<string, (mod: RunningMod, query: Args) => unknown> =
           isForm: w.definition.trigger.type === "form.submitted",
         }));
     },
-    where: () => {
-      const s = useBolsterHqStore.getState();
-      return {
-        view: s.view,
-        channelId: s.view === "channel" ? s.activeChannelId : null,
-      };
+    where: (mod) => {
+      const { view, activeChannelId: channelId } = useBolsterHqStore.getState();
+      const known = view === "channel" && maySee(mod, { channelId });
+      return { view, channelId: known ? channelId : null };
     },
   };
 
@@ -175,11 +207,38 @@ export const actions: Record<string, (mod: RunningMod, args: Args) => unknown> =
         text(args.due) || "Today",
       );
     },
+    updateTask: (mod, args) => {
+      const id = requireTask(mod, args.taskId);
+      if (args.title !== undefined && !text(args.title).trim())
+        throw new Error("The task needs a title");
+      useBolsterHqStore.getState().updateTask(id, {
+        ...(args.title !== undefined ? { title: text(args.title).trim() } : {}),
+        ...(args.status !== undefined
+          ? { status: requireStatus(args.status) }
+          : {}),
+        ...(args.assigneeId !== undefined
+          ? { assigneeId: requirePerson(args.assigneeId) }
+          : {}),
+        ...(args.due !== undefined ? { due: text(args.due) } : {}),
+        ...(args.channelId !== undefined
+          ? { channelId: requireChannel(mod, args.channelId) }
+          : {}),
+      });
+    },
+    saveFile: async (mod, args) => {
+      const file = await modServer.files.save(mod, {
+        path: args.path ? text(args.path) : undefined,
+        title: args.title === undefined ? undefined : text(args.title),
+        text: args.text === undefined ? undefined : text(args.text),
+      });
+      // Now, so that the mod can open the page it just made.
+      fileActions.put(file);
+      return { path: pathOf(file) };
+    },
     toggleTask: (mod, args) => {
-      const seen = reads.tasks(mod, {}) as { id: string }[];
-      if (!seen.some((t) => t.id === args.taskId))
-        throw new Error("That task is not available to this mod");
-      useBolsterHqStore.getState().toggleTaskDone(text(args.taskId));
+      useBolsterHqStore
+        .getState()
+        .toggleTaskDone(requireTask(mod, args.taskId));
     },
     saveItem: async (mod, args) => {
       const list = visibleLists(mod).find((l) => l.id === args.listId);
@@ -203,10 +262,7 @@ export const actions: Record<string, (mod: RunningMod, args: Args) => unknown> =
       const s = useBolsterHqStore.getState();
       if (args.channelId) s.openChannel(requireChannel(mod, args.channelId));
       else if (args.filePath) {
-        // Mods know pages by their path in the company brain.
-        const file = Object.values(useFiles.getState().files).find(
-          (f) => f.brain?.path === args.filePath,
-        );
+        const file = fileFor(mod, args.filePath);
         if (!file) throw new Error("That page is not available");
         s.openFile(file.id);
       } else if (mod.manifest.pages.some((p) => p.id === args.page))
@@ -222,6 +278,12 @@ export function onDataChange(check: () => void): () => void {
   const stops = [
     useBolsterHqStore.subscribe(check),
     useWorkflows.subscribe(check),
+    useFiles.subscribe((s, before) => {
+      if (s.files !== before.files || s.inPage !== before.inPage) check();
+    }),
+    useOpenFile.subscribe((s, before) => {
+      if (s.fileId !== before.fileId) check();
+    }),
   ];
   return () => {
     for (const stop of stops) stop();

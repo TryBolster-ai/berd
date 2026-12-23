@@ -333,4 +333,47 @@ describe("a shared workspace", () => {
     );
     await vi.waitFor(() => expect(hq().unsentChanges).toBe(0));
   });
+
+  it("comes back to live updates that were refused, until the person is out", async () => {
+    const streams: { readyState: number; onerror?: () => void }[] = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        static CLOSED = 2;
+        readyState = 1;
+        addEventListener() {}
+        close() {}
+        constructor() {
+          streams.push(this);
+        }
+      },
+    );
+    vi.useFakeTimers();
+    const refused = async () => {
+      const stream = streams.at(-1);
+      if (stream) stream.readyState = 2;
+      stream?.onerror?.();
+      await vi.advanceTimersByTimeAsync(6_000);
+    };
+    const stop = hq().connectRealtimeEvents();
+    // A short break, after which the browser connects by itself.
+    streams[0].onerror?.();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(streams).toHaveLength(1);
+    // The server restarts behind a proxy.
+    await refused();
+    expect(streams).toHaveLength(2);
+    // They were removed, or signed out somewhere else.
+    signedIn = false;
+    vi.mocked(toast.error).mockClear();
+    await refused();
+    expect(streams).toHaveLength(2);
+    expect(toast.error).toHaveBeenCalledWith(
+      expect.stringContaining("signed out"),
+      expect.anything(),
+    );
+    stop();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 });

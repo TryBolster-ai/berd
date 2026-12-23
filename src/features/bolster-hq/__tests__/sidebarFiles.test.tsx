@@ -22,7 +22,11 @@ const reset = async () => {
   window.localStorage.clear();
   await act(async () => {
     await useBolsterHqStore.getState().resetWorkspaceData();
-    useBolsterHqStore.setState({ view: "canvas", activeFileId: null });
+    useBolsterHqStore.setState({
+      hydrated: true,
+      view: "canvas",
+      activeFileId: null,
+    });
   });
 };
 

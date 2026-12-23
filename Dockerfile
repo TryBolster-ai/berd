@@ -1,5 +1,13 @@
 # syntax=docker/dockerfile:1.7
 
+# Bolster's licensed fonts and icons, which this public repository leaves out. Empty
+# here. The release puts the private image in its place, with a build context named
+# "brand". Without it HQ shows its free ones, or those `pnpm brand:assets` put here.
+# A real folder, because Docker's cache takes copying from an image with nothing in it
+# for the same as copying from the private one.
+FROM node:24-alpine AS brand
+RUN mkdir /brand
+
 # =============================================================================
 # Stage 1: Build @aaif/goose-sdk + Bolster HQ React 19 Production Bundle
 # =============================================================================
@@ -26,8 +34,10 @@ COPY server/shared ./server/shared
 COPY server/files/agent/shared ./server/files/agent/shared
 COPY server/files/database/shared ./server/files/database/shared
 COPY public ./public
+COPY --from=brand /brand ./
+RUN node ./scripts/check-brand-assets.mjs
 
-RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build
+RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build && node ./scripts/compress-dist.mjs
 
 # =============================================================================
 # Stage 2: Minimal Non-Root Production Runtime (Web SPA + Control Plane API)

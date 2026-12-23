@@ -24,6 +24,7 @@ describe("Bolster HQ workspace", () => {
     await act(async () => {
       await useBolsterHqStore.getState().resetWorkspaceData();
       useBolsterHqStore.setState({
+        hydrated: true,
         view: "canvas",
         isOnline: true,
         simulateOffline: false,
@@ -33,6 +34,17 @@ describe("Bolster HQ workspace", () => {
         commandPaletteOpen: false,
       });
     });
+  });
+
+  it("shows nobody until it knows whose workspace to open", async () => {
+    useBolsterHqStore.setState({ hydrated: false });
+    render(<BolsterHqApp />);
+    expect(screen.getByRole("status")).toHaveTextContent("Opening Bolster HQ…");
+    expect(screen.queryByText(/Sarah|Devon|@coder/)).not.toBeInTheDocument();
+
+    // It opens by itself, once it has looked.
+    expect(await screen.findByText("Bolster HQ")).toBeInTheDocument();
+    expect(screen.queryByText("Opening Bolster HQ…")).not.toBeInTheDocument();
   });
 
   it("renders HQ canvas with bottom voice transcription button and zero sparkle icon inside composer", () => {

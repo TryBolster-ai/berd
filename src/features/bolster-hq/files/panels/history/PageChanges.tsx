@@ -3,7 +3,7 @@ import { FaIcon } from "../../../components/FaIcon";
 import type { JSONContent } from "@tiptap/core";
 import { fileApi } from "../../api";
 import { StillPage } from "../../editors/page/version/StillPage";
-import { Notice } from "../../FilesView";
+import { Notice } from "../../ui/Notice";
 import { type FileVersion, type HqFile, titleOf } from "../../types";
 import { listOf } from "../people";
 import { ChangedBlocks } from "./ChangedBlocks";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { arrangeSidebar, withSidebarChanges } from "../lib/sidebarLayout";
-import { pickShared } from "../sync/changes";
+import { pickShared, withChange } from "../sync/changes";
 import { createSeedWorkspace } from "../seedData";
 
 describe("editing the sidebar", () => {
@@ -22,6 +22,44 @@ describe("editing the sidebar", () => {
     ]);
     expect(renamed).toHaveLength(1);
     expect(title(renamed, "All bugs")).toBe("Mine");
+  });
+
+  it("saves only what was changed about an item HQ shows by itself", () => {
+    const files = arrangeSidebar([], []).find((i) => i.id === "files");
+    if (!files) throw new Error("no files");
+    const renamed = withSidebarChanges(
+      [],
+      [{ item: files, patch: { title: "Docs" } }],
+    );
+    expect(renamed).toEqual([{ id: "files", kind: "builtin", title: "Docs" }]);
+    expect(arrangeSidebar(renamed, []).find((i) => i.id === "files")).toEqual({
+      ...files,
+      title: "Docs",
+    });
+  });
+
+  it("keeps what a colleague changed about the same item first", () => {
+    const theirs = pickShared({
+      ...createSeedWorkspace(),
+      sidebarItems: [
+        { id: "files", kind: "builtin", title: "", position: 9, hidden: true },
+      ],
+    } as never);
+    const both = withChange(theirs, {
+      collection: "sidebarItems",
+      key: "files",
+      op: "create",
+      value: { id: "files", kind: "builtin", title: "Docs" },
+    });
+    expect(both.sidebarItems).toEqual([
+      {
+        id: "files",
+        kind: "builtin",
+        title: "Docs",
+        position: 9,
+        hidden: true,
+      },
+    ]);
   });
 
   it("opens a workspace saved before the sidebar could be changed", () => {

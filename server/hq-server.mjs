@@ -26,6 +26,7 @@ import {
   canUserAccessChannel,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
+import { toJson } from "./jsonText.mjs";
 import {
   acceptMessage,
   acceptPatch,
@@ -36,6 +37,7 @@ import {
   react,
   reactionsSeenBy,
 } from "./messages.mjs";
+import { serveStatic } from "./staticFiles.mjs";
 import { AgentPluginRegistry } from "./services/agentPluginRegistry.mjs";
 import { ArtifactService } from "./services/artifactService.mjs";
 import {
@@ -47,6 +49,7 @@ import { BolsterMcpCatalog } from "./services/bolsterMcpCatalog.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
+import { askPage, donePage } from "./services/desktopSignIn.mjs";
 import {
   ensureWorkspaceDefaults,
   GoogleSsoService,
@@ -59,11 +62,10 @@ import { VaultService } from "./services/vaultService.mjs";
 import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
-import { handleModRoute } from "./mods/routes.mjs";
+import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
-import { serveStatic } from "./staticFiles.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
@@ -142,9 +144,11 @@ function setCors(res) {
 }
 
 function sendJson(res, status, data) {
+  // First, because this can fail. After the head is out no other answer can be given.
+  const text = toJson(data);
   setCors(res);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(data));
+  res.end(text);
 }
 
 /** An answer that arrives bit by bit, one JSON value on each line. The last line
@@ -170,6 +174,20 @@ async function streamLines(res, work) {
   res.end();
 }
 
+/* No other site may show it inside its own page and have someone press a button
+   they cannot see. */
+function sendPage(res, html) {
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy":
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    "Cache-Control": "no-store",
+  });
+  res.end(html);
+}
+
+const MAX_BODY = 16 * 1024 * 1024;
+
 function readBytes(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -188,8 +206,11 @@ function readBytes(req, limit) {
   });
 }
 
+const readTextBody = async (req) =>
+  (await readBytes(req, MAX_BODY)).toString("utf8");
+
 async function readJsonBody(req) {
-  const raw = (await readBytes(req, 16 * 1024 * 1024)).toString("utf8").trim();
+  const raw = (await readTextBody(req)).trim();
   return raw ? JSON.parse(raw) : {};
 }
 
@@ -401,6 +422,7 @@ function listCommits(repoId, limit = 12) {
  *   default owner so local preview works seamlessly while still supporting full login.
  * - In production (`NODE_ENV=production`), unauthenticated protected requests receive 401.
  */
+
 async function resolveRequestUser(adapter, req, url, snapshot, requireAuth) {
   const token = extractBearerToken(req, url);
   if (token) {
@@ -443,7 +465,9 @@ export function createHqServer(adapter = db, options = {}) {
       canUserAccessChannel(channel, uid),
     );
   };
-  const vault = new VaultService(adapter, dataRoot);
+  const vault = new VaultService(adapter, dataRoot, {
+    allowLoopback: !requireAuth,
+  });
   const blobStore = new BlobStoreService(adapter, vault, dataRoot);
   const modelCatalog = createModelCatalog({
     db: adapter,
@@ -599,11 +623,14 @@ export function createHqServer(adapter = db, options = {}) {
     broadcast: broadcastScopedEvent,
     complete: (request) =>
       modelGateway.complete({
+        effort: "high",
         ...request,
         agentId: "mod-writer",
-        effort: "high",
       }),
     workflows: workflows.engine,
+    lists: workflows.lists,
+    files: files.forMods,
+    vault,
     // Names and shapes only. Messages and items stay out of the model's prompt.
     workspaceFor: async (userId) => ({
       channels: (await adapter.loadWorkspaceSnapshot()).channels
@@ -898,7 +925,6 @@ export function createHqServer(adapter = db, options = {}) {
           ok: true,
           service: "bolster-hq-control-plane",
           rbacEnforced: true,
-          db: await adapter.getStats(),
           timestamp: new Date().toISOString(),
         });
       }
@@ -1006,6 +1032,13 @@ export function createHqServer(adapter = db, options = {}) {
         workflows,
       });
       if (hook) return sendJson(res, hook.status, hook.body);
+      const modHook = await handleModHook({
+        req,
+        pathname,
+        query: url.searchParams,
+        mods,
+      });
+      if (modHook) return sendJson(res, modHook.status, modHook.body);
 
       if (req.method === "GET" && pathname === "/api/v1/auth/google/config") {
         return sendJson(res, 200, await googleSso.getConfig(requestOrigin));
@@ -1014,11 +1047,13 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "GET" && pathname === "/api/v1/auth/google/start") {
         try {
           const returnTo = url.searchParams.get("returnTo") || requestOrigin;
+          const desktopMode = url.searchParams.get("mode") === "desktop";
           const started = await googleSso.createAuthorizationUrl({
             returnTo,
             requestOrigin,
+            desktopMode,
           });
-          if (url.searchParams.get("format") === "json") {
+          if (url.searchParams.get("format") === "json" || desktopMode) {
             return sendJson(res, 200, started);
           }
           res.writeHead(302, { Location: started.authUrl });
@@ -1032,12 +1067,18 @@ export function createHqServer(adapter = db, options = {}) {
         }
       }
 
+      if (req.method === "GET" && pathname === "/api/v1/auth/google/poll") {
+        const pollId = url.searchParams.get("pollId") || "";
+        return sendJson(res, 200, googleSso.desktop.poll(pollId));
+      }
+
       if (req.method === "GET" && pathname === "/api/v1/auth/google/callback") {
         const code = url.searchParams.get("code") || "";
         const state = url.searchParams.get("state") || "";
         const oauthError = url.searchParams.get("error") || "";
         const wantsJson = url.searchParams.get("format") === "json";
         if (oauthError) {
+          googleSso.cancel(state);
           if (wantsJson) {
             return sendJson(res, 401, {
               error: `Google OAuth denied: ${oauthError}`,
@@ -1055,9 +1096,16 @@ export function createHqServer(adapter = db, options = {}) {
             state,
             requestOrigin,
           });
-          if (wantsJson) {
+          if (wantsJson && !("desktopAnswer" in result)) {
             return sendJson(res, 200, result);
           }
+          if ("desktopAnswer" in result)
+            return sendPage(
+              res,
+              result.desktopAnswer
+                ? askPage(result.desktopAnswer, result.user)
+                : donePage(null),
+            );
           const target = String(result.returnTo || requestOrigin).replace(
             /\/$/,
             "",
@@ -1079,6 +1127,15 @@ export function createHqServer(adapter = db, options = {}) {
           res.end();
           return;
         }
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/auth/google/desktop") {
+        const form = new URLSearchParams(await readTextBody(req));
+        const user = googleSso.desktop.answer(
+          form.get("answer"),
+          form.get("allow") === "yes",
+        );
+        return sendPage(res, donePage(user));
       }
 
       if (
@@ -1204,7 +1261,9 @@ export function createHqServer(adapter = db, options = {}) {
       const modReply = await handleModRoute({
         req,
         pathname,
+        query: url.searchParams,
         userId: auth.userId,
+        origin: requestOrigin,
         readBody: () => readJsonBody(req),
         mods,
       });
@@ -1307,15 +1366,20 @@ export function createHqServer(adapter = db, options = {}) {
         if (result.status === "refused")
           return sendJson(res, 409, { error: result.error });
         if (result.status === "applied") {
-          if (change.collection === "channels" && change.op === "delete")
+          const { collection, key, op } = result.change;
+          const removed = op === "delete" ? collection : null;
+          if (removed === "channels")
             // Nobody could open them any more, and they would be kept for good.
             for (const { id } of await adapter.queryAll(
               "SELECT id FROM blob_objects WHERE channel_id = ? AND category = 'chat'",
-              [change.key],
+              [key],
             ))
               await blobStore.deleteBlob(id);
-          if (change.collection === "people" && change.op === "delete")
-            endEvents((sub) => sub.userId === change.key);
+          if (removed === "people") {
+            endEvents((sub) => sub.userId === key);
+            await mods.forgetPerson(key);
+            await files.forgetPerson(key);
+          }
           const { sees, moved } = whoLostOrGained(result, fullSnapshot);
           broadcastScopedEvent(
             "workspace_changed",
@@ -1327,9 +1391,7 @@ export function createHqServer(adapter = db, options = {}) {
             "workspace_refresh",
             {},
             // Its tasks went with it or are now in no channel.
-            change.collection === "channels" && change.op === "delete"
-              ? sees
-              : moved,
+            removed === "channels" ? sees : moved,
           );
         }
         return sendJson(res, 200, { ok: true, status: result.status });
@@ -1699,7 +1761,9 @@ export function createHqServer(adapter = db, options = {}) {
 
       // ---------- Milestone 2: Zero-Context AES-256-GCM Credential Vault ----------
       if (req.method === "GET" && pathname === "/api/v1/vault/secrets") {
-        return sendJson(res, 200, { secrets: await vault.listSecrets() });
+        return sendJson(res, 200, {
+          secrets: await vault.listSecrets(),
+        });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/vault/secrets") {
@@ -1957,7 +2021,10 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "POST" && pathname === "/api/v1/git/sync") {
         const body = await readJsonBody(req);
-        const result = await ingestion.syncGitRepo(body);
+        const result = await ingestion.syncGitRepo(
+          body,
+          auth.userId || "system",
+        );
         return sendJson(res, 200, { ok: true, ...result });
       }
 
@@ -2423,6 +2490,10 @@ export function createHqServer(adapter = db, options = {}) {
 
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
+      if (res.headersSent) {
+        console.error("[http]", pathname, err.message);
+        return res.destroy();
+      }
       if (isDatabaseTrouble(err)) {
         console.error("[db]", err.message);
         return sendJson(res, 503, {
@@ -2440,6 +2511,7 @@ export function createHqServer(adapter = db, options = {}) {
     routineEngine.stop();
     modelCatalog.stop();
     workflows.stop();
+    mods.stop();
   });
   server.files = files;
   server.workflows = workflows;
@@ -2453,6 +2525,10 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
+  // Something nobody waited for went wrong. It used to end HQ for everyone.
+  process.on("unhandledRejection", (err) =>
+    console.error("[bolster-hq-server]", err),
+  );
   db.init()
     .then(() => {
       const office = createOffice(officeSettings(process.env, PORT));

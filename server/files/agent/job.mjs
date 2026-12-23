@@ -8,6 +8,8 @@ export class Stopped extends Error {}
 export class Job {
   #stopped = false;
   #changing = false;
+  /** Settles when all of it is over. */
+  run = Promise.resolve();
 
   get stopped() {
     return this.#stopped;
