@@ -47,9 +47,20 @@ const wanted = Object.entries(LOOKS_LIKE)
   )
   .join(",");
 
-const PAGES = ["documenteditor", "spreadsheeteditor", "presentationeditor"].map(
-  (app) => `web-apps/apps/${app}/main/index.html`,
-);
+const pagesOf = (file) =>
+  ["documenteditor", "spreadsheeteditor", "presentationeditor"].map(
+    (app) => `web-apps/apps/${app}/main/${file}`,
+  );
+const PAGES = pagesOf("index.html");
+
+/* What "About" says. The licence asks for all of it: who made the editors, under which
+   terms, that they were changed, and the source code of what runs here. */
+const TO_ROOT = "../../../../..";
+const ABOUT = [
+  "Copyright Ascensio System SIA. Built by CryptPad, and changed for HQ.",
+  `Free software under the <a href="${TO_ROOT}/LICENSE.txt" target="_blank">GNU Affero General Public License</a>, without any warranty.`,
+  `<a href="${TO_ROOT}/source.zip" download="office-source.zip">Get the source code</a>`,
+].join("<br>");
 
 export const PATCHES = [
   {
@@ -84,6 +95,33 @@ export const PATCHES = [
     replace: "",
   },
   {
+    why: "About names everyone, the licence and the source code. As they come, the editors only name Euro-Office.",
+    files: pagesOf("app.js"),
+    find: 'publishername:"",publisheraddr:"",publisherurl:"https://github.com/Euro-Office",supportemail:"",phonenum:"",attribution:""',
+    replace: `publishername:"Euro-Office, made from ONLYOFFICE",publisheraddr:"",publisherurl:"https://github.com/Euro-Office",supportemail:"",phonenum:"",attribution:${JSON.stringify(ABOUT)}`,
+  },
+  {
+    why: "When somebody deletes a paragraph in a cell of a table or in a shape that another person has selected, the other editor went on pointing at it, and stopped for good when it was no longer there. For paragraphs outside of those it does this already.",
+    files: ENGINES,
+    find: "AscCommon.CollaborativeEditing.Update_DocumentPositionsOnRemove(oDocument,Pos,1);if(Pos>0)",
+    replace:
+      "AscCommon.CollaborativeEditing.Update_DocumentPositionsOnRemove(oDocument,Pos,1);oDocument.private_UpdateSelectionPosOnRemove(Pos,1);if(Pos>0)",
+  },
+  {
+    why: "CryptPad loads every picture of the file again whenever somebody changes something bigger, and waits a tenth of a second for them. The editor takes no keys meanwhile. Now it only loads those that it does not have.",
+    files: ENGINES,
+    find: "arrSyncImages.push(arrImages[i]);else arrAsyncImages.push(arrImages[i]);",
+    replace:
+      "arrSyncImages.push(arrImages[i]);else if(!(oThis.map_image_index[arrImages[i]]?.Status===ImageLoadStatus.Complete&&oThis.map_image_index[arrImages[i]].Image))arrAsyncImages.push(arrImages[i]);",
+  },
+  {
+    why: "CryptPad takes all pictures out of what is pasted. The editors hide whole slides and shapes in one, so these could not be pasted at all. Now only pictures from the web go, see src/editor/clipboard.js.",
+    files: ENGINES,
+    find: '_html_format.replace(/<img[^>]+>/g,"")',
+    replace:
+      '_html_format.replace(/<img(?![^>]*(?:(?:doc|xsl|ppt)Data;|src="data:image))[^>]+>/g,"")',
+  },
+  {
     why: "Fonts that HQ has not are drawn with the closest one it has.",
     files: ENGINES,
     find: '["Cambria","Caladea"]];this.FD_Ascii_Font_Like_Main={',
@@ -97,17 +135,26 @@ export const PATCHES = [
   },
 ];
 
+/** The editors' files have a line break after every few hundred letters, wherever that is.
+    So one can be in the middle of what a patch looks for. */
+const inAnyLines = (find) =>
+  new RegExp(
+    [...find].map((letter) => RegExp.escape(letter)).join("\\n?"),
+    "g",
+  );
+
 /** @returns the text with every patch for this file in it */
 export function patched(name, text) {
   let changed = text;
   for (const { why, files, find, replace, times = 1 } of PATCHES) {
     if (!files.includes(name)) continue;
-    const found = changed.split(find).length - 1;
+    const place = inAnyLines(find);
+    const found = [...changed.matchAll(place)].length;
     if (found !== times)
       throw new Error(
         `${name} is not as expected: found ${found} times and not ${times}: ${find}\nIt is needed for this: ${why}`,
       );
-    changed = changed.replaceAll(find, () => replace);
+    changed = changed.replace(place, () => replace);
   }
   return changed;
 }

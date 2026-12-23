@@ -81,7 +81,7 @@ export async function openFile(what, hq, onOpening) {
       mustBeOpen();
       if (engine.isStopped() && how !== "shown")
         throw new OfficeError("stopped", "The editor stopped.");
-      if (how !== "listed") engine.sendNow();
+      if (how !== "listed") engine.sendNow({ atOnce: how === "shown" });
       // In one go: nothing can arrive between the two.
       const take = () => ({ text: engine.text(), seq: bridge.seq() });
       const isReady = () =>
@@ -96,7 +96,7 @@ export async function openFile(what, hq, onOpening) {
     },
     run(steps) {
       engine?.endTyping({ ifAway: true });
-      return inTurn(() => runSteps({ kind, engine, bridge, canEdit }, steps));
+      return inTurn(() => runSteps({ kind, engine, canEdit }, steps));
     },
     read: () => inTurn(() => readAll({ kind, engine })),
     undo: () => inTurn(() => engine.undo()),

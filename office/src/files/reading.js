@@ -1,6 +1,6 @@
 import { OfficeError } from "../conversation.js";
 import { convert } from "../converter/convert.js";
-import { formatOf, NEW_FORMAT } from "./formats.js";
+import { formatOf, hasPassword, NEW_FORMAT } from "./formats.js";
 import { rewriteCells } from "./cells.js";
 import { noPicture } from "./drawing.js";
 import { rewriteRtf, writeSymbolsOut } from "./letters.js";
@@ -17,6 +17,11 @@ import { pack, readZip, unpack, writeZip } from "./zip.js";
 
 const TEXT = "Editor.bin";
 const MEDIA = "media/";
+/** Drawn in the place of a picture that the editor cannot show. */
+const HIDDEN = [
+  "This picture cannot be shown here.",
+  "It stays in the file as it is.",
+];
 /** Pictures that the editor cannot show, by the name of the one it shows instead. */
 const ORIGINALS = "originals/";
 /** How the editor's own form starts, for each kind. */
@@ -31,7 +36,7 @@ async function prepared(kind, bytes) {
   const changes = [
     await takeOutMacros(parts),
     kind === "sheet" && (await rewriteCells(parts)),
-    kind === "document" && (await writeSymbolsOut(parts)),
+    kind !== "sheet" && (await writeSymbolsOut(parts)),
   ];
   return changes.some(Boolean) ? writeZip(parts) : bytes;
 }
@@ -45,7 +50,10 @@ async function modern({ kind, ext, bytes }) {
     from === "csv" || from === "tsv"
       ? { ...readTable(bytes, ext), from: "csv" }
       : { bytes: from === "rtf" ? rewriteRtf(bytes) : bytes, from };
-  return (await convert({ ...job, to })).bytes;
+  const { bytes: made } = await convert({ ...job, to }).catch((err) => {
+    throw err.message === "password" ? hasPassword() : err;
+  });
+  return made;
 }
 
 /** The editor's own form. When the converter cannot redraw a picture in the file, the
@@ -67,7 +75,7 @@ async function editable(kind, bytes) {
     if (hidden.size === 0) throw err;
     console.warn("[office] opened without its metafiles", err);
     const made = await toBin(writeZip(parts));
-    const box = await noPicture();
+    const box = await noPicture(HIDDEN);
     return {
       bytes: made.bytes,
       pictures: made.media.map(([name, picture]) => {

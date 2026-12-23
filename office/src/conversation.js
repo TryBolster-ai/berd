@@ -48,7 +48,9 @@
      press(key)           A shortcut that belongs to HQ was pressed in here.
      problem({code, text})  `behind`: what is on screen no longer fits the list, so the
                           file has to be loaded again. `stopped`: the editor gave up, with
-                          the same result. `picture`: one could not be put in. */
+                          the same result. `picture`: one could not be put in.
+                          `taken`: somebody else was first in a cell. HQ shows the
+                          `text` of these two. */
 
 /** Errors keep a word that HQ can act on, as only text gets through. */
 export class OfficeError extends Error {

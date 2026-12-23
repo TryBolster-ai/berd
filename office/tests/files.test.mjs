@@ -6,6 +6,7 @@ import { rewriteRtf, writeSymbolsOut } from "../src/files/letters.js";
 import { takeOutMacros } from "../src/files/macros.js";
 import { readTable } from "../src/files/tables.js";
 import { mustBeWhole } from "../src/files/whole.js";
+import { signOf } from "../src/files/wingdings.js";
 import { readZip, unpack, writeZip } from "../src/files/zip.js";
 import { partsOf, textIn } from "./parts.mjs";
 
@@ -185,15 +186,38 @@ test("a spreadsheet the converter can read is not touched", async () => {
   assert.equal(parts.get("xl/worksheets/sheet1.xml"), before);
 });
 
-test("symbols are written as letters, except those of a symbol font", async () => {
+test("symbols are written as letters, except those that HQ has a font for", async () => {
   const parts = await partsOf({
     "word/document.xml":
-      '<w:r><w:sym w:font="A" w:char="260e"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r>',
+      '<w:r><w:sym w:font="A" w:char="260e"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A7"/></w:r>',
   });
   assert.equal(await writeSymbolsOut(parts), true);
   assert.equal(
     await textIn(parts, "word/document.xml"),
-    '<w:r><w:t>&#x260e;</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0FE"/></w:r>',
+    '<w:r><w:t>&#x260e;</w:t></w:r><w:r><w:t>&#x2611;</w:t></w:r><w:r><w:sym w:font="Wingdings" w:char="F0A7"/></w:r>',
+  );
+});
+
+test("each letter of Wingdings has its own sign", () => {
+  const signs = { 40: "☎", 74: "☺", 105: "♓", 149: "➓", 194: "🕛" };
+  Object.assign(signs, { 224: "→", 251: "✗", 254: "☑", 252: null });
+  for (const [code, sign] of Object.entries(signs)) {
+    assert.equal(signOf(Number(code)), sign);
+    assert.equal(signOf(0xf000 + Number(code)), sign);
+  }
+});
+
+test("the arrows that PowerPoint makes are arrows, and words stay words", async () => {
+  const run = (letter, font = '<a:sym typeface="Wingdings" charset="2"/>') =>
+    `<a:r><a:rPr>${font}</a:rPr><a:t>${letter}</a:t></a:r>`;
+  const parts = await partsOf({
+    "ppt/slides/slide1.xml":
+      run("à") + run(" déjà vu") + run("à", "") + run("J") + run("a"),
+  });
+  assert.equal(await writeSymbolsOut(parts), true);
+  assert.equal(
+    await textIn(parts, "ppt/slides/slide1.xml"),
+    run("→") + run(" déjà vu") + run("à", "") + run("☺") + run("a"),
   );
 });
 

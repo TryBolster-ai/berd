@@ -22,15 +22,17 @@ const TABLES = ["csv", "tsv"];
 
 const OLE = [0xd0, 0xcf, 0x11, 0xe0];
 const startsWith = (bytes, start) => start.every((b, i) => bytes[i] === b);
-const LONGEST_HEAD = 200_000;
+const has = (bytes, text) =>
+  new TextDecoder("latin1").decode(bytes).includes(text);
+/** As names are written in the old format, with two bytes for a letter. */
+const wide = (text) => [...text].map((letter) => `${letter}\0`).join("");
 
-function has(bytes, text, { wide = false } = {}) {
-  const head = bytes.subarray(0, LONGEST_HEAD);
-  const wanted = [...text].flatMap((c) =>
-    wide ? [c.charCodeAt(0), 0] : [c.charCodeAt(0)],
+/** HQ has no place to ask for a password, and could not save the file with it again. */
+export const hasPassword = () =>
+  new OfficeError(
+    "protected",
+    "This file has a password. Take it off in the program it was made with, then upload it again.",
   );
-  return head.some((_, at) => wanted.every((b, i) => head[at + i] === b));
-}
 
 /** @returns how the converter should read these bytes */
 export function formatOf(kind, ext, bytes) {
@@ -41,13 +43,10 @@ export function formatOf(kind, ext, bytes) {
     const parts = readZip(bytes);
     if (mainPart(NEW_FORMAT[kind], parts)) return NEW_FORMAT[kind];
     if (parts.has("content.xml")) return OPEN_DOCUMENT[kind];
+    if (parts.has("encrypted-package")) throw hasPassword();
   } else if (startsWith(bytes, OLE)) {
     // A new file with a password is packed like an old one.
-    if (has(bytes, "EncryptedPackage", { wide: true }))
-      throw new OfficeError(
-        "protected",
-        "This file has a password. Take it off in the program it was made with, then upload it again.",
-      );
+    if (has(bytes, wide("EncryptedPackage"))) throw hasPassword();
     return OLD[kind];
   } else if (kind === "document" && has(bytes.subarray(0, 8), "{\\rtf"))
     return "rtf";

@@ -15,45 +15,59 @@ const keyOf = (block) => (typeof block === "string" ? block : block.guid);
 
 export function createLocks(kind) {
   const locks = new Map();
+  /** What this tab asked for and did not get. The editor goes on waiting for an answer
+      with this very name, and meanwhile holds back what its person types. So it is told
+      that this belongs to the one who was first, until that one lets go. */
+  const refused = new Map();
 
-  const isFree = (user, block) => {
+  /** Who has it, or something that lies over it. */
+  const ownerOf = (user, block) => {
     const same = locks.get(keyOf(block));
-    if (same && same.user !== user) return false;
-    if (kind !== "sheet") return true;
+    if (same && same.user !== user) return same.user;
+    if (kind !== "sheet") return null;
     for (const { user: owner, block: other } of locks.values()) {
       if (owner === user || other.sheetId !== block.sheetId) continue;
       if (other.type === WHOLE_SHEET || block.type === WHOLE_SHEET)
-        return false;
+        return owner;
       const bothRanges =
         other.type === RANGE &&
         block.type === RANGE &&
         other.subType == null &&
         block.subType == null;
       if (bothRanges && meet(other.rangeOrObjectId, block.rangeOrObjectId))
-        return false;
+        return owner;
     }
-    return true;
+    return null;
   };
 
   return {
-    /** @returns whether they got them */
+    /** @returns who was first, or null when they got them */
     take(user, blocks, time) {
-      if (!blocks.every((block) => isFree(user, block))) return false;
-      for (const block of blocks)
+      for (const block of blocks) {
+        const owner = ownerOf(user, block);
+        if (owner) return owner;
+      }
+      for (const block of blocks) {
         locks.set(keyOf(block), { time, user, block });
-      return true;
+        refused.delete(keyOf(block));
+      }
+      return null;
+    },
+    refuse(block, owner, time) {
+      if (!locks.has(keyOf(block)))
+        refused.set(keyOf(block), { time, user: owner, block });
     },
     /** @returns what was let go, in the form the editor wants to hear it */
     release(user, time) {
       const gone = [];
-      for (const [key, lock] of locks) {
-        if (lock.user !== user) continue;
-        locks.delete(key);
-        gone.push({ block: lock.block, user, time, changes: null });
-      }
+      for (const kept of [locks, refused])
+        for (const [key, lock] of kept) {
+          if (lock.user !== user) continue;
+          kept.delete(key);
+          gone.push({ block: lock.block, user, time, changes: null });
+        }
       return gone;
     },
-    all: () => Object.fromEntries(locks),
-    keysOf: (blocks) => blocks.map(keyOf),
+    all: () => Object.fromEntries([...refused, ...locks]),
   };
 }

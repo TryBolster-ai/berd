@@ -25,7 +25,7 @@ function scriptFor(kind, steps) {
 }
 
 /** @returns what to tell the agent about each step */
-export async function run({ kind, engine, bridge, canEdit }, steps) {
+export async function run({ kind, engine, canEdit }, steps) {
   if (!canEdit)
     throw new OfficeError("readonly", "This file cannot be changed.");
   const known = KINDS[kind].STEPS;
@@ -34,7 +34,7 @@ export async function run({ kind, engine, bridge, canEdit }, steps) {
       throw new Error(`There is no step "${step.do}"`);
   if (kind === "sheet") {
     const cells = steps.flatMap((step) => known[step.do].cells(step));
-    await engine.lockCells(cells, bridge.whenRefused);
+    await engine.lockCells(cells);
   }
   return engine.write(scriptFor(kind, steps), steps);
 }

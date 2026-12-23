@@ -8,6 +8,9 @@
    Everything else that opens over the file, such as menus and dialogs, is above it. */
 
 const ABOVE_THE_FILE = "1";
+/** "allow-same-origin" keeps the frame on its own address, which is not HQ's. */
+const ALLOWED =
+  "allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads";
 const ROOT = ".bolster-hq-root";
 
 export const hqRoot = () =>
@@ -49,6 +52,8 @@ export function createStage(title: string) {
       frame.src = address;
       // What the editors need of the browser. Nothing else is handed on.
       frame.allow = "clipboard-read; clipboard-write; fullscreen";
+      // Above all it may not send the whole tab somewhere else.
+      frame.setAttribute("sandbox", ALLOWED);
       Object.assign(frame.style, {
         position: "absolute",
         inset: "0",

@@ -18,8 +18,19 @@ const TYPES = {
 const KEPT = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif" };
 const NAME = /^[\w-][\w.-]{0,119}$/;
 
+/** As few letters at once as a call can take. */
+const PIECE = 0x8000;
+function toDataUrl(type, bytes) {
+  let text = "";
+  for (let at = 0; at < bytes.length; at += PIECE)
+    text += String.fromCharCode(...bytes.subarray(at, at + PIECE));
+  return `data:${type};base64,${btoa(text)}`;
+}
+
 export function createPictures(hq) {
   const pictures = new Map();
+  /** The names of those that were copied, by the picture as text. */
+  const copied = new Map();
   let found = () => {};
   const coming = new Map();
 
@@ -27,6 +38,7 @@ export function createPictures(hq) {
     const type =
       TYPES[name.split(".").pop().toLowerCase()] ?? "application/octet-stream";
     const picture = {
+      type,
       bytes,
       original,
       url: URL.createObjectURL(new Blob([bytes], { type })),
@@ -75,13 +87,29 @@ export function createPictures(hq) {
       }
     },
 
+    /** A picture as text, for the clipboard. That is good when this file is closed, and
+        in other programs. Null when it is not here. */
+    dataUrlOf(name) {
+      const picture = pictures.get(name);
+      if (!picture) return null;
+      picture.dataUrl ??= toDataUrl(picture.type, picture.bytes);
+      copied.set(picture.dataUrl, name);
+      return picture.dataUrl;
+    },
+    /** The picture that `dataUrlOf` gave this for, as `insert` returns it. So one that is
+        copied within a file is not in it twice. */
+    withDataUrl(dataUrl) {
+      const name = copied.get(dataUrl);
+      return name ? { name, url: pictures.get(name).url } : null;
+    },
+
     /** Everything in this list, from HQ if need be. Throws when one is missing. */
     async have(names) {
       for (const name of names) await find(name);
     },
 
     /** Puts a picture from the person's computer into the file.
-        @returns where it is, for the editor */
+        @returns {name, url} for the editor */
     async insert(file) {
       const ext = KEPT[file.type] ?? "png";
       const bytes = KEPT[file.type]
@@ -93,7 +121,7 @@ export function createPictures(hq) {
       await hq.ask("putMedia", { name, bytes });
       const { url } = add({ name, bytes });
       found(name, url);
-      return url;
+      return { name, url };
     },
   };
 }

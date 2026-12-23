@@ -91,9 +91,11 @@
 }
 
 /* Shown elsewhere in HQ: the file's name, who is there, the colours, whether everything
-   is saved, and the File tab with saving, printing and versions. The place of the logo is empty, because these
-   editors come without one. */
+   is saved, and the File tab with saving, printing and versions. The logo and the version
+   are not known to these editors: they show an empty place and "0.0.0.0". */
 #header-logo,
+.asc-about-office,
+#id-about-licensor-version-name,
 #fm-btn-info,
 #title-doc-name,
 #left-btn-support,
@@ -114,4 +116,22 @@ li.ribtab:has(> a[data-tab="file"]) {
   /* biome-ignore lint/complexity/noImportantStyles: the editor shows them by itself, on
      the element */
   display: none !important;
+}
+
+/* After a mistake of its own the editor says to download the file, with a button it does
+   not have here. HQ loads the file again a moment later and says so itself. */
+body.hq-stopped .asc-window,
+body.hq-stopped .modals-mask {
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
+  display: none !important;
+}
+
+/* "About" is the place where people find the licence and the source code, so its links
+   look like links. */
+#about-menu-panel label,
+#about-menu-panel a {
+  font-family: var(--hq-font);
+}
+#about-menu-panel a {
+  text-decoration: underline;
 }

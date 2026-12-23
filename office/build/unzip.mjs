@@ -18,9 +18,8 @@ const LONGEST_END = 22 + 0xffff;
 const LINK = 0o120000;
 const FILE_TYPE = 0o170000;
 
-/** Lists what is in a zip, without folders. */
-export async function openZip(filePath) {
-  const file = await fs.open(filePath);
+/** Everything in the zip but folders. */
+async function listOf(file) {
   const { size } = await file.stat();
   const tail = await readAt(
     file,
@@ -29,7 +28,7 @@ export async function openZip(filePath) {
   );
   let end = tail.length - 22;
   while (end >= 0 && tail.readUInt32LE(end) !== END) end--;
-  if (end < 0) throw new Error(`${filePath} is not a zip file`);
+  if (end < 0) throw new Error("This is not a zip file");
   const count = tail.readUInt16LE(end + 10);
   const list = await readAt(
     file,
@@ -63,6 +62,18 @@ export async function openZip(filePath) {
       46 + nameLength + list.readUInt16LE(at + 30) + list.readUInt16LE(at + 32);
   }
 
+  return entries;
+}
+
+export async function openZip(filePath) {
+  const file = await fs.open(filePath);
+  let entries;
+  try {
+    entries = await listOf(file);
+  } catch (err) {
+    await file.close();
+    throw err;
+  }
   return {
     entries,
     /** The bytes of one file, checked against what the zip says about it. */

@@ -1,9 +1,13 @@
-import { lockCells } from "./cells.js";
+import { createCells } from "./cells.js";
+import { holdKeys, isUndo } from "./heldKeys.js";
+import { askWhoseCell } from "./typing.js";
 import { mendUndo } from "./undo.js";
+import { createWriter } from "./write.js";
 
 /* Everything that relies on names inside the editors. No other file uses one, except the
    scripts in commands/, which only use the editors' published interface for macros, and
-   undo.js and cells.js here. After an update of the editors, look here first.
+   the files here that mend one thing each: cells.js, clipboard.js, heldKeys.js,
+   typing.js, undo.js and write.js. After an update of the editors, look here first.
 
    `core` is the editor's own object, the same that its buttons call. */
 
@@ -19,6 +23,7 @@ const LIVE = 1;
 
 const [LIGHT, NORMAL, DARK] = [-1, false, true];
 const PATIENCE_MS = 10_000;
+const LOOK_MS = 10;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Tells the editor where a picture is. Also needed while it still loads: a picture it
@@ -43,6 +48,15 @@ export function createEngine({ kind, frame, canEdit }) {
   };
 
   let isStopped = false;
+  /** In spreadsheets, and only for somebody who may edit. */
+  let cells = null;
+
+  /** Whether the editor would drop this key now. */
+  const isDeaf = (e) =>
+    core().isLongAction() ||
+    // More undo waits by itself, see presses.js.
+    (!isUndo(e) &&
+      Boolean(core().forceSaveUndoRequest || together().Get_GlobalLock()));
 
   const isTypingInCell = () => isSheet && core().asc_getCellEditMode();
 
@@ -72,7 +86,7 @@ export function createEngine({ kind, frame, canEdit }) {
     /** @param isReady something else to wait for */
     async idle({ reading = false, isReady = () => true } = {}) {
       const end = Date.now() + PATIENCE_MS;
-      for (; isBusy(reading) || !isReady(); await wait(10))
+      for (; isBusy(reading) || !isReady(); await wait(LOOK_MS))
         if (Date.now() > end)
           throw new Error(
             isTypingInCell() && !reading
@@ -95,40 +109,65 @@ export function createEngine({ kind, frame, canEdit }) {
 
     /** Takes what was typed in a cell, as Enter would.
         @param ifAway only when the person has gone on to something outside the frame,
-        such as writing to an agent. Whoever is still typing is not cut short. */
-    endTyping({ ifAway = false } = {}) {
+        such as writing to an agent. Whoever is still typing is not cut short.
+        @param atOnce also when it is not known yet whose cell it is, see typing.js. Only
+        when nobody else gets to see it. */
+    endTyping({ ifAway = false, atOnce = false } = {}) {
       if (!isTypingInCell() || (ifAway && frame.document.hasFocus())) return;
-      core().asc_closeCellEditor();
+      if (!atOnce && core().collaborativeEditing.getGlobalLockEditCell())
+        setTimeout(engine.endTyping, LOOK_MS, { ifAway });
+      else core().asc_closeCellEditor();
     },
 
     /** Hands over now what would wait for a pause, and ends typing in a cell. */
-    sendNow() {
+    sendNow({ atOnce = false } = {}) {
       if (!canEdit) return;
-      engine.endTyping();
+      engine.endTyping({ atOnce });
       if (core().canSave && common.History.Have_Changes())
         core().asc_Save(true);
     },
 
     /** Once the file is on screen.
         @param onStopped when the editor gives up, after a mistake of its own. From then on
-        it takes in nothing, sends nothing, and what is on screen may be half of it. */
-    begin(onStopped) {
+        it takes in nothing, sends nothing, and what is on screen may be half of it.
+        @param onTaken somebody else was first in a cell: "typing" or "undo" says what
+        did not happen */
+    begin({ onStopped, onTaken }) {
       const editor = core();
       const setViewMode = editor.asc_setViewMode;
       editor.asc_setViewMode = (on) => {
         setViewMode.call(editor, on);
         if (!on || isStopped) return;
         isStopped = true;
+        frame.document.body.classList.add("hq-stopped");
         onStopped();
       };
       if (canEdit) {
+        let cell = null;
+        if (isSheet) {
+          cells = createCells({ core: editor, frame });
+          cell = askWhoseCell({
+            core: editor,
+            frame,
+            onTaken: () => onTaken("typing"),
+          });
+        }
+        holdKeys({
+          core: editor,
+          frame,
+          mustWait: (e) => isDeaf(e) || Boolean(cell?.mustWait(e)),
+          isRefused: cell?.isRefused,
+          onWaiting: cell?.onWaiting,
+        });
         const document = isSheet
           ? editor.wb
           : editor.WordControl.m_oLogicDocument;
         mendUndo({
           core: editor,
           document,
-          redoName: isSheet ? "redo" : "Document_Redo",
+          names: isSheet
+            ? { undo: "undo", redo: "redo" }
+            : { undo: "Document_Undo", redo: "Document_Redo" },
           together: together(),
           // An undo in the middle of writing a formula, where a click on a cell means
           // something else, stops the editor for good.
@@ -142,6 +181,10 @@ export function createEngine({ kind, frame, canEdit }) {
           // first of all. When that is taken back with the slide, redo brings back a
           // slide without it, and the editor stops.
           isKept: ({ Type }) => Type === frame.AscDFH.historyitem_SlideSetLocks,
+          isNote: ({ Type }) =>
+            Type === frame.AscDFH.historyitem_TableId_Description,
+          takeCells: async (changes) => !cells || cells.takeFor(changes),
+          onTaken: () => onTaken("undo"),
         });
         editor.autoSaveGapFast = SEND_EVERY_MS;
         editor.intervalWaitAutoSave = SEND_AFTER_PAUSE_MS;
@@ -195,6 +238,19 @@ export function createEngine({ kind, frame, canEdit }) {
     endSearch() {
       if (!isSheet) core().asc_endFindText();
     },
+    /** Selects cells as clicks on the tab and on the grid do. A script for macros can do
+        that too, but then the old tab stays marked, the old cells as well, and the box
+        with the name of the cell keeps the old one. Hidden sheets stay hidden: showing
+        one would change the file.
+        @param sheet its name, or the one that is open */
+    selectCells({ sheet: name, range }) {
+      const { wb, wbModel: all } = core();
+      const sheet = name ? all.getWorksheetByName(name) : all.getActiveWs();
+      const cells = sheet?.getRange2(range);
+      if (!cells || sheet.getHidden()) return;
+      core().asc_showWorksheet(sheet.getIndex());
+      wb.getWorksheet().setSelection(cells.getBBox0());
+    },
     /** Scrolls to where somebody else is. What this person selected stays.
         @param user as the editor names them
         @param where what `slide` gave on their side */
@@ -224,32 +280,12 @@ export function createEngine({ kind, frame, canEdit }) {
         args,
       ),
 
-    /** Runs a script that changes the file. Whatever it did is one step for undo, and
-        nothing at all when it failed. */
-    write(script, args) {
-      const editor = core();
-      const safe = `function(args){try{return{ok:true,value:JSON.stringify((${script})(args))}}catch(e){return{ok:false,error:String(e&&e.message||e)}}}`;
-      let result;
-      editor.startGroupActions();
-      try {
-        result = editor.native_callCommand(safe, JSON.stringify(args));
-      } catch (err) {
-        result = { ok: false, error: String(err.message ?? err) };
-      } finally {
-        // Not undo: in slides that takes back what the person did last, when the
-        // script had not changed anything yet.
-        if (result?.ok) editor.endGroupActions();
-        else editor.cancelGroupActions();
-      }
-      if (!result?.ok)
-        throw new Error(result?.error || "The editor did not do that");
-      return JSON.parse(result.value);
-    },
+    /** Runs a script that changes the file, see write.js. */
+    write: createWriter({ core, kind, frame }),
 
     /** Asks for cells the way the grid does, see cells.js. */
-    async lockCells(areas, whenRefused) {
-      await lockCells({ core: core(), frame, areas, whenRefused });
-      await engine.idle();
+    async lockCells(areas) {
+      await cells.take(areas, engine.idle);
     },
   };
   return engine;

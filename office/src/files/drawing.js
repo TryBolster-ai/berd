@@ -34,14 +34,15 @@ export async function asPng(blob) {
   }
 }
 
-/** In the place of one that cannot be shown. */
-export const noPicture = () =>
+/** In the place of one that is not there.
+    @param lines two of them, that say why */
+export const noPicture = (lines) =>
   pngOf(640, 400, (paper, { width, height }) => {
     paper.fillStyle = "#efedea";
     paper.fillRect(0, 0, width, height);
     paper.fillStyle = "#5b5558";
     paper.font = "24px sans-serif";
     paper.textAlign = "center";
-    paper.fillText("This picture cannot be shown here.", width / 2, 190);
-    paper.fillText("It stays in the file as it is.", width / 2, 226);
+    paper.fillText(lines[0], width / 2, 190);
+    paper.fillText(lines[1], width / 2, 226);
   });

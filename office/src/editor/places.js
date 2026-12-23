@@ -61,11 +61,6 @@ const SCRIPTS = {
         place: { sheet, range: address },
       };
     },
-    goTo: ({ sheet, range }) => {
-      const where = sheet ? Api.GetSheet(sheet) : Api.GetActiveSheet();
-      where?.SetActive();
-      where?.GetRange(range)?.Select();
-    },
   },
   slides: {
     selected: ({ text, longest, longestQuote }) => {
@@ -143,6 +138,7 @@ export function watchPlaces({ kind, engine, hq, nameOf }) {
     goTo(place) {
       const { person } = place;
       if (person) engine.showOther(nameOf(person), others.get(person) ?? {});
+      else if (kind === "sheet") engine.selectCells(place);
       else {
         engine.read(goTo, place);
         engine.endSearch();

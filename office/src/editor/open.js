@@ -1,5 +1,7 @@
 import { OfficeError } from "../conversation.js";
+import { noPicture } from "../files/drawing.js";
 import { pickPicture } from "../files/pictures.js";
+import { mendCopying, mendPasting } from "./clipboard.js";
 import { addPicture, createEngine } from "./engine.js";
 import { dress, themeId } from "./look.js";
 
@@ -8,6 +10,15 @@ import { dress, themeId } from "./look.js";
 
 const EDITOR = { document: "word", sheet: "cell", slides: "slide" };
 const SLOW_MS = 90_000;
+const TAKEN = {
+  typing:
+    "Somebody else was first in this cell, so what you typed was not kept.",
+  undo: "Somebody else is typing in a cell this would change. Try again when they are done.",
+};
+const LEFT_OUT =
+  "The pictures were not pasted. Copy a picture by itself, and paste that.";
+/** Drawn in the place of one. */
+const NOT_COPIED = ["This picture was not copied.", "Copy it again by itself."];
 /** Under this height a file needs the room more than the buttons do. */
 const LOW = 640;
 
@@ -49,7 +60,7 @@ const custom = (theme, canEdit) => ({
 const helpers = ({ pictures, openLink, onProblem }) => {
   const insert = async (files) => {
     const urls = [];
-    for (const file of files) urls.push(await pictures.insert(file));
+    for (const file of files) urls.push((await pictures.insert(file)).url);
     return urls;
   };
   const failed = (err) =>
@@ -61,11 +72,18 @@ const helpers = ({ pictures, openLink, onProblem }) => {
     urlArgs: "",
     /** Dropped, or pasted from the clipboard. */
     UploadImageFiles: (files, _document, _user, _token, done) =>
-      insert([...files]).then((urls) => done(null, urls), failed),
+      insert([...files])
+        .catch((err) => {
+          failed(err);
+          // Without any answer the editor waits forever.
+          return [];
+        })
+        .then((urls) => done(null, urls)),
     AddImage: async (done) => {
       try {
         const file = await pickPicture();
-        if (file) done({ url: (await insert([file]))[0] });
+        // The name is what gets into the file, and what the others ask for.
+        if (file) done(await pictures.insert(file));
       } catch (err) {
         failed(err);
       }
@@ -161,7 +179,19 @@ export async function openEditor({
     canEdit,
     frame: editor.getIframe().contentWindow,
   });
-  engine.begin(onStopped);
+  engine.begin({
+    onStopped,
+    onTaken: (what) => onProblem({ code: "taken", text: TAKEN[what] }),
+  });
+  const clipboard = { core: engine.core(), frame: engine.frame, pictures };
+  mendCopying(clipboard);
+  if (canEdit)
+    mendPasting({
+      ...clipboard,
+      standIn: async () =>
+        new Blob([await noPicture(NOT_COPIED)], { type: "image/png" }),
+      onLeftOut: () => onProblem({ code: "picture", text: LEFT_OUT }),
+    });
   return engine;
 }
 

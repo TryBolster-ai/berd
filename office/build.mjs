@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createFolder } from "./build/folder.mjs";
 import { prepare } from "./build/prepare.mjs";
+import { SOURCE_FILE, sourceZip } from "./build/source.mjs";
 
 /* Makes office/dist, which server/office.mjs gives out. Run it with
    `node office/build.mjs`; nothing has to be installed. The first time it fetches
@@ -19,6 +20,11 @@ const CACHE = path.join(HERE, ".cache");
 const NEXT = path.join(CACHE, "next");
 const HOST_PAGE = "host.html";
 
+if (!RegExp.escape)
+  throw new Error(
+    `This needs Node 24 or later, and this is ${process.version}.`,
+  );
+
 fs.rmSync(NEXT, { recursive: true, force: true });
 const folder = createFolder(path.join(NEXT, "all"));
 folder.takeOver(await prepare(CACHE));
@@ -28,6 +34,7 @@ for (const name of fs.readdirSync(SRC, { recursive: true })) {
     folder.put(`hq/${name.split(path.sep).join("/")}`, fs.readFileSync(file));
 }
 folder.put("LICENSE.txt", fs.readFileSync(path.join(HERE, "LICENSE")));
+folder.put(SOURCE_FILE, await sourceZip());
 await folder.compress();
 
 const version = folder.version();

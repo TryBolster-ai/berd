@@ -8,6 +8,8 @@
 const ROOT = "/working";
 /** Text with commas in it is read as UTF-8, whatever language the computer is in. */
 const UTF8 = 46;
+/** What the converter ends with when a file has a password. */
+const PASSWORD = [90, 91];
 const DELIMITERS = { "\t": 1, ";": 2, ",": 4 };
 
 const tag = (name, value) => `<${name}>${value}</${name}>`;
@@ -64,6 +66,7 @@ self.onmessage = async ({ data: job }) => {
       ["string"],
       [`${ROOT}/params.xml`],
     );
+    if (PASSWORD.includes(failed)) throw new Error("password");
     if (failed) throw new Error(`The converter gave up with ${failed}`);
     const bytes = FS.readFile(`${ROOT}/output.${job.to}`);
     const media =

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createPictures } from "../src/files/pictures.js";
 import { putBack } from "../src/files/putBack.js";
 import { hideMetafiles, labelOf, withStandIns } from "../src/files/standIns.js";
 import { unpack } from "../src/files/zip.js";
@@ -119,4 +120,21 @@ test("a metafile is in the saved file, not the drawing the editor showed", async
     await textIn(parts, "word/_rels/document.xml.rels"),
     '<Relationships><Relationship Id="r1" Target="media/image1.emf"/></Relationships>',
   );
+});
+
+test("a copied picture is good in another file, and is not in its own file twice", async () => {
+  const sent = [];
+  const hq = { ask: async (what, { name }) => sent.push([what, name]) };
+  const here = createPictures(hq);
+  here.add({ name: "image1.png", bytes: bytes("a picture") });
+  const text = here.dataUrlOf("image1.png");
+  assert.equal(here.withDataUrl(text).name, "image1.png");
+  assert.equal(here.dataUrlOf("other.png"), null);
+
+  const there = createPictures(hq);
+  assert.equal(there.withDataUrl(text), null);
+  const { name } = await there.insert(await (await fetch(text)).blob());
+  assert.deepEqual(sent, [["putMedia", name]]);
+  const [put] = there.all();
+  assert.equal(new TextDecoder().decode(put.bytes), "a picture");
 });

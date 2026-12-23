@@ -41,7 +41,6 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
   /** The editor waits until the list has a cut of ours. */
   let isCutting = false;
   const watch = createWatch();
-  let onRefused = () => {};
 
   const self = () => members.get(me);
   const say = (message) => {
@@ -114,9 +113,10 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
     },
     lock({ at, body }, member) {
       const user = editorUserId(member);
-      const isTaken = locks.take(user, body.blocks, at);
-      if (!isTaken && member.clientId === me)
-        onRefused(locks.keysOf(body.blocks));
+      const owner = locks.take(user, body.blocks, at);
+      // The editor waits until it hears something about the first one it asked for.
+      if (owner && member.clientId === me)
+        locks.refuse(body.blocks[0], owner, at);
       say({ type: "getLock", locks: locks.all() });
     },
     release({ at, body }, member) {
@@ -293,10 +293,5 @@ export function createBridge({ kind, me, hq, onBehind, onCursor }) {
     seq: () => seq,
     count: () => changes.length,
     isSending: () => sending > 0,
-    /** For commands, which take locks the way the editor does. Without this it only
-        finds out after five seconds that somebody else was first. */
-    whenRefused(listener) {
-      onRefused = listener;
-    },
   };
 }

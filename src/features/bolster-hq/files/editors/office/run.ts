@@ -111,7 +111,8 @@ export function createRun({
     },
     problem({ code, text }) {
       if (code === "behind" || code === "stopped") events.onOver(code);
-      else toast.error(text);
+      // Once, also when it happens with every letter.
+      else toast.error(text, { id: `office ${code}` });
     },
   };
   const frame = talkTo(target, address, answers);
