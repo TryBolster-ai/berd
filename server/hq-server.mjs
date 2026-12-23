@@ -23,6 +23,7 @@ import {
   filterWorkspaceForUser,
   getAuthorizedBrainRepoIdsForUser,
   hashPassword,
+  isOpenThread,
   verifyPassword,
   canUserAccessChannel,
 } from "./auth/auth.mjs";
@@ -75,7 +76,7 @@ import { may } from "./auth/permissions.mjs";
 import { brainIdsForAnswer } from "./shared/brains/forAnswer.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
 import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
-import { chatWithAgent, splitAgentChats } from "./workspace/agentChats.mjs";
+import { splitAgentChats } from "./workspace/agentChats.mjs";
 import { splitSharedConversations } from "./workspace/directMessages.mjs";
 import { whoLostOrGained } from "./workspace/visibility.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
@@ -807,9 +808,10 @@ export function createHqServer(adapter = db, options = {}) {
       fullSnapshot && userId
         ? brainIdsForAnswer(fullSnapshot, userId, threadKey)
         : ["repo-brain-pub"];
-    // What is worth keeping from someone's own chat is chosen after it, see
+    // What others may know of a private conversation is chosen after it, see
     // brains/chatReview.mjs. The agent used to save it here, where all could read it.
-    const maySave = !chatWithAgent(threadKey);
+    const maySave =
+      !threadKey || !fullSnapshot || isOpenThread(fullSnapshot, threadKey);
     // Where it may remember something is still up to the person alone.
     const writableRepoIds =
       fullSnapshot && userId
@@ -846,7 +848,7 @@ export function createHqServer(adapter = db, options = {}) {
       "- [[call: @peer_agent | Specific sub-request for peer agent]]",
       maySave
         ? ""
-        : "This chat is private to the person. You cannot save anything from it yourself. When it is quiet, HQ reads what they wrote, saves what is useful to others in the Company Brain, and tells them here. Say so if they ask you to remember something.",
+        : "This conversation is private to the people in it. You cannot save anything from it yourself. When it is quiet, HQ reads what they wrote, saves what is useful to others in the Company Brain, and tells them here. Say so if they ask you to remember something.",
       brainContext,
       fileContext,
     ]

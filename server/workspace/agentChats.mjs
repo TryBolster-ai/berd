@@ -16,17 +16,11 @@ const OLD = "dm:agent:";
 
 const agentChatKey = (agentId, userId) => `${PREFIX}${agentId}:${userId}`;
 
-/** Whose chat this is and with which agent, or null for any other conversation. */
-export function chatWithAgent(threadKey) {
-  if (!threadKey?.startsWith(PREFIX)) return null;
-  const [agentId, userId, ...more] = threadKey.slice(PREFIX.length).split(":");
-  return agentId && userId && more.length === 0 ? { agentId, userId } : null;
-}
-
 /** The id of the agent someone has this chat with, or null when it is not theirs. */
 export function agentInChat(threadKey, userId) {
-  const chat = chatWithAgent(threadKey);
-  return chat?.userId === userId ? chat.agentId : null;
+  if (!threadKey.startsWith(PREFIX)) return null;
+  const [agentId, person, ...more] = threadKey.slice(PREFIX.length).split(":");
+  return person && person === userId && more.length === 0 ? agentId : null;
 }
 
 /** Whether someone with this id has ever written with an agent. */

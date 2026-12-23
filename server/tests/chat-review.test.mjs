@@ -5,8 +5,8 @@ import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { standInModel } from "./standInModel.mjs";
 
-/* What people write to an agent alone is read once the chat is quiet, and what is
-   useful to others goes to the company brain. */
+/* What people write is read once a conversation is quiet, and what is useful to others
+   goes to the company brain. */
 
 // Chosen before the server is loaded: all servers of a process share the brains.
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "hq-brains-"));
@@ -22,6 +22,12 @@ let model;
 before(async () => {
   hq = await startServer();
   model = standInModel();
+  await hq.db.upsertChannel({
+    ...(await hq.db.getChannel("secret")),
+    id: "pair",
+    name: "pair",
+    memberIds: ["ana", "ben"],
+  });
   await hq.db.exec(
     `INSERT INTO agents (id, handle, name, harness, is_private, member_ids_json, status, unread, task, pos_x, pos_y)
      VALUES ('coder', '@coder', 'Coder', 'Claude Code', 0, '[]', 'idle', 0, 'Help', 0, 0)
@@ -31,6 +37,7 @@ before(async () => {
     ["all", null],
     ["leads", ["ana"]],
     ["others", ["ben"]],
+    ["both", ["ana", "ben"]],
   ])
     await hq.db.exec(
       `INSERT INTO repositories (id, name, vcs_id, role, branch, access, agents, is_brain, is_private, member_ids_json)
@@ -69,6 +76,11 @@ const chat = async (as = "ana", key = CHAT) =>
 const find = async (as, query) =>
   (await hq.call("POST", "/brain/search", { as, body: { query } })).body.hits;
 const asked = () => JSON.stringify(model.requests);
+/** The brains that the model could last choose from. */
+const offered = () =>
+  ["all", "leads", "others", "both"].filter((id) =>
+    asked().includes(`co/${id},`),
+  );
 
 test("what helps others is saved, and only the person is told", async () => {
   await post("We ship with Falconpost from now on. My knee hurts.");
@@ -91,7 +103,7 @@ test("what helps others is saved, and only the person is told", async () => {
   const told = (await chat()).at(-1);
   assert.deepEqual(
     [told.author, told.isAgent, told.card.title],
-    ["@coder", true, "Shipping"],
+    ["Bolster HQ", true, "Shipping"],
   );
   assert.doesNotMatch(await ben.stop(), new RegExp(CHAT));
 
@@ -144,7 +156,7 @@ test("a note only goes to a brain that the person may read", async () => {
     ].join("\n"),
   ];
   await later(20);
-  assert.doesNotMatch(asked(), /co\/others/);
+  assert.deepEqual(offered(), ["all", "leads", "both"]);
   assert.deepEqual(await find("ben", "Osprey"), []);
   assert.deepEqual(
     (await find("ana", "Osprey")).map((h) => h.repoId),
@@ -158,7 +170,65 @@ test("a note only goes to a brain that the person may read", async () => {
   assert.doesNotMatch(asked(), /closes in May/);
 });
 
-test("an agent cannot save from a private chat by itself", async () => {
+test("in an open channel everyone is told, and it says who does what", async () => {
+  await post("I look after billing now", { threadKey: "bugs" });
+  await post("Great, Dunlin is yours", { as: "ben", threadKey: "bugs" });
+  model.answers = [note("all", "Dunlin", "Ana looks after Dunlin billing.")];
+  await later(20);
+  assert.match(asked(), /ana: I look after billing now.*ben: Great/);
+  // What everyone can read already does not have to go in a private one.
+  assert.deepEqual(offered(), ["all"]);
+  assert.equal((await chat("ben", "bugs")).at(-1).card.title, "Dunlin");
+});
+
+test("what several people wrote in private names none of them", async () => {
+  for (const threadKey of ["pair", "dm:person:ana:ben"]) {
+    model.forget();
+    await post("Gannet moves to Oslo", { threadKey });
+    await post("In June", { as: "ben", threadKey });
+    model.answers = [note("both", "Gannet", "Gannet moves to Oslo in June.")];
+    await later(20);
+    assert.match(asked(), /Person 1: Gannet.*Person 2: In June/, threadKey);
+    // Only what all of them may read, as with the answers of an agent.
+    assert.deepEqual(offered(), ["all", "both"], threadKey);
+    for (const who of ["ana", "ben"])
+      assert.equal((await chat(who, threadKey)).at(-1).card.title, "Gannet");
+  }
+});
+
+test("only the members of a private channel are told", async () => {
+  await post("Smew is our new supplier", { threadKey: "secret" });
+  model.answers = [note("all", "Smew", "Smew supplies us.")];
+  const ben = await hq.listen("ben");
+  await later(20);
+  assert.doesNotMatch(await ben.stop(), /message_created/);
+  assert.equal((await chat("ana", "secret")).length, 2);
+});
+
+test("a private channel that is gone is not read", async () => {
+  await post("Knot is for sale", { threadKey: "pair" });
+  const channel = await hq.db.getChannel("pair");
+  await hq.db.exec("DELETE FROM channels WHERE id = 'pair'");
+  await later(20);
+  assert.equal(model.requests.length, 0);
+  await hq.db.upsertChannel(channel);
+});
+
+test("a conversation that never stops is read all the same", async () => {
+  const at = (minutes) => new Date(Date.now() + minutes * MINUTE).toISOString();
+  const first = await post("Teal is live", { threadKey: "bugs" });
+  await hq.db.exec(
+    "UPDATE messages SET created_at = ?, brain_review = ? WHERE id = ?",
+    [at(-300), at(-1), first],
+  );
+  await post("And so on", { threadKey: "bugs" });
+  model.answers = ["<nothing/>"];
+  await later(0);
+  assert.match(asked(), /Teal is live/);
+  assert.doesNotMatch(asked(), /And so on/);
+});
+
+test("an agent cannot save from a private conversation by itself", async () => {
   const say = async (threadKey) => {
     model.answers = [
       "Noted.\n[[remember: pay/kestrel.md | Kestrel | Kestrel is what Ana earns]]",
@@ -170,7 +240,8 @@ test("an agent cannot save from a private chat by itself", async () => {
     });
     return res.text();
   };
-  await say(CHAT);
+  for (const threadKey of [CHAT, "secret", "dm:person:ana:ben", "gone"])
+    await say(threadKey);
   assert.deepEqual(await find("ben", "Kestrel"), []);
   assert.doesNotMatch(asked(), /\[\[remember/);
   await say("bugs");
@@ -199,15 +270,13 @@ test("a chat is read again when that failed, and once when two servers try", asy
   assert.equal((await find("ben", "Tern")).length, 1);
 });
 
-test("other conversations, and chats from before, are left alone", async () => {
-  await post("In a channel", { threadKey: "bugs" });
-  await post("In a private channel", { threadKey: "secret" });
-  await post("Between two people", { threadKey: "dm:person:ana:ben" });
-  await hq.db.insertMessage(CHAT, {
-    id: "old",
-    author: "ana",
-    text: "Written when nobody said it would be read",
-  });
+test("what was written before all this is left alone", async () => {
+  for (const threadKey of [CHAT, "bugs", "secret", "dm:person:ana:ben"])
+    await hq.db.insertMessage(threadKey, {
+      id: `old ${threadKey}`,
+      author: "ana",
+      text: "Written when nobody said it would be read",
+    });
   await later(6000);
   assert.equal(model.requests.length, 0);
 });

@@ -15,18 +15,31 @@ const show = (mode: "channel" | "dm") =>
     />,
   );
 
-describe("a chat with an agent", () => {
+describe("a private conversation", () => {
   beforeEach(() => hq().resetWorkspaceData());
 
-  it("says what happens with what they write, and other chats do not", () => {
+  it("says who reads it and what happens with it, as all private ones do", () => {
+    const notice = (mode: "channel" | "dm") => {
+      const { unmount } = show(mode);
+      const text = screen.queryByText(NOTICE)?.textContent ?? null;
+      unmount();
+      return text;
+    };
     hq().openDm("agent:coder");
-    const { unmount } = show("dm");
-    expect(screen.getByText(NOTICE)).toBeTruthy();
-    unmount();
-
+    expect(notice("dm")).toMatch(/^Only you can read this chat\./);
     hq().openDm("person:marcus");
-    show("dm");
-    expect(screen.queryByText(NOTICE)).toBeNull();
+    expect(notice("dm")).toMatch(/^Only the two of you can read/);
+
+    const channel = (isPrivate: boolean) =>
+      hq().channels.find(
+        (c) =>
+          c.private === isPrivate &&
+          (!isPrivate || c.memberIds.includes(hq().currentUserId)),
+      )?.id ?? "";
+    hq().openChannel(channel(true));
+    expect(notice("channel")).toMatch(/^Only its members can read/);
+    hq().openChannel(channel(false));
+    expect(notice("channel")).toBeNull();
   });
 
   it("opens the page that was saved from it", () => {

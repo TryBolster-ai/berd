@@ -1,47 +1,49 @@
 import crypto from "node:crypto";
-import {
-  canUserAccessThread,
-  getAuthorizedBrainRepoIdsForUser,
-} from "../auth/auth.mjs";
-import { chatWithAgent } from "../workspace/agentChats.mjs";
+import { canUserAccessThread, isOpenThread } from "../auth/auth.mjs";
+import { brainIdsForAnswer } from "../shared/brains/forAnswer.mjs";
 import { findNotes } from "./reviewer.mjs";
 
-/* Everything people work on should end up in the company brain, also what they only
-   write to an agent in private. So a model reads such a chat once it is quiet, and
-   saves what is useful to others. The person is told in the chat, with the page, and
-   can delete it.
+/* Everything people work on should end up in the company brain, wherever they write
+   it: in channels, to each other and to an agent. So a model reads a conversation once
+   it is quiet, and saves what is useful to others. The people in it are told there,
+   with the page, and can delete it.
 
-   An agent used to save from a private chat by itself, in the middle of it and
-   without anyone looking at whether others may know. In a chat of one person's own
-   it no longer can.
+   An agent used to save from a private conversation by itself, in the middle of it and
+   without anyone looking at whether others may know. It no longer can. In an open
+   channel it still does, because everyone can read that anyway.
 
    What it leaves alone:
-   - What the agent answered. That can be made from brains and files that only this
-     person may open, and nobody can tell from the words.
+   - What agents answered. In private that can be made from brains that few people may
+     open, and nobody can tell from the words. People say what they take from it.
    - Files people send, of which it only sees the name.
-   - Channels and messages between people.
-   - Chats from before this existed. Nobody had said that they would be read. */
+   - What workflows, mods and HQ itself post.
+   - Messages from before this existed. Nobody had said that they would be read. */
 
 const EVERY_MS = 5 * 60_000;
 /** A chat is read as a whole and not in the middle of a thought. */
 const QUIET_MS = 15 * 60_000;
+/** After this a message is read although the others go on. */
+const LONGEST_MS = 4 * 3_600_000;
 const HOUR_MS = 3_600_000;
 /** Of one chat at a time. The rest follows an hour later. */
 const MAX_LETTERS = 60_000;
 
 const iso = (ms) => new Date(ms).toISOString();
 
-/** What the person wrote in a message and in the thread under it. */
+/** What people wrote in a message and in the thread under it. */
 const wordsIn = (row) =>
   [
-    row.is_agent ? null : row.body,
-    ...JSON.parse(row.replies_json || "[]")
-      .filter((r) => !r.isAgent)
-      .map((r) => r.text),
+    { author: row.author, text: row.body, isAgent: Boolean(row.is_agent) },
+    ...JSON.parse(row.replies_json || "[]"),
   ]
-    .filter(Boolean)
-    .join("\n")
-    .slice(0, MAX_LETTERS);
+    .filter((w) => !w.isAgent)
+    // Some old replies hold something else than text.
+    .map((w) => ({
+      author: w.author,
+      text: String(w.text ?? "").slice(0, MAX_LETTERS),
+    }));
+
+const lettersIn = (words) => words.reduce((sum, w) => sum + w.text.length, 0);
 
 const pathFor = (title, now) => {
   const slug = title
@@ -99,8 +101,10 @@ export function createChatReview({
       );
   };
 
-  const brainsOf = (workspace, userId) => {
-    const ids = getAuthorizedBrainRepoIdsForUser(workspace, userId);
+  /** Those that everyone in the conversation may read, as for an agent's answer there.
+      Nobody finds out here about a brain that is closed to them. */
+  const brainsFor = (workspace, userId, threadKey) => {
+    const ids = brainIdsForAnswer(workspace, userId, threadKey);
     return workspace.connectedRepos
       .filter((r) => ids.includes(r.id))
       .map((r) => ({
@@ -116,36 +120,42 @@ export function createChatReview({
       }));
   };
 
-  const review = async (workspace, threadKey, now) => {
+  const review = async (threadKey, now) => {
     // Not those before them, which were read, or written when nobody knew.
     const due = await take(threadKey, now);
     if (due.length === 0) return;
-    const { agentId, userId } = chatWithAgent(threadKey);
-    const brains = brainsOf(workspace, userId);
-    // Nothing is saved from someone who could not be told.
-    if (
-      brains.length === 0 ||
-      !canUserAccessThread(workspace, threadKey, userId)
-    )
-      return done(due);
+    // Read for each, because who may see what can change while a model thinks.
+    const workspace = await db.loadWorkspaceSnapshot();
+    // Nothing is saved when nobody could be told: the channel is gone, or the person
+    // may no longer use the agent.
+    const reader = workspace.people.find((p) =>
+      canUserAccessThread(workspace, threadKey, p.id),
+    );
+    if (!reader) return done(due);
+    const brains = brainsFor(workspace, reader.id, threadKey);
+    if (brains.length === 0) return done(due);
+    const open = isOpenThread(workspace, threadKey);
 
     const reading = [];
     let letters = 0;
     for (const row of due) {
-      letters += wordsIn(row).length;
+      letters += lettersIn(wordsIn(row));
       if (reading.length > 0 && letters > MAX_LETTERS) break;
       reading.push(row);
     }
-    const words = reading.map(wordsIn).filter(Boolean);
+    const words = reading.flatMap(wordsIn);
     if (words.length === 0) return done(reading);
 
     const notes = await findNotes({
       complete,
-      userId,
       brains,
+      open,
       // Only of open brains. It could repeat what a private one says to everyone.
       known: search({
-        query: words.join(" ").slice(0, 2_000),
+        query: words
+          .map((w) => w.text)
+          .join(" ")
+          .slice(0, 2_000),
         allowedRepoIds: brains.filter((b) => b.open).map((b) => b.id),
         limit: 8,
       }),
@@ -153,7 +163,6 @@ export function createChatReview({
     });
     if (!notes) return;
 
-    const agent = workspace.agents.find((a) => a.id === agentId);
     for (const { brainId, title, text } of notes) {
       const brain = brains.find((b) => b.id === brainId);
       const fileId = await save({
@@ -163,10 +172,12 @@ export function createChatReview({
         content: text,
       });
       await post(threadKey, {
-        author: agent.handle,
+        author: "Bolster HQ",
         badge: "Agent",
         isAgent: true,
-        text: "I saved this to the company brain, without your name. If others should not see it, delete the page.",
+        text: open
+          ? "Saved to the company brain. If it is not right, change or delete the page."
+          : "Saved to the company brain, without saying who wrote it. If others should not see it, delete the page.",
         card: {
           title,
           sub: brain.open
@@ -185,21 +196,21 @@ export function createChatReview({
       [iso(now)],
     );
     if (chats.length === 0 || !(await connected())) return;
-    const workspace = await db.loadWorkspaceSnapshot();
     for (const { thread_key } of chats)
-      await review(workspace, thread_key, now).catch((err) =>
+      await review(thread_key, now).catch((err) =>
         console.error("[brain] a chat was not read:", err.message),
       );
   };
 
   return {
-    /** Someone wrote, changed or answered a message. All that still waits in that chat
-        waits until it is quiet again. */
+    /** Someone wrote, changed or answered a message. What still waits in that
+        conversation waits until it is quiet again, but not for ever: some channels
+        never are. */
     async wrote(threadKey, messageId) {
-      if (!chatWithAgent(threadKey)) return;
+      const now = Date.now();
       await db.exec(
-        "UPDATE messages SET brain_review = ? WHERE id = ? OR (thread_key = ? AND brain_review IS NOT NULL)",
-        [iso(Date.now() + QUIET_MS), messageId, threadKey],
+        "UPDATE messages SET brain_review = ? WHERE id = ? OR (thread_key = ? AND brain_review IS NOT NULL AND created_at > ?)",
+        [iso(now + QUIET_MS), messageId, threadKey, iso(now - LONGEST_MS)],
       );
     },
 

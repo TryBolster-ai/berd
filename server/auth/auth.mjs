@@ -64,6 +64,10 @@ export function canUserAccessThread(snapshot, threadKey, userId) {
   return canUserAccessChannel(channel, userId);
 }
 
+/** Whether everyone in HQ can read a conversation. Only an open channel is like that. */
+export const isOpenThread = (snapshot, threadKey) =>
+  snapshot.channels.some((c) => c.id === threadKey && !c.private);
+
 /**
  * Strips all private channels, private agents, unauthorized messages,
  * unauthorized tasks, and unauthorized Federated Brain docs BEFORE sending

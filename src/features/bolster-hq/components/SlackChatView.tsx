@@ -154,6 +154,14 @@ export function SlackChatView({
   const placeholderTarget =
     mode === "channel" ? `#${headerTitle}` : headerTitle;
 
+  const whoReads = channel?.private
+    ? "Only its members can read this channel."
+    : dmPerson
+      ? "Only the two of you can read this chat."
+      : dmAgent
+        ? "Only you can read this chat."
+        : null;
+
   const threadMessages = messages[threadKey] ?? [];
   const activeTypers = (typingUsers[threadKey] ?? []).filter(
     (u) => u.userId !== currentUserId,
@@ -1449,14 +1457,15 @@ export function SlackChatView({
                   </div>
                 )}
                 {/* Always there and not only in an empty chat: people should know
-                    what happens with their words while they write them. */}
-                {dmAgent && (
+                    what happens with their words while they write them. Not in open
+                    channels, where everyone can read them anyway. */}
+                {whoReads && (
                   <div
                     className="mb-1.5 px-1 text-xs"
                     style={{ color: "var(--b-pitch-500)" }}
                   >
-                    Only you can read this chat. HQ saves what helps others to
-                    the company brain, without your name, and tells you here.
+                    {whoReads} HQ saves what helps others to the company brain,
+                    without names, and tells you here.
                   </div>
                 )}
                 <ConversationComposer
