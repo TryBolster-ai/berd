@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { ensureAdmin } from "../auth/permissions.mjs";
 import { COLLECTIONS, fromRow } from "../workspace/collections.mjs";
 import { isUnusedPersonId } from "../workspace/directMessages.mjs";
+import { createDesktopSignIns } from "./desktopSignIn.mjs";
 import { VAULT_OWNERS } from "./vaultService.mjs";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -262,6 +263,7 @@ export class GoogleSsoService {
     this.broadcastEvent = broadcastEvent;
     this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
     this.pendingStates = new Map();
+    this.desktop = createDesktopSignIns();
   }
 
   _pruneExpiredStates() {
@@ -406,7 +408,11 @@ export class GoogleSsoService {
     return this.getConfig(requestOrigin);
   }
 
-  async createAuthorizationUrl({ returnTo = "", requestOrigin = "" }) {
+  async createAuthorizationUrl({
+    returnTo = "",
+    requestOrigin = "",
+    desktopMode = false,
+  }) {
     this._pruneExpiredStates();
     const cfg = await this.getConfig(requestOrigin);
     if (!cfg.configured) {
@@ -422,11 +428,13 @@ export class GoogleSsoService {
     const codeChallenge = base64Url(
       crypto.createHash("sha256").update(codeVerifier).digest(),
     );
+    const pollId = desktopMode ? this.desktop.start() : null;
 
     this.pendingStates.set(state, {
       codeVerifier,
       redirectUri: cfg.redirectUri,
       returnTo: returnAddress(returnTo, [requestOrigin, cfg.publicBaseUrl]),
+      pollId,
       createdAt: Date.now(),
     });
 
@@ -449,9 +457,17 @@ export class GoogleSsoService {
     return {
       authUrl: `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`,
       state,
+      ...(pollId ? { pollId } : {}),
       redirectUri: cfg.redirectUri,
       allowedDomains: cfg.allowedDomains,
     };
+  }
+
+  /** The person said no to Google. A desktop app that waits is told. */
+  cancel(state) {
+    const pollId = this.pendingStates.get(state)?.pollId;
+    this.pendingStates.delete(state);
+    if (pollId) this.desktop.fail(pollId, "Sign-in was cancelled in Google");
   }
 
   async handleCallback({ code, state, requestOrigin = "" }) {
@@ -463,7 +479,24 @@ export class GoogleSsoService {
       throw err;
     }
     this.pendingStates.delete(state);
+    const result = await this._signInWithCode(
+      code,
+      pending,
+      requestOrigin,
+    ).catch((err) => {
+      if (pending.pollId) this.desktop.fail(pending.pollId, err.message);
+      throw err;
+    });
+    // The session of a desktop app goes to the app, never into this browser.
+    if (pending.pollId)
+      return {
+        user: result.user,
+        desktopAnswer: this.desktop.ask(pending.pollId, result),
+      };
+    return { ...result, returnTo: pending.returnTo };
+  }
 
+  async _signInWithCode(code, pending, requestOrigin) {
     const cfg = await this.getConfig(requestOrigin);
     const clientSecret = await this._getClientSecretInternal();
     if (!cfg.clientId || !clientSecret) {
@@ -505,11 +538,7 @@ export class GoogleSsoService {
     }
     const profile = await userInfoRes.json();
 
-    const result = await this.completeVerifiedProfileLogin(profile, cfg);
-    return {
-      ...result,
-      returnTo: pending.returnTo,
-    };
+    return this.completeVerifiedProfileLogin(profile, cfg);
   }
 
   /**

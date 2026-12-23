@@ -1,0 +1,55 @@
+import { callHqServer, openExternalUrl, setStoredAuthToken } from "./bridge";
+
+const ASK_EVERY_MS = 1_500;
+/** As long as the server keeps it. */
+const GIVE_UP_MS = 10 * 60_000;
+
+interface Answer {
+  status: "pending" | "complete" | "error" | "expired";
+  token?: string;
+  user?: { id: string; name: string };
+  error?: string;
+}
+
+/**
+ * Signs in to the desktop app with Google, in the person's own browser. Google does
+ * not allow it inside an app.
+ *
+ * The browser cannot hand the session to the app, so the app asks the server until
+ * the person has agreed there. Resolves with who signed in, or with null after
+ * `signal`; throws in words that can be shown when it failed.
+ */
+export async function signInFromDesktop(
+  signal: AbortSignal,
+  serverUrl?: string,
+) {
+  const { authUrl, pollId } = await callHqServer<{
+    authUrl: string;
+    pollId: string;
+  }>(
+    "GET",
+    "/api/v1/auth/google/start?mode=desktop&format=json",
+    undefined,
+    serverUrl,
+  );
+  await openExternalUrl(authUrl);
+  const until = Date.now() + GIVE_UP_MS;
+  while (Date.now() < until) {
+    await new Promise((done) => setTimeout(done, ASK_EVERY_MS));
+    if (signal.aborted) return null;
+    const { status, token, user, error } = await callHqServer<Answer>(
+      "GET",
+      `/api/v1/auth/google/poll?pollId=${encodeURIComponent(pollId)}`,
+      undefined,
+      serverUrl,
+      // A moment without a connection is no reason to start over.
+    ).catch((): Answer => ({ status: "pending" }));
+    if (status === "complete" && token && user) {
+      setStoredAuthToken(token);
+      return user;
+    }
+    if (status === "error" || status === "expired")
+      throw new Error(error ?? "Signing in took too long. Try again.");
+  }
+  throw new Error("Signing in took too long. Try again.");
+}

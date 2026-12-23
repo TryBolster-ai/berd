@@ -47,6 +47,7 @@ import { BolsterMcpCatalog } from "./services/bolsterMcpCatalog.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
+import { askPage, donePage } from "./services/desktopSignIn.mjs";
 import {
   ensureWorkspaceDefaults,
   GoogleSsoService,
@@ -193,7 +194,19 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function readJsonBody(req) {
+/* No other site may show it inside its own page and have someone press a button
+   they cannot see. */
+function sendPage(res, html) {
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy":
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    "Cache-Control": "no-store",
+  });
+  res.end(html);
+}
+
+function readTextBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -206,16 +219,14 @@ function readJsonBody(req) {
       }
       chunks.push(chunk);
     });
-    req.on("end", () => {
-      try {
-        const raw = Buffer.concat(chunks).toString("utf8").trim();
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch (err) {
-        reject(err);
-      }
-    });
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
     req.on("error", reject);
   });
+}
+
+async function readJsonBody(req) {
+  const raw = (await readTextBody(req)).trim();
+  return raw ? JSON.parse(raw) : {};
 }
 
 function validateRepoId(repoId) {
@@ -980,11 +991,13 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "GET" && pathname === "/api/v1/auth/google/start") {
         try {
           const returnTo = url.searchParams.get("returnTo") || requestOrigin;
+          const desktopMode = url.searchParams.get("mode") === "desktop";
           const started = await googleSso.createAuthorizationUrl({
             returnTo,
             requestOrigin,
+            desktopMode,
           });
-          if (url.searchParams.get("format") === "json") {
+          if (url.searchParams.get("format") === "json" || desktopMode) {
             return sendJson(res, 200, started);
           }
           res.writeHead(302, { Location: started.authUrl });
@@ -998,12 +1011,18 @@ export function createHqServer(adapter = db, options = {}) {
         }
       }
 
+      if (req.method === "GET" && pathname === "/api/v1/auth/google/poll") {
+        const pollId = url.searchParams.get("pollId") || "";
+        return sendJson(res, 200, googleSso.desktop.poll(pollId));
+      }
+
       if (req.method === "GET" && pathname === "/api/v1/auth/google/callback") {
         const code = url.searchParams.get("code") || "";
         const state = url.searchParams.get("state") || "";
         const oauthError = url.searchParams.get("error") || "";
         const wantsJson = url.searchParams.get("format") === "json";
         if (oauthError) {
+          googleSso.cancel(state);
           if (wantsJson) {
             return sendJson(res, 401, {
               error: `Google OAuth denied: ${oauthError}`,
@@ -1021,9 +1040,16 @@ export function createHqServer(adapter = db, options = {}) {
             state,
             requestOrigin,
           });
-          if (wantsJson) {
+          if (wantsJson && !("desktopAnswer" in result)) {
             return sendJson(res, 200, result);
           }
+          if ("desktopAnswer" in result)
+            return sendPage(
+              res,
+              result.desktopAnswer
+                ? askPage(result.desktopAnswer, result.user)
+                : donePage(null),
+            );
           const target = String(result.returnTo || requestOrigin).replace(
             /\/$/,
             "",
@@ -1045,6 +1071,15 @@ export function createHqServer(adapter = db, options = {}) {
           res.end();
           return;
         }
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/auth/google/desktop") {
+        const form = new URLSearchParams(await readTextBody(req));
+        const user = googleSso.desktop.answer(
+          form.get("answer"),
+          form.get("allow") === "yes",
+        );
+        return sendPage(res, donePage(user));
       }
 
       if (

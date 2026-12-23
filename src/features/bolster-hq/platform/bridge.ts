@@ -67,6 +67,7 @@ export function isMobilePlatform(): boolean {
 }
 
 const DEFAULT_DEV_CONTROL_PLANE = "http://127.0.0.1:4152";
+const DEFAULT_PROD_CONTROL_PLANE = "https://hq.bolsterbuilt.com";
 const AUTH_TOKEN_STORAGE_KEY = "bolster-hq:auth-token:v1";
 
 export function getStoredAuthToken(): string {
@@ -103,6 +104,10 @@ export function resolveControlPlaneBaseUrl(configuredUrl?: string): string {
       window.location.protocol === "https:")
   ) {
     return window.location.origin;
+  }
+  // An installed app has no address of its own to go by.
+  if (isTauriRuntime() || isMobilePlatform()) {
+    return DEFAULT_PROD_CONTROL_PLANE;
   }
   return "";
 }
@@ -280,16 +285,18 @@ export async function commitToNativeBrain(
   },
   configuredUrl?: string,
 ): Promise<BrainCommitResult | null> {
+  const remote = await fetchControlPlane<BrainCommitResult>(
+    "/api/v1/brain/remember",
+    { method: "POST", body: JSON.stringify(params) },
+    configuredUrl,
+  );
+  if (remote) return remote;
   if (isTauriRuntime()) {
     return invokeTauri<BrainCommitResult>("bolster_hq_brain_remember", {
       request: params,
     });
   }
-  return fetchControlPlane<BrainCommitResult>(
-    "/api/v1/brain/remember",
-    { method: "POST", body: JSON.stringify(params) },
-    configuredUrl,
-  );
+  return null;
 }
 
 export async function searchNativeBrain(
@@ -300,17 +307,18 @@ export async function searchNativeBrain(
   },
   configuredUrl?: string,
 ): Promise<BrainSearchHit[] | null> {
-  if (isTauriRuntime()) {
-    return invokeTauri<BrainSearchHit[]>("bolster_hq_brain_search", {
-      request: params,
-    });
-  }
   const res = await fetchControlPlane<{ hits: BrainSearchHit[] }>(
     "/api/v1/brain/search",
     { method: "POST", body: JSON.stringify(params) },
     configuredUrl,
   );
-  return res?.hits ?? null;
+  if (res?.hits) return res.hits;
+  if (isTauriRuntime()) {
+    return invokeTauri<BrainSearchHit[]>("bolster_hq_brain_search", {
+      request: params,
+    });
+  }
+  return null;
 }
 
 export async function listNativeBrainCommits(
@@ -318,18 +326,19 @@ export async function listNativeBrainCommits(
   limit = 12,
   configuredUrl?: string,
 ): Promise<BrainCommitEntry[] | null> {
+  const res = await fetchControlPlane<{ commits: BrainCommitEntry[] }>(
+    `/api/v1/brain/commits?repoId=${encodeURIComponent(repoId)}&limit=${limit}`,
+    { method: "GET" },
+    configuredUrl,
+  );
+  if (res?.commits) return res.commits;
   if (isTauriRuntime()) {
     return invokeTauri<BrainCommitEntry[]>("bolster_hq_brain_list_commits", {
       repoId,
       limit,
     });
   }
-  const res = await fetchControlPlane<{ commits: BrainCommitEntry[] }>(
-    `/api/v1/brain/commits?repoId=${encodeURIComponent(repoId)}&limit=${limit}`,
-    { method: "GET" },
-    configuredUrl,
-  );
-  return res?.commits ?? null;
+  return null;
 }
 
 export async function fetchDbStats(

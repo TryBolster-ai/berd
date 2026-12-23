@@ -109,3 +109,76 @@ test("a session is only handed to HQ itself", async () => {
     ),
   );
 });
+
+/** The desktop app starts, and its person goes through Google in the browser. */
+async function fromDesktop(name) {
+  const { authUrl, pollId } = (
+    await hq.call("GET", "/auth/google/start?mode=desktop&format=json", {})
+  ).body;
+  const back = async (query) => {
+    const state = new URL(authUrl).searchParams.get("state");
+    const res = await fetch(
+      `${hq.base}/auth/google/callback?${query}&state=${state}`,
+      { redirect: "manual" },
+    );
+    return { res, html: await res.text() };
+  };
+  const poll = async () =>
+    (await hq.call("GET", `/auth/google/poll?pollId=${pollId}`, {})).body;
+  const press = (answer, allow) =>
+    fetch(`${hq.base}/auth/google/desktop`, {
+      method: "POST",
+      body: new URLSearchParams({ answer, allow }),
+    }).then((res) => res.text());
+  profile = {
+    sub: `google-${name}`,
+    email: `${name}@${DOMAIN}`,
+    email_verified: true,
+    name,
+    hd: DOMAIN,
+  };
+  return { back, poll, press };
+}
+const answerIn = (html) => html.match(/name="answer" value="([^"]+)"/)?.[1];
+
+test("the desktop app gets a session only after the person agrees", async () => {
+  const { back, poll, press } = await fromDesktop("dora");
+  assert.deepEqual(await poll(), { status: "pending" });
+  const { res, html } = await back("code=c&format=json");
+  assert.match(res.headers.get("content-security-policy"), /frame-ancestors/);
+  assert.match(html, /dora@bolsterbuilt.com/);
+  // Whoever sent someone the Google link learns nothing yet.
+  assert.deepEqual(await poll(), { status: "pending" });
+  assert.ok(!html.includes("sso_token"));
+  assert.match(await press("wrong", "yes"), /not signed in/);
+  assert.deepEqual(await poll(), { status: "pending" });
+
+  const answer = answerIn(html);
+  assert.match(await press(answer, "yes"), /You are signed in/);
+  const done = await poll();
+  assert.equal(done.status, "complete");
+  hq.tokens.google = done.token;
+  const me = await hq.call("GET", "/auth/me", { as: "google" });
+  assert.equal(me.body.user.id, "dora");
+  // Handed over once.
+  assert.deepEqual(await poll(), { status: "expired" });
+  assert.match(await press(answer, "yes"), /not signed in/);
+});
+
+test("the desktop app hears when signing in did not work", async () => {
+  const no = await fromDesktop("dan");
+  await no.press(answerIn((await no.back("code=c")).html), "no");
+  assert.match((await no.poll()).error, /cancelled in the browser/);
+
+  const denied = await fromDesktop("dan");
+  await denied.back("error=access_denied");
+  assert.match((await denied.poll()).error, /cancelled in Google/);
+
+  const outside = await fromDesktop("dan");
+  profile = { ...profile, email: "dan@other.test", hd: "other.test" };
+  const { res } = await outside.back("code=c");
+  assert.match(res.headers.get("location"), /sso_error/);
+  const refused = await outside.poll();
+  assert.equal(refused.status, "error");
+  assert.ok(refused.error);
+});

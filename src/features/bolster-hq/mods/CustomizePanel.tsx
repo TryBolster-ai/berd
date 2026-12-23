@@ -77,7 +77,8 @@ function Panel() {
       ref={panel}
       data-mod-safe
       aria-label="Customize"
-      className="b-own-colors fixed inset-0 z-40 lg:static lg:z-auto w-full lg:w-96 shrink-0 flex flex-col min-h-0"
+      // Below the top bar, where a Mac has the window's own buttons.
+      className="b-own-colors fixed inset-x-0 bottom-0 top-[52px] z-40 lg:static lg:z-auto w-full lg:w-96 shrink-0 flex flex-col min-h-0"
       style={{
         background: "var(--b-page)",
         borderLeft: "1px solid var(--b-cement-300)",

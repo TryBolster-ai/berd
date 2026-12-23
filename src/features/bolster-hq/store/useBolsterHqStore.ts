@@ -148,6 +148,8 @@ interface BolsterHqState extends PersistedHqData {
   refreshDbStats: () => Promise<void>;
   connectRealtimeEvents: () => () => void;
   loginAsUser: (identifier: string, password?: string) => Promise<boolean>;
+  /** Shows HQ to someone who has just signed in, whichever way they did. */
+  finishSignIn: (user: { id: string; name: string }) => Promise<void>;
   setAccountPassword: (userId: string, password: string) => Promise<boolean>;
   resetWorkspaceData: () => Promise<void>;
   initializeRealCompanyWorkspace: (params: {
@@ -1138,14 +1140,19 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       toast.error("Sign in failed — check credentials or backend connection");
       return false;
     }
+    await get().finishSignIn(res.user);
+    return true;
+  },
+
+  finishSignIn: async (user) => {
     // What is on screen and not yet noted was the last person's.
     sync.note();
     const lastUserId = get().currentUserId;
     toast.dismiss("signed-out");
     set({
       serverAuthenticated: true,
-      currentUserId: res.user.id,
-      activePersonId: res.user.id,
+      currentUserId: user.id,
+      activePersonId: user.id,
       outbox: [],
     });
     // What the last person could see is not theirs. Unsent changes stay on disk for
@@ -1160,8 +1167,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     }
     // Events are only sent to someone who is signed in.
     get().connectRealtimeEvents();
-    toast.success(`Signed in as ${res.user.name} (server RBAC active)`);
-    return true;
+    toast.success(`Signed in as ${user.name}`);
   },
 
   setAccountPassword: async (userId, password) => {

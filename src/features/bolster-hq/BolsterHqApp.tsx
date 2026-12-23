@@ -1,4 +1,10 @@
-import { Component, type ErrorInfo, type ReactNode, useEffect } from "react";
+import {
+  Component,
+  type ErrorInfo,
+  type ReactNode,
+  useEffect,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { AppsView } from "./apps/AppsView";
 import { CommandPalette } from "./components/CommandPalette";
@@ -18,7 +24,7 @@ import {
   type VoiceTarget,
   useVoiceTranscription,
 } from "./hooks/useVoiceTranscription";
-import { setStoredAuthToken } from "./platform/bridge";
+import { detectRuntimePlatform, setStoredAuthToken } from "./platform/bridge";
 import { useBolsterHqStore } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
 import { readDraft, threadDraftKey, writeDraftBody } from "./chat/drafts";
@@ -57,9 +63,13 @@ class BolsterHqErrorBoundary extends Component<
     if (this.state.hasError) {
       return (
         <div
-          className="h-screen flex items-center justify-center p-6"
+          className="relative h-screen flex items-center justify-center p-6"
           style={{ background: "#131213", color: "#f5f2ed" }}
         >
+          <div
+            className="fixed inset-x-0 top-0 h-[52px] select-none"
+            data-tauri-drag-region="deep"
+          />
           <div className="max-w-md space-y-3 text-center">
             <div className="text-base font-medium">
               Bolster HQ encountered an unexpected error
@@ -158,6 +168,38 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const customizing = useMods((s) => s.panelOpen);
   const openCustomize = useMods((s) => s.openPanel);
   const closeCustomize = useMods((s) => s.closePanel);
+  const isMacDesktop = detectRuntimePlatform() === "tauri-macos";
+  const [isMacFullscreen, setIsMacFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isMacDesktop) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+
+    void (async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        const appWindow = getCurrentWindow();
+        const syncFullscreen = async () => {
+          const fs = await appWindow.isFullscreen();
+          if (!cancelled) setIsMacFullscreen(fs);
+        };
+        await syncFullscreen();
+        const stop = await appWindow.onResized(() => {
+          void syncFullscreen();
+        });
+        if (cancelled) stop();
+        else unlisten = stop;
+      } catch {
+        // Non-Tauri environment fallback.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [isMacDesktop]);
 
   // Instant IDB + Backend SQL hydration, Google SSO callback handling, live SSE sync, and online/offline listeners
   useEffect(() => {
@@ -271,11 +313,14 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       <div
         className={`bolster-hq-root flex flex-col h-screen overflow-hidden ${theme === "dark" ? "bolster-dark" : ""}`}
       >
-        {/* Top Header Bar */}
+        {/* On a Mac the window has no bar of its own: this one moves it, and leaves
+            room for its three buttons. */}
         <header
           data-part="topbar"
-          className="shrink-0 z-40 flex items-center justify-between gap-3 px-4 py-2.5"
+          className="shrink-0 z-40 flex h-[52px] select-none items-center justify-between gap-3 pr-4"
+          data-tauri-drag-region="deep"
           style={{
+            paddingLeft: isMacDesktop && !isMacFullscreen ? 86 : 16,
             background: "var(--b-header-bg)",
             color: "var(--b-header-fg)",
             borderBottom: "1px solid var(--b-header-border)",
@@ -300,43 +345,42 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
             <button
               type="button"
               onClick={() => switchView("canvas")}
-              className="flex items-center gap-2.5 min-w-0"
+              className="w-7 h-7 rounded-(--b-radius) flex items-center justify-center shrink-0"
+              style={{ background: "var(--b-yellow)" }}
+              title="Go to HQ canvas"
+              aria-label="Go to HQ canvas"
             >
-              <span
-                className="w-7 h-7 rounded-(--b-radius) flex items-center justify-center shrink-0"
-                style={{ background: "var(--b-yellow)" }}
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 512 512"
+                aria-hidden="true"
               >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 512 512"
-                  aria-hidden="true"
-                >
-                  <path
-                    fill="#1c1a1b"
-                    d="M61 10h383v258H330v234H61zm89 82v349h83V170h131V92z"
-                  />
-                </svg>
-              </span>
-              <span
-                className="font-medium text-sm leading-tight truncate"
-                style={{
-                  fontFamily: "var(--b-font-header)",
-                  letterSpacing: "-0.02em",
-                  color: "var(--b-header-fg)",
-                }}
-              >
-                {companyName || "Bolster HQ"}
-              </span>
+                <path
+                  fill="#1c1a1b"
+                  d="M61 10h383v258H330v234H61zm89 82v349h83V170h131V92z"
+                />
+              </svg>
             </button>
+            <span
+              className="font-medium text-sm leading-tight truncate cursor-default"
+              style={{
+                fontFamily: "var(--b-font-header)",
+                letterSpacing: "-0.02em",
+                color: "var(--b-header-fg)",
+              }}
+            >
+              {companyName || "Bolster HQ"}
+            </span>
           </div>
 
-          {/* Centered Search Bar (triggers ⌘K Command Palette) */}
-          <div className="hidden md:flex items-center flex-1 max-w-md mx-2">
+          {/* Opens the ⌘K palette. Only as wide as it needs, so that there is
+              enough of the bar left to move the window by. */}
+          <div className="hidden md:flex items-center justify-center flex-1 min-w-0 mx-2">
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              className="relative w-full text-left pl-8 pr-11 py-1.5 rounded-(--b-radius) text-xs leading-normal transition"
+              className="relative w-64 lg:w-80 max-w-full text-left pl-8 pr-11 py-1.5 rounded-(--b-radius) text-xs leading-normal transition"
               style={{
                 background: "var(--b-header-surface)",
                 color: "var(--b-header-muted)",

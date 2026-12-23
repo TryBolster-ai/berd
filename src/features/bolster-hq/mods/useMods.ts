@@ -88,7 +88,14 @@ export function connectMods() {
       .refresh()
       .catch(() => {});
   refresh();
-  return onRealtime("mod_changed", refresh);
+  const stops = [
+    // Also after signing in, before which there was nothing to load.
+    onRealtime("connected", refresh),
+    onRealtime("mod_changed", refresh),
+  ];
+  return () => {
+    for (const stop of stops) stop();
+  };
 }
 
 /* Opening HQ with ?mods=off runs none, for a mod that breaks the way back to

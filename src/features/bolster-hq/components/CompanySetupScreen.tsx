@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   fetchGoogleSsoConfigApi,
   type GoogleSsoConfig,
   getGoogleSsoStartUrl,
-  openExternalUrl,
+  isTauriRuntime,
 } from "../platform/bridge";
+import { signInFromDesktop } from "../platform/desktopSignIn";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { HUMAN_GLOOPIE_OPTIONS } from "./DollArtwork";
 
@@ -15,6 +16,7 @@ export function CompanySetupScreen() {
   );
   const setAccountPassword = useBolsterHqStore((s) => s.setAccountPassword);
   const loginAsUser = useBolsterHqStore((s) => s.loginAsUser);
+  const finishSignIn = useBolsterHqStore((s) => s.finishSignIn);
   const resetWorkspaceData = useBolsterHqStore((s) => s.resetWorkspaceData);
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
   const dbStats = useBolsterHqStore((s) => s.dbStats);
@@ -31,6 +33,9 @@ export function CompanySetupScreen() {
   const [password, setPassword] = useState("");
   const [avatarId, setAvatarId] = useState<string>(HUMAN_GLOOPIE_OPTIONS[0].id);
   const [busy, setBusy] = useState(false);
+  const [inBrowser, setInBrowser] = useState(false);
+  const browserSignIn = useRef<AbortController>(null);
+  useEffect(() => () => browserSignIn.current?.abort(), []);
 
   useEffect(() => {
     void fetchGoogleSsoConfigApi(controlPlaneUrl).then((cfg) => {
@@ -38,20 +43,33 @@ export function CompanySetupScreen() {
     });
   }, [controlPlaneUrl]);
 
-  const handleGoogleSignIn = () => {
+  const handleGoogleSignIn = async () => {
     if (!ssoCfg?.configured) {
       toast.error(
         "Set GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET in .env (or Settings -> Members & roles) to enable Google SSO",
       );
       return;
     }
+    if (isTauriRuntime()) {
+      // Pressing again starts over, for someone who has closed the browser tab.
+      browserSignIn.current?.abort();
+      const attempt = new AbortController();
+      browserSignIn.current = attempt;
+      setInBrowser(true);
+      try {
+        const user = await signInFromDesktop(attempt.signal, controlPlaneUrl);
+        if (user) await finishSignIn(user);
+      } catch (err) {
+        if (!attempt.signal.aborted)
+          toast.error(err instanceof Error ? err.message : "Could not sign in");
+      } finally {
+        if (browserSignIn.current === attempt) setInBrowser(false);
+      }
+      return;
+    }
     const url = getGoogleSsoStartUrl(controlPlaneUrl);
     if (!url) return;
-    if (window.__TAURI_INTERNALS__) {
-      void openExternalUrl(url);
-    } else {
-      window.location.href = url;
-    }
+    window.location.href = url;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -83,9 +101,13 @@ export function CompanySetupScreen() {
 
   return (
     <div
-      className="bolster-hq-root bolster-dark h-screen w-screen overflow-y-auto flex items-center justify-center p-6"
+      className="relative bolster-hq-root bolster-dark h-screen w-screen overflow-y-auto flex items-center justify-center p-6 pt-14"
       style={{ background: "var(--b-page)", color: "var(--b-pitch)" }}
     >
+      <div
+        className="fixed inset-x-0 top-0 h-[52px] z-30 select-none"
+        data-tauri-drag-region="deep"
+      />
       <div
         className="w-full max-w-2xl b-card p-6 sm:p-8 space-y-6"
         style={{ boxShadow: "var(--b-shadow-md)" }}
@@ -111,11 +133,17 @@ export function CompanySetupScreen() {
           </div>
           <button
             type="button"
-            onClick={handleGoogleSignIn}
+            onClick={() => void handleGoogleSignIn()}
             className="b-btn b-btn-bolster px-4 py-2 text-xs font-medium"
           >
-            Continue with Google (@
-            {ssoCfg?.allowedDomains?.[0] ?? "bolsterbuilt.com"})
+            {inBrowser ? (
+              "Open the browser again"
+            ) : (
+              <>
+                Continue with Google (@
+                {ssoCfg?.allowedDomains?.[0] ?? "bolsterbuilt.com"})
+              </>
+            )}
           </button>
         </div>
 

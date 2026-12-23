@@ -67,6 +67,8 @@ export function connectWorkflows() {
   const refresh = () => void state.refresh().catch(() => {});
   refresh();
   const stops = [
+    // Also after signing in, before which there was nothing to load.
+    onRealtime("connected", refresh),
     onRealtime("workflow_changed", refresh),
     onRealtime("list_changed", ({ listId, itemId }) => {
       if (!itemId) refresh();
