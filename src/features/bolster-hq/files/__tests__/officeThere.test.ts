@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import * as bridge from "../../platform/bridge";
 import { newEntries } from "../drive/NewMenu";
-import { findOffice, useOffice } from "../editors/office/hasOffice";
+import { findOffice, useOffice } from "../hasOffice";
 import { createStage } from "../editors/office/stage";
 
 afterEach(() => {

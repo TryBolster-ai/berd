@@ -1,5 +1,9 @@
 import { create } from "zustand";
-import { officeAddress } from "./officeApi";
+import { callHqServer } from "../platform/bridge";
+import { useBolsterHqStore } from "../store/useBolsterHqStore";
+
+/* Asked when HQ starts, so it is kept apart from the editors: those are only downloaded
+   when somebody opens a file. */
 
 /**
  * Whether this server has the editors for documents, spreadsheets and slides.
@@ -12,6 +16,17 @@ export const useOffice = create(() => ({
   // Until the server has answered, as nearly every one has them.
   isThere: true,
 }));
+
+/** Where the editors are, or null when this server has none. */
+export const officeAddress = async () =>
+  (
+    await callHqServer<{ address: string | null }>(
+      "GET",
+      "/api/v1/files/office",
+      undefined,
+      useBolsterHqStore.getState().controlPlaneUrl,
+    )
+  ).address;
 
 /** Asks the server. When it does not answer, nothing changes. */
 export async function findOffice() {

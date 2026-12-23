@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { HqServerError } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { unsentPages } from "./unsentPages";
-import { findOffice } from "./editors/office/hasOffice";
+import { findOffice } from "./hasOffice";
 import { fileApi, hasFileServer, type FileChange, type NewFile } from "./api";
 import { mayBeOld, nowShown } from "./freshness";
 import { type FileNotice, type HqFile, isInPage } from "./types";
