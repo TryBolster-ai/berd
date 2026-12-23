@@ -15,7 +15,9 @@ const now = () => new Date().toISOString();
  *
  * A change starts as a draft that runs only for the person who asked. Publishing
  * turns it on for everyone, and every published version is kept so it can be
- * undone. Anyone signed in may publish, the same as every other HQ setting.
+ * undone. Building needs the "mods.build" permission, which everyone has at first,
+ * and anything that changes HQ for others needs "mods.install". Anyone signed in
+ * used to be able to publish.
  */
 export function createMods({
   db,
@@ -23,6 +25,7 @@ export function createMods({
   complete,
   workspaceFor,
   workflows,
+  may,
 }) {
   const active = new Set();
 
@@ -71,6 +74,15 @@ export function createMods({
       { modId },
       (userId) => onlyFor === null || userId === onlyFor,
     );
+
+  const NEEDED = {
+    "mods.build": "Ask an admin to let you build mods",
+    "mods.install": "Ask an admin to publish this or change it for everyone",
+  };
+  const needs = async (userId, permission) => {
+    if (!(await may(userId, permission)))
+      throw new ModError(NEEDED[permission], 403);
+  };
 
   /** A colleague's unpublished mod answers the same as one that never existed. */
   const open = async (userId, id) => {
@@ -145,6 +157,7 @@ export function createMods({
      * live update instead.
      */
     async ask(userId, { modId, message, screen }) {
+      await needs(userId, "mods.build");
       const text = String(message ?? "")
         .trim()
         .slice(0, 8_000);
@@ -208,6 +221,7 @@ export function createMods({
 
     /** For agents that write the mod themselves, through MCP. */
     async saveDraft(userId, { modId, manifest }) {
+      await needs(userId, "mods.build");
       const clean = checkManifest(manifest);
       const id = modId ?? (await create(userId));
       const { live, mine } = modId
@@ -226,6 +240,7 @@ export function createMods({
 
     async publish(userId, id, { replaceNewer = false } = {}) {
       const { mod, mine } = await open(userId, id);
+      await needs(userId, "mods.install");
       if (!mine?.manifest) throw new ModError("There is nothing to publish");
       if (mine.writing)
         throw new ModError("Wait for the agent to finish first");
@@ -271,6 +286,7 @@ export function createMods({
     /** Goes back to the version before. A mod never published before stays. */
     async undo(userId, id) {
       const { mod, live } = await open(userId, id);
+      await needs(userId, "mods.install");
       if (!live?.previous_id)
         throw new ModError("There is no earlier version to go back to");
       await db.exec("UPDATE hq_mods SET live_version_id = ? WHERE id = ?", [
@@ -282,6 +298,7 @@ export function createMods({
 
     async setEnabled(userId, id, enabled) {
       const { mod } = await open(userId, id);
+      await needs(userId, "mods.install");
       await db.exec("UPDATE hq_mods SET enabled = ? WHERE id = ?", [
         enabled ? 1 : 0,
         mod.id,
@@ -291,6 +308,8 @@ export function createMods({
 
     async remove(userId, id) {
       const { mod } = await open(userId, id);
+      // One's own draft was never anyone else's.
+      if (mod.live_version_id) await needs(userId, "mods.install");
       await removeAll(mod.id);
       announce(mod.id);
     },

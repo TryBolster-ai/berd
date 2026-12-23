@@ -12,7 +12,7 @@ const INDENT_PX = 14;
 /* The company brain as a page tree, so documents are one click away instead of
    inside Settings. Only pages from brain repositories the person may read are
    listed. Closed by default because the tree grows with the company. */
-export function SidebarFiles() {
+export function SidebarFiles({ title }: { title: string }) {
   const brainDocs = useBolsterHqStore((s) => s.brainDocs);
   const connectedRepos = useBolsterHqStore((s) => s.connectedRepos);
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
@@ -31,7 +31,7 @@ export function SidebarFiles() {
   return (
     <SidebarSection
       id="files"
-      title="Files"
+      title={title}
       defaultOpen={false}
       action={
         <button

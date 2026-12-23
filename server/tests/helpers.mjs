@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { UnifiedDbAdapter } from "../db/adapter.mjs";
+import { ensureAdmin } from "../auth/permissions.mjs";
 import { createHqServer } from "../hq-server.mjs";
 
 const person = (id) => ({
@@ -55,6 +56,9 @@ export async function startServer(options = {}) {
   await db.upsertUser(person("ben"));
   await db.upsertChannel(channel("bugs"));
   await db.upsertChannel(channel("secret", ["ana"]));
+
+  // Ana, who was added first.
+  await ensureAdmin(db);
 
   const server = createHqServer(db, {
     dataRoot,

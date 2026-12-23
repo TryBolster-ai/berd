@@ -347,6 +347,7 @@ export function createSeedWorkspace(): PersistedHqData {
       { id: "w-runway", type: "runway", x: 374, y: 312 },
       { id: "w-brief", type: "brief", x: 500, y: 468 },
     ],
+    sidebarItems: [],
     channels: [
       {
         id: "q1-checkout-launch",
@@ -1577,6 +1578,7 @@ export function createCleanCompanyWorkspace(params: {
       { id: "w-runway", type: "runway", x: 374, y: 312 },
       { id: "w-brief", type: "brief", x: 500, y: 468 },
     ],
+    sidebarItems: [],
     channels: [
       {
         id: "general",

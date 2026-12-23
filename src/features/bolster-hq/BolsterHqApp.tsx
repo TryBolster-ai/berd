@@ -1,14 +1,9 @@
-import {
-  Component,
-  type ErrorInfo,
-  type ReactNode,
-  useEffect,
-  useState,
-} from "react";
+import { Component, type ErrorInfo, type ReactNode, useEffect } from "react";
 import { toast } from "sonner";
+import { AppsView } from "./apps/AppsView";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
-import { MiniAgentAvatar, MiniPersonAvatar } from "./components/DollArtwork";
+import { MiniPersonAvatar } from "./components/DollArtwork";
 import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
 import { FileView } from "./components/files/FileView";
@@ -16,8 +11,7 @@ import { HqCanvasView } from "./components/HqCanvasView";
 import { MyDayView } from "./components/MyDayView";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SettingsView } from "./components/SettingsView";
-import { SidebarFiles } from "./components/sidebar/SidebarFiles";
-import { SidebarSection } from "./components/sidebar/SidebarSection";
+import { WorkspaceSidebar } from "./components/sidebar/WorkspaceSidebar";
 import { SlackChatView } from "./components/SlackChatView";
 import {
   type VoiceDraft,
@@ -25,24 +19,14 @@ import {
   useVoiceTranscription,
 } from "./hooks/useVoiceTranscription";
 import { setStoredAuthToken } from "./platform/bridge";
-import {
-  canUserSeeAgent,
-  canUserSeeChannel,
-  useBolsterHqStore,
-} from "./store/useBolsterHqStore";
+import { useBolsterHqStore } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
 import { readDraft, threadDraftKey, writeDraftBody } from "./chat/drafts";
 import { splitFiles } from "./chat/files";
 import { dmThreadKey } from "./lib/directMessages";
 import { connectModels } from "./models/useModels";
 import { CustomizePanel } from "./mods/CustomizePanel";
-import {
-  ModAnchor,
-  ModHost,
-  ModPage,
-  ModPageLinks,
-  ReplaceableView,
-} from "./mods/ModHost";
+import { ModAnchor, ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { connectMods, useMods } from "./mods/useMods";
 import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
@@ -139,13 +123,9 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const theme = useBolsterHqStore((s) => s.theme);
   const view = useBolsterHqStore((s) => s.view);
   const settingsSection = useBolsterHqStore((s) => s.settingsSection);
-  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
-  const activeChannelId = useBolsterHqStore((s) => s.activeChannelId);
   const activeDmId = useBolsterHqStore((s) => s.activeDmId);
+  const activeChannelId = useBolsterHqStore((s) => s.activeChannelId);
   const people = useBolsterHqStore((s) => s.people);
-  const agents = useBolsterHqStore((s) => s.agents);
-  const channels = useBolsterHqStore((s) => s.channels);
-  const tasks = useBolsterHqStore((s) => s.tasks);
   const sidebarCollapsed = useBolsterHqStore((s) => s.sidebarCollapsed);
   const mobileSidebarOpen = useBolsterHqStore((s) => s.mobileSidebarOpen);
   const sidebarWidth = useBolsterHqStore((s) => s.sidebarWidth);
@@ -162,11 +142,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const flushOutbox = useBolsterHqStore((s) => s.flushOutbox);
   const toggleTheme = useBolsterHqStore((s) => s.toggleTheme);
   const switchView = useBolsterHqStore((s) => s.switchView);
-  const openChannel = useBolsterHqStore((s) => s.openChannel);
-  const openDm = useBolsterHqStore((s) => s.openDm);
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const exitSettings = useBolsterHqStore((s) => s.exitSettings);
-  const createChannel = useBolsterHqStore((s) => s.createChannel);
   const toggleSidebarCollapsed = useBolsterHqStore(
     (s) => s.toggleSidebarCollapsed,
   );
@@ -180,9 +157,6 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const customizing = useMods((s) => s.panelOpen);
   const openCustomize = useMods((s) => s.openPanel);
   const closeCustomize = useMods((s) => s.closePanel);
-  const [creatingChannel, setCreatingChannel] = useState(false);
-  const [newChannelName, setNewChannelName] = useState("");
-  const [newChannelPrivate, setNewChannelPrivate] = useState(false);
 
   // Instant IDB + Backend SQL hydration, Google SSO callback handling, live SSE sync, and online/offline listeners
   useEffect(() => {
@@ -277,13 +251,6 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     stopVoice(true);
   }, [view, activeChannelId, activeDmId, activeThreadId, stopVoice]);
 
-  const visibleChannels = channels.filter((c) =>
-    canUserSeeChannel(c, currentUserId),
-  );
-  const visibleAgents = agents.filter((a) => canUserSeeAgent(a, currentUserId));
-  const myPendingTasksCount = tasks.filter(
-    (t) => t.assigneeId === currentUserId && t.status !== "done",
-  ).length;
   const effectivelyOffline = !isOnline || simulateOffline;
 
   const handleToggleSidebarButton = () => {
@@ -568,259 +535,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   </div>
                 </div>
               ) : (
-                /* Slack-Style Workspace Sidebar */
-                <div className="flex-1 flex flex-col min-h-0 p-2.5 overflow-hidden">
-                  <div className="space-y-0.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => switchView("canvas")}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
-                      style={
-                        view === "canvas"
-                          ? {
-                              background: "var(--b-nav-active-bg)",
-                              color: "var(--b-nav-active-fg)",
-                            }
-                          : { color: "var(--b-pitch)" }
-                      }
-                    >
-                      <span className="flex items-center gap-2">
-                        <FaIcon name="grid" className="w-4 h-4" />
-                        <span>HQ canvas</span>
-                      </span>
-                      <span
-                        className="text-xs px-1.5 py-0.5 rounded-full"
-                        style={{
-                          background: "var(--b-cement-200)",
-                          color: "var(--b-pitch-600)",
-                        }}
-                      >
-                        {people.filter((p) => p.online).length} live
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => switchView("myday")}
-                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
-                      style={
-                        view === "myday"
-                          ? {
-                              background: "var(--b-nav-active-bg)",
-                              color: "var(--b-nav-active-fg)",
-                            }
-                          : { color: "var(--b-pitch)" }
-                      }
-                    >
-                      <span className="flex items-center gap-2">
-                        <FaIcon name="checkSquare" className="w-4 h-4" />
-                        <span>My day</span>
-                      </span>
-                      <span
-                        className="text-xs px-1.5 py-0.5 rounded-full"
-                        style={{
-                          background: "var(--b-cement-200)",
-                          color: "var(--b-pitch-600)",
-                        }}
-                      >
-                        {myPendingTasksCount}
-                      </span>
-                    </button>
-                    <ModPageLinks />
-                    <ModAnchor name="sidebar.top" />
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto b-scroll mt-4 space-y-4">
-                    {/* Channels (= Projects) */}
-                    <SidebarSection
-                      id="channels"
-                      title="Channels"
-                      action={
-                        <button
-                          type="button"
-                          onClick={() => setCreatingChannel((v) => !v)}
-                          className="p-0.5 rounded-(--b-radius) b-hover-btn"
-                          style={{ color: "var(--b-pitch-600)" }}
-                          title="Create channel"
-                          aria-label="Create channel"
-                        >
-                          <FaIcon name="plus" className="w-4 h-4" />
-                        </button>
-                      }
-                    >
-                      {creatingChannel && (
-                        <div className="p-2 b-card space-y-1.5 mb-1.5">
-                          <input
-                            type="text"
-                            value={newChannelName}
-                            onChange={(e) => setNewChannelName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter" && newChannelName.trim()) {
-                                createChannel(
-                                  newChannelName,
-                                  newChannelPrivate,
-                                );
-                                setNewChannelName("");
-                                setNewChannelPrivate(false);
-                                setCreatingChannel(false);
-                              }
-                            }}
-                            placeholder="new-channel-name"
-                            className="b-input w-full px-2 py-1 text-xs"
-                          />
-                          <div className="flex items-center justify-between gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setNewChannelPrivate((v) => !v)}
-                              className="text-xs px-1.5 py-0.5 rounded-full b-hover-btn flex items-center gap-1"
-                              style={{ color: "var(--b-pitch-600)" }}
-                            >
-                              {newChannelPrivate ? (
-                                <FaIcon name="lock" className="w-3 h-3" />
-                              ) : (
-                                <FaIcon name="hash" className="w-3 h-3" />
-                              )}
-                              <span>
-                                {newChannelPrivate ? "Private" : "Public"}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!newChannelName.trim()) return;
-                                createChannel(
-                                  newChannelName,
-                                  newChannelPrivate,
-                                );
-                                setNewChannelName("");
-                                setNewChannelPrivate(false);
-                                setCreatingChannel(false);
-                              }}
-                              className="b-btn b-btn-bolster py-0.5 px-2"
-                            >
-                              Create
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {visibleChannels.map((ch) => {
-                        const active =
-                          view === "channel" && activeChannelId === ch.id;
-                        return (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            onClick={() => openChannel(ch.id, "chat")}
-                            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
-                            style={
-                              active
-                                ? {
-                                    background: "var(--b-nav-active-bg)",
-                                    color: "var(--b-nav-active-fg)",
-                                  }
-                                : { color: "var(--b-pitch)" }
-                            }
-                          >
-                            <span className="flex items-center gap-1.5 min-w-0">
-                              {ch.private ? (
-                                <FaIcon
-                                  name="lock"
-                                  className="w-4 h-4 shrink-0"
-                                />
-                              ) : (
-                                <FaIcon
-                                  name="hash"
-                                  className="w-4 h-4 shrink-0"
-                                />
-                              )}
-                              <span className="truncate">{ch.name}</span>
-                            </span>
-                            {ch.unread > 0 && (
-                              <span
-                                className="px-1.5 py-0.2 rounded-full text-[10px] font-medium"
-                                style={{
-                                  background: "var(--b-yellow)",
-                                  color: "#1c1a1b",
-                                }}
-                              >
-                                {ch.unread}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </SidebarSection>
-
-                    <SidebarFiles />
-
-                    {/* Direct Messages (Teammates + Visible Agents; excludes current user) */}
-                    <SidebarSection
-                      id="direct-messages"
-                      title="Direct messages"
-                    >
-                      {people
-                        .filter((p) => p.id !== currentUserId)
-                        .map((p) => {
-                          const dmKey = `person:${p.id}`;
-                          const active = view === "dm" && activeDmId === dmKey;
-                          return (
-                            <button
-                              key={dmKey}
-                              type="button"
-                              onClick={() => openDm(dmKey)}
-                              className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 text-left transition"
-                              style={
-                                active
-                                  ? {
-                                      background: "var(--b-nav-active-bg)",
-                                      color: "var(--b-nav-active-fg)",
-                                    }
-                                  : { color: "var(--b-pitch)" }
-                              }
-                            >
-                              <span className="flex items-center gap-2 min-w-0">
-                                <MiniPersonAvatar person={p} size={20} />
-                                <span className="truncate">{p.name}</span>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      {visibleAgents.map((a) => {
-                        const dmKey = `agent:${a.id}`;
-                        const active = view === "dm" && activeDmId === dmKey;
-                        return (
-                          <button
-                            key={dmKey}
-                            type="button"
-                            onClick={() => openDm(dmKey)}
-                            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 text-left transition"
-                            style={
-                              active
-                                ? {
-                                    background: "var(--b-nav-active-bg)",
-                                    color: "var(--b-nav-active-fg)",
-                                  }
-                                : { color: "var(--b-pitch)" }
-                            }
-                          >
-                            <span className="flex items-center gap-2 min-w-0">
-                              <MiniAgentAvatar agent={a} size={20} />
-                              <span className="truncate">{a.handle}</span>
-                            </span>
-                            {a.private && (
-                              <FaIcon
-                                name="lock"
-                                className="w-3.5 h-3.5 shrink-0"
-                              />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </SidebarSection>
-                    <ModAnchor name="sidebar.bottom" />
-                  </div>
-                </div>
+                <WorkspaceSidebar />
               )}
 
               {/* Sidebar Footer: Settings (left) + Subtle Sun/Moon Theme Toggle (right) */}
@@ -922,6 +637,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 />
               )}
               {view === "file" && <FileView />}
+              {view === "apps" && <AppsView />}
               {view === "settings" && (
                 <SettingsView onSwitchToClassicBerd={onSwitchToClassicBerd} />
               )}

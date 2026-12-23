@@ -5,6 +5,7 @@ import { mentionedAgent as findMentionedAgent } from "../chat/mentionPattern";
 import { plainText } from "../chat/plainText";
 import { copyFiles } from "../chat/storedFiles";
 import { currentThreadKey } from "../lib/directMessages";
+import { withSidebarChanges } from "../lib/sidebarLayout";
 import { newId } from "../lib/ids";
 import {
   apiPostMessage,
@@ -49,6 +50,7 @@ import type {
   DbStats,
   HqAgent,
   HqChannel,
+  HqPermission,
   HqPerson,
   HqThemeMode,
   HqViewId,
@@ -56,6 +58,7 @@ import type {
   OutboxMutation,
   PersistedHqData,
   SettingsSectionId,
+  SidebarItem,
   SidePanelTab,
   SidePanelTabKind,
   TaskStatus,
@@ -162,6 +165,19 @@ interface BolsterHqState extends PersistedHqData {
   }) => void;
   removePerson: (personId: string) => void;
   deleteChannel: (channelId: string) => void;
+  /** Lets someone do something for the whole company, or no longer. */
+  setPermission: (
+    personId: string,
+    permission: HqPermission,
+    on: boolean,
+  ) => void;
+
+  // The company's sidebar
+  changeSidebar: (
+    changes: { item: SidebarItem; patch: Partial<SidebarItem> }[],
+  ) => void;
+  removeSidebarItem: (id: string) => void;
+  placeChannels: (places: { id: string; position: number }[]) => void;
 
   // Navigation & Theme
   setTheme: (theme: HqThemeMode) => void;
@@ -365,6 +381,7 @@ function extractPersistedData(s: BolsterHqState): PersistedHqData {
     agents: s.agents,
     canvasWidgets: s.canvasWidgets,
     channels: s.channels,
+    sidebarItems: s.sidebarItems,
     messages: s.messages,
     tasks: s.tasks,
     dailyNotepads: s.dailyNotepads,
@@ -486,7 +503,7 @@ function upgraded(snap: PersistedHqData): PersistedHqData {
     const now = currentThreadKey(key, snap.currentUserId);
     messages[now] = [...(messages[now] ?? []), ...list];
   }
-  return { ...snap, messages };
+  return { ...snap, messages, sidebarItems: snap.sidebarItems ?? [] };
 }
 
 /** Waiting messages, and the changes that sync sends itself. A message saved by an
@@ -1502,6 +1519,37 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     sync.make({ collection: "people", key: personId, op: "delete" });
     schedulePersist(get);
     toast.message(`Removed ${target?.name ?? personId}`);
+  },
+
+  setPermission: (personId, permission, on) => {
+    set((s) => ({
+      people: s.people.map((p) => {
+        if (p.id !== personId) return p;
+        const others = (p.permissions ?? []).filter((x) => x !== permission);
+        return { ...p, permissions: on ? [...others, permission] : others };
+      }),
+    }));
+    schedulePersist(get);
+  },
+
+  changeSidebar: (changes) => {
+    set((s) => ({ sidebarItems: withSidebarChanges(s.sidebarItems, changes) }));
+    schedulePersist(get);
+  },
+
+  removeSidebarItem: (id) => {
+    sync.make({ collection: "sidebarItems", key: id, op: "delete" });
+    schedulePersist(get);
+  },
+
+  placeChannels: (places) => {
+    const at = new Map(places.map((p) => [p.id, p.position]));
+    set((s) => ({
+      channels: s.channels.map((c) =>
+        at.has(c.id) ? { ...c, position: at.get(c.id) } : c,
+      ),
+    }));
+    schedulePersist(get);
   },
 
   deleteChannel: (channelId) => {

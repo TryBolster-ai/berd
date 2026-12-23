@@ -1,3 +1,5 @@
+import { permissionsField } from "./rights.mjs";
+
 /* How each kind of shared workspace data is stored. Loading, first setup and
    later changes all read this one description.
 
@@ -31,6 +33,12 @@ const number = (column, fallback = 0) => ({
     return Number.isFinite(n) ? n : fallback;
   },
   load: Number,
+});
+/** A place in an order, or nothing when it was never given one. */
+const place = (column) => ({
+  column,
+  store: (v) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v)),
+  load: (v) => (v == null ? null : Number(v)),
 });
 const flag = (column, fallback = false) => ({
   column,
@@ -73,7 +81,9 @@ export const COLLECTIONS = {
       x: number("pos_x", 120),
       y: number("pos_y", 120),
       online: flag("online"),
+      permissions: permissionsField,
     },
+    lists: { permissions: "end" },
     // Where someone stands on the canvas is all that others may change. An email
     // decides who signs in as this person, so it is never open to change here.
     editable: ["x", "y"],
@@ -134,6 +144,7 @@ export const COLLECTIONS = {
       linkedRepos: array("linked_repos_json"),
       files: array("files_json"),
       memory: array("memory_json"),
+      position: place("position"),
     },
     lists: {
       memberIds: "end",
@@ -145,6 +156,28 @@ export const COLLECTIONS = {
     members: true,
     removable: true,
     created: true,
+  },
+  sidebarItems: {
+    table: "sidebar_items",
+    key: "id",
+    order: "position ASC, id ASC",
+    fields: {
+      id: text("id"),
+      kind: text("kind"),
+      title: {
+        column: "title",
+        store: (v) => String(v ?? "").slice(0, 60),
+        load: (v) => v,
+      },
+      url: optional("url"),
+      appId: optional("app_id"),
+      position: number("position"),
+      hidden: flag("hidden"),
+    },
+    editable: ["title", "position", "hidden"],
+    removable: true,
+    // Two people can both be the first to move the same built-in item.
+    createAgain: true,
   },
   tasks: {
     table: "tasks",

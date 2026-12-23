@@ -7,6 +7,7 @@ export type HqViewId =
   | "dm"
   | "file"
   | "mod"
+  | "apps"
   | "settings";
 
 export type ChannelTabId =
@@ -77,6 +78,24 @@ export interface HqPerson {
   x: number;
   y: number;
   online: boolean;
+  /** What they may do for the whole company. Their `role` is only a job title. */
+  permissions?: HqPermission[];
+}
+
+export type HqPermission = "admin" | "sidebar" | "mods.build" | "mods.install";
+
+/** Something in the company's sidebar. Only what someone changed is saved. */
+export interface SidebarItem {
+  id: string;
+  /** Part of HQ, a page from a mod, or a website someone added. */
+  kind: "builtin" | "mod" | "link";
+  /** Empty when nobody renamed it. */
+  title: string;
+  url?: string;
+  /** The marketplace app it came from, for its logo. */
+  appId?: string;
+  position: number;
+  hidden: boolean;
 }
 
 export interface HqAgent {
@@ -172,6 +191,8 @@ export interface HqChannel {
   linkedRepos: string[];
   files: ChannelFileItem[];
   memory: ChannelMemoryEntry[];
+  /** Its place in the sidebar, once someone has arranged the channels. */
+  position?: number | null;
 }
 
 export interface HqTask {
@@ -370,6 +391,7 @@ export interface PersistedHqData {
   agents: HqAgent[];
   canvasWidgets: CanvasWidgetItem[];
   channels: HqChannel[];
+  sidebarItems: SidebarItem[];
   messages: Record<string, ChatMessage[]>;
   tasks: HqTask[];
   dailyNotepads: Record<string, NotepadBlock[]>;

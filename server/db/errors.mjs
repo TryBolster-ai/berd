@@ -5,8 +5,10 @@ const TROUBLE =
 const LOST =
   /connection terminated|timeout exceeded when trying to connect|too many clients|pool after calling end/i;
 
-/** Two people's changes crossed, and doing one of them again works. */
-export const isCrossed = (err) => ["40P01", "40001"].includes(err?.code);
+/** Two people's changes crossed. Doing one again works, or says what is wrong:
+    when both added the same thing, the second time finds it there. */
+export const isCrossed = (err) =>
+  ["40P01", "40001", "23505"].includes(err?.code);
 
 /**
  * Whether the database could not be used just now.

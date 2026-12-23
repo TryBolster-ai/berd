@@ -61,6 +61,8 @@ import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModRoute } from "./mods/routes.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
+import { may } from "./auth/permissions.mjs";
+import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
 import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
 import { splitSharedConversations } from "./workspace/directMessages.mjs";
 import { whoLostOrGained } from "./workspace/visibility.mjs";
@@ -547,7 +549,17 @@ export function createHqServer(adapter = db, options = {}) {
       }),
   });
 
+  /** Whether someone has a permission. Without sign-in HQ is one person's own. */
+  const mayDo = async (userId, permission) => {
+    if (!requireAuth) return true;
+    const people = await loadCollection(adapter, COLLECTIONS.people);
+    return may(
+      people.find((p) => p.id === userId),
+      permission,
+    );
+  };
   const mods = createMods({
+    may: mayDo,
     db: adapter,
     broadcast: broadcastScopedEvent,
     complete: (request) =>
@@ -1207,7 +1219,9 @@ export function createHqServer(adapter = db, options = {}) {
           fullSnapshot?.people.some((p) => p.id === change.set?.currentUserId)
         )
           await adapter.setMeta("currentUserId", change.set.currentUserId);
-        const result = await applyChange(adapter, change, auth.userId ?? "");
+        const result = await applyChange(adapter, change, auth.userId ?? "", {
+          signInRequired: requireAuth,
+        });
         if (result.status === "refused")
           return sendJson(res, 409, { error: result.error });
         if (result.status === "applied") {
@@ -2089,6 +2103,11 @@ export function createHqServer(adapter = db, options = {}) {
 
       // ---------- Google Workspace SSO Admin Config ----------
       if (req.method === "PUT" && pathname === "/api/v1/auth/google/config") {
+        // It decides who can get in at all. Anyone signed in used to be able to.
+        if (!(await mayDo(auth.userId, "admin")))
+          return sendJson(res, 403, {
+            error: "Only an admin can change how people sign in",
+          });
         const body = await readJsonBody(req);
         const cfg = await googleSso.saveConfig(
           body,

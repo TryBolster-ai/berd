@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { FaIcon } from "../components/FaIcon";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ModProcess } from "./runtime/ModProcess";
 import { renderTree } from "./runtime/renderTree";
@@ -171,7 +170,8 @@ function ModMount({
   );
 }
 
-const usePages = () =>
+/** Every page the running mods add, in the order they were made. */
+export const useModPages = () =>
   useContext(ActiveMods).flatMap((mod) =>
     mod.manifest.pages.map((page) => ({
       mod,
@@ -180,38 +180,10 @@ const usePages = () =>
     })),
   );
 
-/** Sidebar links to the pages mods add. */
-export function ModPageLinks() {
-  const view = useBolsterHqStore((s) => s.view);
-  const activePage = useBolsterHqStore((s) => s.activeModPage);
-  const openModPage = useBolsterHqStore((s) => s.openModPage);
-  return usePages()
-    .filter(({ page }) => !page.replaces)
-    .map(({ page, key }) => (
-      <button
-        key={key}
-        type="button"
-        onClick={() => openModPage(key)}
-        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
-        style={
-          view === "mod" && activePage === key
-            ? {
-                background: "var(--b-nav-active-bg)",
-                color: "var(--b-nav-active-fg)",
-              }
-            : { color: "var(--b-pitch)" }
-        }
-      >
-        <FaIcon name={page.icon} className="w-4 h-4 shrink-0" />
-        <span className="truncate">{page.title}</span>
-      </button>
-    ));
-}
-
 /** The page a mod added, opened from the sidebar. */
 export function ModPage() {
   const activePage = useBolsterHqStore((s) => s.activeModPage);
-  const found = usePages().find(({ key }) => key === activePage);
+  const found = useModPages().find(({ key }) => key === activePage);
   if (!found)
     return (
       <div className="h-full grid place-items-center text-sm">
@@ -239,7 +211,7 @@ export function ReplaceableView({
 }) {
   const problems = useMods((s) => s.problems);
   // The built-in screen comes back when the mod breaks.
-  const found = usePages().find(
+  const found = useModPages().find(
     ({ page, mod }) => page.replaces === view && !problems[mod.id],
   );
   if (!found) return children;

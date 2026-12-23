@@ -19,6 +19,9 @@ import type {
   RetentionOption,
 } from "../types";
 import { ConnectionsPanel } from "../workflows/ConnectionsPanel";
+import { AppsLink } from "../apps/AppsLink";
+import { useMay } from "../lib/permissions";
+import { MemberPermissions } from "./settings/MemberPermissions";
 import { FaIcon } from "./FaIcon";
 import {
   AiUsageLivePanel,
@@ -55,6 +58,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const isDemoData = useBolsterHqStore((s) => s.isDemoData);
   const dbStats = useBolsterHqStore((s) => s.dbStats);
   const realtimeConnected = useBolsterHqStore((s) => s.realtimeConnected);
+  const mayAdmin = useMay("admin");
   const serverAuthenticated = useBolsterHqStore((s) => s.serverAuthenticated);
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const people = useBolsterHqStore((s) => s.people);
@@ -419,7 +423,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
             </div>
 
             {/* Google Workspace SSO (`@bolsterbuilt.com`) */}
-            <GoogleSsoSettingsPanel />
+            {mayAdmin && <GoogleSsoSettingsPanel />}
 
             {/* Server-Side Auth & Session Login */}
             <div className="b-card p-5 space-y-3">
@@ -568,6 +572,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       <div style={{ color: "var(--b-pitch-500)" }}>
                         {p.role} · {p.zone} · {p.activity}
                       </div>
+                      {serverAuthenticated && <MemberPermissions person={p} />}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {/* Nobody signed in can look as someone else, since that would
@@ -1728,6 +1733,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           <>
             <h1 className="b-h text-2xl">Integrations</h1>
             <ConnectionsPanel />
+            <AppsLink />
             <IngestionLivePanel />
 
             {/* First-Class Email Ingress & AI Monitor Controls */}

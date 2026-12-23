@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { ensureAdmin } from "../auth/permissions.mjs";
 import { isUnusedPersonId } from "../workspace/directMessages.mjs";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -674,6 +675,7 @@ export class GoogleSsoService {
       };
 
       await this.db.upsertUser(newPerson);
+      await ensureAdmin(this.db);
 
       // Ensure at least #general exists if this is the very first SSO sign-in on a clean DB
       const channels = await this.db.queryAll("SELECT * FROM channels");

@@ -10,6 +10,7 @@ import {
   updateItem,
 } from "./collections.mjs";
 import { isUnusedPersonId } from "./directMessages.mjs";
+import { adminRefusal, refusal, sidebarProblem } from "./rights.mjs";
 
 /* Applies one person's change to shared data. A change names one item and only
    what is different about it, so whatever else is stored stays as it is.
@@ -68,11 +69,25 @@ async function create(tx, name, change, userId) {
     throw new Refused("Use only letters, numbers and dashes in the name");
   const now = new Date().toISOString();
   const given = { ...change.value, [collection.key]: change.key };
+  if (collection.createAgain && (await find(tx, name, change.key)))
+    return update(
+      tx,
+      name,
+      { ...change, op: "update", value: undefined, set: given },
+      userId,
+    );
   // Also when the person cannot see the one that is there, or they could replace
   // a private channel by creating one of the same name.
   if (await find(tx, name, change.key))
     throw new Refused("That name is already taken");
+  if (name === "sidebarItems") {
+    const problem = sidebarProblem(given);
+    if (problem) throw new Refused(problem);
+    if (given.kind !== "link") given.url = undefined;
+  }
   if (name === "people") {
+    // Given afterwards, by an admin.
+    given.permissions = undefined;
     if (!(await isUnusedPersonId(tx, change.key)))
       throw new Refused("That person's id is already taken");
     const { handle, email } = given;
@@ -85,7 +100,8 @@ async function create(tx, name, change, userId) {
     if (same) throw new Refused("That person is already here");
   }
   for (const list of Object.keys(collection.lists ?? {}))
-    given[list] = entries(given[list]);
+    if (given[list] !== undefined || collection.members)
+      given[list] = entries(given[list]);
   if (!(await maySee(tx, name, given, userId)))
     throw new Refused("You cannot add this here");
   if (collection.members) given.memberIds = await known(tx, given.memberIds);
@@ -190,7 +206,7 @@ async function remove(tx, name, change, userId) {
     throw new Refused("This is no longer available");
   if (name === "channels") {
     await emptyChannel(tx, before);
-  } else {
+  } else if (name === "people") {
     await tx.exec("DELETE FROM auth_sessions WHERE user_id = ?", [change.key]);
     await tx.exec("DELETE FROM user_credentials WHERE user_id = ?", [
       change.key,
@@ -302,6 +318,25 @@ async function putNotepadLines(tx, change) {
   return { change: { ...change, lines } };
 }
 
+/* Without sign-in HQ runs on one person's own computer, and nothing is held back:
+   the person on screen is whoever was picked last. */
+async function applyIfAllowed(db, tx, change, userId, signInRequired) {
+  if (!signInRequired) return apply(db, tx, change, userId);
+  // Held until the end, so two admins cannot each remove the other as the last.
+  const people = (
+    change.collection === "people"
+      ? await tx.queryAll(`SELECT * FROM users ORDER BY id${tx.rowLock}`)
+      : await tx.queryAll("SELECT * FROM users WHERE id = ?", [userId])
+  ).map((row) => fromRow(COLLECTIONS.people, row));
+  const actor = people.find((p) => p.id === userId);
+  const reason = refusal(change, actor);
+  if (reason) throw new Refused(reason);
+  const done = await apply(db, tx, change, userId);
+  const takesAdmin = adminRefusal(done, actor, people);
+  if (takesAdmin) throw new Refused(takesAdmin);
+  return done;
+}
+
 function apply(db, tx, change, userId) {
   if (change.collection === "settings")
     return setSettings(tx, change, (...args) => db.setMeta(...args));
@@ -319,7 +354,12 @@ function apply(db, tx, change, userId) {
  * Returns `applied` with the change as stored, `repeated`, or `refused` with a
  * reason for the person.
  */
-export async function applyChange(db, sent, userId) {
+export async function applyChange(
+  db,
+  sent,
+  userId,
+  { signInRequired = true } = {},
+) {
   const change = {
     id: usableId(sent?.id) ? sent.id : crypto.randomUUID(),
     collection: String(sent?.collection ?? ""),
@@ -343,7 +383,13 @@ export async function applyChange(db, sent, userId) {
         [change.id, userId, now.toISOString()],
       );
       if (!claimed) return { status: "repeated", id: change.id };
-      const result = await apply(db, tx, change, userId);
+      const result = await applyIfAllowed(
+        db,
+        tx,
+        change,
+        userId,
+        signInRequired,
+      );
       return { status: "applied", id: change.id, ...result };
     });
   } catch (err) {

@@ -67,7 +67,11 @@ const members = { memberIds: "end" } as const;
 /* In this order, because an item can need one before it: a notepad needs its
    person. The server keeps the matching list in workspace/collections.mjs. */
 const COLLECTIONS = {
-  people: { key: "id", only: ["x", "y"] },
+  people: {
+    key: "id",
+    only: ["x", "y", "permissions"],
+    lists: { permissions: "end" },
+  },
   channels: {
     key: "id",
     local: ["unread"],
@@ -79,6 +83,7 @@ const COLLECTIONS = {
       memory: "start",
     },
   },
+  sidebarItems: { key: "id" },
   agents: { key: "id", lists: members },
   connectedRepos: { key: "id", lists: members },
   canvasWidgets: { key: "id" },
@@ -119,6 +124,8 @@ export function pickShared(data: SharedData): SharedData {
     "isDemoData",
   ] as const)
     picked[name] = data[name];
+  // A copy saved before there was one, here or on an older server.
+  picked.sidebarItems ??= [];
   return picked as unknown as SharedData;
 }
 

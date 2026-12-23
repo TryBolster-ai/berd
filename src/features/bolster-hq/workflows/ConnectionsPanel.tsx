@@ -126,7 +126,7 @@ function CopyField({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ConnectDialog({
+export function ConnectDialog({
   connector,
   onClose,
 }: {

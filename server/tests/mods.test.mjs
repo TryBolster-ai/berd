@@ -30,6 +30,9 @@ before(async () => {
     return new Response(sse(model.answers.shift()));
   };
   hq = await startServer();
+  await hq.db.exec("UPDATE users SET permissions_json = ? WHERE id = 'ben'", [
+    JSON.stringify(["mods.build", "mods.install"]),
+  ]);
 });
 beforeEach(() => {
   model.answers = [];

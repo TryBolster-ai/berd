@@ -11,6 +11,8 @@ import {
   SETTINGS,
 } from "../workspace/collections.mjs";
 import { splitSharedConversations } from "../workspace/directMessages.mjs";
+import { ensureAdmin } from "../auth/permissions.mjs";
+import { addSqliteColumns, POSTGRES_COLUMNS } from "./addedColumns.mjs";
 import { isCrossed } from "./errors.mjs";
 
 /** Held while the tables are made. Any number does, as long as it stays the same. */
@@ -78,6 +80,7 @@ export class UnifiedDbAdapter {
   async init() {
     await this.createTables();
     await splitSharedConversations(this);
+    await ensureAdmin(this);
   }
 
   async createTables() {
@@ -109,6 +112,7 @@ export class UnifiedDbAdapter {
         [
           `SELECT pg_advisory_xact_lock(${SETUP_LOCK});`,
           ...schemas.map(stripSqlitePragmas),
+          POSTGRES_COLUMNS,
         ].join("\n"),
       );
       return;
@@ -119,6 +123,7 @@ export class UnifiedDbAdapter {
     this.sqlite.exec("PRAGMA journal_mode = WAL;");
     this.sqlite.exec("PRAGMA foreign_keys = ON;");
     for (const sql of schemas) this.sqlite.exec(sql);
+    addSqliteColumns(this.sqlite);
   }
 
   async close() {
@@ -735,6 +740,7 @@ export class UnifiedDbAdapter {
             `INSERT INTO notepad_blocks (id, owner_id, block_type, body, task_id, sort_order) VALUES (?, ?, ?, ?, ?, ?)`,
             [b.id, ownerId, b.type, b.text ?? null, b.taskId ?? null, i],
           );
+      await ensureAdmin(tx);
       return true;
     });
   }
