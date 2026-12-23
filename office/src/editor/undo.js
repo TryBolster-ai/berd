@@ -18,7 +18,7 @@ import { oneByOne } from "./presses.js";
 
    Undo takes as long as the way to HQ's server and back. The editor drops what is
    pressed meanwhile, so "undo, undo, undo" took back one thing. Now the others wait for
-   their turn.
+   their turn, and what is typed after them waits for all of them.
 
    It also mends five mistakes in the editor's undo. The first three made people see
    different things in the same file from then on.
@@ -43,9 +43,9 @@ import { oneByOne } from "./presses.js";
    moment, for example for a font, it undid nothing and never sent anything again. Now it
    waits.
 
-   Between pressing undo and doing it, the editor holds a lock. In sheets, an answer about
-   a cell that arrives in that moment gives the lock back, and the undo was never done.
-   Now it is taken again. */
+   Between pressing undo and doing it, the editor holds a lock. In documents, an answer
+   about a line that arrives in that moment gives the lock back, and the undo was never
+   done. Now it is taken again. In sheets this lock does nothing, see undoAndCells.js. */
 
 /** Somebody else had deleted those letters already. */
 const didNothing = (change) =>
@@ -62,7 +62,10 @@ const didNothing = (change) =>
     @param isKept whether a change is one that nobody ever wants to take back
     @param isNote see oneGo.js
     @param takeCells asks for what these changes are about, see cells.js
-    @param onTaken somebody else had those, so nothing was undone */
+    @param onTaken somebody else had those, so nothing was undone
+    @returns `isUndoing`: an undo or redo was pressed and is not done yet. What is typed
+    has to wait for all of them, or a word would go back that was typed after pressing undo.
+    `giveUp` is for when there is no more time for that, see `sendNow` in engine.js. */
 export function mendUndo({
   core,
   document,
@@ -192,6 +195,18 @@ export function mendUndo({
   const whenRested = (next) =>
     setTimeout(() => (core.isLongAction() ? whenRested(next) : next()), 5);
 
+  const isUndoing = () =>
+    Boolean(core.forceSaveUndoRequest) || presses.isWaiting();
+  const giveUp = () => {
+    if (!isUndoing()) return;
+    core.forceSaveUndoRequest = false;
+    together.Set_GlobalLock(false);
+    isRedo = false;
+    reserved = "no";
+    later = 0;
+    presses.forget();
+  };
+
   const reserve = async () => {
     reserved = "asked";
     const range = isRedo ? undone.at(-1)?.by : history.OwnRanges.at(-1 - later);
@@ -200,12 +215,7 @@ export function mendUndo({
     const isOurs = await takeCells(changes);
     if (isOurs) reserved = "yes";
     else {
-      core.forceSaveUndoRequest = false;
-      together.Set_GlobalLock(false);
-      isRedo = false;
-      reserved = "no";
-      later = 0;
-      presses.forget();
+      giveUp();
       onTaken();
     }
   };
@@ -243,9 +253,7 @@ export function mendUndo({
   };
   const undo = document[names.undo];
   document[names.undo] = (...args) => {
-    // What is typed in a cell is not in the file before it ends.
-    const isInCell = core.asc_getCellEditMode?.();
-    isFromBefore = isTogether() && !isInCell && hasUnsent();
+    isFromBefore = isTogether() && hasUnsent();
     if (!isFromBefore) return undo.apply(document, args);
     if (!together.Get_GlobalLock()) start();
   };
@@ -273,4 +281,5 @@ export function mendUndo({
       document === core.wb ? "asc_onCanRedoChanged" : "asc_onCanRedo";
     core.sendEvent(event, canRedo());
   };
+  return { isUndoing, giveUp };
 }

@@ -112,9 +112,9 @@ The browser runs these files as they are. There is no bundler.
    a list of fonts in another form, and says which.
 3. Run the tests: `node --test office/tests/*.test.mjs`.
 4. Open a file of each kind with two people, and try what `src/editor/undo.js`,
-   `typing.js`, `cells.js`, `heldKeys.js`, `write.js` and `clipboard.js` mend, and in a
-   document `keepOthers.js`, `lockedLine.js`, `chartData.js`, `writeOn.js` and
-   `plainLooks.js`. These use names from the inside of the editors, like `engine.js`. The
-   build cannot check those.
+   `undoAndCells.js`, `typing.js`, `cells.js`, `heldKeys.js`, `write.js` and `clipboard.js`
+   mend, and in a document `keepOthers.js`, `lockedLine.js`, `chartData.js`, `writeOn.js`
+   and `plainLooks.js`. These use names from the inside of the editors, like `engine.js`.
+   The build cannot check those.
 5. Open one of each on a phone, make a PDF of it there, and click a comment. That is what
    `narrow.js`, `pages.js` and `src/places/` do.

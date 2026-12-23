@@ -110,7 +110,9 @@ test("what waits is typed at once when the file is about to be closed", (t) => {
   for (const key of ["Enter", "5", "Enter"]) press(key);
   assert.deepEqual(got, []);
   assert.equal(keys.isHolding(), true);
+  assert.equal(keys.first().key, "Enter");
   keys.letGo();
   assert.deepEqual(got, ["Enter", "5", "Enter"]);
   assert.equal(keys.isHolding(), false);
+  assert.equal(keys.first(), null);
 });
