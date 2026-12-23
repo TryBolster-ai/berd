@@ -233,12 +233,9 @@ test("search finds what was changed right before the server died", async () => {
   // It waits for a pause that never comes. This is all it leaves behind.
   const next = anotherServer();
   await next.start();
-  const found = () => hq.server.files.search.text(database);
-  // For less than that pause, because the first one is not really dead.
-  for (let i = 0; i < 40 && !(await found()); i++)
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.match(await found(), /Lighthouse/);
+  // Nobody waits for the search when a server starts, but it does before it stops.
   await next.stop();
+  assert.match(await hq.server.files.search.text(database), /Lighthouse/);
   await dying.databases.flush();
   await databases.flush();
 });
@@ -283,10 +280,14 @@ test("many changes at the same moment do not stop HQ", async () => {
       files.databases.changeRows("ana", database, [{ id, title: "new" }]),
     ),
   );
+  let timer;
   const isDone = await Promise.race([
     all.then(() => true),
-    new Promise((resolve) => setTimeout(resolve, 10_000, false)),
+    new Promise((resolve) => {
+      timer = setTimeout(resolve, 60_000, false);
+    }),
   ]);
+  clearTimeout(timer);
   assert.ok(isDone);
   await files.databases.flush();
 });

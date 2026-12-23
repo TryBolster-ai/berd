@@ -4,6 +4,7 @@ import { extractText } from "../files/extract.mjs";
 import { createReader } from "../files/reading/thread.mjs";
 import { startServer } from "./helpers.mjs";
 import { makePdf } from "./makePdf.mjs";
+import { until } from "./timing.mjs";
 
 const textIn = (bytes) => extractText({ kind: "pdf", ext: "pdf" }, bytes);
 
@@ -61,12 +62,11 @@ test("search finds what an uploaded PDF says", async () => {
   });
   assert.equal(res.status, 200, res.body?.error);
   // It is read after the upload was answered.
-  for (let i = 0; i < 100; i++) {
+  const [hit] = await until(async () => {
     const { body } = await hq.call("GET", "/files/search?q=greenhouse", {
       as: "ana",
     });
-    if (body.hits.length) return assert.equal(body.hits[0].title, "Lease");
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  assert.fail("the words were not found");
+    return body.hits.length > 0 && body.hits;
+  });
+  assert.equal(hit.title, "Lease");
 });
