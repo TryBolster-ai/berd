@@ -21,10 +21,16 @@ export const createLeaving =
       [userId],
     );
     await notices.forgetPerson(userId);
-    // Someone still waits to be let into these. Whoever decides now is asked instead.
+    // Someone still waits to be let into these. Whoever decides now is asked instead, but
+    // nobody a second time. Where all admins decide, all of them were asked, and they
+    // used to get it again, also after they had turned it down.
     for (const { file_id, from_id, detail_json } of waiting) {
       const parents = await lookup.withParents(file_id);
       if (parents.length === 0) continue;
+      const asked = await db.queryAll(
+        "SELECT user_id FROM hq_file_notices WHERE file_id = ? AND from_id = ? AND kind = 'request'",
+        [file_id, from_id],
+      );
       const deciders = await lookup.decidersOf(
         parents[0],
         await lookup.accessTo(parents),
@@ -32,7 +38,7 @@ export const createLeaving =
       await notices.send(
         from_id,
         file_id,
-        deciders,
+        deciders.filter((id) => !asked.some((r) => r.user_id === id)),
         "request",
         JSON.parse(detail_json),
       );

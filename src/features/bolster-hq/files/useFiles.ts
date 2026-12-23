@@ -45,14 +45,19 @@ export const useFiles = create<FilesState>((set) => ({
   },
 }));
 
+type Known = Pick<FilesState, "files" | "inPage">;
+
+/** Ids come from links and from mods as well, so one can be any word. "constructor" is
+    something on every object, and used to count as a file without a name or a kind. */
+const find = ({ files, inPage }: Known, id: string): HqFile | undefined =>
+  [files, inPage].find((some) => Object.hasOwn(some, id))?.[id];
+
 /** Any file this person may see, also one that is in a page. */
 export const useFile = (id: string | null | undefined): HqFile | undefined =>
-  useFiles((s) => (id ? (s.files[id] ?? s.inPage[id]) : undefined));
+  useFiles((s) => (id ? find(s, id) : undefined));
 
-export const fileOf = (id: string): HqFile | undefined => {
-  const { files, inPage } = useFiles.getState();
-  return files[id] ?? inPage[id];
-};
+export const fileOf = (id: string): HqFile | undefined =>
+  find(useFiles.getState(), id);
 
 const put = (file: HqFile) =>
   useFiles.setState((s) =>

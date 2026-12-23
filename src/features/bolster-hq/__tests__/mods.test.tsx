@@ -175,7 +175,16 @@ describe("what a mod gets from the person", () => {
     useBolsterHqStore.setState({ view: "file", activeFileId: "plan" });
     useOpenFile.setState({ fileId: "pay" });
     expect(sees(false)).toBe(false);
-    useOpenFile.setState({ fileId: null });
+    // Their own chat with an agent, beside a file that everyone can open.
+    useOpenFile.setState({ fileId: "plan", panel: "agent" });
+    expect(sees(false)).toBe(false);
+    expect(sees(true)).toBe(true);
+    useOpenFile.setState({ panel: "comments" });
+    expect(sees(false)).toBe(true);
+    // The panel is remembered for the next file, and shows nothing until then.
+    useOpenFile.setState({ fileId: null, panel: "agent" });
+    expect(sees(false)).toBe(true);
+    useOpenFile.setState({ panel: null });
     useBolsterHqStore.setState({ view: "channel", activeFileId: null });
   });
 });
@@ -407,6 +416,10 @@ describe("files a mod may use", () => {
       activeFileId: "pay",
     });
     show({ id: "pay", brain: inBrain("r"), everyone: null });
+    // On every object in JavaScript, and still not a file.
+    expect(() => actions.open(theirs, { filePath: "constructor" })).toThrow(
+      "That page is not available",
+    );
     expect(() => actions.open(theirs, { filePath: "pages/pay.md" })).toThrow(
       "not available",
     );
@@ -531,9 +544,11 @@ describe("files a mod may use", () => {
     // Who else is there is no business of a mod.
     useOpenFile.setState({ visitors: [] });
     expect(heard).toHaveBeenCalledTimes(2);
+    useOpenFile.setState({ panel: "agent" });
+    expect(heard).toHaveBeenCalledTimes(3);
     stop();
-    useOpenFile.setState({ fileId: null });
-    expect(heard).toHaveBeenCalledTimes(2);
+    useOpenFile.setState({ fileId: null, panel: null });
+    expect(heard).toHaveBeenCalledTimes(3);
   });
 });
 

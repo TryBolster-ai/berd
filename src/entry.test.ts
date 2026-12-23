@@ -40,4 +40,9 @@ describe("which app loads", () => {
     localStorage.setItem("bolster-hq:shell-mode", "classic");
     expect(await open("/")).toBe("berd");
   });
+
+  it("is HQ for a link to a file, also after switching to Berd", async () => {
+    localStorage.setItem("bolster-hq:shell-mode", "classic");
+    expect(await open("/#file=abc")).toBe("hq");
+  });
 });

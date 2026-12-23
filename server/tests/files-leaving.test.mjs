@@ -132,6 +132,35 @@ test("who waits for their answer is asked for again, now to the admins", async (
   assert.equal(await rowsOf("hq_file_notices"), 0);
 });
 
+test("a request that every admin got does not come a second time", async () => {
+  const id = await create("ana", { title: "Secret", access: "private" });
+  // It belongs to HQ itself, so all admins are asked.
+  await hq.db.exec("UPDATE hq_files SET owner_id = 'hq' WHERE id = ?", [id]);
+  await hq.db.exec("UPDATE users SET permissions_json = ? WHERE id = 'zed'", [
+    JSON.stringify(["admin"]),
+  ]);
+  await done("POST", `/${id}/request`, "ben", { message: "Please" });
+  assert.equal(await rowsOf("hq_file_notices"), 1);
+  await removeZed();
+  assert.equal((await inbox("ana")).length, 1);
+});
+
+test("a request reaches whoever they gave the file to since", async () => {
+  const id = await create("zed", { title: "Secret", access: "private" });
+  await done("POST", `/${id}/request`, "ben", { message: "Please" });
+  await done("POST", `/${id}/people`, "zed", { ownerId: "ana" });
+  assert.deepEqual(
+    (await inbox("ana")).filter((n) => n.kind === "request"),
+    [],
+  );
+  await removeZed();
+  const [asked, ...more] = (await inbox("ana")).filter(
+    (n) => n.kind === "request",
+  );
+  assert.equal(asked.fromId, "ben");
+  assert.deepEqual(more, []);
+});
+
 test("what they asked for is off the inbox of others", async () => {
   const id = await create("ben", { title: "Secret", access: "private" });
   await done("POST", `/${id}/request`, "zed", { message: "Please" });

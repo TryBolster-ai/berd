@@ -67,7 +67,7 @@ mod.component("Name", (props) => {
 
 Reading (await hq.read(what, query), or hq.watch(what, query, callback) which calls back now and on each change and returns a stop function):
 ${lines(Object.entries(READS).map(([k, v]) => `"${k}"${v.query ? ` ${v.query}` : ""}: ${v.returns}`))}
-Private channels and files are left out unless the person looking is the mod's author. While someone else has one open, or a direct message, the mod's text fields and select lists are off, and it hears only clicks, ticks and submits.
+Private channels and files are left out unless the person looking is the mod's author. While someone else has one open, or a direct message, or their chat with an agent beside a file, the mod's text fields and select lists are off, and it hears only clicks, ticks and submits.
 
 Doing (await hq.do(action, args), which rejects with a reason to show):
 ${lines(Object.entries(ACTIONS).map(([k, v]) => `"${k}" ${v.args}: ${v.label}`))}

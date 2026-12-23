@@ -51,17 +51,22 @@ export const mayHearOf = (mod: RunningMod, path: string) => {
   return files.length > 0 && files.every((f) => mayUse(mod, f));
 };
 
-/** Whether a mod may see the files on screen now. The one that is open can have another
-    beside it, such as a row of a database. */
+/**
+ * Whether a mod may see the files on screen now. The one that is open can have another
+ * beside it, such as a row of a database.
+ *
+ * Beside a file that is open to everyone can also be the person's own chat with an
+ * agent, which nobody else ever sees. That is as private as a direct message.
+ */
 export const seesOpenFiles = (mod: RunningMod) => {
   const { view, activeFileId } = useBolsterHqStore.getState();
-  return [view === "file" && activeFileId, useOpenFile.getState().fileId].every(
-    (id) => {
-      if (!id) return true;
-      const file = fileOf(id);
-      return Boolean(file && mayUse(mod, file));
-    },
-  );
+  const { fileId, panel } = useOpenFile.getState();
+  if (fileId && panel === "agent" && !mod.isAuthor) return false;
+  return [view === "file" && activeFileId, fileId].every((id) => {
+    if (!id) return true;
+    const file = fileOf(id);
+    return Boolean(file && mayUse(mod, file));
+  });
 };
 
 interface ModFile {

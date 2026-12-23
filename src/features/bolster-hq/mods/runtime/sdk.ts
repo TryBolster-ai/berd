@@ -282,7 +282,7 @@ export function onDataChange(check: () => void): () => void {
       if (s.files !== before.files || s.inPage !== before.inPage) check();
     }),
     useOpenFile.subscribe((s, before) => {
-      if (s.fileId !== before.fileId) check();
+      if (s.fileId !== before.fileId || s.panel !== before.panel) check();
     }),
   ];
   return () => {

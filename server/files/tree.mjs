@@ -381,8 +381,8 @@ export function createTree({
         });
     },
 
-    /** Asks whoever decides about it to let them in. Says nothing about whether there is such a file, because the person may only
-        have a link to it. */
+    /** Asks whoever decides about it to let them in. Says nothing about whether there is
+        such a file, because the person may only have a link to it. */
     async request(userId, id, message) {
       const [file, ...parents] = await lookup.withParents(id);
       if (!file) return;
