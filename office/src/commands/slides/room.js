@@ -1,4 +1,4 @@
-import { cropTo, isEmptyPlace } from "./inside.js";
+import { cropTo, isEmptyPlace, placeholderOf } from "./inside.js";
 import { areaOf, boxOf, putAt } from "./look.js";
 import { numberOf, placeTypeOf, slideAt, thingAt, thingsOn } from "./names.js";
 
@@ -47,7 +47,7 @@ export function putOn(where, at, make, natural) {
   const isPicturePlace = Boolean(place) && placeTypeOf(place) === "picture";
   const area = natural && !isPicturePlace ? fitInto(box, natural) : box;
   const thing = make(area);
-  const layoutPlace = place?.GetPlaceholder();
+  const layoutPlace = place ? placeholderOf(place) : null;
   place?.Delete();
   slide.AddObject(thing);
   // It stands in for the place, so another layout moves it as well.

@@ -37,6 +37,17 @@ export function isEmptyPlace(thing) {
   return Boolean(thing.Drawing.isEmptyPlaceholder?.());
 }
 
+/** The place of the layout that a shape stands in, or null. The editor's own call throws
+    for a shape whose creation was half undone, and an agent could then read nothing of
+    the whole deck. Such a shape is in no place. */
+export function placeholderOf(thing) {
+  try {
+    return thing.GetPlaceholder?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** 0 for the first level of a list. */
 export function levelOf(paragraph) {
   return paragraph.Paragraph.Pr.Lvl ?? 0;

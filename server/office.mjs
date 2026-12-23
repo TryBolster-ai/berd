@@ -123,7 +123,9 @@ export function createOffice({ dir, port, origin }) {
       if (origin) return origin;
       if (!isListening) return null;
       if (PROXY_SAYS.some((name) => name in req.headers)) return null;
-      const url = new URL(`http://${req.headers.host}`);
+      // A name that is no name has no other port either.
+      const url = URL.parse(`http://${req.headers.host}`);
+      if (!url) return null;
       url.port = String(server.address().port);
       return url.origin;
     },

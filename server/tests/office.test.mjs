@@ -104,6 +104,7 @@ test("behind a load balancer they are only where a setting says", async () => {
   assert.match(from({}), /^http:\/\/hq\.test:\d+$/);
   assert.equal(from({ "x-forwarded-proto": "https" }), null);
   assert.equal(from({ "x-forwarded-for": "10.0.0.1" }), null);
+  assert.equal(from({ host: "no name" }), null);
   await office.close();
 });
 

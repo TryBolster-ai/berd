@@ -1,4 +1,10 @@
-import { childrenOf, idOf, isEmptyPlace, isSame } from "./inside.js";
+import {
+  childrenOf,
+  idOf,
+  isEmptyPlace,
+  isSame,
+  placeholderOf,
+} from "./inside.js";
 
 /* How agents name slides, what is on them, and layouts.
 
@@ -80,7 +86,7 @@ export function onlyOnce(name, taken) {
 /** What a place of the layout is for: "title", "picture", "footer" and so on. Empty when
     the thing is in no such place. */
 export function placeTypeOf(thing) {
-  return thing.GetPlaceholder?.()?.GetType() ?? "";
+  return placeholderOf(thing)?.GetType() ?? "";
 }
 
 /** Everything on a slide, with a name of its own. What is in a group comes after it. The
