@@ -97,13 +97,33 @@ export function acceptPatch(snapshot, userId, row, patch) {
     if (patch[key] !== undefined) allowed[key] = Boolean(patch[key]);
   for (const key of ["reminder", "taskId"])
     if (patch[key] !== undefined) allowed[key] = text(patch[key]) ?? null;
-  if (Array.isArray(patch.reactions))
-    allowed.reactions = patch.reactions.map((r) => ({
-      label: String(r?.label ?? ""),
-      count: Number(r?.count) || 0,
-      mine: Boolean(r?.mine),
-    }));
   return allowed;
+}
+
+/* Each reaction holds who gave it. It used to hold only a number and one "mine",
+   so everyone saw another person's reaction as their own. Older ones keep their
+   number, but nobody knows whose they were. */
+
+export const reactionsSeenBy = (reactions, userId) =>
+  reactions.map(({ label, count, by = [] }) => ({
+    label,
+    count,
+    mine: by.includes(userId),
+  }));
+
+/** Adds or removes one person's reaction. Repeating it changes nothing. */
+export function react(reactions, userId, label, on) {
+  const now = reactions.find((r) => r.label === label);
+  const by = now?.by ?? [];
+  if (by.includes(userId) === on) return reactions;
+  const next = {
+    label,
+    count: (now?.count ?? 0) + (on ? 1 : -1),
+    by: on ? [...by, userId] : by.filter((id) => id !== userId),
+  };
+  return (
+    now ? reactions.map((r) => (r === now ? next : r)) : [...reactions, next]
+  ).filter((r) => r.count > 0);
 }
 
 const FILE = /brain-blob:\/\/(blob_[0-9a-f]+)/g;

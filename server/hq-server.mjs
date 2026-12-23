@@ -33,6 +33,8 @@ import {
   deleteDroppedFiles,
   isAuthor,
   mayResend,
+  react,
+  reactionsSeenBy,
 } from "./messages.mjs";
 import { AgentPluginRegistry } from "./services/agentPluginRegistry.mjs";
 import { ArtifactService } from "./services/artifactService.mjs";
@@ -58,6 +60,10 @@ import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModRoute } from "./mods/routes.mjs";
+import { isDatabaseTrouble } from "./db/errors.mjs";
+import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
+import { splitSharedConversations } from "./workspace/directMessages.mjs";
+import { whoLostOrGained } from "./workspace/visibility.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
 import { handleWebhook, handleWorkflowRoute } from "./workflows/routes.mjs";
 
@@ -143,15 +149,30 @@ const db = new UnifiedDbAdapter({
 // Connected SSE subscribers: Set<{ res, userId }>
 const sseClients = new Set();
 
+/** Sends an event to everyone it is meant for. `data` can be a function of the
+    user id, for what looks different to each person. */
 function broadcastScopedEvent(event, data, isAllowedForUser) {
-  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  const write = (value) =>
+    `event: ${event}\ndata: ${JSON.stringify(value)}\n\n`;
+  const same = typeof data === "function" ? null : write(data);
   for (const sub of sseClients) {
     if (isAllowedForUser && !isAllowedForUser(sub.userId)) continue;
+    const payload = same ?? write(data(sub.userId));
     try {
       sub.res.write(payload);
     } catch {
       sseClients.delete(sub);
     }
+  }
+}
+
+/** Ends the live updates of a session, or of everything a person has open. They
+    are only checked when they begin, so one left open would go on for good. */
+function endEvents(isOver) {
+  for (const sub of sseClients) {
+    if (!isOver(sub)) continue;
+    sseClients.delete(sub);
+    sub.res.end();
   }
 }
 
@@ -196,7 +217,8 @@ function readJsonBody(req) {
 }
 
 function validateRepoId(repoId) {
-  const clean = String(repoId || "").trim();
+  // Never tidied up: access was checked for the name exactly as given.
+  const clean = String(repoId || "");
   if (!clean || clean.length > 80 || !/^[a-zA-Z0-9_-]+$/.test(clean)) {
     throw new Error("Invalid brain repository id");
   }
@@ -400,6 +422,28 @@ async function resolveRequestUser(adapter, req, url, snapshot, requireAuth) {
 export function createHqServer(adapter = db, options = {}) {
   const dataRoot = options.dataRoot || DATA_ROOT;
   const requireAuth = options.requireAuth ?? IS_PROD;
+  /* For services that post on their own. Messages and tasks go only to people who
+     can open the channel, and only events that are fine for everyone pass besides
+     those. No page listens for the rest, and several carried private goals, file
+     names and answers to every signed-in person. */
+  const FOR_EVERYONE = ["user_upserted", "brand_updated"];
+  const announce = async (event, data) => {
+    const channelId =
+      event === "message_created"
+        ? data.threadKey
+        : event === "task_upserted"
+          ? data.task.channelId
+          : null;
+    if (!channelId) {
+      if (event === "task_upserted" || FOR_EVERYONE.includes(event))
+        broadcastScopedEvent(event, data);
+      return;
+    }
+    const channel = await adapter.getChannel(channelId);
+    broadcastScopedEvent(event, data, (uid) =>
+      canUserAccessChannel(channel, uid),
+    );
+  };
   const vault = new VaultService(adapter, dataRoot);
   const blobStore = new BlobStoreService(adapter, vault, dataRoot);
   const modelCatalog = createModelCatalog({
@@ -437,7 +481,7 @@ export function createHqServer(adapter = db, options = {}) {
     db: adapter,
     modelGateway,
     brainCommit: brainCommitAdapter,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const ingestion = new IngestionService({
@@ -445,38 +489,38 @@ export function createHqServer(adapter = db, options = {}) {
     vault,
     blobStore,
     brainCommit: brainCommitAdapter,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
     dataRoot,
   });
 
   const artifactService = new ArtifactService({
     db: adapter,
     dataRoot,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const browserQa = new BrowserQaService({
     db: adapter,
     blobStore,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const designCanvas = new DesignCanvasService({
     db: adapter,
     brainCommit: brainCommitAdapter,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const brandService = new BrandService({
     db: adapter,
     brainCommit: brainCommitAdapter,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const googleSso = new GoogleSsoService({
     db: adapter,
     vault,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
     fetchImpl: options.fetchImpl,
   });
 
@@ -487,7 +531,7 @@ export function createHqServer(adapter = db, options = {}) {
     rememberToBrain,
     brandService,
     browserQa,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const workflows = createWorkflows({
@@ -544,7 +588,7 @@ export function createHqServer(adapter = db, options = {}) {
     designCanvas,
     browserQa,
     oiKitRuntime,
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   const agentPlugins = new AgentPluginRegistry({
@@ -553,7 +597,7 @@ export function createHqServer(adapter = db, options = {}) {
     modelGateway,
     mcpCatalog,
     invokeAgentWithTools: (params) => invokeAgentWithTools(params),
-    broadcastEvent: broadcastScopedEvent,
+    broadcastEvent: announce,
   });
 
   // Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
@@ -668,7 +712,6 @@ export function createHqServer(adapter = db, options = {}) {
             author: agent?.handle || `@${cleanId}`,
           });
           brainCommits.push(committed);
-          broadcastScopedEvent("brain_committed", committed);
           if (onTool) {
             onTool({
               kind: "brain_commit",
@@ -752,8 +795,21 @@ export function createHqServer(adapter = db, options = {}) {
     void Promise.all([workflows.start(), mods.start()]).catch((err) =>
       console.error("[workflows]", err.message),
     );
+    /* The server this one replaces goes on for a few minutes, and stores direct
+       messages in a way that nobody could read here. */
+    const collectLate = async () => {
+      if (await splitSharedConversations(adapter))
+        broadcastScopedEvent("workspace_refresh", {});
+    };
+    for (const minutes of [2, 5, 15])
+      setTimeout(
+        () => void collectLate().catch(() => {}),
+        minutes * 60_000,
+      ).unref();
     const sweepTimer = setInterval(() => {
+      void collectLate().catch(() => {});
       void blobStore.sweepExpiredBlobs().catch(() => {});
+      void forgetOldChanges(adapter).catch(() => {});
     }, 3_600_000);
     sweepTimer.unref?.();
   }
@@ -865,7 +921,10 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "POST" && pathname === "/api/v1/auth/logout") {
         const token = extractBearerToken(req, url);
-        if (token) await adapter.deleteAuthSession(token);
+        if (token) {
+          await adapter.deleteAuthSession(token);
+          endEvents((sub) => sub.token === token);
+        }
         return sendJson(res, 200, { ok: true });
       }
 
@@ -1081,7 +1140,7 @@ export function createHqServer(adapter = db, options = {}) {
           "Cache-Control": "no-cache",
           Connection: "keep-alive",
         });
-        const subscriber = { res, userId: auth.userId };
+        const subscriber = { res, userId: auth.userId, token: auth.token };
         sseClients.add(subscriber);
         res.write(
           `event: connected\ndata: ${JSON.stringify({ ok: true, userId: auth.userId })}\n\n`,
@@ -1115,59 +1174,69 @@ export function createHqServer(adapter = db, options = {}) {
         });
       }
 
-      if (req.method === "PUT" && pathname === "/api/v1/workspace") {
-        const body = await readJsonBody(req);
-        const savedAt = await adapter.saveWorkspaceSnapshot(body);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent("workspace_updated", { savedAt, db: stats });
-        return sendJson(res, 200, { ok: true, savedAt, db: stats });
+      /* Pages opened before an update still send their whole view of the
+         workspace. Saving that deleted other people's channels and messages. */
+      if (req.method === "PUT" && pathname === "/api/v1/workspace")
+        return sendJson(res, 410, {
+          error: "HQ was updated. Reload this page to save your changes.",
+        });
+
+      if (req.method === "POST" && pathname === "/api/v1/workspace/setup") {
+        const { workspace, replace } = await readJsonBody(req);
+        // Starting over is only for one person's own computer, never for a server
+        // that a company signs in to.
+        const done = await adapter.setUpWorkspace(workspace ?? {}, {
+          replace: Boolean(replace) && !requireAuth,
+        });
+        if (!done)
+          return sendJson(res, 409, {
+            error: "This workspace is already set up",
+          });
+        broadcastScopedEvent("workspace_refresh", {});
+        return sendJson(res, 200, { ok: true });
       }
 
-      // ---------- Granular Multi-User Row-Level Mutations ----------
-      if (req.method === "POST" && pathname === "/api/v1/users") {
-        const user = await readJsonBody(req);
-        await adapter.upsertUser(user);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent("user_upserted", { user, db: stats });
-        return sendJson(res, 200, { ok: true, user, db: stats });
-      }
-
-      if (req.method === "DELETE" && pathname.startsWith("/api/v1/users/")) {
-        const userId = decodeURIComponent(
-          pathname.slice("/api/v1/users/".length),
-        );
-        await adapter.deleteUser(userId);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent("user_deleted", { userId, db: stats });
-        return sendJson(res, 200, { ok: true, userId, db: stats });
-      }
-
-      if (req.method === "POST" && pathname === "/api/v1/channels") {
-        const channel = await readJsonBody(req);
-        await adapter.upsertChannel(channel);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent(
-          "channel_upserted",
-          { channel, db: stats },
-          (uid) => !channel.private || (channel.memberIds || []).includes(uid),
-        );
-        return sendJson(res, 200, { ok: true, channel, db: stats });
-      }
-
-      if (req.method === "DELETE" && pathname.startsWith("/api/v1/channels/")) {
-        const channelId = decodeURIComponent(
-          pathname.slice("/api/v1/channels/".length),
-        );
-        await adapter.deleteChannel(channelId);
-        // Nobody could open them any more, and they would be kept for good.
-        for (const { id } of await adapter.queryAll(
-          "SELECT id FROM blob_objects WHERE channel_id = ? AND category = 'chat'",
-          [channelId],
-        ))
-          await blobStore.deleteBlob(id);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent("channel_deleted", { channelId, db: stats });
-        return sendJson(res, 200, { ok: true, channelId, db: stats });
+      if (req.method === "POST" && pathname === "/api/v1/workspace/changes") {
+        const { change } = await readJsonBody(req);
+        // Without sign-in there are no accounts, and the person on screen is
+        // whoever was picked last.
+        if (
+          !requireAuth &&
+          !auth.authenticated &&
+          change?.collection === "settings" &&
+          fullSnapshot?.people.some((p) => p.id === change.set?.currentUserId)
+        )
+          await adapter.setMeta("currentUserId", change.set.currentUserId);
+        const result = await applyChange(adapter, change, auth.userId ?? "");
+        if (result.status === "refused")
+          return sendJson(res, 409, { error: result.error });
+        if (result.status === "applied") {
+          if (change.collection === "channels" && change.op === "delete")
+            // Nobody could open them any more, and they would be kept for good.
+            for (const { id } of await adapter.queryAll(
+              "SELECT id FROM blob_objects WHERE channel_id = ? AND category = 'chat'",
+              [change.key],
+            ))
+              await blobStore.deleteBlob(id);
+          if (change.collection === "people" && change.op === "delete")
+            endEvents((sub) => sub.userId === change.key);
+          const { sees, moved } = whoLostOrGained(result, fullSnapshot);
+          broadcastScopedEvent(
+            "workspace_changed",
+            { change: result.change },
+            sees,
+          );
+          // What opened or closed for them is more than this one change.
+          broadcastScopedEvent(
+            "workspace_refresh",
+            {},
+            // Its tasks went with it or are now in no channel.
+            change.collection === "channels" && change.op === "delete"
+              ? sees
+              : moved,
+          );
+        }
+        return sendJson(res, 200, { ok: true, status: result.status });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/messages") {
@@ -1257,12 +1326,8 @@ export function createHqServer(adapter = db, options = {}) {
           return sendJson(res, 200, { ok: true, msgId, reply });
         }
         if (req.method === "PATCH" && !action) {
-          const patch = acceptPatch(
-            fullSnapshot,
-            speakerId,
-            existing,
-            await readJsonBody(req),
-          );
+          const { changeId, ...asked } = await readJsonBody(req);
+          const patch = acceptPatch(fullSnapshot, speakerId, existing, asked);
           if (!patch)
             return sendJson(res, 403, {
               error: "Only its author can change a message",
@@ -1278,7 +1343,26 @@ export function createHqServer(adapter = db, options = {}) {
             });
           broadcastScopedEvent(
             "message_updated",
-            { threadKey, msgId, patch },
+            { threadKey, msgId, patch, changeId },
+            inThread,
+          );
+          return sendJson(res, 200, { ok: true, msgId });
+        }
+        if (req.method === "POST" && action === "reactions") {
+          const { label, on, changeId } = await readJsonBody(req);
+          if (typeof label !== "string" || !label || label.length > 40)
+            return sendJson(res, 400, { error: "A reaction needs a label" });
+          const reactions = await adapter.updateReactions(msgId, (now) =>
+            react(now, auth.userId ?? "", label, Boolean(on)),
+          );
+          broadcastScopedEvent(
+            "message_updated",
+            (uid) => ({
+              threadKey,
+              msgId,
+              patch: { reactions: reactionsSeenBy(reactions, uid) },
+              changeId,
+            }),
             inThread,
           );
           return sendJson(res, 200, { ok: true, msgId });
@@ -1302,37 +1386,13 @@ export function createHqServer(adapter = db, options = {}) {
             after: "",
             userId: auth.userId,
           });
-          broadcastScopedEvent("message_deleted", { msgId }, inThread);
+          broadcastScopedEvent(
+            "message_deleted",
+            { msgId, changeId: url.searchParams.get("changeId") },
+            inThread,
+          );
           return sendJson(res, 200, { ok: true, msgId });
         }
-      }
-
-      if (req.method === "POST" && pathname === "/api/v1/tasks") {
-        const task = await readJsonBody(req);
-        await adapter.upsertTask(task);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent("task_upserted", { task, db: stats });
-        return sendJson(res, 200, { ok: true, task, db: stats });
-      }
-
-      if (req.method === "DELETE" && pathname.startsWith("/api/v1/tasks/")) {
-        const taskId = decodeURIComponent(
-          pathname.slice("/api/v1/tasks/".length),
-        );
-        await adapter.deleteTask(taskId);
-        const stats = await adapter.getStats();
-        broadcastScopedEvent("task_deleted", { taskId, db: stats });
-        return sendJson(res, 200, { ok: true, taskId, db: stats });
-      }
-
-      if (req.method === "PUT" && pathname.startsWith("/api/v1/notepad/")) {
-        const ownerId = decodeURIComponent(
-          pathname.slice("/api/v1/notepad/".length),
-        );
-        const { blocks } = await readJsonBody(req);
-        await adapter.replaceNotepadBlocks(ownerId, blocks || []);
-        broadcastScopedEvent("notepad_updated", { ownerId, blocks });
-        return sendJson(res, 200, { ok: true, ownerId });
       }
 
       // ---------- Server-Enforced Federated Git Brain ----------
@@ -1350,7 +1410,6 @@ export function createHqServer(adapter = db, options = {}) {
           }
         }
         const result = rememberToBrain(body);
-        broadcastScopedEvent("brain_committed", result);
         return sendJson(res, 200, result);
       }
 
@@ -1415,14 +1474,12 @@ export function createHqServer(adapter = db, options = {}) {
             content: p.summary,
             author: p.author,
           });
-          broadcastScopedEvent("outbox_synced", { id: mutation.id, commit });
           return sendJson(res, 200, {
             ok: true,
             commit,
             db: await adapter.getStats(),
           });
         }
-        broadcastScopedEvent("outbox_synced", { id: mutation.id });
         return sendJson(res, 200, {
           ok: true,
           syncedAt: new Date().toISOString(),
@@ -1551,7 +1608,6 @@ export function createHqServer(adapter = db, options = {}) {
           ...body,
           actorId: auth.userId || "system",
         });
-        broadcastScopedEvent("vault.updated", { handle: saved.handle });
         return sendJson(res, 200, { ok: true, secret: saved });
       }
 
@@ -1718,10 +1774,16 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       // ---------- Milestone 2: Cron Routines Engine ----------
+      // A brief holds tasks of the channel it is posted in.
+      const mayOpenRoutine = (target) => {
+        const id = String(target).replace(/^#/, "");
+        return !channelExists(id) || mayUseThread(id, auth.userId);
+      };
       if (req.method === "GET" && pathname === "/api/v1/routines/runs") {
         const limit = Number(url.searchParams.get("limit") || 30);
+        const runs = await routineEngine.listRuns(limit);
         return sendJson(res, 200, {
-          runs: await routineEngine.listRuns(limit),
+          runs: runs.filter((r) => mayOpenRoutine(r.channelId)),
         });
       }
 
@@ -1733,6 +1795,11 @@ export function createHqServer(adapter = db, options = {}) {
         const routineId = decodeURIComponent(
           pathname.slice("/api/v1/routines/".length, -"/run".length),
         );
+        const target = fullSnapshot?.routines?.find(
+          (r) => r.id === routineId,
+        )?.target;
+        if (target && !mayOpenRoutine(target))
+          return sendJson(res, 404, { error: "Routine not found" });
         const run = await routineEngine.runRoutine(routineId, {
           triggerSource: "manual",
           actorId: auth.userId || "system",
@@ -1955,30 +2022,19 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       // ---------- Milestone 4: Real-Time Presence, Typing & Granular Doll Sync ----------
-      if (req.method === "POST" && pathname === "/api/v1/presence/move") {
-        const body = await readJsonBody(req);
-        const moved = await adapter.updateDollPosition(
-          body.kind,
-          body.id,
-          body.x,
-          body.y,
-        );
-        broadcastScopedEvent("doll_moved", {
-          ...moved,
-          actorId: auth.userId || "system",
-        });
-        return sendJson(res, 200, { ok: true, ...moved });
-      }
-
       if (req.method === "POST" && pathname === "/api/v1/presence/heartbeat") {
         const body = await readJsonBody(req);
         const targetUserId = auth.userId || body.userId;
         if (!targetUserId) {
           return sendJson(res, 400, { error: "userId required" });
         }
+        // Everyone sees where someone is, so a private channel is not named.
+        const inPrivate = fullSnapshot?.channels.some(
+          (c) => c.private && c.id === body.channelId,
+        );
         const updated = await adapter.updateUserPresence(targetUserId, {
-          activity: body.activity,
-          channelId: body.channelId,
+          activity: inPrivate ? "Online" : body.activity,
+          channelId: inPrivate ? null : body.channelId,
           online: body.online ?? true,
         });
         if (updated) {
@@ -2262,6 +2318,12 @@ export function createHqServer(adapter = db, options = {}) {
 
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
+      if (isDatabaseTrouble(err)) {
+        console.error("[db]", err.message);
+        return sendJson(res, 503, {
+          error: "HQ could not reach its database. Try again in a moment.",
+        });
+      }
       return sendJson(res, err?.statusCode || 400, {
         error: err instanceof Error ? err.message : "Bad request",
       });

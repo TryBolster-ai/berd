@@ -7,7 +7,11 @@ import { WorkflowError } from "./errors.mjs";
  */
 export function createAccess(db) {
   const channelFor = async (userId, channelId) => {
-    const channel = channelId ? await db.getChannel(String(channelId)) : null;
+    // Private conversations are never a workflow's channel, whatever is stored.
+    const channel =
+      channelId && !String(channelId).startsWith("dm:")
+        ? await db.getChannel(String(channelId))
+        : null;
     return channel && canUserAccessChannel(channel, userId) ? channel : null;
   };
   // Live updates check access without waiting for the database, so the last

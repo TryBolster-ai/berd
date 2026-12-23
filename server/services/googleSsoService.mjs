@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isUnusedPersonId } from "../workspace/directMessages.mjs";
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
@@ -223,6 +224,25 @@ function extractEmailDomain(email) {
   return clean.slice(at + 1);
 }
 
+/* HQ's own window in the desktop app, and pages on this computer. */
+const LOCAL_PAGE =
+  /^(tauri:\/\/localhost|https?:\/\/(tauri\.localhost|localhost|127\.0\.0\.1)(:\d+)?)$/;
+
+/**
+ * Where to go after signing in: HQ itself, or the desktop app. The address then
+ * carries a session, so any other site named in the link is ignored. It used to be
+ * followed, and a link on HQ's own address could hand someone's account away.
+ */
+function returnAddress(asked, own) {
+  const origins = own.filter(Boolean).map((u) => new URL(u).origin);
+  const origin = String(asked ?? "")
+    .trim()
+    .replace(/\/+$/, "");
+  return origins.includes(origin) || LOCAL_PAGE.test(origin)
+    ? origin
+    : (origins[0] ?? "/");
+}
+
 /**
  * Production Google Workspace OAuth 2.0 + OIDC SSO Service.
  *
@@ -403,7 +423,7 @@ export class GoogleSsoService {
     this.pendingStates.set(state, {
       codeVerifier,
       redirectUri: cfg.redirectUri,
-      returnTo: String(returnTo || cfg.publicBaseUrl || "/").trim(),
+      returnTo: returnAddress(returnTo, [requestOrigin, cfg.publicBaseUrl]),
       createdAt: Date.now(),
     });
 
@@ -576,12 +596,13 @@ export class GoogleSsoService {
     );
 
     let user = null;
-    if (existingIdentity?.user_id) {
-      user = await this.db.findUserByIdentifier(existingIdentity.user_id);
-    }
-    if (!user) {
-      user = await this.db.findUserByIdentifier(email);
-    }
+    /* Only by the exact id or email. Looking by name and handle as well signed a
+       person who had been removed in as the next colleague of that name. */
+    const find = (column, value) =>
+      this.db.queryOne(`SELECT * FROM users WHERE ${column} = ?`, [value]);
+    if (existingIdentity?.user_id)
+      user = await find("id", existingIdentity.user_id);
+    if (!user) user = await find("LOWER(email)", email);
 
     const now = new Date().toISOString();
     let provisioned = false;
@@ -603,11 +624,14 @@ export class GoogleSsoService {
           .replace(/[^a-z0-9]+/g, "")
           .slice(0, 18) || "member";
 
-      const allUsers = await this.db.queryAll("SELECT id FROM users");
-      const existingIds = new Set(allUsers.map((u) => u.id));
-      const userId = existingIds.has(baseSlug)
-        ? `${baseSlug}-${crypto.randomBytes(2).toString("hex")}`
-        : baseSlug;
+      const allUsers = await this.db.queryAll("SELECT id, handle FROM users");
+      const free =
+        !allUsers.some(
+          (u) => u.id === baseSlug || u.handle.toLowerCase() === `@${baseSlug}`,
+        ) && (await isUnusedPersonId(this.db, baseSlug));
+      const userId = free
+        ? baseSlug
+        : `${baseSlug}-${crypto.randomBytes(4).toString("hex")}`;
 
       const initials =
         displayName
@@ -666,62 +690,24 @@ export class GoogleSsoService {
           files: [],
           memory: [],
         });
-      } else {
-        for (const ch of channels) {
-          if (!ch.is_private) {
-            const members = JSON.parse(ch.member_ids_json || "[]");
-            if (!members.includes(userId)) {
-              members.push(userId);
-              await this.db.exec(
-                "UPDATE channels SET member_ids_json = ? WHERE id = ?",
-                [JSON.stringify(members), ch.id],
-              );
-            }
-          }
-        }
       }
 
       // Ensure default 9 AI agents and public Company Brain repo exist on first SSO boot
       await ensureWorkspaceDefaults(this.db, userId);
 
       // Grant access to all public agents and public Brain repos
-      const agents = await this.db.queryAll("SELECT * FROM agents");
-      for (const a of agents) {
-        if (!a.is_private) {
-          const members = JSON.parse(a.member_ids_json || "[]");
-          if (!members.includes(userId)) {
-            members.push(userId);
-            await this.db.exec(
-              "UPDATE agents SET member_ids_json = ? WHERE id = ?",
-              [JSON.stringify(members), a.id],
-            );
-          }
-        }
-      }
-
-      const repos = await this.db.queryAll("SELECT * FROM repositories");
-      for (const r of repos) {
-        if (!r.is_private) {
-          const members = JSON.parse(r.member_ids_json || "[]");
-          if (!members.includes(userId)) {
-            members.push(userId);
-            await this.db.exec(
-              "UPDATE repositories SET member_ids_json = ? WHERE id = ?",
-              [JSON.stringify(members), r.id],
-            );
-          }
-        }
-      }
+      for (const place of ["channels", "agents", "connectedRepos"])
+        await this.db.addToOpenPlaces(place, userId);
 
       await this.db.replaceNotepadBlocks(userId, [
         {
-          id: `nb-${Date.now()}`,
+          id: `nb-${userId}`,
           type: "note",
           text: `Welcome to Bolster HQ, ${displayName}. Drop tasks inline here with + Task.`,
         },
       ]);
 
-      user = await this.db.findUserByIdentifier(userId);
+      user = await find("id", userId);
       provisioned = true;
 
       if (this.broadcastEvent) {

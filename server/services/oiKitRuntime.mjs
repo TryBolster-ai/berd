@@ -282,6 +282,7 @@ export class OiKitRuntimeService {
     actorId = "system",
     note = "",
   }) {
+    await this.requireOwn(sessionId, actorId);
     const approval = await this.db.queryOne(
       "SELECT * FROM oi_kit_approvals WHERE id = ? AND session_id = ?",
       [approvalId, sessionId],
@@ -343,7 +344,21 @@ export class OiKitRuntimeService {
     return this._driveStateMachine(sessionId, snap);
   }
 
+  /** A run holds its goal and private pages, so only whoever started it may decide
+      about it. Anyone else gets the answer for one that never existed. */
+  async requireOwn(sessionId, actorId) {
+    const row = await this.db.queryOne(
+      "SELECT user_id FROM oi_kit_sessions WHERE id = ?",
+      [sessionId],
+    );
+    if (row && row.user_id === actorId) return;
+    const err = new Error("oi-kit session not found");
+    err.statusCode = 404;
+    throw err;
+  }
+
   async cancelWorkflow(sessionId, actorId = "system") {
+    await this.requireOwn(sessionId, actorId);
     const row = await this.db.queryOne(
       "SELECT * FROM oi_kit_sessions WHERE id = ?",
       [sessionId],

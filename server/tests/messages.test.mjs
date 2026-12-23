@@ -272,7 +272,10 @@ test("files of a channel that is gone are left to whoever uploaded them", async 
   await hq.db.upsertChannel({ id: "old", name: "old" });
   const chat = await upload("ana", { channelId: "old" });
   const notes = await upload("ana", { channelId: "old", category: "document" });
-  await hq.call("DELETE", "/channels/old", { as: "ana" });
+  await hq.call("POST", "/workspace/changes", {
+    as: "ana",
+    body: { change: { collection: "channels", key: "old", op: "delete" } },
+  });
   assert.equal(await open("ana", chat.id), 404, "deleted with its channel");
   assert.equal(await open("ana", notes.id), 200);
   assert.equal(await open("ben", notes.id), 404);

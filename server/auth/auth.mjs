@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import { reactionsSeenBy } from "../messages.mjs";
+import { isDirectKey, isInDirect } from "../workspace/directMessages.mjs";
 
 export function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString("hex");
@@ -50,9 +52,7 @@ export function getAuthorizedBrainRepoIdsForUser(snapshot, userId) {
 
 export function canUserAccessThread(snapshot, threadKey, userId) {
   if (!snapshot || !threadKey) return false;
-  if (threadKey.startsWith("dm:person:")) {
-    return true;
-  }
+  if (isDirectKey(threadKey)) return isInDirect(threadKey, userId);
   if (threadKey.startsWith("dm:agent:")) {
     const agentId = threadKey.split(":")[2];
     const agent = (snapshot.agents || []).find((a) => a.id === agentId);
@@ -77,23 +77,17 @@ export function filterWorkspaceForUser(snapshot, userId) {
   const visibleAgents = (snapshot.agents || []).filter((a) =>
     canUserAccessAgent(a, userId),
   );
-  const visibleAgentIds = new Set(visibleAgents.map((a) => a.id));
-
   const authorizedBrainRepoIds = new Set(
     getAuthorizedBrainRepoIdsForUser(snapshot, userId),
   );
 
   const filteredMessages = {};
-  for (const [key, list] of Object.entries(snapshot.messages || {})) {
-    if (key.startsWith("dm:person:")) {
-      filteredMessages[key] = list;
-    } else if (key.startsWith("dm:agent:")) {
-      const aid = key.split(":")[2];
-      if (visibleAgentIds.has(aid)) filteredMessages[key] = list;
-    } else if (visibleChannelIds.has(key)) {
-      filteredMessages[key] = list;
-    }
-  }
+  for (const [key, list] of Object.entries(snapshot.messages || {}))
+    if (canUserAccessThread(snapshot, key, userId))
+      filteredMessages[key] = list.map((m) => ({
+        ...m,
+        reactions: reactionsSeenBy(m.reactions, userId),
+      }));
 
   const filteredBrainDocs = {};
   for (const [docPath, doc] of Object.entries(snapshot.brainDocs || {})) {

@@ -119,8 +119,13 @@ export class RoutineEngine {
     const agentId = agentHandle.replace(/^@/, "");
 
     const openTasks = await this.db.queryAll(
-      "SELECT id, title, assignee_id, due FROM tasks WHERE status != 'done' LIMIT 8",
+      // Only what everyone in that channel can see, because that is where the
+      // brief goes.
+      `SELECT id, title, assignee_id, due FROM tasks
+       WHERE status != 'done' AND (channel_id IS NULL OR channel_id = ?) LIMIT 8`,
+      [channelId],
     );
+    const channel = await this.db.getChannel(channelId);
     const adTests = await this.db.queryAll(
       "SELECT name, platform, status, roas, lift FROM ad_tests LIMIT 5",
     );
@@ -154,19 +159,21 @@ export class RoutineEngine {
     }
 
     let brainCommit = null;
-    try {
-      const dateSlug = startedAt.slice(0, 10);
-      const committed = await this.brainCommit({
-        repoId: "repo-brain-pub",
-        relativePath: `routines/${routine.id}/${dateSlug}-${Date.now()}.md`,
-        content: `# ${routine.name}\n\n- **Agent:** ${agentHandle}\n- **Trigger:** ${triggerSource}\n- **Target:** #${channelId}\n- **Ran at:** ${startedAt}\n\n## Output\n\n${summary}\n`,
-        commitMessage: `routine(${routine.id}): ${routine.name}`,
-        author: agentHandle,
-      });
-      brainCommit = committed.commit;
-    } catch {
-      brainCommit = null;
-    }
+    // The company brain is open to everyone, and a private channel is not.
+    if (!channel?.private)
+      try {
+        const dateSlug = startedAt.slice(0, 10);
+        const committed = await this.brainCommit({
+          repoId: "repo-brain-pub",
+          relativePath: `routines/${routine.id}/${dateSlug}-${Date.now()}.md`,
+          content: `# ${routine.name}\n\n- **Agent:** ${agentHandle}\n- **Trigger:** ${triggerSource}\n- **Target:** #${channelId}\n- **Ran at:** ${startedAt}\n\n## Output\n\n${summary}\n`,
+          commitMessage: `routine(${routine.id}): ${routine.name}`,
+          author: agentHandle,
+        });
+        brainCommit = committed.commit;
+      } catch {
+        brainCommit = null;
+      }
 
     // Post live message into target channel
     const msgId = `m-rtn-${crypto.randomBytes(5).toString("hex")}`;

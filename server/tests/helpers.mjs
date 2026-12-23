@@ -81,12 +81,40 @@ export async function startServer(options = {}) {
     return { status: res.status, body: await res.json().catch(() => null) };
   };
 
+  /** Everything one person's browser is told, until `stop`. */
+  const listen = async (as) => {
+    const abort = new AbortController();
+    const res = await fetch(`${base}/events?token=${tokens[as]}`, {
+      signal: abort.signal,
+    });
+    let text = "";
+    let ended = false;
+    const reading = (async () => {
+      for await (const chunk of res.body.pipeThrough(new TextDecoderStream()))
+        text += chunk;
+      ended = true;
+    })().catch(() => {});
+    while (!text.includes("connected"))
+      await new Promise((r) => setTimeout(r, 5));
+    return {
+      /** Whether the server ended it. */
+      hasEnded: () => ended,
+      async stop() {
+        await new Promise((r) => setTimeout(r, 30));
+        abort.abort();
+        await reading;
+        return text;
+      },
+    };
+  };
+
   return {
     db,
     server,
     base,
     tokens,
     call,
+    listen,
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));

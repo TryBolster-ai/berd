@@ -73,7 +73,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const customizingDashboard = useBolsterHqStore((s) => s.customizingDashboard);
   const adTests = useBolsterHqStore((s) => s.adTests);
   const optimizerPlays = useBolsterHqStore((s) => s.optimizerPlays);
-  const outbox = useBolsterHqStore((s) => s.outbox);
+  const waiting = useBolsterHqStore((s) => s.outbox.length + s.unsentChanges);
   const isOnline = useBolsterHqStore((s) => s.isOnline);
   const simulateOffline = useBolsterHqStore((s) => s.simulateOffline);
   const lastSyncedAt = useBolsterHqStore((s) => s.lastSyncedAt);
@@ -334,7 +334,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   <div>
                     Queued outbox items:{" "}
                     <strong style={{ color: "var(--b-pitch)" }}>
-                      {outbox.length}
+                      {waiting}
                     </strong>
                   </div>
                   {lastSyncedAt && (
@@ -366,7 +366,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                     className="b-btn b-btn-bolster"
                   >
                     <FaIcon name="refresh" className="w-3.5 h-3.5" />
-                    <span>Sync now ({outbox.length})</span>
+                    <span>Sync now ({waiting})</span>
                   </button>
                 </div>
               </div>
@@ -570,13 +570,17 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => switchCurrentUser(p.id)}
-                        className={`b-btn ${active ? "b-btn-selected" : "b-btn-secondary"}`}
-                      >
-                        {active ? "Active session" : "View as teammate"}
-                      </button>
+                      {/* Nobody signed in can look as someone else, since that would
+                          open their private conversations. */}
+                      {(active || !serverAuthenticated) && (
+                        <button
+                          type="button"
+                          onClick={() => switchCurrentUser(p.id)}
+                          className={`b-btn ${active ? "b-btn-selected" : "b-btn-secondary"}`}
+                        >
+                          {active ? "Active session" : "View as teammate"}
+                        </button>
+                      )}
                       {people.length > 1 && (
                         <button
                           type="button"

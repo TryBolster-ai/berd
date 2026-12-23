@@ -1,3 +1,4 @@
+import { dmThreadKey } from "../lib/directMessages";
 import { useEffect, useRef, useState } from "react";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
 import {
@@ -131,7 +132,7 @@ export function SlackChatView({
   const threadKey =
     mode === "channel"
       ? (channel?.id ?? "q1-checkout-launch")
-      : `dm:${activeDmId}`;
+      : dmThreadKey(activeDmId, currentUserId);
   const headerTitle =
     mode === "channel"
       ? (channel?.name ?? "channel")

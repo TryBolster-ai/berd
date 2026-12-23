@@ -4,34 +4,31 @@ import { joinFiles, type MessageFile, splitFiles } from "../chat/files";
 import { mentionedAgent as findMentionedAgent } from "../chat/mentionPattern";
 import { plainText } from "../chat/plainText";
 import { copyFiles } from "../chat/storedFiles";
+import { currentThreadKey } from "../lib/directMessages";
+import { newId } from "../lib/ids";
 import {
-  apiDeleteMessage,
-  apiDeleteUser,
-  apiPatchMessage,
   apiPostMessage,
   apiPostReply,
   type PostResult,
-  apiSaveNotepad,
-  apiUpsertChannel,
-  apiUpsertTask,
-  apiUpsertUser,
   commitToNativeBrain,
   copyToClipboard,
   fetchDbStats,
   getStoredAuthToken,
-  loadNativeWorkspace,
+  callHqServer,
+  loadLocalWorkspace,
+  saveLocalWorkspace,
   loginBackendSession,
   openExternalUrl,
   resolveControlPlaneBaseUrl,
-  saveNativeWorkspace,
   sendPresenceHeartbeatApi,
   sendTypingIndicatorApi,
   setBackendUserPassword,
   syncOutboxMutationApi,
   steerPluginSessionApi,
-  syncDollPositionApi,
 } from "../platform/bridge";
 import { emitRealtime, REALTIME_EVENTS } from "../platform/realtime";
+import { type NewChange, pickShared } from "../sync/changes";
+import { createWorkspaceSync } from "../sync/workspaceSync";
 import { createCleanCompanyWorkspace, createSeedWorkspace } from "../seedData";
 import { dispatchAgentPrompt } from "../services/agentBridge";
 import {
@@ -39,7 +36,6 @@ import {
   loadCachedSnapshot,
   loadOutboxQueue,
   putOutboxMutation,
-  readSyncWarmOutbox,
   readSyncWarmSnapshot,
   removeOutboxMutation,
   saveCachedSnapshot,
@@ -76,7 +72,6 @@ interface BolsterHqState extends PersistedHqData {
   // Hydration & Offline Sync
   hydrated: boolean;
   needsCompanySetup: boolean;
-  mutationEpoch: number;
   isOnline: boolean;
   simulateOffline: boolean;
   syncingOutbox: boolean;
@@ -85,6 +80,8 @@ interface BolsterHqState extends PersistedHqData {
   realtimeConnected: boolean;
   serverAuthenticated: boolean;
   outbox: OutboxMutation[];
+  /** Changes, other than messages, that the server does not have yet. */
+  unsentChanges: number;
   typingUsers: Record<string, Array<{ userId: string; userName: string }>>;
   brandTokensVersion: number;
   activeAgentTurns: Record<
@@ -390,45 +387,145 @@ function extractPersistedData(s: BolsterHqState): PersistedHqData {
     syncEmail: s.syncEmail,
     syncCalendar: s.syncCalendar,
     autoMatchMeetings: s.autoMatchMeetings,
-    nextTaskNum: s.nextTaskNum,
+  };
+}
+
+/* Messages and replies on their way to the server, by id. */
+const inFlight = new Set<string>();
+
+/* Messages deleted here. One can be on its way at that moment, when neither the
+   queue nor the server has it yet. */
+const deleted = new Set<string>();
+
+const sync = createWorkspaceSync({
+  data: () => extractPersistedData(useBolsterHqStore.getState()),
+  show: (data) => useBolsterHqStore.setState((s) => keepOnScreen(s, data)),
+  isOnline: () => isEffectivelyOnline(useBolsterHqStore.getState()),
+  isLive: () => useBolsterHqStore.getState().realtimeConnected,
+  isSignedIn: () => useBolsterHqStore.getState().serverAuthenticated,
+  undelivered: () => {
+    const ids = new Set(inFlight);
+    for (const { payload } of useBolsterHqStore.getState().outbox) {
+      const { msgId, replyId, delivered } = payload as Partial<QueuedPost>;
+      const id = replyId ?? msgId;
+      if (id && !delivered) ids.add(id);
+    }
+    return ids;
+  },
+  isDeleted: (id) => deleted.has(id),
+  // Asks rather than changing the screen, which would take away what they write.
+  signedOut: () => {
+    if (!useBolsterHqStore.getState().hydrated) return;
+    toast.error("You are signed out. Sign in again to save your changes.", {
+      id: "signed-out",
+      duration: Number.POSITIVE_INFINITY,
+      action: {
+        label: "Sign in",
+        onClick: () => useBolsterHqStore.setState({ needsCompanySetup: true }),
+      },
+    });
+  },
+  waiting: (unsentChanges) => {
+    if (useBolsterHqStore.getState().unsentChanges !== unsentChanges)
+      useBolsterHqStore.setState({ unsentChanges });
+  },
+});
+
+/** New shared data, without leaving someone on a channel or agent that is gone or
+    that they may no longer see. */
+function keepOnScreen(
+  s: BolsterHqState,
+  data: Partial<PersistedHqData>,
+): Partial<BolsterHqState> {
+  const next = { ...s, ...data };
+  const me = next.currentUserId;
+  const channel = next.channels.find((c) => c.id === s.activeChannelId);
+  const channelOpen = channel && canUserSeeChannel(channel, me);
+  const dmAgent = s.activeDmId.startsWith("agent:")
+    ? next.agents.find((a) => `agent:${a.id}` === s.activeDmId)
+    : null;
+  const lost =
+    (s.view === "channel" && !channelOpen) ||
+    (s.view === "dm" &&
+      dmAgent !== null &&
+      !(dmAgent && canUserSeeAgent(dmAgent, me)));
+  return {
+    ...data,
+    ...(next.people.some((p) => p.id === s.activePersonId)
+      ? {}
+      : { activePersonId: me }),
+    ...(channelOpen
+      ? {}
+      : {
+          activeChannelId:
+            next.channels.find((c) => canUserSeeChannel(c, me))?.id ?? "",
+        }),
+    ...(lost ? { view: "canvas" as const, activeThread: null } : {}),
   };
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
-const dollMoveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-function scheduleDollPositionSync(
-  kind: "person" | "agent" | "widget",
-  id: string,
-  x: number,
-  y: number,
-  getState: () => BolsterHqState,
-) {
-  const key = `${kind}:${id}`;
-  const existing = dollMoveTimers.get(key);
-  if (existing) clearTimeout(existing);
-  dollMoveTimers.set(
-    key,
-    setTimeout(() => {
-      dollMoveTimers.delete(key);
-      const s = getState();
-      if (!isEffectivelyOnline(s)) return;
-      void syncDollPositionApi(kind, id, x, y, s.controlPlaneUrl);
-    }, 90),
-  );
+/** Saves shortly after the last change. With a server only what changed is sent.
+    Without one, everything stays in this device's own file. */
+function schedulePersist(getState: () => BolsterHqState) {
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    const snap = extractPersistedData(getState());
+    void saveCachedSnapshot(snap);
+    if (sync.isShared()) void sync.send();
+    else void saveLocalWorkspace(snap);
+  }, 180);
 }
 
-function schedulePersist(getState: () => BolsterHqState) {
-  useBolsterHqStore.setState((s) => ({ mutationEpoch: s.mutationEpoch + 1 }));
-  if (persistTimer) clearTimeout(persistTimer);
-  persistTimer = setTimeout(async () => {
-    const snap = extractPersistedData(getState());
-    await saveCachedSnapshot(snap);
-    const saved = await saveNativeWorkspace(snap);
-    if (saved) {
-      await getState().refreshDbStats();
-    }
-  }, 180);
+/** A saved copy as this version stores it. */
+function upgraded(snap: PersistedHqData): PersistedHqData {
+  const messages: PersistedHqData["messages"] = {};
+  for (const [key, list] of Object.entries(snap.messages)) {
+    const now = currentThreadKey(key, snap.currentUserId);
+    messages[now] = [...(messages[now] ?? []), ...list];
+  }
+  return { ...snap, messages };
+}
+
+/** Waiting messages, and the changes that sync sends itself. A message saved by an
+    older version does not say whose it is: it was `lastUserId`'s. */
+function splitQueue(queue: OutboxMutation[], lastUserId: string) {
+  const changes = queue.filter((m) => m.kind === "workspace_change");
+  const posts = queue
+    .filter((m) => m.kind !== "workspace_change")
+    .map((m) => {
+      const { threadKey, userId = lastUserId } =
+        m.payload as Partial<QueuedPost>;
+      return {
+        ...m,
+        payload: {
+          ...m.payload,
+          userId,
+          ...(threadKey
+            ? { threadKey: currentThreadKey(threadKey, userId) }
+            : {}),
+        },
+      };
+    });
+  return { posts, changes };
+}
+
+/** Whether this person may send something that waits. Without sign-in anyone at
+    this computer may, since the message itself says who wrote it. */
+const mayDeliver = (
+  s: Pick<BolsterHqState, "serverAuthenticated" | "currentUserId">,
+  { userId }: Partial<QueuedPost>,
+) => !s.serverAuthenticated || !userId || userId === s.currentUserId;
+
+/** Puts what this person still has to send on screen. What someone else left
+    unsent on this computer stays on disk for them. */
+async function showOwnQueue(lastUserId: string) {
+  const { posts } = splitQueue(await loadOutboxQueue(), lastUserId);
+  useBolsterHqStore.setState((s) => ({
+    outbox: posts.filter((m) => mayDeliver(s, m.payload)),
+  }));
 }
 
 export function canUserSeeChannel(ch: HqChannel, userId: string): boolean {
@@ -470,6 +567,25 @@ function withReply(
   };
 }
 
+/** Starts a workspace over. A server refuses when people already use it, and then
+    nothing here changes either. */
+async function replaceWorkspace(workspace: PersistedHqData): Promise<boolean> {
+  if (sync.isShared())
+    try {
+      await callHqServer(
+        "POST",
+        "/api/v1/workspace/setup",
+        { workspace, replace: true },
+        useBolsterHqStore.getState().controlPlaneUrl,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "HQ was not set up");
+      return false;
+    }
+  await clearIdbCache();
+  return true;
+}
+
 /** Marks a message, or one reply to it, as waiting or delivered. */
 function withDelivery(
   s: Pick<BolsterHqState, "messages">,
@@ -502,45 +618,64 @@ interface QueuedPost {
   replyId?: string;
   reply?: ThreadReply;
   text: string;
+  /** Who wrote it. Only they may send it. */
+  userId?: string;
   /** The agent to ask once it is delivered. */
   responderAgentId?: string;
+  /** The server has it, and only the agent's answer is still to come. */
+  delivered?: boolean;
 }
 
-/* Messages deleted here. One can be on its way at that moment, when neither the
-   queue nor the server has it yet. */
-const deleted = new Set<string>();
-
-/** Sends a message or reply as it is now, and brings the server up to date if it
-    was edited or deleted meanwhile. */
+/** Sends a message or reply as it is now. An edit made meanwhile waits in the sync
+    queue until the message is there. */
 async function sendPost(
   get: () => BolsterHqState,
   post: QueuedPost,
 ): Promise<PostResult | "deleted"> {
-  const url = get().controlPlaneUrl;
-  const { threadKey, msgId, message, reply } = post;
-  if (reply)
-    return apiPostReply(msgId, { ...reply, deliveryStatus: "sent" }, url);
-  if (!message) return "sent";
-  const result = await apiPostMessage(
-    threadKey,
-    { ...message, deliveryStatus: "sent" },
-    url,
-  );
-  if (deleted.has(msgId)) {
-    if (result === "sent") void apiDeleteMessage(msgId, url);
+  const { threadKey, msgId, replyId, message, reply } = post;
+  const id = replyId ?? msgId;
+  inFlight.add(id);
+  try {
+    // The channel it is in may have been made a moment ago.
+    await sync.send();
+    if (sync.isUnsentChannel(threadKey)) return "unreachable";
+    if (sync.isShared() && !sync.isConfirmed()) return "unreachable";
+    if (!mayDeliver(get(), post)) return "unreachable";
+    const url = get().controlPlaneUrl;
+    if (reply)
+      return await apiPostReply(
+        msgId,
+        { ...reply, deliveryStatus: "sent" },
+        url,
+      );
+    if (!message) return "sent";
+    if (deleted.has(msgId)) return "deleted";
+    const result = await apiPostMessage(
+      threadKey,
+      { ...message, deliveryStatus: "sent" },
+      url,
+    );
+    if (!deleted.has(msgId)) return result;
+    if (result === "sent")
+      sync.make({
+        collection: "messages",
+        key: msgId,
+        threadKey,
+        op: "delete",
+      });
     return "deleted";
+  } finally {
+    inFlight.delete(id);
   }
-  const now = get().messages[threadKey]?.find((m) => m.id === msgId);
-  if (result === "sent" && now && now.text !== message.text)
-    void apiPatchMessage(msgId, { text: now.text, edited: true }, url);
-  return result;
 }
 
 type SetState = (
   change: (s: BolsterHqState) => Partial<BolsterHqState>,
 ) => void;
 
-async function queuePost(set: SetState, post: QueuedPost) {
+async function queuePost(set: SetState, given: QueuedPost) {
+  const { currentUserId } = useBolsterHqStore.getState();
+  const post = { ...given, userId: given.userId ?? currentUserId };
   const mutation: OutboxMutation = {
     id: `outbox-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
     kind: post.replyId ? "thread_reply" : "chat_message",
@@ -550,10 +685,14 @@ async function queuePost(set: SetState, post: QueuedPost) {
     payload: { ...post },
   };
   await putOutboxMutation(mutation);
-  set((cur) => ({
-    outbox: [...cur.outbox, mutation],
-    ...withDelivery(cur, post, "queued"),
-  }));
+  set((cur) =>
+    mayDeliver(cur, post)
+      ? {
+          outbox: [...cur.outbox, mutation],
+          ...withDelivery(cur, post, "queued"),
+        }
+      : {},
+  );
 }
 
 /** Sends now, and queues what did not get through. It used to be shown as sent
@@ -561,10 +700,12 @@ async function queuePost(set: SetState, post: QueuedPost) {
 async function deliver(
   set: SetState,
   get: () => BolsterHqState,
-  post: QueuedPost,
+  given: QueuedPost,
 ) {
+  const post = { ...given, userId: get().currentUserId };
   const result = await sendPost(get, post);
   if (result === "refused") giveBack(set, get, post);
+  if (result === "sent") void sync.send();
   if (result !== "unreachable" || deleted.has(post.msgId)) return;
   // It may have been edited since.
   const message = get().messages[post.threadKey]?.find(
@@ -575,6 +716,8 @@ async function deliver(
     message && post.message ? { ...post, message, text: message.text } : post,
   );
   toast.error("Not delivered yet. It will be sent when HQ is reachable.");
+  // Finds out whether that is because they are signed out.
+  void sync.load();
 }
 
 /** Takes a post the server will never accept off the screen, where it would look
@@ -614,6 +757,20 @@ function giveBack(
   toast.error("HQ did not accept your message. Its text is back in the box.");
 }
 
+/** Changes part of a message for everyone in its conversation. */
+const patchMessage = (
+  threadKey: string,
+  key: string,
+  patch: Partial<ChatMessage>,
+) =>
+  sync.make({
+    collection: "messages",
+    key,
+    threadKey,
+    op: "update",
+    set: patch,
+  });
+
 /** Shows an agent's answer in a thread and sends it to everyone else. */
 function postAgentReply(
   set: SetState,
@@ -649,14 +806,14 @@ function isEffectivelyOnline(
 }
 
 // Synchronous warm boot from localStorage mirror for instant 0ms first render!
-const warmSnapshot = readSyncWarmSnapshot() ?? createSeedWorkspace();
-const warmOutbox = readSyncWarmOutbox();
+const storedSnapshot = readSyncWarmSnapshot();
+const warmSnapshot = upgraded(storedSnapshot ?? createSeedWorkspace());
+let closeEvents = () => {};
 
 export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   ...warmSnapshot,
   hydrated: false,
   needsCompanySetup: false,
-  mutationEpoch: 0,
   isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
   simulateOffline: false,
   syncingOutbox: false,
@@ -664,7 +821,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   dbStats: null,
   realtimeConnected: false,
   serverAuthenticated: Boolean(getStoredAuthToken()),
-  outbox: warmOutbox,
+  outbox: [],
+  unsentChanges: 0,
   typingUsers: {},
   brandTokensVersion: 0,
   activeAgentTurns: {},
@@ -723,82 +881,63 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   nextSideTabNum: 2,
 
   hydrate: async () => {
-    const startEpoch = get().mutationEpoch;
-    const [idbSnap, nativeSnap, stats] = await Promise.all([
+    // Changes made while HQ opens are kept from here on. Only the first time: this
+    // also runs to refresh, and the copy from the start is old by then.
+    if (storedSnapshot && !get().hydrated && sync.isShared())
+      sync.start(warmSnapshot);
+    const lastUserId = get().currentUserId;
+    const before = pickShared(get());
+    const [cached, local, queue] = await Promise.all([
       loadCachedSnapshot(),
-      loadNativeWorkspace(),
-      fetchDbStats(get().controlPlaneUrl),
+      sync.isShared() ? null : loadLocalWorkspace(),
+      loadOutboxQueue(),
     ]);
-    // Read last, or something queued or sent during the requests would be missed.
-    const queued = await loadOutboxQueue();
+    const { posts, changes } = splitQueue(queue, lastUserId);
+    set((s) => ({ outbox: posts.filter((m) => mayDeliver(s, m.payload)) }));
 
-    if (get().mutationEpoch !== startEpoch) {
-      set({
-        outbox: queued,
-        hydrated: true,
-        ...(stats ? { dbStats: stats } : {}),
-      });
-      void get().flushOutbox();
-      return;
-    }
-
-    // If the live backend database is empty (0 users) OR production auth is required (401 on /workspace),
-    // open the clean Sign-in / Company Setup screen instead of loading stale or demo data!
-    if (
-      import.meta.env.MODE !== "test" &&
-      !nativeSnap &&
-      stats &&
-      (stats.tables.users === 0 || !getStoredAuthToken())
-    ) {
-      await clearIdbCache();
-      set({
-        dbStats: stats,
-        outbox: [],
-        hydrated: true,
-        needsCompanySetup: true,
-      });
-      return;
-    }
-
-    // Pick the freshest snapshot between IndexedDB and Native Disk / Backend DB
-    const candidates = [idbSnap, nativeSnap].filter((x): x is PersistedHqData =>
-      Boolean(x && x.version === 1),
-    );
-    candidates.sort((a, b) =>
-      (b.updatedAt || "").localeCompare(a.updatedAt || ""),
-    );
-    const freshest = candidates[0];
-
-    if (freshest) {
-      set({
-        ...freshest,
-        companyName: freshest.companyName || "Bolster HQ",
-        activePersonId: freshest.currentUserId,
-        outbox: queued,
-        hydrated: true,
-        needsCompanySetup: false,
-        lastSyncedAt: freshest.updatedAt,
-        ...(stats ? { dbStats: stats } : {}),
-      });
-      void saveCachedSnapshot(freshest);
-      if (!nativeSnap && import.meta.env.MODE === "test") {
-        void saveNativeWorkspace(freshest);
+    if (!sync.isShared()) {
+      const saved = [cached, local]
+        .filter((x): x is PersistedHqData => x?.version === 1)
+        .sort((a, b) =>
+          (b.updatedAt || "").localeCompare(a.updatedAt || ""),
+        )[0];
+      // Something done while this loaded is newer than any saved copy.
+      const now = pickShared(get());
+      const touched =
+        persistTimer !== null ||
+        (Object.keys(now) as (keyof typeof now)[]).some(
+          (key) => now[key] !== before[key],
+        );
+      if (saved && !touched) {
+        const snap = upgraded(saved);
+        set((s) => ({
+          ...keepOnScreen(s, snap),
+          lastSyncedAt: snap.updatedAt,
+        }));
       }
-    } else if (import.meta.env.MODE !== "test") {
-      set({
-        outbox: queued,
-        hydrated: true,
-        needsCompanySetup: true,
-        ...(stats ? { dbStats: stats } : {}),
-      });
-    } else {
-      set({ outbox: queued, hydrated: true });
-      schedulePersist(get);
+      // The sample workspace is only for tests.
+      const empty = !saved && !touched && import.meta.env.MODE !== "test";
+      set({ hydrated: true, needsCompanySetup: empty });
+      return;
     }
 
-    if (queued.length > 0 && isEffectivelyOnline(get())) {
-      void get().flushOutbox();
-    }
+    // What was changed while the queue was read is a change like any other.
+    sync.note();
+    sync.restore(changes);
+    const result = await sync.load();
+    // The server may have answered that someone else is signed in now.
+    if (get().currentUserId !== lastUserId) await showOwnQueue(lastUserId);
+    // Nothing is deleted when someone is signed out: what they had not sent yet is
+    // still there after they sign in again.
+    const noCopy = result === "unreachable" && !storedSnapshot;
+    set({
+      hydrated: true,
+      needsCompanySetup:
+        result === "empty" || result === "signed-out" || noCopy,
+      ...(result === "ok" ? { lastSyncedAt: new Date().toISOString() } : {}),
+    });
+    await get().refreshDbStats();
+    if (result === "ok") void get().flushOutbox();
   },
 
   refreshDbStats: async () => {
@@ -809,6 +948,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   connectRealtimeEvents: () => {
+    closeEvents();
     if (typeof window === "undefined" || typeof EventSource === "undefined") {
       return () => {};
     }
@@ -818,254 +958,124 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const url = `${base}/api/v1/events${token ? `?token=${encodeURIComponent(token)}` : ""}`;
     const es = new EventSource(url);
 
-    es.addEventListener("connected", () => {
+    const on = <T>(name: string, handle: (data: T) => void) =>
+      es.addEventListener(name, (ev) => {
+        let data: T;
+        try {
+          data = JSON.parse((ev as MessageEvent).data);
+        } catch {
+          return; // Not an event of ours.
+        }
+        handle(data);
+      });
+    // Not mixed into a copy of the workspace that is still loading, which could be
+    // older and would undo them.
+    const onShared = <T>(name: string, handle: (data: T) => void) =>
+      on<T>(name, (data) => sync.afterLoad(() => handle(data)));
+
+    on("connected", () => {
       set({ realtimeConnected: true });
-      // The server is back, which the browser's own online event cannot tell. While
-      // HQ is still opening, that sends the queue itself when it is done.
-      if (get().hydrated) void get().flushOutbox();
+      // Whatever happened while disconnected was missed.
+      void sync.load().then(() => {
+        // The server is back, which the browser's own online event cannot tell.
+        // While HQ is still opening, that sends the queue itself when it is done.
+        if (get().hydrated) void get().flushOutbox();
+      });
     });
-
-    es.addEventListener("message_created", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          threadKey: string;
-          message: ChatMessage;
-          db?: DbStats;
-        };
-        set((s) => {
-          const existing = s.messages[data.threadKey] ?? [];
-          if (existing.some((m) => m.id === data.message.id)) {
-            return data.db ? { dbStats: data.db } : {};
-          }
-          return {
-            ...(data.db ? { dbStats: data.db } : {}),
-            messages: {
-              ...s.messages,
-              [data.threadKey]: [...existing, data.message],
-            },
-          };
+    on("workspace_refresh", () => void sync.load());
+    on<{ change: NewChange & { id: string } }>(
+      "workspace_changed",
+      ({ change }) => sync.receive(change),
+    );
+    on<{ task: BolsterHqState["tasks"][number] }>("task_upserted", ({ task }) =>
+      sync.receiveItem("tasks", task),
+    );
+    on<{ user: HqPerson }>("user_upserted", ({ user }) =>
+      sync.receiveItem("people", user),
+    );
+    on<{
+      threadKey: string;
+      msgId: string;
+      patch: Partial<ChatMessage>;
+      changeId?: string;
+    }>("message_updated", ({ threadKey, msgId, patch, changeId }) =>
+      sync.receive({
+        id: changeId,
+        collection: "messages",
+        key: msgId,
+        threadKey,
+        op: "update",
+        set: patch,
+      }),
+    );
+    onShared<{ msgId: string; changeId?: string | null }>(
+      "message_deleted",
+      ({ msgId, changeId }) => {
+        const threadKey = Object.keys(get().messages).find((key) =>
+          get().messages[key].some((m) => m.id === msgId),
+        );
+        sync.receive({
+          id: changeId ?? undefined,
+          collection: "messages",
+          key: msgId,
+          threadKey,
+          op: "delete",
         });
-      } catch {
-        // Ignore malformed SSE payload
-      }
-    });
-
-    es.addEventListener("task_upserted", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          task: BolsterHqState["tasks"][number];
-          db?: DbStats;
-        };
+      },
+    );
+    onShared<{ threadKey: string; message: ChatMessage }>(
+      "message_created",
+      ({ threadKey, message }) =>
         set((s) => {
-          const exists = s.tasks.some((t) => t.id === data.task.id);
-          return {
-            ...(data.db ? { dbStats: data.db } : {}),
-            tasks: exists
-              ? s.tasks.map((t) => (t.id === data.task.id ? data.task : t))
-              : [data.task, ...s.tasks],
-          };
-        });
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("channel_upserted", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          channel: HqChannel;
-          db?: DbStats;
-        };
-        set((s) => {
-          const exists = s.channels.some((c) => c.id === data.channel.id);
-          return {
-            ...(data.db ? { dbStats: data.db } : {}),
-            channels: exists
-              ? s.channels.map((c) =>
-                  c.id === data.channel.id ? data.channel : c,
-                )
-              : [...s.channels, data.channel],
-          };
-        });
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("user_upserted", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          user: HqPerson;
-          db?: DbStats;
-        };
-        set((s) => {
-          const exists = s.people.some((p) => p.id === data.user.id);
-          return {
-            ...(data.db ? { dbStats: data.db } : {}),
-            people: exists
-              ? s.people.map((p) => (p.id === data.user.id ? data.user : p))
-              : [...s.people, data.user],
-          };
-        });
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("message_updated", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          threadKey: string;
-          msgId: string;
-          patch: Partial<ChatMessage>;
-        };
-        set((s) => ({
-          messages: {
-            ...s.messages,
-            [data.threadKey]: (s.messages[data.threadKey] ?? []).map((m) =>
-              m.id === data.msgId ? { ...m, ...data.patch } : m,
-            ),
+          const list = s.messages[threadKey] ?? [];
+          return list.some((m) => m.id === message.id)
+            ? {}
+            : { messages: { ...s.messages, [threadKey]: [...list, message] } };
+        }),
+    );
+    onShared<{ threadKey: string; msgId: string; reply: ThreadReply }>(
+      "reply_created",
+      ({ threadKey, msgId, reply }) =>
+        set((s) => withReply(s, threadKey, msgId, reply)),
+    );
+    onShared<{
+      userId: string;
+      activity?: string;
+      channelId?: string;
+      online?: boolean;
+    }>("presence_updated", ({ userId, activity, channelId, online }) =>
+      set((s) => ({
+        people: s.people.map((p) =>
+          p.id === userId
+            ? {
+                ...p,
+                ...(activity !== undefined ? { activity } : {}),
+                ...(channelId !== undefined ? { channelId } : {}),
+                ...(online !== undefined ? { online } : {}),
+              }
+            : p,
+        ),
+      })),
+    );
+    on<{
+      threadKey: string;
+      userId: string;
+      userName: string;
+      isTyping: boolean;
+    }>("typing_indicator", ({ threadKey, userId, userName, isTyping }) =>
+      set((s) => {
+        if (userId === s.currentUserId) return {};
+        const others = (s.typingUsers[threadKey] ?? []).filter(
+          (u) => u.userId !== userId,
+        );
+        return {
+          typingUsers: {
+            ...s.typingUsers,
+            [threadKey]: isTyping ? [...others, { userId, userName }] : others,
           },
-        }));
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("reply_created", (ev) => {
-      try {
-        const { threadKey, msgId, reply } = JSON.parse(
-          (ev as MessageEvent).data,
-        ) as { threadKey: string; msgId: string; reply: ThreadReply };
-        set((s) => withReply(s, threadKey, msgId, reply));
-      } catch {
-        // Ignore malformed SSE payload
-      }
-    });
-
-    es.addEventListener("message_deleted", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          msgId: string;
         };
-        set((s) => {
-          const nextMessages: typeof s.messages = {};
-          for (const [k, list] of Object.entries(s.messages)) {
-            nextMessages[k] = list.filter((m) => m.id !== data.msgId);
-          }
-          return { messages: nextMessages };
-        });
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("notepad_updated", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          ownerId: string;
-          blocks: BolsterHqState["dailyNotepads"][string];
-        };
-        set((s) => ({
-          dailyNotepads: {
-            ...s.dailyNotepads,
-            [data.ownerId]: data.blocks,
-          },
-        }));
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("doll_moved", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          kind: "person" | "agent" | "widget";
-          id: string;
-          x: number;
-          y: number;
-        };
-        set((s) => {
-          if (data.kind === "person") {
-            return {
-              people: s.people.map((p) =>
-                p.id === data.id ? { ...p, x: data.x, y: data.y } : p,
-              ),
-            };
-          }
-          if (data.kind === "agent") {
-            return {
-              agents: s.agents.map((a) =>
-                a.id === data.id ? { ...a, x: data.x, y: data.y } : a,
-              ),
-            };
-          }
-          return {
-            canvasWidgets: s.canvasWidgets.map((w) =>
-              w.id === data.id ? { ...w, x: data.x, y: data.y } : w,
-            ),
-          };
-        });
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("presence_updated", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          userId: string;
-          activity?: string;
-          channelId?: string;
-          online?: boolean;
-        };
-        set((s) => ({
-          people: s.people.map((p) =>
-            p.id === data.userId
-              ? {
-                  ...p,
-                  ...(data.activity !== undefined
-                    ? { activity: data.activity }
-                    : {}),
-                  ...(data.channelId !== undefined
-                    ? { channelId: data.channelId }
-                    : {}),
-                  ...(data.online !== undefined ? { online: data.online } : {}),
-                }
-              : p,
-          ),
-        }));
-      } catch {
-        // Ignore
-      }
-    });
-
-    es.addEventListener("typing_indicator", (ev) => {
-      try {
-        const data = JSON.parse((ev as MessageEvent).data) as {
-          threadKey: string;
-          userId: string;
-          userName: string;
-          isTyping: boolean;
-        };
-        set((s) => {
-          if (data.userId === s.currentUserId) return {};
-          const prev = s.typingUsers[data.threadKey] ?? [];
-          const filtered = prev.filter((u) => u.userId !== data.userId);
-          const nextList = data.isTyping
-            ? [...filtered, { userId: data.userId, userName: data.userName }]
-            : filtered;
-          return {
-            typingUsers: {
-              ...s.typingUsers,
-              [data.threadKey]: nextList,
-            },
-          };
-        });
-      } catch {
-        // Ignore
-      }
-    });
+      }),
+    );
 
     for (const name of REALTIME_EVENTS) {
       es.addEventListener(name, (ev) =>
@@ -1073,7 +1083,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       );
     }
 
-    es.addEventListener("brand_updated", () => {
+    on("brand_updated", () => {
       set((s) => ({ brandTokensVersion: s.brandTokensVersion + 1 }));
     });
 
@@ -1081,10 +1091,17 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       set({ realtimeConnected: false });
     };
 
-    return () => {
+    // The last moment to keep a change made just before the page closes.
+    const keep = () => void sync.send();
+    window.addEventListener("pagehide", keep);
+
+    closeEvents = () => {
+      closeEvents = () => {};
+      window.removeEventListener("pagehide", keep);
       es.close();
       set({ realtimeConnected: false });
     };
+    return () => closeEvents();
   },
 
   loginAsUser: async (identifier, password = "") => {
@@ -1097,17 +1114,28 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       toast.error("Sign in failed — check credentials or backend connection");
       return false;
     }
-    set({ serverAuthenticated: true });
-    get().switchCurrentUser(res.user.id);
-    // Re-fetch RBAC-filtered workspace from server under the new Bearer token
-    const scoped = await loadNativeWorkspace(get().controlPlaneUrl);
-    if (scoped) {
-      set({
-        ...scoped,
-        currentUserId: res.user.id,
-        activePersonId: res.user.id,
-      });
+    // What is on screen and not yet noted was the last person's.
+    sync.note();
+    const lastUserId = get().currentUserId;
+    toast.dismiss("signed-out");
+    set({
+      serverAuthenticated: true,
+      currentUserId: res.user.id,
+      activePersonId: res.user.id,
+      outbox: [],
+    });
+    // What the last person could see is not theirs. Unsent changes stay on disk for
+    // whoever made them.
+    sync.start(null);
+    sync.restore(splitQueue(await loadOutboxQueue(), lastUserId).changes);
+    set({ messages: {} });
+    await showOwnQueue(lastUserId);
+    if ((await sync.load()) === "ok") {
+      set({ needsCompanySetup: false });
+      void get().flushOutbox();
     }
+    // Events are only sent to someone who is signed in.
+    get().connectRealtimeEvents();
     toast.success(`Signed in as ${res.user.name} (server RBAC active)`);
     return true;
   },
@@ -1133,6 +1161,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const nowOnline = isEffectivelyOnline(get());
     if (!prevOnline && nowOnline) {
       toast.success("Back online — syncing queued updates");
+      void sync.send();
       void get().flushOutbox();
     } else if (prevOnline && !nowOnline) {
       toast.message("You are offline — messages & edits will queue locally");
@@ -1149,6 +1178,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       );
     } else if (!wasOnline && nowOnline) {
       toast.success("Reconnected — flushing offline queue");
+      void sync.send();
       void get().flushOutbox();
     }
   },
@@ -1156,7 +1186,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   flushOutbox: async () => {
     const state = get();
     if (state.syncingOutbox || !isEffectivelyOnline(state)) return;
-    if (state.outbox.length === 0) return;
+    if (state.outbox.length === 0) return void sync.send();
 
     set({ syncingOutbox: true });
     let syncedCount = 0;
@@ -1192,7 +1222,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
                   post.reply,
               }
             : { ...post, message: shown ?? post.message };
-          const result = await sendPost(get, current);
+          const result = post.delivered ? "sent" : await sendPost(get, current);
           if (result === "unreachable") throw new Error("HQ is not reachable");
           if (result !== "sent") {
             if (result === "refused") giveBack(set, get, current);
@@ -1217,6 +1247,18 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           const cur = get();
           const agent = cur.agents.find((a) => a.id === post.responderAgentId);
           if (agent) {
+            // An answer can take minutes. Until then it is no longer unsent, or
+            // deleting it would leave it on everyone else's screen. It stays in the
+            // queue so that a closed page still asks the agent later.
+            const answering: OutboxMutation = {
+              ...syncingItem,
+              payload: { ...current, delivered: true },
+            };
+            await putOutboxMutation(answering);
+            set((s) => ({
+              outbox: s.outbox.map((m) => (m.id === item.id ? answering : m)),
+            }));
+            void sync.send();
             const user = cur.people.find((p) => p.id === cur.currentUserId);
             const answer = await dispatchAgentPrompt({
               agent,
@@ -1226,6 +1268,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
               allowedBrainRepoIds: getAuthorizedBrainRepoIds(cur),
               cachedBrainDocs: Object.values(cur.brainDocs),
             });
+            // Deleted while the agent was answering.
+            if (deleted.has(msgId)) continue;
             if (post.replyId) {
               postAgentReply(
                 set,
@@ -1329,8 +1373,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   resetWorkspaceData: async () => {
-    await clearIdbCache();
-    const fresh = createSeedWorkspace();
+    const fresh = upgraded(createSeedWorkspace());
+    if (!(await replaceWorkspace(fresh))) return;
     set({
       ...fresh,
       outbox: [],
@@ -1340,16 +1384,14 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       activeThread: null,
       lastSyncedAt: fresh.updatedAt,
     });
-    const snap = extractPersistedData(get());
-    await saveCachedSnapshot(snap);
-    await saveNativeWorkspace(snap);
-    await get().refreshDbStats();
+    sync.restart(get());
+    schedulePersist(get);
     toast.success("Loaded sample workspace");
   },
 
   initializeRealCompanyWorkspace: async (params) => {
-    await clearIdbCache();
     const clean = createCleanCompanyWorkspace(params);
+    if (!(await replaceWorkspace(clean))) return;
     set({
       ...clean,
       outbox: [],
@@ -1363,10 +1405,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       activeDashboardId: clean.dashboards[0]?.id ?? "dash-main",
       lastSyncedAt: clean.updatedAt,
     });
-    const snap = extractPersistedData(get());
-    await saveCachedSnapshot(snap);
-    await saveNativeWorkspace(snap);
-    await get().refreshDbStats();
+    sync.restart(get());
+    schedulePersist(get);
     toast.success(`Created clean company workspace for ${clean.companyName}`);
   },
 
@@ -1379,15 +1419,26 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   addPerson: ({ name, email, role, zone }) => {
     const cleanName = name.trim();
     if (!cleanName) return;
+    const address = email?.trim().toLowerCase();
+    if (
+      address &&
+      get().people.some((p) => p.email?.trim().toLowerCase() === address)
+    ) {
+      toast.error("Someone with that email is already here");
+      return;
+    }
     const baseSlug =
       cleanName
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "")
         .slice(0, 18) || "member";
     const s = get();
-    const id = s.people.some((p) => p.id === baseSlug)
-      ? `${baseSlug}-${Date.now().toString(36).slice(-3)}`
-      : baseSlug;
+    // The id is never used again for someone else, who would otherwise find this
+    // person's private messages. The handle is only a name to call them by.
+    const id = newId(baseSlug);
+    const handle = s.people.some((p) => p.handle === `@${baseSlug}`)
+      ? `@${id}`
+      : `@${baseSlug}`;
     const initials =
       cleanName
         .split(/\s+/)
@@ -1408,7 +1459,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       id,
       name: cleanName,
       email: email?.trim() || "",
-      handle: `@${id}`,
+      handle,
       role: role.trim() || "Team member",
       initials,
       skin: "#f2c9a6",
@@ -1423,30 +1474,14 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       online: true,
     };
 
-    set((cur) => ({
-      people: [...cur.people, newPerson],
-      channels: cur.channels.map((c) =>
-        c.private ? c : { ...c, memberIds: [...c.memberIds, id] },
-      ),
-      agents: cur.agents.map((a) =>
-        a.private ? a : { ...a, memberIds: [...a.memberIds, id] },
-      ),
-      connectedRepos: cur.connectedRepos.map((r) =>
-        r.private ? r : { ...r, memberIds: [...r.memberIds, id] },
-      ),
-      dailyNotepads: {
-        ...cur.dailyNotepads,
-        [id]: [{ id: `nb-${Date.now()}`, type: "note", text: "" }],
-      },
-    }));
-    void apiUpsertUser(newPerson, get().controlPlaneUrl);
-    void apiSaveNotepad(
-      id,
-      get().dailyNotepads[id] ?? [],
-      get().controlPlaneUrl,
-    );
+    sync.make({
+      collection: "people",
+      key: id,
+      op: "create",
+      value: { ...newPerson },
+    });
     schedulePersist(get);
-    toast.success(`Added ${cleanName} to database`);
+    toast.success(`Added ${cleanName}`);
   },
 
   removePerson: (personId) => {
@@ -1455,29 +1490,16 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       toast.error("Workspace must have at least one member");
       return;
     }
+    if (s.serverAuthenticated && s.currentUserId === personId) {
+      toast.error("You cannot remove yourself");
+      return;
+    }
     const target = s.people.find((p) => p.id === personId);
-    const remaining = s.people.filter((p) => p.id !== personId);
-    const nextCurrent =
-      s.currentUserId === personId ? remaining[0].id : s.currentUserId;
-    set((cur) => ({
-      people: remaining,
-      currentUserId: nextCurrent,
-      activePersonId:
-        cur.activePersonId === personId ? nextCurrent : cur.activePersonId,
-      channels: cur.channels.map((c) => ({
-        ...c,
-        memberIds: c.memberIds.filter((id) => id !== personId),
-      })),
-      agents: cur.agents.map((a) => ({
-        ...a,
-        memberIds: a.memberIds.filter((id) => id !== personId),
-      })),
-      connectedRepos: cur.connectedRepos.map((r) => ({
-        ...r,
-        memberIds: r.memberIds.filter((id) => id !== personId),
-      })),
-    }));
-    void apiDeleteUser(personId, get().controlPlaneUrl);
+    if (s.currentUserId === personId) {
+      const other = s.people.find((p) => p.id !== personId)?.id ?? "";
+      set({ currentUserId: other, activePersonId: other });
+    }
+    sync.make({ collection: "people", key: personId, op: "delete" });
     schedulePersist(get);
     toast.message(`Removed ${target?.name ?? personId}`);
   },
@@ -1488,18 +1510,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       toast.error("Keep at least one channel in the workspace");
       return;
     }
-    const remaining = s.channels.filter((c) => c.id !== channelId);
-    set((cur) => ({
-      channels: remaining,
-      activeChannelId:
-        cur.activeChannelId === channelId
-          ? remaining[0].id
-          : cur.activeChannelId,
-      view:
-        cur.view === "channel" && cur.activeChannelId === channelId
-          ? "canvas"
-          : cur.view,
-    }));
+    sync.make({ collection: "channels", key: channelId, op: "delete" });
     schedulePersist(get);
     toast.message(`Deleted #${channelId}`);
   },
@@ -1574,7 +1585,9 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       void sendPresenceHeartbeatApi(
         {
           userId: cur.currentUserId,
-          activity: dmKey.startsWith("agent:")
+          activity: cur.agents.some(
+            (a) => dmKey === `agent:${a.id}` && !a.private,
+          )
             ? `Chatting with @${dmKey.split(":")[1]}`
             : "In direct messages",
           online: true,
@@ -1607,6 +1620,9 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
   switchCurrentUser: (userId) => {
     const s = get();
+    // Looking as someone else would open their private conversations. The server
+    // refuses it too, so this only works on one's own computer without sign-in.
+    if (s.serverAuthenticated && userId !== s.currentUserId) return;
     const person = s.people.find((p) => p.id === userId);
     let nextView = s.view;
     let nextChannelId = s.activeChannelId;
@@ -1639,6 +1655,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   setControlPlaneUrl: (url) => {
+    // Another workspace altogether. What was here is not a change to it.
+    if (url !== get().controlPlaneUrl) sync.start(null);
     set({ controlPlaneUrl: url });
     schedulePersist(get);
   },
@@ -1833,7 +1851,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
             ),
           },
     );
-    scheduleDollPositionSync(kind, id, cx, cy, get);
     schedulePersist(get);
   },
 
@@ -1845,7 +1862,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         w.id === id ? { ...w, x: cx, y: cy } : w,
       ),
     }));
-    scheduleDollPositionSync("widget", id, cx, cy, get);
     schedulePersist(get);
   },
 
@@ -1920,7 +1936,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       channels: [...cur.channels, newChannel],
       messages: { ...cur.messages, [id]: [] },
     }));
-    void apiUpsertChannel(newChannel, get().controlPlaneUrl);
     schedulePersist(get);
     get().openChannel(id, "chat");
     toast.success(`Created ${isPrivate ? "private" : "public"} channel #${id}`);
@@ -2182,43 +2197,22 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   toggleReaction: (key, msgId, label) => {
-    set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).map((m) => {
-          if (m.id !== msgId) return m;
-          const existing = m.reactions.find((r) => r.label === label);
-          const reactions = existing
-            ? m.reactions
-                .map((r) =>
-                  r.label === label
-                    ? {
-                        ...r,
-                        mine: !r.mine,
-                        count: r.count + (r.mine ? -1 : 1),
-                      }
-                    : r,
-                )
-                .filter((r) => r.count > 0)
-            : [...m.reactions, { label, count: 1, mine: true }];
-          return { ...m, reactions };
-        }),
-      },
-    }));
+    const message = get().messages[key]?.find((m) => m.id === msgId);
+    const given = message?.reactions.find((r) => r.label === label)?.mine;
+    sync.make({
+      collection: "messages",
+      key: msgId,
+      threadKey: key,
+      op: "react",
+      label,
+      on: !given,
+    });
     schedulePersist(get);
   },
 
   editMessage: (key, msgId, newText) => {
     const trimmed = newText.trim();
     if (!trimmed) return;
-    set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).map((m) =>
-          m.id === msgId ? { ...m, text: trimmed, edited: true } : m,
-        ),
-      },
-    }));
     // One still waiting must be sent with the new words, also after a restart.
     for (const item of get().outbox) {
       const post = item.payload as Partial<QueuedPost>;
@@ -2230,34 +2224,46 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         outbox: s.outbox.map((m) => (m.id === item.id ? changed : m)),
       }));
     }
-    void apiPatchMessage(
-      msgId,
-      { text: trimmed, edited: true },
-      get().controlPlaneUrl,
-    );
+    patchMessage(key, msgId, { text: trimmed, edited: true });
     schedulePersist(get);
     toast.success("Message updated");
   },
 
   deleteMessage: (key, msgId) => {
     set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).filter((m) => m.id !== msgId),
-      },
       activeThread:
         s.activeThread?.key === key && s.activeThread.msgId === msgId
           ? null
           : s.activeThread,
     }));
-    // One still waiting to be sent must not be sent after all.
     deleted.add(msgId);
-    for (const item of get().outbox) {
-      if ((item.payload as Partial<QueuedPost>).msgId !== msgId) continue;
-      void removeOutboxMutation(item.id);
-      set((s) => ({ outbox: s.outbox.filter((m) => m.id !== item.id) }));
-    }
-    void apiDeleteMessage(msgId, get().controlPlaneUrl);
+    // One still waiting to be sent must not be sent after all, and the server has
+    // nothing to delete.
+    const waiting = get().outbox.filter(
+      (m) => (m.payload as Partial<QueuedPost>).msgId === msgId,
+    );
+    for (const { id } of waiting) void removeOutboxMutation(id);
+    const unsent =
+      inFlight.has(msgId) ||
+      waiting.some((m) => m.kind === "chat_message" && !m.payload.delivered);
+    set((s) => ({
+      outbox: s.outbox.filter((m) => !waiting.includes(m)),
+      ...(unsent
+        ? {
+            messages: {
+              ...s.messages,
+              [key]: (s.messages[key] ?? []).filter((m) => m.id !== msgId),
+            },
+          }
+        : {}),
+    }));
+    if (!unsent)
+      sync.make({
+        collection: "messages",
+        key: msgId,
+        threadKey: key,
+        op: "delete",
+      });
     schedulePersist(get);
     toast.message("Message deleted");
   },
@@ -2270,49 +2276,22 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   toggleSaveMessage: (key, msgId) => {
-    let savedNow = false;
-    set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).map((m) => {
-          if (m.id !== msgId) return m;
-          savedNow = !m.saved;
-          return { ...m, saved: savedNow };
-        }),
-      },
-    }));
+    const savedNow = !get().messages[key]?.find((m) => m.id === msgId)?.saved;
+    patchMessage(key, msgId, { saved: savedNow });
     schedulePersist(get);
     toast.message(savedNow ? "Added to saved items" : "Removed from saved");
   },
 
   togglePinMessage: (key, msgId) => {
-    let pinnedNow = false;
-    set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).map((m) => {
-          if (m.id !== msgId) return m;
-          pinnedNow = !m.pinned;
-          return { ...m, pinned: pinnedNow };
-        }),
-      },
-    }));
+    const pinnedNow = !get().messages[key]?.find((m) => m.id === msgId)?.pinned;
+    patchMessage(key, msgId, { pinned: pinnedNow });
     schedulePersist(get);
     toast.message(pinnedNow ? "Pinned to channel" : "Unpinned message");
   },
 
   toggleMuteMessage: (key, msgId) => {
-    let mutedNow = false;
-    set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).map((m) => {
-          if (m.id !== msgId) return m;
-          mutedNow = !m.muted;
-          return { ...m, muted: mutedNow };
-        }),
-      },
-    }));
+    const mutedNow = !get().messages[key]?.find((m) => m.id === msgId)?.muted;
+    patchMessage(key, msgId, { muted: mutedNow });
     schedulePersist(get);
     toast.message(
       mutedNow
@@ -2322,14 +2301,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   setReminderOnMessage: (key, msgId, label) => {
-    set((s) => ({
-      messages: {
-        ...s.messages,
-        [key]: (s.messages[key] ?? []).map((m) =>
-          m.id === msgId ? { ...m, reminder: label } : m,
-        ),
-      },
-    }));
+    patchMessage(key, msgId, { reminder: label });
     schedulePersist(get);
     toast.success(`Reminder set: ${label}`);
   },
@@ -2352,7 +2324,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       return;
     }
     const forwarded: ChatMessage = {
-      id: `msg-fwd-${Date.now()}`,
+      id: newId("msg-fwd"),
       author: currentUser?.name ?? "You",
       badge: currentUser?.role ?? "Owner",
       isAgent: false,
@@ -2397,7 +2369,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
                 ...c,
                 memory: [
                   {
-                    id: `mem-${Date.now()}`,
+                    id: newId("mem"),
                     title: `Note from ${msg.author}`,
                     meta: "Just now · Saved from chat",
                     summary: plainText(msg.text),
@@ -2428,7 +2400,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const s = get();
     const msg = (s.messages[key] ?? []).find((m) => m.id === msgId);
     if (!msg) return;
-    const taskId = `Tsk-${s.nextTaskNum}`;
+    const taskId = newId("Tsk");
     const isChannel = s.channels.some((c) => c.id === key);
     const mentionedAgent = findMentionedAgent(msg.text, s.agents);
     const assigneeId = addToNotepad
@@ -2454,22 +2426,16 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       if (addToNotepad || assigneeId === cur.currentUserId) {
         const blocks = nextNotepads[cur.currentUserId] ?? [];
         nextNotepads[cur.currentUserId] = [
-          { id: `nb-${Date.now()}`, type: "task", taskId },
+          { id: newId("nb"), type: "task", taskId },
           ...blocks,
         ];
       }
       return {
-        nextTaskNum: cur.nextTaskNum + 1,
         tasks: nextTasks,
         dailyNotepads: nextNotepads,
-        messages: {
-          ...cur.messages,
-          [key]: (cur.messages[key] ?? []).map((m) =>
-            m.id === msgId ? { ...m, taskId } : m,
-          ),
-        },
       };
     });
+    patchMessage(key, msgId, { taskId });
     schedulePersist(get);
     toast.success(`Created synced task ${taskId}`);
   },
@@ -2552,15 +2518,15 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   insertNoteBlockAtCursor: (personId) => {
-    const newId = `nb-${Date.now()}`;
+    const blockId = newId("nb");
     set((s) => {
       const blocks = [...(s.dailyNotepads[personId] ?? [])];
       const idx = blocks.findIndex((b) => b.id === s.notepadCursorBlockId);
-      const item = { id: newId, type: "note" as const, text: "" };
+      const item = { id: blockId, type: "note" as const, text: "" };
       if (idx >= 0) blocks.splice(idx + 1, 0, item);
       else blocks.push(item);
       return {
-        notepadCursorBlockId: newId,
+        notepadCursorBlockId: blockId,
         dailyNotepads: { ...s.dailyNotepads, [personId]: blocks },
       };
     });
@@ -2568,9 +2534,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   insertTaskAtCursor: (personId, title = "") => {
-    const s = get();
-    const taskId = `Tsk-${s.nextTaskNum}`;
-    const newBlockId = `nb-${Date.now()}`;
+    const taskId = newId("Tsk");
+    const newBlockId = newId("nb");
     set((cur) => {
       const blocks = [...(cur.dailyNotepads[personId] ?? [])];
       const idx = blocks.findIndex((b) => b.id === cur.notepadCursorBlockId);
@@ -2578,7 +2543,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       if (idx >= 0) blocks.splice(idx + 1, 0, block);
       else blocks.push(block);
       return {
-        nextTaskNum: cur.nextTaskNum + 1,
         notepadCursorBlockId: newBlockId,
         tasks: [
           {
@@ -2599,7 +2563,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   },
 
   addTaskToNotepad: (personId, taskId) => {
-    const newBlockId = `nb-${Date.now()}`;
+    const newBlockId = newId("nb");
     set((s) => {
       const blocks = [...(s.dailyNotepads[personId] ?? [])];
       if (blocks.some((b) => b.taskId === taskId)) return {};
@@ -2620,7 +2584,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const trimmed = title.trim();
     if (!trimmed) return;
     const createdTask = {
-      id: `Tsk-${get().nextTaskNum}`,
+      id: newId("Tsk"),
       title: trimmed,
       channelId,
       assigneeId,
@@ -2629,10 +2593,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       source: channelId ? ("channel" as const) : ("notepad" as const),
     };
     set((s) => ({
-      nextTaskNum: s.nextTaskNum + 1,
       tasks: [createdTask, ...s.tasks],
     }));
-    void apiUpsertTask(createdTask, get().controlPlaneUrl);
     schedulePersist(get);
     toast.success("Task created and synced");
   },
@@ -2645,8 +2607,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           : t,
       ),
     }));
-    const updated = get().tasks.find((t) => t.id === taskId);
-    if (updated) void apiUpsertTask(updated, get().controlPlaneUrl);
     schedulePersist(get);
   },
 
@@ -2779,12 +2739,19 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
 
     if (!online) {
       const mutation: OutboxMutation = {
-        id: `outbox-brain-${Date.now()}`,
+        id: newId("outbox-brain"),
         kind: "brain_remember",
         createdAt: new Date().toISOString(),
         status: "queued",
         attempts: 0,
-        payload: { repoId, path, title, summary, author },
+        payload: {
+          repoId,
+          path,
+          title,
+          summary,
+          author,
+          userId: get().currentUserId,
+        },
       };
       await putOutboxMutation(mutation);
       set((cur) => ({ outbox: [...cur.outbox, mutation] }));
@@ -2854,7 +2821,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       vcsConnections: [
         ...s.vcsConnections,
         {
-          id: `vcs-${Date.now()}`,
+          id: newId("vcs"),
           provider,
           org: cleanOrg,
           label: `${provider} · ${cleanOrg}`,
@@ -2893,7 +2860,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       subscriptions: [
         ...s.subscriptions,
         {
-          id: `sub-${Date.now()}`,
+          id: newId("sub"),
           provider: provider.trim(),
           plan: plan.trim() || "API subscription",
           tier: tier.trim() || "General",
@@ -2948,7 +2915,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     set((s) => ({ customizingDashboard: !s.customizingDashboard })),
 
   createDashboardFromTemplate: (template, customName) => {
-    const id = `dash-${Date.now()}`;
+    const id = newId("dash");
     const name =
       customName?.trim() ||
       (template === "ads"
@@ -2976,25 +2943,25 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         template === "ads"
           ? [
               {
-                id: `w-${Date.now()}-1`,
+                id: newId("w"),
                 type: "ad-kpis",
                 title: "Conversion & revenue KPIs",
                 span: 2,
               },
               {
-                id: `w-${Date.now()}-2`,
+                id: newId("w"),
                 type: "ab-tests",
                 title: "Active A/B creative tests",
                 span: 1,
               },
               {
-                id: `w-${Date.now()}-3`,
+                id: newId("w"),
                 type: "optimizer-plays",
                 title: "@ads-optimizer conversion plays",
                 span: 1,
               },
               {
-                id: `w-${Date.now()}-4`,
+                id: newId("w"),
                 type: "ad-roas-table",
                 title: "Platform ROAS & attributed sales",
                 span: 2,
@@ -3003,13 +2970,13 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           : template === "finance"
             ? [
                 {
-                  id: `w-${Date.now()}-1`,
+                  id: newId("w"),
                   type: "runway-summary",
                   title: "Runway & AI spend summary",
                   span: 2,
                 },
                 {
-                  id: `w-${Date.now()}-2`,
+                  id: newId("w"),
                   type: "conversion-funnel",
                   title: "Conversion funnel",
                   span: 2,
@@ -3017,7 +2984,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
               ]
             : [
                 {
-                  id: `w-${Date.now()}-1`,
+                  id: newId("w"),
                   type: "custom-note",
                   title: "Dashboard brief",
                   span: 2,
@@ -3043,7 +3010,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
               widgets: [
                 ...d.widgets,
                 {
-                  id: `w-${Date.now()}`,
+                  id: newId("w"),
                   type,
                   title,
                   span:

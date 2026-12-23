@@ -329,8 +329,8 @@ export type OutboxMutationKind =
   | "chat_message"
   | "thread_reply"
   | "brain_remember"
-  | "task_upsert"
-  | "workspace_sync";
+  /** Kept in the same store, but sent by sync/workspaceSync.ts. */
+  | "workspace_change";
 
 export interface OutboxMutation {
   id: string;
@@ -392,5 +392,4 @@ export interface PersistedHqData {
   syncEmail: boolean;
   syncCalendar: boolean;
   autoMatchMeetings: boolean;
-  nextTaskNum: number;
 }

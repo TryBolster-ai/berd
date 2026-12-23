@@ -33,6 +33,7 @@ import {
 import type { SettingsSectionId } from "./types";
 import { readDraft, threadDraftKey, writeDraftBody } from "./chat/drafts";
 import { splitFiles } from "./chat/files";
+import { dmThreadKey } from "./lib/directMessages";
 import { connectModels } from "./models/useModels";
 import { CustomizePanel } from "./mods/CustomizePanel";
 import {
@@ -150,7 +151,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const sidebarWidth = useBolsterHqStore((s) => s.sidebarWidth);
   const isOnline = useBolsterHqStore((s) => s.isOnline);
   const simulateOffline = useBolsterHqStore((s) => s.simulateOffline);
-  const outbox = useBolsterHqStore((s) => s.outbox);
+  const waiting = useBolsterHqStore((s) => s.outbox.length + s.unsentChanges);
   const syncingOutbox = useBolsterHqStore((s) => s.syncingOutbox);
 
   const hydrate = useBolsterHqStore((s) => s.hydrate);
@@ -413,7 +414,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 <span className="hidden sm:inline">Customize</span>
               </button>
             )}
-            {(effectivelyOffline || outbox.length > 0) && (
+            {(effectivelyOffline || waiting > 0) && (
               <button
                 type="button"
                 onClick={() =>
@@ -443,10 +444,10 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 )}
                 <span>
                   {effectivelyOffline
-                    ? `Offline${outbox.length ? ` · ${outbox.length} queued` : ""}`
+                    ? `Offline${waiting ? ` · ${waiting} queued` : ""}`
                     : syncingOutbox
-                      ? `Syncing ${outbox.length}…`
-                      : `${outbox.length} queued`}
+                      ? `Syncing ${waiting}…`
+                      : `${waiting} queued`}
                 </span>
               </button>
             )}
@@ -960,7 +961,7 @@ function openVoiceDraft(target: VoiceTarget): VoiceDraft {
     target === "thread"
       ? threadDraftKey(s.activeThread?.msgId ?? "")
       : s.view === "dm"
-        ? `dm:${s.activeDmId}`
+        ? dmThreadKey(s.activeDmId, s.currentUserId)
         : s.activeChannelId;
   return {
     read: () => splitFiles(readDraft(key)).body,

@@ -1,10 +1,6 @@
 import type {
   ChatMessage,
   DbStats,
-  HqChannel,
-  HqPerson,
-  HqTask,
-  NotepadBlock,
   PersistedHqData,
   ThreadReply,
 } from "../types";
@@ -198,6 +194,13 @@ export async function setBackendUserPassword(
     is gone. */
 export type PostResult = "sent" | "refused" | "unreachable";
 
+/** Whether trying again later can help: the server did not answer, or it can be
+    fixed by signing in again or waiting. */
+export function isWorthRetrying(err: unknown): boolean {
+  const status = err instanceof HqServerError ? err.status : 0;
+  return status < 400 || status >= 500 || [401, 408, 429].includes(status);
+}
+
 async function postToHq(
   path: string,
   body: unknown,
@@ -209,11 +212,7 @@ async function postToHq(
     await callHqServer("POST", path, body, configuredUrl);
     return "sent";
   } catch (err) {
-    const status = err instanceof HqServerError ? err.status : 0;
-    // Signing in again, or waiting, can fix the last three.
-    return status >= 400 && status < 500 && ![401, 408, 429].includes(status)
-      ? "refused"
-      : "unreachable";
+    return isWorthRetrying(err) ? "unreachable" : "refused";
   }
 }
 
@@ -236,92 +235,6 @@ export const apiPostReply = (
     configuredUrl,
   );
 
-export async function apiPatchMessage(
-  msgId: string,
-  patch: Partial<ChatMessage>,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    `/api/v1/messages/${encodeURIComponent(msgId)}`,
-    { method: "PATCH", body: JSON.stringify(patch) },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
-export async function apiDeleteMessage(
-  msgId: string,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    `/api/v1/messages/${encodeURIComponent(msgId)}`,
-    { method: "DELETE" },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
-export async function apiUpsertTask(
-  task: HqTask,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    "/api/v1/tasks",
-    { method: "POST", body: JSON.stringify(task) },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
-export async function apiUpsertChannel(
-  channel: HqChannel,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    "/api/v1/channels",
-    { method: "POST", body: JSON.stringify(channel) },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
-export async function apiUpsertUser(
-  user: HqPerson,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    "/api/v1/users",
-    { method: "POST", body: JSON.stringify(user) },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
-export async function apiDeleteUser(
-  userId: string,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    `/api/v1/users/${encodeURIComponent(userId)}`,
-    { method: "DELETE" },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
-export async function apiSaveNotepad(
-  ownerId: string,
-  blocks: NotepadBlock[],
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    `/api/v1/notepad/${encodeURIComponent(ownerId)}`,
-    { method: "PUT", body: JSON.stringify({ blocks }) },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
 async function invokeTauri<T>(
   cmd: string,
   args?: Record<string, unknown>,
@@ -336,45 +249,24 @@ async function invokeTauri<T>(
   }
 }
 
-export async function loadNativeWorkspace(
-  configuredUrl?: string,
-): Promise<PersistedHqData | null> {
-  if (isTauriRuntime()) {
-    const raw = await invokeTauri<string | null>("bolster_hq_load_workspace");
-    if (!raw) return null;
-    try {
-      return JSON.parse(raw) as PersistedHqData;
-    } catch {
-      return null;
-    }
+/** The workspace file of a desktop app that has no server. A shared workspace is
+    loaded and saved by sync/workspaceSync.ts instead. */
+export async function loadLocalWorkspace(): Promise<PersistedHqData | null> {
+  const raw = await invokeTauri<string | null>("bolster_hq_load_workspace");
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as PersistedHqData;
+  } catch {
+    return null;
   }
-  const remote = await fetchControlPlane<{ workspace: PersistedHqData | null }>(
-    "/api/v1/workspace",
-    { method: "GET" },
-    configuredUrl,
-  );
-  return remote?.workspace ?? null;
 }
 
-export async function saveNativeWorkspace(
+export async function saveLocalWorkspace(
   snapshot: PersistedHqData,
-  configuredUrl?: string,
-): Promise<boolean> {
-  if (isTauriRuntime()) {
-    const res = await invokeTauri<void>("bolster_hq_save_workspace", {
-      payload: JSON.stringify(snapshot),
-    });
-    return res !== null || isTauriRuntime();
-  }
-  const remote = await fetchControlPlane<{ ok: boolean }>(
-    "/api/v1/workspace",
-    {
-      method: "PUT",
-      body: JSON.stringify(snapshot),
-    },
-    configuredUrl ?? snapshot.controlPlaneUrl,
-  );
-  return Boolean(remote?.ok);
+): Promise<void> {
+  await invokeTauri<void>("bolster_hq_save_workspace", {
+    payload: JSON.stringify(snapshot),
+  });
 }
 
 export async function commitToNativeBrain(
@@ -1274,21 +1166,6 @@ export async function saveBrandTokensApi(
   return res?.tokens ?? null;
 }
 
-export async function syncDollPositionApi(
-  kind: "person" | "agent" | "widget",
-  id: string,
-  x: number,
-  y: number,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    "/api/v1/presence/move",
-    { method: "POST", body: JSON.stringify({ kind, id, x, y }) },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
 export async function sendPresenceHeartbeatApi(
   payload: {
     userId?: string;
@@ -1769,7 +1646,7 @@ export async function syncOutboxMutationApi(
 }
 
 /** The server answered, and refused. */
-class HqServerError extends Error {
+export class HqServerError extends Error {
   constructor(
     message: string,
     readonly status: number,

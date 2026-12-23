@@ -1,3 +1,4 @@
+import { newId } from "./lib/ids";
 import type { HarnessDefinition, PersistedHqData } from "./types";
 
 export const HARNESS_DIRECTORY: HarnessDefinition[] = [
@@ -122,7 +123,6 @@ export function createSeedWorkspace(): PersistedHqData {
     syncEmail: true,
     syncCalendar: true,
     autoMatchMeetings: true,
-    nextTaskNum: 109,
     people: [
       {
         id: "sarah",
@@ -1563,7 +1563,6 @@ export function createCleanCompanyWorkspace(params: {
     companyName,
     isDemoData: false,
     currentUserId: founderId,
-    nextTaskNum: 1,
     people: [founder],
     agents,
     canvasWidgets: [
@@ -1611,7 +1610,7 @@ export function createCleanCompanyWorkspace(params: {
     dailyNotepads: {
       [founderId]: [
         {
-          id: `nb-${Date.now()}`,
+          id: newId("nb"),
           type: "note",
           text: `Today's priorities for ${companyName}:`,
         },
