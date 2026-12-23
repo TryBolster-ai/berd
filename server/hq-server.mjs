@@ -72,6 +72,7 @@ import { may } from "./auth/permissions.mjs";
 import { brainIdsForAnswer } from "./shared/brains/forAnswer.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
 import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
+import { splitAgentChats } from "./workspace/agentChats.mjs";
 import { splitSharedConversations } from "./workspace/directMessages.mjs";
 import { whoLostOrGained } from "./workspace/visibility.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
@@ -925,10 +926,13 @@ export function createHqServer(adapter = db, options = {}) {
       console.error("[workflows]", err.message),
     );
     /* The server this one replaces goes on for a few minutes, and stores direct
-       messages in a way that nobody could read here. */
+       messages and chats with agents in a way that nobody could read here. */
     const collectLate = async () => {
-      if (await splitSharedConversations(adapter))
-        broadcastScopedEvent("workspace_refresh", {});
+      const moved = [
+        await splitSharedConversations(adapter),
+        await splitAgentChats(adapter),
+      ];
+      if (moved.includes(true)) broadcastScopedEvent("workspace_refresh", {});
     };
     for (const minutes of [2, 5, 15])
       setTimeout(

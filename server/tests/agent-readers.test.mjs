@@ -106,28 +106,24 @@ test("between two people it uses what both may read", async () => {
 });
 
 test("alone with an agent it uses everything the person may read", async () => {
-  assert.deepEqual(await ask("ana", "dm:agent:helper", "helper"), [
-    "brain-open",
-    "brain-both",
-    "brain-ana",
-  ]);
-});
-
-test("the chat with an agent that everyone may use is read by everyone", async () => {
-  await hq.call("POST", "/messages", {
-    as: "ana",
-    body: {
-      threadKey: "dm:agent:coder",
-      message: { id: "ar1", text: "Only for the agent?" },
-    },
-  });
-  const { body } = await hq.call("GET", "/workspace", { as: "ben" });
-  assert.equal(body.workspace.messages["dm:agent:coder"].length, 1);
-  assert.deepEqual(await ask("ana", "dm:agent:coder"), ["brain-open"]);
+  // Also with an agent that everyone may use, as each has their own chat with it.
+  for (const agentId of ["coder", "helper"])
+    assert.deepEqual(
+      await ask("ana", `dm:to-agent:${agentId}:ana`, agentId),
+      ["brain-open", "brain-both", "brain-ana"],
+      agentId,
+    );
 });
 
 test("an answer for an unknown place, or one closed to who asks, is for everyone", async () => {
-  for (const key of ["", "nowhere", "dm:person:ben", "dm:person:ben:cleo"])
+  for (const key of [
+    "",
+    "nowhere",
+    "dm:person:ben",
+    "dm:person:ben:cleo",
+    "dm:to-agent:coder:ben",
+    "dm:agent:coder",
+  ])
     assert.deepEqual(await ask("ana", key), ["brain-open"], key);
   assert.deepEqual(await ask("ben", "secret"), ["brain-open"]);
   model.answers = ["Done"];

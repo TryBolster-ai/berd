@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { reactionsSeenBy } from "../messages.mjs";
+import { agentInChat } from "../workspace/agentChats.mjs";
 import { isDirectKey, isInDirect } from "../workspace/directMessages.mjs";
 
 export function hashPassword(password) {
@@ -53,8 +54,9 @@ export function getAuthorizedBrainRepoIdsForUser(snapshot, userId) {
 export function canUserAccessThread(snapshot, threadKey, userId) {
   if (!snapshot || !threadKey) return false;
   if (isDirectKey(threadKey)) return isInDirect(threadKey, userId);
-  if (threadKey.startsWith("dm:agent:")) {
-    const agentId = threadKey.split(":")[2];
+  // A chat with an agent, or one stored the old way, which nobody can open.
+  if (threadKey.startsWith("dm:")) {
+    const agentId = agentInChat(threadKey, userId);
     const agent = (snapshot.agents || []).find((a) => a.id === agentId);
     return canUserAccessAgent(agent, userId);
   }

@@ -5,7 +5,7 @@ import { joinFiles, type MessageFile, splitFiles } from "../chat/files";
 import { mentionedAgent as findMentionedAgent } from "../chat/mentionPattern";
 import { plainText } from "../chat/plainText";
 import { copyFiles } from "../chat/storedFiles";
-import { currentThreadKey } from "../lib/directMessages";
+import { agentOfThread, currentThreadKey } from "../lib/directMessages";
 import { withSidebarChanges } from "../lib/sidebarLayout";
 import { newId } from "../lib/ids";
 import {
@@ -2103,9 +2103,9 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       canUserSeeAgent(a, s.currentUserId),
     );
     const mentionedAgent = findMentionedAgent(text, allowedAgents);
-    const directAgent = threadKey.startsWith("dm:agent:")
-      ? allowedAgents.find((a) => a.id === threadKey.split(":")[2])
-      : undefined;
+    const directAgent = allowedAgents.find(
+      (a) => a.id === agentOfThread(threadKey),
+    );
     const responder = mentionedAgent ?? directAgent;
 
     const userMsg: ChatMessage = {

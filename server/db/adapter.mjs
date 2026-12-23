@@ -10,6 +10,7 @@ import {
   loadCollection,
   SETTINGS,
 } from "../workspace/collections.mjs";
+import { splitAgentChats } from "../workspace/agentChats.mjs";
 import { splitSharedConversations } from "../workspace/directMessages.mjs";
 import { ensureAdmin } from "../auth/permissions.mjs";
 import { addSqliteColumns, POSTGRES_COLUMNS } from "./addedColumns.mjs";
@@ -81,6 +82,7 @@ export class UnifiedDbAdapter {
   async init() {
     await this.createTables();
     await splitSharedConversations(this);
+    await splitAgentChats(this);
     await ensureAdmin(this);
   }
 

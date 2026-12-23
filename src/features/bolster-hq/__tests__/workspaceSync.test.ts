@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import * as agents from "../services/agentBridge";
+import { currentThreadKey, dmThreadKey } from "../lib/directMessages";
 import { createSeedWorkspace } from "../seedData";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import {
@@ -325,6 +326,28 @@ describe("a shared workspace", () => {
     dispatch.mockClear();
     await hq().runAgentOnMessage("all", id, "@coder");
     expect(given()).toEqual(["open"]);
+    dispatch.mockRestore();
+  });
+
+  it("keeps a chat with an agent under the person who has it", async () => {
+    const dispatch = vi
+      .spyOn(agents, "dispatchAgentPrompt")
+      .mockResolvedValue({ text: "Done", via: "local" });
+    const me = hq().currentUserId;
+    const key = dmThreadKey("agent:coder", me);
+    expect(key).not.toBe(dmThreadKey("agent:coder", "marcus"));
+    // Saved by a version from before chats with agents were someone's own.
+    expect(currentThreadKey("dm:agent:coder", me)).toBe(key);
+    expect(currentThreadKey(key, "marcus")).toBe(key);
+    // The agent answers without being mentioned.
+    await hq().sendText(key, "hello");
+    expect(dispatch.mock.lastCall?.[0]).toMatchObject({
+      threadKey: key,
+      agent: { id: "coder" },
+    });
+    await vi.waitFor(() =>
+      expect(posts.map((p) => p.threadKey)).toEqual([key, key]),
+    );
     dispatch.mockRestore();
   });
 

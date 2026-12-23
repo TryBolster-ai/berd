@@ -9,14 +9,13 @@
 
 /** The people who can read a conversation, or null when it is open to everyone or
     not known. The same people as canUserAccessThread in server/auth/auth.mjs. */
-function readersOf({ channels, agents }, threadKey) {
+function readersOf({ channels }, threadKey) {
   const [kind, type, ...ids] = threadKey.split(":");
   if (kind === "dm" && type === "person") return ids;
-  const place =
-    kind === "dm" && type === "agent"
-      ? agents.find((a) => a.id === ids[0])
-      : channels.find((c) => c.id === threadKey);
-  return place?.private ? place.memberIds : null;
+  // The agent, then the one person who has this chat with it.
+  if (kind === "dm" && type === "to-agent") return ids.slice(1);
+  const channel = channels.find((c) => c.id === threadKey);
+  return channel?.private ? channel.memberIds : null;
 }
 
 /**
@@ -24,8 +23,8 @@ function readersOf({ channels, agents }, threadKey) {
  * gets only open brains, also when all people of today are in a private one: whoever
  * joins later can read the answer too.
  *
- * The chat with an agent is one conversation for everyone who may use that agent, so
- * only with an agent of their own does someone get all they may read.
+ * A chat with an agent is one person's own, so there the agent may use all that this
+ * person may read.
  *
  * @param userId who asks. In a conversation they cannot read themselves, nothing
  *   private is used

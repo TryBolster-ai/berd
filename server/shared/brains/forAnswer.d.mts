@@ -7,7 +7,6 @@ interface Place {
 export declare function brainIdsForAnswer(
   workspace: {
     channels: readonly Place[];
-    agents: readonly Place[];
     connectedRepos: readonly (Place & { isBrain: boolean })[];
   },
   userId: string,
