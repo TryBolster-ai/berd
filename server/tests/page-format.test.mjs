@@ -11,6 +11,7 @@ import {
   settle,
 } from "../shared/page/format.mjs";
 import { randomPages } from "./randomPages.mjs";
+import { worked } from "./timing.mjs";
 
 const { nodes: N, marks: M } = pageSchema;
 
@@ -172,11 +173,11 @@ test("a long page is read and merged quickly", () => {
   const long = Array.from({ length: 2_000 }, (_, i) =>
     i % 10 ? `Paragraph ${i} about number ${i * 7}.` : `## Heading ${i}`,
   ).join("\n\n");
-  const started = performance.now();
+  const started = worked();
   const doc = toYjs(markdownToPage(long));
   mergeInto(doc, markdownToPage(long.replace("number 77.", "number 78!")));
   assert.match(pageToMarkdown(contentOf(doc)), /number 78!/);
-  assert.ok(performance.now() - started < 8_000);
+  assert.ok(worked() - started < 8_000);
 });
 
 const outline = (node) =>

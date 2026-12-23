@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, test } from "node:test";
+import { until } from "./timing.mjs";
 
 /* The company brain writes to git, which is not to be the one of this computer. Read
    when the server is loaded. */
@@ -386,15 +387,11 @@ test("a document of the brain changes only for those who may edit its page", asy
         ...more,
       },
     });
-  const settled = async () => {
-    // The page follows after the answer.
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    return (await done("GET", "", "ben")).files.find(
-      (f) => f.title === "Rules",
-    );
-  };
+  // The page follows after the answer.
+  const rules = async () =>
+    (await done("GET", "", "ben")).files.find((f) => f.title === "Rules");
   assert.equal((await remember("ana", "No smoking")).status, 200);
-  const page = await settled();
+  const page = await until(rules);
   await share("ana", page.id, { access: "public", everyone: "viewer" });
 
   assert.equal((await remember("ben", "Smoke")).status, 403);
@@ -406,7 +403,7 @@ test("a document of the brain changes only for those who may edit its page", asy
     },
   });
   assert.equal(late.status, 403);
-  await settled();
+  await new Promise((resolve) => setTimeout(resolve, 150));
   const text = async () =>
     (await done("GET", `/${page.id}/markdown`, "ben")).markdown;
   assert.equal(await text(), "No smoking");
@@ -414,8 +411,7 @@ test("a document of the brain changes only for those who may edit its page", asy
   // Someone who may write is known by who they are and not by what they say.
   await share("ana", page.id, { people: { ben: "editor" } });
   assert.equal((await remember("ben", "Smoke outside")).status, 200);
-  await settled();
-  assert.equal(await text(), "Smoke outside");
+  await until(async () => (await text()) === "Smoke outside");
   const { versions } = await done("GET", `/${page.id}/history`, "ben");
   assert.deepEqual(versions[0].authors, ["ben"]);
 });

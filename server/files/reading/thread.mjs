@@ -1,9 +1,11 @@
 import { Worker } from "node:worker_threads";
+import { MEMORY_LIMIT } from "../../memoryLimit.mjs";
 
 /* Anyone can upload a file, and some are broken or made to do harm. So they are only
    read in a thread of their own, which can be slow, run out of memory or crash
-   without the rest of HQ noticing. */
-const MAX_BYTES = 1024 * 1024 * 1024;
+   without the rest of HQ noticing. What PDFium takes is counted for HQ as a whole, so it
+   gets a part of what there is: with all of it in use, HQ itself is stopped. */
+const MAX_BYTES = Math.min(1024 * 1024 * 1024, MEMORY_LIMIT / 3);
 const MAX_HEAP_MB = 512;
 /* PDFium never gives memory back, so a thread nobody needs is ended. */
 const IDLE_MS = 60_000;

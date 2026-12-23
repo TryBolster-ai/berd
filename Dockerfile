@@ -33,6 +33,8 @@ COPY src ./src
 COPY server/shared ./server/shared
 COPY server/files/agent/shared ./server/files/agent/shared
 COPY server/files/database/shared ./server/files/database/shared
+# The build checks the types of the tests as well, and one of them starts a server.
+COPY server/tests/apart.d.mts ./server/tests/
 COPY public ./public
 COPY --from=brand /brand ./
 RUN node ./scripts/check-brand-assets.mjs
@@ -40,7 +42,27 @@ RUN node ./scripts/check-brand-assets.mjs
 RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build && node ./scripts/compress-dist.mjs
 
 # =============================================================================
-# Stage 2: Minimal Non-Root Production Runtime (Web SPA + Control Plane API)
+# Stage 2: The editors for documents, spreadsheets and slides
+# =============================================================================
+# A program of its own under the AGPL, which HQ gives out on a second port. See
+# office/README.md. Nothing here depends on the rest of HQ, so HQ can change without this
+# being made again.
+FROM node:24-alpine AS office
+WORKDIR /office
+
+# Fetches 625 MB and takes minutes. So this layer only has the files that decide how the
+# result looks, and does not keep the archives.
+COPY office/build ./build
+RUN node -e 'import("/office/build/prepare.mjs").then((m) => m.prepare("/office/.cache"))' \
+  && rm /office/.cache/*.zip
+
+# What is ours. This takes seconds.
+COPY office/build.mjs office/README.md office/LICENSE ./
+COPY office/src ./src
+RUN node build.mjs
+
+# =============================================================================
+# Stage 3: Minimal Non-Root Production Runtime (Web SPA + Control Plane API)
 # =============================================================================
 FROM node:24-alpine AS runtime
 WORKDIR /app
@@ -64,9 +86,14 @@ RUN npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
 COPY --from=builder /app/dist ./dist
 COPY server ./server
 RUN mkdir -p /data && chown -R bolster:bolster /app /data
+# With its licence, and with the source code that the licence asks for inside. HQ only
+# reads it, and giving it to another user would put all 240 MB in the image twice.
+COPY office/README.md office/LICENSE ./office/
+COPY --from=office /office/dist ./office/dist
 
 USER bolster
-EXPOSE 4152
+# HQ, and the office editors, which need an address of their own.
+EXPOSE 4152 4153
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD node -e 'fetch("http://127.0.0.1:4152/api/v1/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'

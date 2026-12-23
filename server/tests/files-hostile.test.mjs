@@ -3,6 +3,7 @@ import net from "node:net";
 import { after, before, beforeEach, test } from "node:test";
 import * as Y from "yjs";
 import { clearFiles, startServer } from "./helpers.mjs";
+import { worked } from "./timing.mjs";
 
 /* Files and requests made to do harm: to run with someone's sign-in, to be sent as
    something else than they are, or to make HQ stand still for everyone. */
@@ -31,13 +32,14 @@ const contentOf = (id, as = "ben") =>
 const markdownOf = async (id) =>
   (await hq.call("GET", `/files/${id}/markdown`, { as: "ben" })).body.markdown;
 
-/** The longest time in which the server did nothing else, while `work` went on. */
+/** The longest that the server worked without a look at anything else, during `work`. */
 async function longestPause(work) {
-  let last = performance.now();
+  let last = worked();
   let longest = 0;
   const beat = () => {
-    longest = Math.max(longest, performance.now() - last);
-    last = performance.now();
+    const now = worked();
+    longest = Math.max(longest, now - last);
+    last = now;
   };
   const heart = setInterval(beat, 5);
   const result = await work();

@@ -124,7 +124,8 @@ export function createContent({
       }
     },
 
-    async read(userId, id, versionId) {
+    /** What someone may see of a file: its row, and which of its versions. */
+    async versionOf(userId, id, versionId) {
       const { file } = await lookup.open(
         userId,
         id,
@@ -137,7 +138,23 @@ export function createContent({
         await live.settle(file.id);
         file.version_id = (await row(db, file.id)).version_id;
       }
-      const version = await versions.read(file, versionId);
+      return { file, version: await versions.read(file, versionId) };
+    },
+
+    /** To hand it to someone: a page as it is, and anything else in pieces. */
+    async send(userId, id, versionId) {
+      const { file, version } = await content.versionOf(userId, id, versionId);
+      if (isPage(file.kind)) return { file, version };
+      const size = await blobs.sizeOf(version.blobId);
+      if (size === null)
+        throw new FileError("Its content could not be found", 404);
+      const pieces = blobs.pieces(version.blobId, size);
+      return { file, version, size, pieces };
+    },
+
+    /** To do something with all of it. */
+    async read(userId, id, versionId) {
+      const { file, version } = await content.versionOf(userId, id, versionId);
       if (isPage(file.kind)) return { file, version, data: null };
       const blob = await blobs.getBlob(version.blobId);
       if (!blob) throw new FileError("Its content could not be found", 404);

@@ -6,6 +6,8 @@ const ADDED = [
   ["users", "permissions_json", "TEXT"],
   // Where a channel is in the sidebar. Empty until someone arranges them.
   ["channels", "position", "DOUBLE PRECISION"],
+  // What a brain document said when it and its page were last the same.
+  ["hq_files", "brain_seen", "TEXT"],
   // Why a mod's server code stopped by itself, and the end of its web address.
   ["hq_mods", "paused_reason", "TEXT"],
   ["hq_mods", "hook_token", "TEXT"],

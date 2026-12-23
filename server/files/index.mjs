@@ -76,6 +76,10 @@ export function createFiles({
       old one that goes on for some minutes after this one started, or by an error. */
   const catchUp = async () => {
     await pages.recover();
+    // Before anyone opens Files. After the release that brings it, the first person used
+    // to wait until every document of the brain was a page: 24 seconds for 1,200.
+    await brain.adopt();
+    await brain.takeOver();
     await brain.settle();
     await brain.recover();
   };

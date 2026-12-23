@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { NewFileKind } from "../types";
+import { useOffice } from "../hasOffice";
 import { afterMenu, DropMenu, type MenuEntry } from "../ui/Menu";
 import { type Destination, makeNew } from "./actions";
 import { openDialog } from "./dialogs";
@@ -32,9 +33,13 @@ export function newEntries(to: Destination): MenuEntry[] {
   ): MenuEntry => ({ label, icon, onSelect: () => void make(of, to) });
   return [
     kind("Page", "fileText", "page"),
-    kind("Document", "fileWord", "document"),
-    kind("Spreadsheet", "fileExcel", "sheet"),
-    kind("Slides", "filePowerpoint", "slides"),
+    ...(useOffice.getState().isThere
+      ? [
+          kind("Document", "fileWord", "document"),
+          kind("Spreadsheet", "fileExcel", "sheet"),
+          kind("Slides", "filePowerpoint", "slides"),
+        ]
+      : []),
     kind("Database", "table", "database"),
     {
       label: "From a template",

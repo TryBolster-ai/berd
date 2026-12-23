@@ -75,7 +75,7 @@ export function createPlaying({ lookup, versions, blobs, clock = Date.now }) {
       if (size === null)
         throw new FileError("Its content could not be found", 404);
       if (!range)
-        return { file, status: 200, data: (await blobs.getBlob(blobId)).data };
+        return { file, status: 200, size, pieces: blobs.pieces(blobId, size) };
       const part = partOf(range, size);
       if (!part)
         return {
