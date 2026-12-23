@@ -13,10 +13,11 @@ export function NewComment({ file }: { file: HqFile }) {
   // What they had begun to write about, when they come back to this file later or
   // it did not arrive.
   const on = commentOn ?? draft?.on ?? null;
-  const send = async (text: string) => {
+  const send = async (text: string, key: string) => {
     openFileActions.startComment(null);
     const id = await commentActions.add(file.id, text, {
       anchor: on ? anchorFor(on) : undefined,
+      key,
     });
     // Unless they went on to another file or thread while it was on its way.
     const { fileId, activeThread } = useOpenFile.getState();
@@ -24,7 +25,7 @@ export function NewComment({ file }: { file: HqFile }) {
   };
   const aboutAll = () => {
     openFileActions.startComment(null);
-    if (draft) keepDraft(file.id, { ...draft, on: null });
+    if (draft) keepDraft(file.id, { ...draft, on: null, sentAs: undefined });
   };
   return (
     <div

@@ -73,6 +73,10 @@ export const isPage = (kind) => kind === "page";
 export const hasContent = (kind) => kind !== "folder" && kind !== "database";
 export const isOffice = (kind) =>
   kind === "document" || kind === "sheet" || kind === "slides";
+/** Its bytes are the words in it. A table of text opens as a spreadsheet and is one of
+    these all the same. */
+export const isPlainText = ({ kind, ext }) =>
+  kind === "text" || ext === "csv" || ext === "tsv";
 
 /** "Budget.final.XLSX" is a sheet called "Budget.final". The type a browser sends
     is ignored, because it is often missing or wrong for office files. */

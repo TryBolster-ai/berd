@@ -12,9 +12,11 @@ import { FaIcon, type FaIconName } from "../../../components/FaIcon";
 import { useBolsterHqStore } from "../../../store/useBolsterHqStore";
 import { tellDone, tellProblem } from "../../drive/tell";
 import { fileLink } from "../../links";
-import { canDo, titleOf } from "../../types";
+import { canDo, type HqFile, titleOf } from "../../types";
 import { useOpenFile } from "../../screen/useOpenFile";
+import { usePanels } from "../../screen/usePanels";
 import { DropMenu } from "../../ui/Menu";
+import { useMedia } from "../../ui/useMedia";
 import { useFile } from "../../useFiles";
 import { isNew, realId, whenReal } from "../store/ids";
 import { useViewHere } from "../ViewContext";
@@ -22,11 +24,17 @@ import { trashRows } from "../views/rowEntries";
 import { useAsOpenFile } from "./useAsOpenFile";
 import { useLeavePeek } from "./useLeavePeek";
 import { peekActions, usePeek } from "./usePeek";
+import "./peek.css";
 
 const loadEditor = () => import("../../editors/page/PageEditor");
 const PageEditor = lazy(loadEditor);
 /** Fetched once the rows are there, so that the first one opens as fast as the next. */
 const FETCH_AFTER_MS = 1_000;
+
+/** It fills the screen then, see peek.css. */
+const PHONE = "(max-width: 767px)";
+/** No room for a database, a row and a panel beside each other. */
+const CROWDED = "(max-width: 1279px)";
 
 /** A row's page beside the view it is in, or in the middle over it, so that people can
     go through rows without losing their place. */
@@ -97,6 +105,12 @@ function PeekPanel({
   const [real, setReal] = useState(() => (isNew(id) ? null : realId(id)));
   const panel = useRef<HTMLElement>(null);
   const { inPage } = useViewHere();
+  const isPhone = useMedia(PHONE);
+  const isCrowded = useMedia(CROWDED);
+  const panelOpen = useOpenFile((s) => s.panel !== null);
+  // Then it covers the panels of the file behind it, and has its own in it.
+  const isOver =
+    how === "center" || inPage || isPhone || (isCrowded && panelOpen);
   useLeavePeek(panel);
   useEffect(() => {
     let left = false;
@@ -123,7 +137,8 @@ function PeekPanel({
       className={cn(
         "b-db-peek",
         how === "center" ? "is-center" : "is-side",
-        how === "side" && inPage && "is-over",
+        how === "side" && !isPhone && isOver && "is-over",
+        isOver && panelOpen && "has-panel",
       )}
       onKeyDown={(e) => {
         if (e.defaultPrevented) return;
@@ -154,8 +169,12 @@ function PeekPanel({
         <span className="flex-1" />
         {real && <RowTools id={real} how={how} />}
       </div>
-      <div className="min-h-0 flex-1">
-        {real ? <RowPage key={real} id={real} /> : <Opening />}
+      <div className="relative flex min-h-0 flex-1 max-md:flex-col">
+        <div className="min-h-0 min-w-0 flex-1">
+          {real ? <RowPage key={real} id={real} /> : <Opening />}
+        </div>
+        {/* See FilePanel, which draws them for whatever is open. */}
+        {isOver && <div ref={peekActions.setPanelPlace} className="contents" />}
       </div>
     </aside>
   );
@@ -164,8 +183,10 @@ function PeekPanel({
 function RowTools({ id, how }: { id: string; how: "side" | "center" }) {
   const openFile = useBolsterHqStore((s) => s.openFile);
   const { databaseId, readOnly } = useViewHere();
+  const file = useFile(id);
   return (
     <>
+      {file && !file.trashedAt && <PanelTools file={file} />}
       <Tool
         icon="expand"
         label="Open as a full page"
@@ -211,6 +232,24 @@ function RowTools({ id, how }: { id: string; how: "side" | "center" }) {
   );
 }
 
+/** Comments, the history and the agent, for the row as on its own page. */
+function PanelTools({ file }: { file: HqFile }) {
+  return (
+    <>
+      {usePanels(file).map(({ id, icon, label, isOn, toggle }) => (
+        <Tool
+          key={id}
+          icon={icon}
+          label={label}
+          pressed={isOn}
+          onClick={toggle}
+        />
+      ))}
+      <span className="b-tool-divider" />
+    </>
+  );
+}
+
 function RowPage({ id }: { id: string }) {
   const file = useFile(id);
   const version = useOpenFile((s) => (s.fileId === id ? s.version : null));
@@ -249,17 +288,21 @@ function Tool({
   label,
   onClick,
   disabled,
+  pressed,
 }: {
   icon: FaIconName;
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  /** For one that shows and hides something. */
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
-      className="b-tool disabled:opacity-40"
+      className={cn("b-tool disabled:opacity-40", pressed && "b-tool-active")}
       aria-label={label}
+      aria-pressed={pressed}
       title={label}
       disabled={disabled}
       onClick={onClick}

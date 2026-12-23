@@ -252,6 +252,43 @@ const withTitle = (columns) => [
   ...columns.filter((c) => c.id !== TITLE),
 ];
 
+/**
+ * The columns and views as they were at another moment. Columns that came since are among
+ * the removed ones, with what is in them, so that each can be brought back by itself.
+ *
+ * A view that came since is gone, except in a page that shows this database: that one
+ * belongs to the page, and whoever set it up there would find it changed.
+ *
+ * @param then the columns and views of that moment
+ * @param wanted those of the columns that can come back, and those that have to stay
+ */
+export function returnTo(props, then, wanted = then.columns) {
+  const columns = withTitle(wanted);
+  const has = (list, id) => list.some((x) => x.id === id);
+  const isWhole = then.columns.every((c) =>
+    columns.some((x) => x.id === c.id && x.type === c.type),
+  );
+  /* A view that needs a column finds itself one, so one that had none would be set up
+     otherwise than it was. */
+  const fitted = (v) => (isWhole ? v : cleanView(v, columns));
+  const gone = props.columns.flatMap((c, at) =>
+    has(columns, c.id) ? [] : [{ ...c, at }],
+  );
+  const inPages = props.views.filter((v) => v.place && !has(then.views, v.id));
+  return {
+    ...props,
+    columns,
+    removed: [
+      ...gone,
+      ...props.removed.filter((c) => !has(columns, c.id)),
+    ].slice(0, MAX_REMOVED),
+    views: [
+      ...then.views.map(fitted),
+      ...inPages.map((v) => cleanView(v, columns)),
+    ],
+  };
+}
+
 /** The settings after one change. Throws in words for people when it cannot be. */
 export function applyChange(props, change) {
   const work = Object.hasOwn(CHANGES, change?.do ?? "") && CHANGES[change.do];

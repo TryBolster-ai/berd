@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { atLeast } from "./access.mjs";
 import { FileError } from "./errors.mjs";
+import { onceId } from "./onceId.mjs";
 
 const MAX_BODY = 10_000;
 const MAX_ANCHOR = 5_000;
@@ -86,29 +87,37 @@ export function createComments({ db, lookup, tellOpen, notices, now }) {
       }));
     },
 
-    /** Who is named is read from the text, the same as when it is changed later. */
-    async add(userId, fileId, { threadId, text, anchor }) {
+    /**
+     * Who is named is read from the text, the same as when it is changed later.
+     *
+     * @param key see onceId.mjs. The same comment sent again after its answer was lost
+     *   used to be there twice, and to tell everyone twice
+     */
+    async add(userId, fileId, { threadId, text, anchor, key }) {
       const { file, access } = await lookup.open(userId, fileId, "commenter");
       const said = body(text);
-      const id = `com-${crypto.randomUUID()}`;
+      const id =
+        onceId("com", key && `${userId}:${key}`, file.id) ??
+        `com-${crypto.randomUUID()}`;
       const thread = threadId ? (await find(file, threadId)).thread_id : id;
       const where = anchor && !threadId ? JSON.stringify(anchor) : null;
       if (where && where.length > MAX_ANCHOR)
         throw new FileError("Select less text to comment on");
       await db.transaction(async (tx) => {
         if (threadId) await holdThread(tx, file, thread);
-        await tx.exec(
-          "INSERT INTO hq_file_comments (id, file_id, thread_id, author_id, body, anchor_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        const [isNew] = await tx.queryAll(
+          "INSERT INTO hq_file_comments (id, file_id, thread_id, author_id, body, anchor_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING RETURNING id",
           [id, file.id, thread, userId, said, where, now()],
         );
         // An answer to something settled opens it again.
-        if (threadId)
+        if (threadId && isNew)
           await tx.exec(
             "UPDATE hq_file_comments SET resolved_by = NULL, resolved_at = NULL WHERE id = ?",
             [thread],
           );
       });
       tell(file);
+      // Also when it was there already: the server may have stopped before this.
       const canSee = access.canSee(file.id);
       const named = (await newlyNamed("", said)).filter(canSee);
       const following = [file.owner_id, ...(await followersOf(thread))].filter(

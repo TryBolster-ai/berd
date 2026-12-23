@@ -3,6 +3,7 @@ import { useState } from "react";
 import { FaIcon } from "../../../../../components/FaIcon";
 import { ListPicker } from "../../../../database/ui/ListPicker";
 import { titleOf } from "../../../../types";
+import { isListed } from "../../../../drive/tree";
 import { FileIcon } from "../../../../FileIcon";
 import { Popup } from "../../../../ui/Menu";
 import { useFiles } from "../../../../useFiles";
@@ -12,18 +13,20 @@ import { useGoOn } from "./goOn";
 /** Asks which database to show here. It opens by itself for whoever just made it. */
 export function PickDatabase({
   editor,
+  pageId,
   blockId,
   onPick,
 }: {
   editor: Editor;
   blockId: string;
   onPick: (id: string) => void;
+  pageId: string;
 }) {
   const files = useFiles((s) => s.files);
   const [open, setOpen] = useState(false);
   useGoOn(editor, blockId, () => setOpen(true));
   const items = Object.values(files)
-    .filter((f) => f.kind === "database" && !f.trashed && !f.onlyAsAdmin)
+    .filter((f) => f.kind === "database" && isListed(files, f, pageId))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map((file) => ({
       id: file.id,

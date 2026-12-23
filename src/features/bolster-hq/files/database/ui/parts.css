@@ -20,6 +20,9 @@
 .b-db-line:is(:hover, .is-active) {
   background: var(--b-hover-wash);
 }
+.b-db-line:disabled {
+  opacity: 0.45;
+}
 .b-db-line.b-db-quiet {
   color: var(--b-pitch-500);
 }
@@ -126,8 +129,10 @@
 }
 .b-card.b-db-over {
   border-radius: 3px;
-  outline: 2px solid var(--b-focus);
-  outline-offset: -2px;
+  border-color: var(--b-focus);
+  box-shadow:
+    0 0 0 1px var(--b-focus),
+    var(--b-shadow-md);
 }
 
 /* A month to pick a day from. */
@@ -179,8 +184,7 @@
   background: var(--b-hover-wash);
 }
 .b-db-value:focus-visible {
-  outline: 2px solid var(--b-focus);
-  outline-offset: -1px;
+  box-shadow: inset 0 0 0 2px var(--b-focus);
 }
 .b-db-value.is-fixed {
   background: none;

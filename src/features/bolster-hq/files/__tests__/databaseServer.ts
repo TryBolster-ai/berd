@@ -79,11 +79,12 @@ export function startServer() {
   vi.spyOn(databaseApi, "change").mockImplementation((id, changes) =>
     later(() => {
       const file = files()[id];
-      const props = changes
-        .filter((c) => c.do !== "column.type")
-        .reduce(applyChange, readProps(file.props));
+      const props = changes.reduce(applyChange, readProps(file.props));
       return [{ ...file, props: { ...props } }];
     }),
+  );
+  vi.spyOn(databaseApi, "convert").mockImplementation(() =>
+    later(() => ({ leftOut: { names: 0, rows: 0 } })),
   );
   vi.spyOn(databaseApi, "addRows").mockImplementation((id, { rows }) =>
     later(() =>

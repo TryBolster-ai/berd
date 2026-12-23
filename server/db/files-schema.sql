@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS hq_file_versions (
   id TEXT PRIMARY KEY,
   file_id TEXT NOT NULL,
   seq INTEGER NOT NULL,
-  -- 'create', 'edit', 'upload', 'agent' or 'restore'.
+  -- 'create', 'edit', 'upload', 'agent', 'template' or 'restore'.
   kind TEXT NOT NULL,
   -- Given by a person, to find it again.
   name TEXT,
@@ -68,6 +68,16 @@ CREATE TABLE IF NOT EXISTS hq_file_versions (
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_hq_file_versions ON hq_file_versions(file_id, seq);
+CREATE INDEX IF NOT EXISTS idx_hq_file_versions_blob ON hq_file_versions(blob_id);
+
+-- The small picture of what is in a file, by the content it was drawn from, so that it
+-- never shows another version. Both are in the blob store. See server/files/previews.
+CREATE TABLE IF NOT EXISTS hq_file_previews (
+  blob_id TEXT PRIMARY KEY,
+  picture_id TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_hq_file_previews ON hq_file_previews(picture_id);
 
 -- What happened to a file besides edits: renamed, moved, shared, trashed.
 CREATE TABLE IF NOT EXISTS hq_file_events (
@@ -79,6 +89,20 @@ CREATE TABLE IF NOT EXISTS hq_file_events (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_hq_file_events ON hq_file_events(file_id, created_at);
+
+-- What a database was like before each step, so that all of it can go back to an earlier
+-- moment. One row for each file that the step changed, which are rows of the database, and
+-- always one for the database itself. See server/files/database/past.mjs.
+CREATE TABLE IF NOT EXISTS hq_database_past (
+  database_id TEXT NOT NULL,
+  -- Counts what people did to this database, one after the other.
+  step INTEGER NOT NULL,
+  file_id TEXT NOT NULL,
+  -- Only what the step replaced.
+  was_json TEXT NOT NULL,
+  PRIMARY KEY (database_id, step, file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_hq_database_past_file ON hq_database_past(file_id);
 
 -- A person's own marks on a file.
 CREATE TABLE IF NOT EXISTS hq_file_marks (

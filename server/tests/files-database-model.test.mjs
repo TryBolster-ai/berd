@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  addDays,
   applyChange,
   cleanFilter,
   cleanView,
   convertColumn,
   createWorld,
+  dayText,
   filterRows,
   groupRows,
   newId,
@@ -14,8 +16,10 @@ import {
   readDate,
   readNumber,
   readText,
+  shiftDate,
   sortRows,
   startingProps,
+  TODAY,
   toKept,
   toMarkdown,
   toShown,
@@ -494,6 +498,27 @@ test("an import guesses what the columns hold", () => {
   );
   assert.equal(plan.columns[1].format, "USD");
   assert.equal(plan.body.length, 4);
+});
+
+test("the day a template is used counts as today until it is", () => {
+  const today = dayText(new Date());
+  const due = [
+    row("1", "Next week", { due: { start: addDays(today, 7) } }),
+    row("2", "When it is used", { due: { start: TODAY } }),
+    row("3", "Last week", { due: { start: addDays(today, -7) } }),
+  ];
+  const columns = [title, { id: "due", name: "Due", type: "date" }];
+  const sorted = sortRows(
+    due,
+    [{ column: "due" }],
+    worldOf(columns, due),
+    "db",
+  );
+  assert.equal(ids(sorted), "321");
+  // On another day of a calendar it is that day, and no time.
+  assert.deepEqual(shiftDate({ start: TODAY }, 1), {
+    start: addDays(today, 1),
+  });
 });
 
 test("text for the name of a row becomes one line", () => {

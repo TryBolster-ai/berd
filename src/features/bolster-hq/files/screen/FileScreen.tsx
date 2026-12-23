@@ -11,12 +11,10 @@ import { pathOf } from "../../mods/runtime/modFiles";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { AdminNote } from "../drive/DriveNotes";
 import { EDITORS, EditorNotLoaded } from "../editors/registry";
+import { TemplateNote } from "../templates/TemplateNote";
 import { Loading } from "../ui/Loading";
 import { Notice } from "../ui/Notice";
-import { AgentPanel } from "../panels/AgentPanel";
 import { useAgentHere } from "../panels/agent/useAgentHere";
-import { CommentsPanel } from "../panels/CommentsPanel";
-import { HistoryPanel } from "../panels/HistoryPanel";
 import { RequestAccess } from "../panels/RequestAccess";
 import { ShareDialog } from "../panels/ShareDialog";
 import {
@@ -29,15 +27,10 @@ import {
 import { fileActions, useFile, useFiles } from "../useFiles";
 import { DownloadCard } from "./DownloadCard";
 import { FileHeader } from "./FileHeader";
+import { FilePanel } from "./FilePanel";
 import { joinFile } from "./presence";
 import { useScrollPlace } from "./scrollPlaces";
 import { openFileActions, useOpenFile } from "./useOpenFile";
-
-const PANELS = {
-  agent: AgentPanel,
-  comments: CommentsPanel,
-  history: HistoryPanel,
-};
 
 /** One open file: its header, the editor for its kind and the panel beside it. */
 export function FileScreen({ fileId }: { fileId: string }) {
@@ -60,14 +53,11 @@ function OpenFile({ file }: { file: HqFile }) {
   useAgentHere(file);
   const scrollPlace = useScrollPlace(id);
   const [sharing, setSharing] = useState(false);
-  const panel = useOpenFile((s) => s.panel);
-  // A row opened beside this database is the open file as long as it is there, and the
-  // panel is about that one.
-  const openId = useOpenFile((s) => s.fileId) ?? id;
-  const subject = useFile(openId) ?? file;
-  const shown = useOpenFile((s) => s.version);
-  const version = openId === id ? shown : null;
-  const Panel = panel && PANELS[panel];
+  // A row opened beside this database is the open file as long as it is there, and an
+  // earlier version is one of that.
+  const version = useOpenFile((s) =>
+    (s.fileId ?? id) === id ? s.version : null,
+  );
   const Editor = file.kind === "folder" ? null : EDITORS[file.kind];
 
   useEffect(() => {
@@ -84,13 +74,12 @@ function OpenFile({ file }: { file: HqFile }) {
     <div className="h-full flex flex-col min-h-0">
       <FileHeader file={file} onShare={() => setSharing(true)} />
       {file.trashed && <InTrash file={file} />}
+      <TemplateNote file={file} />
       {file.onlyAsAdmin && (
         <div className="px-3 pt-2">
           <AdminNote file={file} />
         </div>
       )}
-      {/* On a phone the panel covers the file, and lies under an earlier version, which
-          someone chose in it to read. */}
       <div className="flex-1 min-h-0 flex max-md:flex-col relative">
         <div {...scrollPlace} className="flex-1 min-w-0 min-h-0">
           <Guard key={`${id}:${version?.id ?? ""}`} file={file}>
@@ -111,17 +100,7 @@ function OpenFile({ file }: { file: HqFile }) {
             </Suspense>
           </Guard>
         </div>
-        {Panel && (
-          <aside
-            className={`${shown ? "" : "max-md:absolute max-md:inset-0 max-md:z-10"} md:w-88 shrink-0 flex flex-col min-h-0`}
-            style={{
-              background: "var(--b-white)",
-              borderLeft: "1px solid var(--b-line-card)",
-            }}
-          >
-            <Panel file={subject} />
-          </aside>
-        )}
+        <FilePanel file={file} />
       </div>
       {sharing && <ShareDialog file={file} onClose={() => setSharing(false)} />}
     </div>

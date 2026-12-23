@@ -69,10 +69,11 @@ export function createFilesForMods({
   });
 
   return {
-    /** Every file that is open to everyone, the last changed first. Folders and the rows
-        of databases are left out. `summary` is what a page in the company brain says. */
+    /** Every file that is open to everyone, the last changed first. Folders, the rows of
+        databases and templates are left out. `summary` is what a page in the company
+        brain says. */
     async list() {
-      const { files, access, inTrash } = await lookup.all();
+      const { files, access, inTrash, inTemplate } = await lookup.all();
       const docs = await db.queryAll(
         "SELECT repo_id, path, summary FROM brain_docs",
       );
@@ -88,6 +89,7 @@ export function createFilesForMods({
             f.kind !== "folder" &&
             !databaseIds.has(f.parent_id) &&
             !JSON.parse(f.props_json ?? "null")?.inPage &&
+            !inTemplate(f) &&
             mayUse({ access, trashed: inTrash(f) }, f.id, FOR_EVERYONE),
         )
         .sort((a, b) => b.updated_at.localeCompare(a.updated_at))

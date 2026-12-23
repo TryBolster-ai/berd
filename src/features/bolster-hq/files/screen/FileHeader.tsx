@@ -3,19 +3,17 @@ import { MiniPersonAvatar } from "../../components/DollArtwork";
 import { FaIcon, type FaIconName } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { FileMenu } from "../drive/FileMenu";
-import { parentsOf } from "../drive/tree";
+import { isCompanyTemplate } from "../drive/places";
+import { parentsOf, templateOf } from "../drive/tree";
+import { driveActions } from "../drive/useDrive";
 import { FileIcon } from "../FileIcon";
 import { canDo, type HqFile, titleOf } from "../types";
 import { FoldedSteps, foldPath } from "../ui/FoldedSteps";
 import { useWidth } from "../ui/useWidth";
 import { fileActions, useFiles } from "../useFiles";
 import { colorOf } from "./presence";
-import {
-  type FilePanel,
-  openFileActions,
-  type SaveState,
-  useOpenFile,
-} from "./useOpenFile";
+import { openFileActions, type SaveState, useOpenFile } from "./useOpenFile";
+import { usePanels } from "./usePanels";
 
 const SAVE_TEXT: Record<SaveState, string> = {
   saved: "Saved",
@@ -23,12 +21,6 @@ const SAVE_TEXT: Record<SaveState, string> = {
   waiting: "Offline. Kept on this computer",
   failed: "Not saved",
 };
-
-const PANELS: { id: FilePanel; icon: FaIconName; label: string }[] = [
-  { id: "comments", icon: "message", label: "Comments" },
-  { id: "history", icon: "history", label: "History" },
-  { id: "agent", icon: "sparkles", label: "Ask an agent" },
-];
 
 /** What everything but the folders needs: the name, whether it is saved, who is here
     and the buttons. */
@@ -41,9 +33,10 @@ export function FileHeader({
   file: HqFile;
   onShare: () => void;
 }) {
-  const panel = useOpenFile((s) => s.panel);
+  const panels = usePanels(file);
   const isPrivate = file.everyone === null;
   const [header, width] = useWidth<HTMLElement>();
+  const inTemplate = useFiles((s) => templateOf(s.files, file) !== null);
   return (
     <header
       ref={header}
@@ -53,29 +46,29 @@ export function FileHeader({
       {/* On a phone each of these two gets a line. They used to be one row that wrapped,
           and with a second person in the file its menu fell onto a third line. */}
       <div className="flex items-center gap-2 min-w-0 flex-1 max-sm:basis-full">
-        <Path file={file} width={width} />
-        <IconButton
-          icon="star"
-          label={file.starredAt ? "Remove star" : "Star"}
-          on={Boolean(file.starredAt)}
-          onClick={() =>
-            void fileActions.star(file.id, !file.starredAt).catch(() => {})
-          }
-        />
+        <Path file={file} width={width} inTemplate={inTemplate} />
+        {/* Stars are for the lists of files, which have no templates. */}
+        {!inTemplate && (
+          <IconButton
+            icon="star"
+            label={file.starredAt ? "Remove star" : "Star"}
+            on={Boolean(file.starredAt)}
+            onClick={() =>
+              void fileActions.star(file.id, !file.starredAt).catch(() => {})
+            }
+          />
+        )}
         <Saved />
       </div>
       <div className="flex items-center gap-2 shrink-0 ml-auto">
         <Visitors />
-        {PANELS.filter(
-          // An earlier version can hold what was taken out before it was shared.
-          ({ id }) => id !== "history" || canDo(file, "editor"),
-        ).map(({ id, icon, label }) => (
+        {panels.map(({ id, icon, label, isOn, toggle }) => (
           <IconButton
             key={id}
             icon={icon}
             label={label}
-            on={panel === id}
-            onClick={() => openFileActions.setPanel(panel === id ? null : id)}
+            on={isOn}
+            onClick={toggle}
           />
         ))}
         <button
@@ -95,17 +88,31 @@ export function FileHeader({
   );
 }
 
-/** Where the file is, with its name at the end, which can be changed in place. */
-function Path({ file, width }: { file: HqFile; width: number }) {
+/** Where the file is, with its name at the end, which can be changed in place.
+    @param inTemplate it is a template or in one, and those have a place of their own */
+function Path({
+  file,
+  width,
+  inTemplate,
+}: {
+  file: HqFile;
+  width: number;
+  inTemplate: boolean;
+}) {
   const files = useFiles((s) => s.files);
   const openFile = useBolsterHqStore((s) => s.openFile);
   const parents = parentsOf(files, file);
   const { folded, shown } = foldPath(parents, width - ROOM_FOR_THE_REST);
+  // The rows of a database have theirs in it, and the way there is through it.
+  const root =
+    inTemplate && isCompanyTemplate(files, parents[0] ?? file)
+      ? { name: "Templates", open: () => driveActions.show("templates") }
+      : { name: "Files", open: () => openFile(null) };
   return (
     <nav aria-label="Location" className="flex items-center min-w-0 text-sm">
-      <Up to={parents.at(-1) ?? null} />
+      <Up to={parents.at(-1) ?? null} root={root} />
       <Step keeps>
-        <StepButton onClick={() => openFile(null)}>Files</StepButton>
+        <StepButton onClick={root.open}>{root.name}</StepButton>
       </Step>
       {folded.length > 0 && (
         <Step keeps>
@@ -124,13 +131,20 @@ function Path({ file, width }: { file: HqFile; width: number }) {
 
 /** On a phone, in place of the steps, which have no room there. Without it the only way
     from a file to the folder it is in was through the sidebar. */
-function Up({ to }: { to: HqFile | null }) {
+function Up({
+  to,
+  root,
+}: {
+  to: HqFile | null;
+  /** Where it is when it is in no other file. */
+  root: { name: string; open: () => void };
+}) {
   const openFile = useBolsterHqStore((s) => s.openFile);
   return (
     <button
       type="button"
-      aria-label={`Back to ${to ? titleOf(to) : "Files"}`}
-      onClick={() => openFile(to?.id ?? null)}
+      aria-label={`Back to ${to ? titleOf(to) : root.name}`}
+      onClick={() => (to ? openFile(to.id) : root.open())}
       className="sm:hidden p-2 -ml-1 rounded-(--b-radius) b-hover-btn shrink-0"
       style={{ color: "var(--b-pitch-600)" }}
     >

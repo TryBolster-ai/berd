@@ -1,10 +1,11 @@
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
+import { STAND_INS } from "@/features/bolster-hq/files/templates/standIns";
 import type { OpenPage } from "../../types";
 import { NO_ACCESS, openHqFile, watchFile } from "../common/files";
 import { fileIconEl, iconEl } from "../common/icons";
 import { el, nodeView } from "../common/nodeView";
 import { openCalendar, closeCalendarOf } from "./calendarState";
-import { dayText, fullDayText } from "./dates";
+import { dayOf, dayText, fullDayText, isDay } from "./dates";
 import { type MentionAttrs, mentionOfDay } from "./mentions";
 
 type Faces = Record<MentionAttrs["kind"], Face>;
@@ -19,9 +20,24 @@ const say = (dom: HTMLElement, text: string, ...before: Element[]) => {
   dom.setAttribute("aria-label", text);
 };
 
+/** Filled in when the template is used, and nothing to open before. */
+function standIn(
+  dom: HTMLElement,
+  { name, about }: { name: string; about: string },
+) {
+  say(dom, `@${name}`);
+  dom.title = about;
+  dom.classList.add("is-stand-in");
+  return () => {
+    dom.title = "";
+    dom.classList.remove("is-stand-in");
+  };
+}
+
 const person: Face = {
   watch(dom, { id, label }) {
     let shown = "";
+    if (id === STAND_INS.me.id) return standIn(dom, STAND_INS.me);
     const look = () => {
       const { people, currentUserId } = useBolsterHqStore.getState();
       const found = people.find((p) => p.id === id);
@@ -58,6 +74,7 @@ const file: Face = {
 
 const date: Face = {
   watch(dom, { id }) {
+    if (id === STAND_INS.today.id) return standIn(dom, STAND_INS.today);
     const look = () => {
       say(dom, `@${dayText(id)}`);
       dom.title = fullDayText(id);
@@ -88,7 +105,8 @@ export const mentionView = (page: OpenPage) =>
       if (!page.readOnly)
         openCalendar(tools.editor, {
           dom,
-          day: attrs.id,
+          // One for the day it is used starts from today.
+          day: isDay(attrs.id) ? attrs.id : dayOf(new Date()),
           pick: (day) => {
             if (dom.isConnected) tools.change({ ...mentionOfDay(day) });
           },

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { HqFile } from "../types";
+import type { Destination } from "./actions";
 
 export interface Choice {
   id: string;
@@ -24,6 +25,9 @@ export type FileDialog =
   | { kind: "move"; files: HqFile[] }
   /** What was exported elsewhere, into a folder or beside everything else. */
   | { kind: "import"; parentId: string | null }
+  /** What to start from. Makes a new file there, or fills an empty page. */
+  | { kind: "templates"; to: Destination }
+  | { kind: "templates"; fills: HqFile }
   | { kind: "ask"; question: Question; answer: (id: string | null) => void };
 
 /* The one dialog of Files that is open. Menus open them from the list, the sidebar

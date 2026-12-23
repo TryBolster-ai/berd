@@ -7,7 +7,7 @@
   background: var(--b-hover-wash);
 }
 .b-page-mention:focus-visible {
-  outline: 2px solid var(--b-focus);
+  box-shadow: 0 0 0 2px var(--b-focus);
 }
 .b-page-mention.ProseMirror-selectednode {
   background: var(--b-selected-bg);
@@ -24,6 +24,13 @@
 }
 .b-page-mention[data-kind="date"] {
   color: var(--b-pitch-600);
+}
+/* In a template, for what is filled in when it is used. */
+.b-page-mention.is-stand-in {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--b-hover-wash);
+  color: var(--b-pitch-700);
 }
 .b-page-mention[data-kind="file"] .b-mention-name {
   color: var(--b-pitch);

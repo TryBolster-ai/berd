@@ -40,6 +40,7 @@ export function createFileChats({
   search,
   databases,
   changes,
+  templates,
   broadcast,
   complete,
   personaOf,
@@ -52,6 +53,7 @@ export function createFileChats({
     tree,
     reading: createReading({ lookup, pages, content, search, databases }),
     changes,
+    templates,
     complete,
     personaOf,
     now,
@@ -63,8 +65,20 @@ export function createFileChats({
   const tell = (userId, fileId, data = {}) =>
     broadcast("file_chat", { fileId, ...data }, (id) => id === userId);
 
+  /** Notes in the chat that its last request was stopped, when it was still open. */
+  const noteStopped = async (userId, fileId) => {
+    const { messages, working } = await store.load(fileId, userId);
+    if (!working) return;
+    const stopped = store.message("agent", "Stopped", { stopped: true });
+    await store.save(fileId, userId, [...messages, stopped], false);
+  };
+
   /** Answers one request, and always leaves the chat ready for the next. */
-  const work = async (userId, fileId, request, talk, job) => {
+  const work = async (request, talk, job) => {
+    const { userId, fileId } = job;
+    const say = (data) => {
+      if (!job.isSecret) tell(userId, fileId, data);
+    };
     let reply;
     try {
       const { text, ...more } = await answer(
@@ -73,7 +87,7 @@ export function createFileChats({
         request,
         talk,
         job,
-        (data) => tell(userId, fileId, data),
+        say,
       );
       reply = store.message("agent", text, more);
     } catch (err) {
@@ -93,7 +107,7 @@ export function createFileChats({
       const { messages } = await store.load(fileId, userId);
       await store.save(fileId, userId, [...messages, reply], false);
     });
-    tell(userId, fileId);
+    say();
   };
 
   /** Changes one message, in the chat as it is by now. */
@@ -162,9 +176,9 @@ export function createFileChats({
     await store.save(file.id, userId, talk, true);
     tell(userId, file.id);
     const key = jobKey(userId, file.id);
-    const job = new Job();
+    const job = new Job(userId, file.id);
     jobs.set(key, job);
-    const run = work(userId, file.id, request, talk, job)
+    const run = work(request, talk, job)
       .catch((err) => console.error("[files] agent", err.message))
       .finally(() => {
         active.delete(run);
@@ -203,10 +217,7 @@ export function createFileChats({
             "It is changing the file right now. You can undo that in a moment",
             409,
           );
-        const { messages, working } = await store.load(file.id, userId);
-        if (!working) return;
-        const stopped = store.message("agent", "Stopped", { stopped: true });
-        await store.save(file.id, userId, [...messages, stopped], false);
+        await noteStopped(userId, file.id);
       });
       tell(userId, file.id);
     },
@@ -259,11 +270,25 @@ export function createFileChats({
     /** Someone was removed. Agents stop working for them, or finish the change they are
         in the middle of, and what they said to each other goes. */
     async forgetPerson(userId) {
-      const theirs = [...jobs]
-        .filter(([key]) => key.slice(key.indexOf(" ") + 1) === userId)
-        .map(([, job]) => job);
+      const theirs = [...jobs.values()].filter((job) => job.userId === userId);
       await Promise.all(theirs.filter((j) => !j.stop()).map((j) => j.run));
       await store.clearAll(userId);
+    },
+
+    /** Ends the work for people who may no longer see the file it is about. It used to go
+        on, and they could follow what the agent wrote about it until it was done. */
+    async recheck() {
+      for (const job of [...jobs.values()]) {
+        const { userId, fileId } = job;
+        const parents = await lookup.withParents(fileId);
+        const access = await lookup.accessTo(parents);
+        if (parents.length > 0 && access.canSee(fileId)(userId)) continue;
+        // For when they are let in again.
+        if (job.shutOut() && parents.length > 0)
+          await inTurn(jobKey(userId, fileId), () =>
+            noteStopped(userId, fileId),
+          );
+      }
     },
 
     /** Work cut off by a restart is reported instead of spinning forever. */

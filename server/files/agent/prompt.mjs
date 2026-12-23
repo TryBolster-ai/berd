@@ -131,6 +131,7 @@ export const requestPrompt = ({
   name,
   title,
   text,
+  templates,
   others,
   selection,
   talk,
@@ -140,6 +141,7 @@ export const requestPrompt = ({
     `Today is ${today}.${name ? ` You are talking with ${name}.` : ""}`,
     ...others,
     `<open_file name="${title || "Untitled"}">\n${text}\n</open_file>`,
+    templates,
     selection &&
       `They have this selected in it:\n<selection>\n${selection}\n</selection>`,
     `The conversation:\n${talk}`,

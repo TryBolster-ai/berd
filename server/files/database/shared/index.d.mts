@@ -262,6 +262,7 @@ export declare function freeName(
 ): string;
 
 // dates.mjs
+export declare const TODAY: "today";
 export type DateUnit =
   | "years"
   | "quarters"
@@ -333,7 +334,6 @@ export declare function readText(
 
 // values.mjs
 export declare const ME: "me";
-export declare const TODAY: "today";
 /** The name of a row as it is kept. */
 export declare function cleanTitle(title: unknown): string;
 export declare function cleanValue(column: Column, value: unknown): CellValue;

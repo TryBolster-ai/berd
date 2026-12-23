@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { NewFileKind } from "../types";
 import { afterMenu, DropMenu, type MenuEntry } from "../ui/Menu";
 import { type Destination, makeNew } from "./actions";
@@ -13,10 +14,13 @@ const bring = async (to: Destination, folder: boolean) => {
   if (chosen.length) await uploadTo(fromFiles(chosen), to);
 };
 
-/** A folder gets its name where it stands in the list, and everything else opens. */
+/** A folder gets its name where it stands in the list, and everything else opens. The
+    list shows first when the menu was opened beside something else, as in the sidebar. */
 async function make(kind: NewFileKind, to: Destination) {
   const file = await makeNew(kind, to);
-  if (file?.kind === "folder") driveActions.nameNew(file.id, to);
+  if (file?.kind !== "folder") return;
+  useBolsterHqStore.getState().openFile(to.parentId);
+  driveActions.nameNew(file.id, to);
 }
 
 /** Everything new, also for a right click on empty space. */
@@ -32,6 +36,11 @@ export function newEntries(to: Destination): MenuEntry[] {
     kind("Spreadsheet", "fileExcel", "sheet"),
     kind("Slides", "filePowerpoint", "slides"),
     kind("Database", "table", "database"),
+    {
+      label: "From a template",
+      icon: "penTool",
+      onSelect: afterMenu(() => openDialog({ kind: "templates", to })),
+    },
     "line",
     kind("Folder", "folderPlus", "folder"),
     "line",

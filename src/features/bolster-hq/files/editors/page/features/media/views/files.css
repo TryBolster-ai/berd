@@ -21,6 +21,27 @@
 .b-file-line.is-waiting {
   opacity: 0.5;
 }
+.b-file-line-face {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+}
+/* The size is there before the picture is, so that nothing moves. */
+.b-file-line-face.has-look {
+  width: 48px;
+  height: 34px;
+  overflow: hidden;
+  margin-left: -4px;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius-control);
+  background: var(--b-white);
+}
+.b-file-line-face > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
 .b-file-line-name {
   min-width: 0;
   overflow: hidden;

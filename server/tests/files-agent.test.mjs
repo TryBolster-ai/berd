@@ -139,6 +139,39 @@ test("access that is taken away while the agent writes counts at once", async ()
   }
 });
 
+test("nobody hears what an agent writes about a file they were taken off", async () => {
+  const page = await create("ana", { markdown: "Secret", access: "private" });
+  const share = (role) =>
+    done("POST", `/${page.id}/people`, "ana", { people: { ben: role } });
+  for (const [how, takeAway] of Object.entries({
+    "taken off": () => share(null),
+    deleted: async () => {
+      await done("POST", `/${page.id}/trash`, "ana");
+      await done("DELETE", `/${page.id}`, "ana");
+    },
+  })) {
+    await share("editor");
+    const ben = await hq.listen("ben");
+    model.answers = [
+      async () => {
+        await takeAway();
+        return "<reply>It says: Secret</reply>";
+      },
+    ];
+    await done("POST", `/${page.id}/agent`, "ben", { message: "Read it" });
+    await hq.server.files.chats.idle();
+    const told = await ben.stop();
+    assert.ok(!told.includes("It says"), how);
+    // That it began, and nothing after they were taken off.
+    assert.equal(told.split("event: file_chat").length, 2, how);
+    if (how === "deleted") continue;
+    await share("editor");
+    const { messages, working } = await done("GET", `/${page.id}/agent`, "ben");
+    assert.equal(working, false);
+    assert.equal(messages.at(-1).stopped, true);
+  }
+});
+
 test("a picture's address cannot be written so that it does not look like one", async () => {
   const page = await create("ben", { markdown: "Text" });
   const sly = [

@@ -1,6 +1,8 @@
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { newFrom, saveAsTemplate } from "../templates/actions";
 import { canDo, type HqFile } from "../types";
 import { afterMenu, type MenuEntry } from "../ui/Menu";
+import { useFiles } from "../useFiles";
 import {
   copyFiles,
   copyLinks,
@@ -15,8 +17,10 @@ import {
 import { openDialog } from "./dialogs";
 import { chooseFiles } from "./dropped";
 import { keyName } from "./keyNames";
+import { isCompanyTemplate } from "./places";
 import { tellProblem } from "./tell";
 import { isTouchScreen } from "./touch";
+import { templateOf } from "./tree";
 import { uploadVersion } from "./uploads";
 import { downloadFiles } from "./zip";
 
@@ -92,6 +96,10 @@ function allEntries(
     );
 
   const { activeFileId, view, openFile } = useBolsterHqStore.getState();
+  const all = useFiles.getState().files;
+  // Its place is in the gallery of templates, and only there.
+  const isTemplate = one && isCompanyTemplate(all, first);
+  const inTemplate = files.some((f) => templateOf(all, f));
   const isOpen = view === "file" && activeFileId === first.id;
   const starred = files.every((f) => f.starredAt);
   const hasBytes = !["page", "folder", "database"].includes(first.kind);
@@ -120,6 +128,11 @@ function allEntries(
         },
     ],
     [
+      isTemplate && {
+        label: "New from this template",
+        icon: "plus",
+        onSelect: () => void newFrom(first.id, { parentId: null }),
+      },
       one &&
         addInside &&
         canDo(first, "editor") && {
@@ -155,23 +168,31 @@ function allEntries(
               : openDialog({ kind: "rename", fileId: first.id }),
           ),
         },
-      {
+      !inTemplate && {
         label: starred ? "Remove star" : "Star",
         icon: "star",
         keys: keyName("Mod+Alt+S"),
         onSelect: () => void starFiles(files, !starred),
       },
-      mayAll("editor") && {
-        label: "Move to",
-        icon: "move",
-        keys: keyName("Mod+Alt+M"),
-        onSelect: afterMenu(() => openDialog({ kind: "move", files })),
-      },
+      mayAll("editor") &&
+        !isTemplate && {
+          label: "Move to",
+          icon: "move",
+          keys: keyName("Mod+Alt+M"),
+          onSelect: afterMenu(() => openDialog({ kind: "move", files })),
+        },
       {
         label: one ? "Make a copy" : "Make copies",
         icon: "copy",
         onSelect: () => void copyFiles(files),
       },
+      one &&
+        !inTemplate &&
+        (first.kind === "page" || first.kind === "database") && {
+          label: "Save as template",
+          icon: "penTool",
+          onSelect: () => void saveAsTemplate(first),
+        },
     ],
     [
       {

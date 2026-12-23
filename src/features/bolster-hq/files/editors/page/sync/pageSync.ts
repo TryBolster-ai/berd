@@ -94,8 +94,13 @@ export function syncPage(
     });
     const known = fromBase64(answer.known);
     const { update } = answer;
-    if (update)
-      keepingWritten(doc, Y.decodeStateVector(known), () => fromHq(update));
+    if (update) {
+      const has = Y.decodeStateVector(known);
+      // The last words may have got there without this tab hearing of it. They used to
+      // count as safe then, also when the paragraph was gone by the time they arrived.
+      const had = knownBefore(has, unsent);
+      keepingWritten(doc, had, () => fromHq(update), has);
+    }
     // Someone wrote while the page was on its way here, and the news came first.
     if (!loaded && seq > answer.seq) resync = true;
     seq = answer.seq;
@@ -124,12 +129,15 @@ export function syncPage(
   const push = async () => {
     sending = unsent;
     unsent = [];
+    let isSettled = false;
     try {
-      await send(sending);
-    } catch (err) {
-      unsent = [...sending, ...unsent];
-      throw err;
+      const answer = await send(sending);
+      // Others did something before this got there, and the news of it is not here yet.
+      // It may be that they deleted the paragraph these words are in.
+      isSettled = answer.seq <= seq + 1;
+      if (!isSettled) resync = true;
     } finally {
+      if (!isSettled) unsent = [...sending, ...unsent];
       sending = [];
     }
   };
@@ -217,9 +225,10 @@ export function syncPage(
       if (loaded) {
         const takeIn = () => fromHq(String(data.update));
         const mine = [...sending, ...unsent];
-        if (mine.length > 0)
-          keepingWritten(doc, knownBefore(doc, mine), takeIn);
-        else takeIn();
+        if (mine.length > 0) {
+          const all = Y.decodeStateVector(Y.encodeStateVector(doc));
+          keepingWritten(doc, knownBefore(all, mine), takeIn);
+        } else takeIn();
         if (next > seq + 1) now();
       }
       seq = Math.max(seq, next);

@@ -44,9 +44,12 @@ describe("Bolster HQ in a browser", () => {
       "import/",
       "screen/FileScreen.tsx",
       "editors/",
+      "previews/",
     ];
-    // Small, and about the icons of files.
+    // Small. The icons of files, and what sees that a preview has to be drawn.
     const allowed = [
+      "previews/connect.ts",
+      "previews/kinds.ts",
       "editors/media/address.ts",
       "editors/page/features/inline/common/",
     ];

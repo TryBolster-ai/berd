@@ -13,6 +13,10 @@ const ADDED = [
   ["hq_mods", "failures", "INTEGER NOT NULL DEFAULT 0"],
   // What the check found in a draft, and which version of it was checked.
   ["hq_mod_drafts", "review_json", "TEXT"],
+  // For what happened in a database: which one, and in which of its steps. Empty for
+  // what happened before HQ kept steps. See server/files/database/past.mjs.
+  ["hq_file_events", "database_id", "TEXT"],
+  ["hq_file_events", "step", "INTEGER"],
 ];
 
 export const POSTGRES_COLUMNS = ADDED.map(

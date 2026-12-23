@@ -27,7 +27,7 @@ const ICON = "h-4 w-4 shrink-0";
 function choicesFor(typed: string, page: OpenPage): Choice[] {
   const words = typed.trim();
   const address = toAddress(words);
-  const files = findFiles(words, { most: 8 })
+  const files = findFiles(words, { most: 8, from: page.id })
     .filter((f) => f.id !== page.id)
     .map((file) => ({
       key: file.id,

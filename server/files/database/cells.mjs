@@ -1,6 +1,8 @@
 import { FileError } from "../errors.mjs";
 import { inChunks, propsOf, rowOf } from "./load.mjs";
 import { cleanTitle, cleanValue, wrongValue } from "./shared/index.mjs";
+import { othersOf } from "./sides.mjs";
+import { store } from "./store.mjs";
 
 export const MAX_AT_ONCE = 2_000;
 /* More changed rows than this and browsers load the whole list once, instead of one
@@ -31,13 +33,10 @@ function withOne(column, links, id) {
 }
 
 /** Changes what rows say in the columns. */
-export function createCells({ db, loader, store, announce }) {
-  /** Saves a row, and remembers what its cells said for the history. */
+export function createCells({ db, loader, steps, announce }) {
   const save = async (at, file, change) => {
-    const cells = await store.saveRow(at.tx, at.userId, file, change);
+    await store.saveRow(at.step, file, change);
     at.touched.add(file.id);
-    if (cells.length > 0)
-      at.events.push({ fileId: file.id, kind: "cells", detail: { cells } });
   };
 
   /**
@@ -48,9 +47,10 @@ export function createCells({ db, loader, store, announce }) {
    * @param held the rows that change in the same step, by id
    */
   const link = async (at, column, row, wanted) => {
-    const { tx, userId, held } = at;
+    const { step, held } = at;
+    const { tx, userId } = step;
     const other = await loader.open(userId, column.databaseId, "editor", tx);
-    await store.hold(tx, other.file.id);
+    await step.hold(other.file.id);
     const kept = other.props.columns.find((c) => c.id === column.mirrorOf);
     // A copied database shows what the first one was linked to, and leaves it alone.
     if (kept?.databaseId !== row.parent_id) return;
@@ -111,13 +111,17 @@ export function createCells({ db, loader, store, announce }) {
       const touched = new Set();
       await db.transaction(async (tx) => {
         touched.clear();
-        const { file, parents } = await loader.open(
+        const { file, parents, props } = await loader.open(
           userId,
           databaseId,
           "editor",
           tx,
         );
-        const { columns } = propsOf(await store.hold(tx, file.id));
+        const step = await steps.begin(tx, userId, [
+          file.id,
+          ...othersOf(props),
+        ]);
+        const { columns } = propsOf(await step.hold(file.id));
         const held = new Map();
         for (const ids of inChunks(changes.map((c) => String(c?.id ?? ""))))
           for (const f of await tx.queryAll(
@@ -134,7 +138,7 @@ export function createCells({ db, loader, store, announce }) {
             tx,
           ),
         );
-        const at = { tx, userId, touched, held, events: [] };
+        const at = { step, touched, held };
         for (const change of changes) {
           const row = held.get(change.id);
           if (!row) throw new FileError("Someone deleted that row", 404);
@@ -145,7 +149,7 @@ export function createCells({ db, loader, store, announce }) {
             );
           await changeRow(at, columns, row, change);
         }
-        await store.log(tx, userId, at.events);
+        await step.end();
       });
       await cells.tell(databaseId, touched);
       return [...touched];

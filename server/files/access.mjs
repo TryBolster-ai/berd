@@ -66,15 +66,21 @@ export function createAccess({ files, members, brains, isAdmin }) {
     return rank(role) < 0 ? null : role;
   };
 
+  const canSee = (id) => (userId) =>
+    isAdmin(userId) || Boolean(sharedRole(userId, id));
+
   return {
     audience,
+    isAdmin,
     /** Null when they may not even know about it. */
     roleOf: (userId, id) =>
       isAdmin(userId) ? "owner" : sharedRole(userId, id),
     /** Only an admin sees it, so it is kept out of their own lists. */
     onlyAsAdmin: (userId, id) => isAdmin(userId) && !sharedRole(userId, id),
-    canSee: (id) => (userId) =>
-      isAdmin(userId) || Boolean(sharedRole(userId, id)),
+    canSee,
+    /** The first of these files that they may see, or null. */
+    firstSeen: (ids) => (userId) =>
+      ids.find((id) => canSee(id)(userId)) ?? null,
   };
 }
 
@@ -106,6 +112,10 @@ export const showsMore = (before, after, userId) =>
     [...after.people.keys()].some(
       (id) => id !== userId && !before.people.has(id),
     ));
+
+/** The people who may see a file, when not everyone may who sees what it is in. */
+export const onlyFor = (audience, around) =>
+  showsMore(audience, around) ? [...audience.people.keys()] : null;
 
 /** The setting of its own and the people that keep a file for an audience, wherever
     the file goes. A file has one owner, so whoever owned it only because of the folder

@@ -5,6 +5,7 @@ import { talkOf } from "./chatStore.mjs";
 import { checkOperations, guideFor, hasSteps } from "./operations.mjs";
 import { createProgress } from "./progress.mjs";
 import { requestPrompt, systemPrompt } from "./prompt.mjs";
+import { offerTemplates, startFrom } from "./starting.mjs";
 
 const TURNS = 14;
 export const MAX_TOKENS = 32_000;
@@ -40,6 +41,7 @@ export function createAnswering({
   tree,
   reading,
   changes,
+  templates,
   complete,
   personaOf,
   now,
@@ -63,7 +65,8 @@ export function createAnswering({
     if (reply.operations) checkOperations(file.kind, reply.operations);
   };
 
-  /** Returns the old and the new name, to undo it. Null when it stays the same. */
+  /** Returns the old and the new name, to undo it. Null when it stays the same.
+      @param title the one it had until now */
   const rename = async (userId, { id, title: from }, title) => {
     if (!title) return null;
     await tree.update(userId, id, { title });
@@ -71,12 +74,8 @@ export function createAnswering({
     return from === to ? null : { from, to };
   };
 
-  /**
-   * @param request what was asked, see begin() in chat.mjs
-   * @param earlier the conversation, with this request at its end
-   * @param tell gets `{ writing, doing }` while it goes on
-   */
-  return async function answer(userId, fileId, request, earlier, job, tell) {
+  /** @param begun gets the `change` that a template made, see starting.mjs */
+  const goOn = async (userId, fileId, request, earlier, job, tell, begun) => {
     const persona = await personaOf(request.agentId, userId);
     const name = await nameOf(userId);
     const others = await Promise.all(
@@ -101,6 +100,9 @@ export function createAnswering({
         file,
         request.content,
       );
+      const offered = begun.change
+        ? ""
+        : await offerTemplates(templates, userId, { seen, edits, suggestion });
       job.goOn();
       const progress = createProgress(tell);
       const result = await complete({
@@ -118,6 +120,7 @@ export function createAnswering({
           name,
           title: file.title,
           text,
+          templates: offered,
           others: others.map((o) => o.text),
           selection: request.selection,
           talk,
@@ -143,6 +146,17 @@ export function createAnswering({
           notes += `\n\n${found}`;
           continue;
         }
+        if (reply.start) {
+          const chosen = { id: reply.start, offered };
+          // Not to be stopped from here on, or it would be left half done.
+          job.beginChange();
+          tell({ doing: "Starting from a template" });
+          begun.title = file.title;
+          begun.change = await startFrom(templates, userId, file, chosen);
+          notes +=
+            "\n\nYou started from a template. The page above is what it made of it. Now fill it in, in one answer.";
+          continue;
+        }
         check(file, reply, { edits, whole, suggestion });
         job.beginChange();
         change = await changes.apply(userId, file, reply, {
@@ -163,16 +177,42 @@ export function createAnswering({
         continue;
       }
       // Not part of what is tried again: that would make the changes a second time.
-      const renamed = await rename(userId, file, reply.title);
+      const renamed = await rename(
+        userId,
+        { ...file, title: begun.title ?? file.title },
+        reply.title,
+      );
       return {
         text: reply.reply,
-        change,
+        // One step for the person, also to undo.
+        change: begun.change
+          ? { ...begun.change, after: change?.after ?? begun.change.after }
+          : change,
         // For their open editor to carry out, unless HQ just did.
-        operations: change ? null : reply.operations,
+        operations: change || begun.change ? null : reply.operations,
         ...(renamed && { renamed }),
         ...(change && suggestion && { suggestion: suggestion.id }),
       };
     }
     throw new FileError("I looked at many files and could not find an answer");
+  };
+
+  /**
+   * @param request what was asked, see begin() in chat.mjs
+   * @param earlier the conversation, with this request at its end
+   * @param tell gets `{ writing, doing }` while it goes on
+   */
+  return async function answer(userId, fileId, ...rest) {
+    const begun = { change: null, title: null };
+    try {
+      return await goOn(userId, fileId, ...rest, begun);
+    } catch (err) {
+      // It says that nothing was changed, so the template goes too.
+      if (begun.change)
+        await changes
+          .undo(userId, fileId, begun.change)
+          .catch((e) => console.error("[files] agent", e.message));
+      throw err;
+    }
   };
 }

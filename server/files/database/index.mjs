@@ -1,10 +1,13 @@
 import { createPages } from "../pages.mjs";
 import { createTree } from "../tree.mjs";
 import { createCells } from "./cells.mjs";
+import { createConversion } from "./convert.mjs";
+import { createGoBack } from "./goBack.mjs";
 import { createLoader } from "./load.mjs";
+import { createMomentPlan } from "./momentPlan.mjs";
 import { createRows } from "./rows.mjs";
 import { toMarkdown, toWords } from "./shared/index.mjs";
-import { createStore } from "./store.mjs";
+import { createSides } from "./sides.mjs";
 import { createStructure } from "./structure.mjs";
 
 /* Search follows when there is a pause, because every change reads all rows. */
@@ -19,30 +22,39 @@ const INDEX_AFTER_MS = 1_500;
  * keep their change.
  */
 export function createDatabases({ announce, ...parts }) {
-  const { db, lookup, search, pages, content, now } = parts;
-  /* Makes and trashes rows like any page, without telling every browser about each of
-     five hundred. One message follows when all are done. */
+  const { db, lookup, search, pages, copying, steps, brain } = parts;
+  /* Makes rows like any page, without telling every browser about each of five hundred.
+     One message follows when all are done. */
   const silent = { ...parts, announce: async () => {} };
-  const quietTree = createTree(silent);
-  const quiet = {
-    tree: quietTree,
-    pages: createPages({ ...silent, tree: quietTree }),
-  };
+  const quietPages = createPages({ ...silent, tree: createTree(silent) });
 
   const loader = createLoader({ db, lookup });
-  const store = createStore({ tree: quietTree, now });
-  const cells = createCells({ db, loader, store, announce });
+  const cells = createCells({ db, loader, steps, announce });
   const rows = createRows({
     db,
     loader,
-    store,
+    lookup,
+    steps,
     cells,
-    quiet,
+    quietPages,
     pages,
-    content,
+    copying,
+    brain,
     announce,
   });
-  const structure = createStructure({ db, loader, store });
+  const sides = createSides({ loader });
+  const conversion = createConversion({ loader });
+  const structure = createStructure({ db, loader, steps, sides, conversion });
+  const goBack = createGoBack({
+    db,
+    loader,
+    lookup,
+    steps,
+    sides,
+    planFor: createMomentPlan({ loader, lookup, conversion }),
+    brain,
+    announce,
+  });
 
   const waiting = new Map();
   let isStopped = false;
@@ -81,11 +93,13 @@ export function createDatabases({ announce, ...parts }) {
     changeRows: thenIndex(cells.change),
     duplicateRows: thenIndex(rows.duplicate),
     trashRows: thenIndex(rows.trash),
+    lookBack: goBack.look,
+    putBack: thenIndex(goBack.putBack),
 
     changeStructure: thenIndex(async (userId, databaseId, changes) => {
       const done = await structure.change(userId, databaseId, changes);
       for (const id of done.databases) await announce(id, { tree: done.rows });
-      return done.databases;
+      return done;
     }),
 
     /** The same as a table for everyone who can open it: without rows that are for fewer

@@ -1,6 +1,14 @@
 import type { FaIconName } from "../../components/FaIcon";
+import { isTemplate } from "../templates/marker";
 import type { HqFile } from "../types";
-import { allIn, type Files, inTrash, isListed, listedIn } from "./tree";
+import {
+  allIn,
+  type Files,
+  inTrash,
+  isListed,
+  listedIn,
+  templateOf,
+} from "./tree";
 
 /** The lists of the Drive. */
 export type Place =
@@ -9,6 +17,7 @@ export type Place =
   | "shared"
   | "private"
   | "starred"
+  | "templates"
   | "trash"
   | "everyone";
 
@@ -61,6 +70,12 @@ export const PLACES: Record<
       text: "Star a file to find it here and in your sidebar. Only you see your stars.",
     },
   },
+  templates: {
+    name: "Templates",
+    icon: "penTool",
+    // It has a screen of its own, see templates/TemplatesPlace.tsx.
+    empty: { title: "", text: "" },
+  },
   trash: {
     name: "Trash",
     icon: "trash",
@@ -88,6 +103,24 @@ const outermost = (list: HqFile[]) => {
   return list.filter((f) => !ids.has(f.parentId ?? ""));
 };
 
+/** Private to other people. An admin sees them, but not their templates, which are in no
+    list of files. */
+export const ofOthers = (files: Files) =>
+  Object.values(files).filter(
+    (f) => f.onlyAsAdmin && !inTrash(files, f) && !templateOf(files, f),
+  );
+
+/** One that anything can start from. Those in a database are for its rows, and are
+    chosen there. */
+export const isCompanyTemplate = (files: Files, file: HqFile) =>
+  isTemplate(file) && files[file.parentId ?? ""]?.kind !== "database";
+
+/** All of them that this person may use. */
+export const companyTemplates = (files: Files) =>
+  Object.values(files).filter(
+    (f) => isCompanyTemplate(files, f) && isListed(files, f, f.id),
+  );
+
 /**
  * The files a list has, in no order.
  *
@@ -113,8 +146,8 @@ export function filesAt(
         // moment later, and does not show in between.
         (f.trashedAt || !f.parentId || files[f.parentId]?.trashed === false),
     );
-  if (place === "everyone")
-    return outermost(all.filter((f) => f.onlyAsAdmin && !inTrash(files, f)));
+  if (place === "everyone") return outermost(ofOthers(files));
+  if (place === "templates") return companyTemplates(files);
   const mine = all.filter((f) => isListed(files, f));
   if (place === "starred") return mine.filter((f) => f.starredAt);
   if (place === "recent")
@@ -142,5 +175,8 @@ export function filesInFolder(files: Files, folder: HqFile): HqFile[] {
 }
 
 /** The list a folder belongs to, which the tabs mark while it is open. */
-export const placeOf = (files: Files, folder: HqFile): Place =>
-  inTrash(files, folder) ? "trash" : folder.onlyAsAdmin ? "everyone" : "all";
+export function placeOf(files: Files, folder: HqFile): Place {
+  if (inTrash(files, folder)) return "trash";
+  if (folder.onlyAsAdmin) return "everyone";
+  return templateOf(files, folder) ? "templates" : "all";
+}

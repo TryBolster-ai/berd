@@ -1,7 +1,7 @@
-import { atLeast, showsMore } from "./access.mjs";
 import { FileError } from "./errors.mjs";
 import { extractText } from "./extract.mjs";
 import { blankFile } from "./blank.mjs";
+import { accessIn, besides } from "./madeFrom.mjs";
 import { repoint } from "./pageLinks.mjs";
 import { readMarkdown } from "./reading/markdown.mjs";
 import {
@@ -14,13 +14,6 @@ import {
   NEW_KINDS,
 } from "./kinds.mjs";
 
-/** Where something made from a file goes: beside it, or at the top when this person
-    cannot put anything there. */
-const besides = (file, access, userId) =>
-  file.parent_id && atLeast(access.roleOf(userId, file.parent_id), "editor")
-    ? file.parent_id
-    : null;
-
 const PLAIN = { kind: "text", mime: mimeOf("txt") };
 
 /** What is in files that are not pages: bytes in the blob store. */
@@ -29,6 +22,7 @@ export function createContent({
   blobs,
   lookup,
   versions,
+  previews,
   tree,
   pages,
   live,
@@ -108,7 +102,8 @@ export function createContent({
         : content.add(userId, { ...input, ...PLAIN }, buffer, "upload");
     },
 
-    async add(userId, input, buffer, kind) {
+    /** @param like the content it is a copy of, which looks the same */
+    async add(userId, input, buffer, kind, { like } = {}) {
       const blob = await store(userId, input, buffer);
       try {
         const id = await tree.create(userId, input, async (tx, fileId) => {
@@ -118,6 +113,8 @@ export function createContent({
             blobId: blob.id,
             size: buffer.length,
           });
+          const picture = await previews.of(like, tx);
+          if (picture) await previews.keep(tx, blob.id, picture);
         });
         await index({ ...input, id }, buffer);
         return id;
@@ -229,7 +226,7 @@ export function createContent({
           ext,
           mime: mimeOf(ext),
           parentId,
-          access: await content.accessIn(userId, file, parentId),
+          access: await accessIn(lookup, userId, file, parentId),
         },
         buffer,
         "create",
@@ -267,49 +264,6 @@ export function createContent({
       await announce(file.id);
     },
 
-    /** The same content under a new name, for the person who asked. */
-    async copy(userId, id, { parentId, title } = {}) {
-      const { file, access } = await lookup.open(userId, id);
-      const target =
-        parentId !== undefined ? parentId : besides(file, access, userId);
-      const made = await content.copyOne(userId, file, {
-        parentId: target,
-        title: title ?? `Copy of ${file.title || "Untitled"}`,
-      });
-      const newIds = await content.copyContents(userId, file.id, made);
-      await content.pointToCopies(userId, made, newIds);
-      return made;
-    },
-
-    /**
-     * The setting for something made from a file: only for this person when the folder
-     * it goes in is for anyone who could not see the first one, and otherwise for
-     * whoever that folder is for. Known before it is made, because everyone used to
-     * hear of a private copy and could open it until it was closed.
-     */
-    async accessIn(userId, file, parentId) {
-      const from = await lookup.accessTo(await lookup.withParents(file.id));
-      const parents = parentId ? await lookup.withParents(parentId) : [];
-      const made = { id: "new", parent_id: parentId, owner_id: userId };
-      const to = await lookup.accessTo([made, ...parents]);
-      return showsMore(from.audience(file.id), to.audience(made.id), userId)
-        ? "private"
-        : null;
-    },
-
-    /** Pictures and pages in a copied page are copies too, so that changing or
-        deleting the first page does nothing to the second. */
-    async pointToCopies(userId, copyId, newIds) {
-      if (newIds.size === 0) return;
-      for (const id of [copyId, ...newIds.values()]) {
-        const { file } = await lookup.open(userId, id);
-        if (isPage(file.kind))
-          await pages.replace(userId, id, (doc) => repoint(doc, newIds), {
-            kind: "edit",
-          });
-      }
-    },
-
     /** An imported page is written before the files it links to have an id. This puts
         the real ones in. `ids` has the new one for each one in the page. */
     async repointPage(userId, id, ids) {
@@ -321,54 +275,6 @@ export function createContent({
       await pages.replace(userId, file.id, (doc) => repoint(doc, newIds), {
         kind: "edit",
       });
-    },
-
-    /** @param access a setting of its own, whoever the folder is for */
-    async copyOne(userId, file, { parentId = null, title, access }) {
-      const input = {
-        access: access ?? (await content.accessIn(userId, file, parentId)),
-        kind: file.kind,
-        title,
-        ext: file.ext,
-        mime: file.mime,
-        icon: file.icon,
-        cover: file.cover,
-        props: file.props_json ? JSON.parse(file.props_json) : null,
-        position: undefined,
-        parentId,
-        uploaded: true,
-      };
-      if (isPage(file.kind))
-        return pages.create(userId, {
-          ...input,
-          doc: await pages.json(file.id),
-        });
-      if (!hasContent(file.kind)) return tree.create(userId, input);
-      const { data } = await content.read(userId, file.id);
-      return content.add(userId, input, data, "create");
-    },
-
-    /** Only what this person can see, one level at a time so that order is kept.
-        Returns the new id for each old one. */
-    async copyContents(userId, fromId, toId) {
-      const newIds = new Map();
-      const children = (await tree.list(userId))
-        .filter((f) => f.parentId === fromId && !f.trashed)
-        .sort((a, b) => a.position - b.position);
-      for (const child of children) {
-        const { file } = await lookup.open(userId, child.id);
-        const made = await content.copyOne(userId, file, {
-          parentId: toId,
-          title: file.title,
-          // One with fewer people than its folder stays apart, also when the copy of
-          // the folder is shared later.
-          access: file.access === "private" ? "private" : null,
-        });
-        newIds.set(file.id, made);
-        for (const pair of await content.copyContents(userId, file.id, made))
-          newIds.set(...pair);
-      }
-      return newIds;
     },
   };
   return content;

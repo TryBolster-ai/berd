@@ -2,7 +2,7 @@ import { callHqServer } from "../../platform/bridge";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { dated } from "../freshness";
 import type { HqFile } from "../types";
-import type { Change, Values } from "./model";
+import type { Change, ColumnType, Values } from "./model";
 
 /** What changes in one row. Whatever is not named stays as it is. */
 export interface RowEdit {
@@ -29,6 +29,68 @@ export interface NewRows {
   key?: string;
 }
 
+/** What was left out of a column that got another type, because not everyone who can open
+    the database may see it: names in its cells, and rows whose words became no option. */
+export interface LeftOut {
+  names: number;
+  rows: number;
+}
+
+export type ColumnDeed =
+  | { did: "added" | "removed"; name: string }
+  | { did: "renamed"; from: string; to: string }
+  | { did: "type"; name: string; from: ColumnType; to: ColumnType };
+
+/** An entry of the history that all of a database can go back to before, and the state of
+    the database for which that was decided. */
+export interface Moment {
+  eventId: string;
+  state: string;
+}
+
+interface SomeRows {
+  count: number;
+  /** Of the first few. */
+  names: string[];
+}
+
+/** What would change if all of a database went back to before an entry. */
+export interface GoingBack {
+  state: string;
+  /** Everything is as it was then already. */
+  isEmpty: boolean;
+  rows: {
+    changed: SomeRows;
+    /** They are in the trash, or moved elsewhere. */
+    back: SomeRows;
+    /** They were made since and go to the trash. */
+    gone: SomeRows;
+    /** They were moved here since and go back to where they were. */
+    away: SomeRows;
+    /** How many are only in another order. */
+    placed: number;
+  };
+  templates: number;
+  columns: ColumnDeed[];
+  /** The names of columns with other settings or options. */
+  settings: string[];
+  columnOrder: boolean;
+  views: number;
+  /** What does not go back. */
+  stays: {
+    /** Rows that this person may only look at. */
+    readOnly: number;
+    /** Rows that other people would see where they were. */
+    moved: number;
+    /** Rows that were deleted forever. */
+    lost: number;
+    /** Columns that also show in a database this person cannot change. */
+    columns: string[];
+    /** Columns that come back in this database only. */
+    alone: string[];
+  };
+}
+
 const call = <T>(method: string, id: string, path: string, body: unknown) =>
   callHqServer<T>(
     method,
@@ -52,4 +114,11 @@ export const databaseApi = {
     files(call("POST", id, "/duplicate", { ids, key })),
   trash: (id: string, ids: string[], back = false) =>
     call<unknown>("POST", id, "/trash", { ids, back }),
+  convert: (id: string, change: Change) =>
+    call<{ leftOut: LeftOut }>("POST", id, "", { changes: [change] }),
+  lookBack: (id: string, eventId: string) =>
+    call<GoingBack>("POST", id, "/before", { eventId }),
+  /** @returns the way back again */
+  putBack: (id: string, to: Moment & { key: string }) =>
+    call<Moment>("POST", id, "/back", to),
 };

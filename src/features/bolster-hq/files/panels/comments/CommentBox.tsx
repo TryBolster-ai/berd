@@ -45,7 +45,8 @@ export function CommentBox({
   /** Why it should take the focus now, and again when that changes. Empty leaves
       the focus where it is. */
   focusFor?: unknown;
-  onSend: (text: string) => Promise<unknown>;
+  /** @param sentAs the same again for the same words, see drafts.ts */
+  onSend: (text: string, sentAs: string) => Promise<unknown>;
   /** Escape. Never throws away what is written. */
   onLeave?: () => void;
   /** For a box that closes again. What is written is dropped. */
@@ -99,7 +100,8 @@ export function CommentBox({
   const submit = () => {
     const said = text.trim();
     if (!said) return;
-    void sendDraft(file, draftKey, { text: said, on }, onSend);
+    const { sentAs } = draft ?? {};
+    void sendDraft(file, draftKey, { text: said, on, sentAs }, onSend);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {

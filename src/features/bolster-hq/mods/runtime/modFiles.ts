@@ -1,4 +1,4 @@
-import { inTrash, type Files } from "../../files/drive/tree";
+import { type Files, inTrash, templateOf } from "../../files/drive/tree";
 import { useOpenFile } from "../../files/screen/useOpenFile";
 import type { HqFile } from "../../files/types";
 import { fileOf, useFiles } from "../../files/useFiles";
@@ -88,8 +88,8 @@ const describe = (file: HqFile) => ({
     thousands of files. */
 let made: { from: unknown[]; lists: Map<boolean, ModFile[]> } | null = null;
 
-/** Every file a mod may use, the last changed first. Folders and the rows of databases
-    are left out. `summary` is what a page in the company brain says. */
+/** Every file a mod may use, the last changed first. Folders, templates and the rows of
+    databases are left out. `summary` is what a page in the company brain says. */
 export function listFiles(mod: RunningMod): ModFile[] {
   const { files } = useFiles.getState();
   const { brainDocs } = useBolsterHqStore.getState();
@@ -105,6 +105,7 @@ export function listFiles(mod: RunningMod): ModFile[] {
       (f) =>
         f.kind !== "folder" &&
         files[f.parentId ?? ""]?.kind !== "database" &&
+        !templateOf(files, f) &&
         mayUse(mod, f),
     )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

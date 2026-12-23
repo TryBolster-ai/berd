@@ -1,9 +1,12 @@
 import { handleAgentRoute } from "./agent/routes.mjs";
+import { objectIn } from "./bodies.mjs";
 import { handleDatabaseRoute } from "./database/routes.mjs";
 import { FileError, inPlainWords } from "./errors.mjs";
 import { filename } from "./kinds.mjs";
 import { web } from "./webCard.mjs";
 import { handleLiveRoute } from "./liveRoutes.mjs";
+import { handlePreviewRoute } from "./previews/routes.mjs";
+import { handleTemplateRoute } from "./templates/routes.mjs";
 
 const PREFIX = "/api/v1/files";
 /** The whole file is held in memory while it is saved. */
@@ -42,7 +45,10 @@ const pick = (body, names) =>
  * few letters typed.
  */
 export const handleFileRoute = (request) =>
-  answer(request).catch((err) => {
+  answer({
+    ...request,
+    readBody: async () => objectIn(await request.readBody()),
+  }).catch((err) => {
     throw inPlainWords(err);
   });
 
@@ -102,6 +108,31 @@ async function answer({
         }
       : ok(answer);
   }
+  if (part === "preview") {
+    const answer = await handlePreviewRoute({
+      method: req.method,
+      userId,
+      id,
+      sub,
+      query,
+      readBytes,
+      previews: files.previews,
+    });
+    if (!answer) throw new FileError("Not found", 404);
+    return answer;
+  }
+  if (part === "template" || (id === "templates" && !part)) {
+    const answer = await handleTemplateRoute({
+      method: req.method,
+      userId,
+      id,
+      sub,
+      readBody,
+      files,
+    });
+    if (!answer) throw new FileError("Not found", 404);
+    return ok(answer);
+  }
   if (part === "database")
     return ok(
       handleDatabaseRoute({
@@ -124,6 +155,7 @@ async function answer({
     search,
     lookup,
     notices,
+    copying,
   } = files;
   const made = async (work) => ok({ file: await tree.get(userId, await work) });
 
@@ -213,8 +245,9 @@ async function answer({
       return ok(tree.restore(userId, id));
     case "POST /:id/copy":
       return made(
-        content.copy(userId, id, pick(await readBody(), ["parentId", "title"])),
+        copying.copy(userId, id, pick(await readBody(), ["parentId", "title"])),
       );
+
     case "POST /:id/star":
       return ok(tree.star(userId, id, Boolean((await readBody()).on)));
     case "POST /:id/opened":
@@ -324,7 +357,7 @@ async function answer({
         comments.add(
           userId,
           id,
-          pick(await readBody(), ["threadId", "text", "anchor"]),
+          pick(await readBody(), ["threadId", "text", "anchor", "key"]),
         ),
       );
     case "PATCH /:id/comments/:sub":

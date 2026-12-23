@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ImportDialog, MoveDialog, RenameDialog, ShareDialog } from "../later";
+import {
+  ImportDialog,
+  MoveDialog,
+  RenameDialog,
+  ShareDialog,
+  TemplatesDialog,
+} from "../later";
 import { useFiles } from "../useFiles";
 import { AskDialog } from "./AskDialog";
 import { DragBadge } from "./DragBadge";
@@ -68,6 +74,9 @@ function Layer() {
       )}
       {dialog?.kind === "import" && (
         <ImportDialog parentId={dialog.parentId} onClose={closeDialog} />
+      )}
+      {dialog?.kind === "templates" && (
+        <TemplatesDialog dialog={dialog} onClose={closeDialog} />
       )}
       {dialog?.kind === "rename" && file && (
         <RenameDialog file={file} onClose={closeDialog} />

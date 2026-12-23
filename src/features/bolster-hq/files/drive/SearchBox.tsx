@@ -4,7 +4,7 @@ import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { titleOf } from "../types";
 import { useFiles } from "../useFiles";
 import { LineIcon } from "./LineIcon";
-import { filesAt } from "./places";
+import { filesAt, type Place } from "./places";
 import { driveActions, useDrive } from "./useDrive";
 import { shortDate } from "./when";
 
@@ -25,8 +25,11 @@ const OPERATORS: [string, string][] = [
 const NOBODY: ReadonlySet<string> = new Set();
 
 /** One box for names and contents. The results take the place of the list, where
-    they can be selected, moved and filtered like any file. */
-export function SearchBox() {
+    they can be selected, moved and filtered like any file. Among the templates it looks
+    for those, which no other search has.
+    @param place the list that is open, or null for a folder */
+export function SearchBox({ place }: { place: Place | null }) {
+  const forTemplates = place === "templates";
   const query = useDrive((s) => s.query);
   const [focused, setFocused] = useState(false);
   const field = useRef<HTMLInputElement>(null);
@@ -70,8 +73,12 @@ export function SearchBox() {
         type="search"
         value={query}
         onChange={(e) => driveActions.search(e.target.value)}
-        placeholder="Search files"
-        aria-label="Search files, by name and by what is in them"
+        placeholder={forTemplates ? "Search templates" : "Search files"}
+        aria-label={
+          forTemplates
+            ? "Search templates"
+            : "Search files, by name and by what is in them"
+        }
         onKeyDown={(e) => {
           if (!query || !["ArrowDown", "Enter"].includes(e.key)) return;
           e.preventDefault();
@@ -108,7 +115,7 @@ export function SearchBox() {
           /
         </span>
       )}
-      {focused && !query && (
+      {focused && !query && !forTemplates && (
         <BeforeTyping
           onType={(text) => {
             driveActions.search(text);

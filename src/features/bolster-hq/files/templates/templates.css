@@ -1,0 +1,105 @@
+/* Templates to choose from, as cards in the Drive and in the dialog. */
+
+.b-templates {
+  display: grid;
+  /* Two beside each other on a phone. */
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 45%), 1fr));
+  gap: 14px;
+}
+.b-template {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius-card);
+  background: var(--b-white);
+  transition: border-color 0.12s;
+}
+.b-template:hover {
+  border-color: var(--b-pitch-400);
+}
+.b-template:has(.b-template-pick:focus-visible) {
+  box-shadow: 0 0 0 2px var(--b-focus);
+}
+/* The file is on its way. Most are there before anyone sees this. */
+.b-template[aria-busy="true"] > * {
+  opacity: 0.45;
+  transition: opacity 0.2s 0.25s;
+}
+.b-template-look {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-bottom: 1px solid var(--b-line-card);
+  background: var(--b-cement-50);
+}
+.b-template-pick {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--b-pitch);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* It is drawn around the whole card. */
+.bolster-hq-root .b-template-pick:focus-visible {
+  box-shadow: none;
+}
+.b-template-pick::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.b-template-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--b-pitch-500);
+  font-size: 12px;
+  line-height: 17px;
+}
+.b-template-note {
+  color: var(--b-pitch-600);
+  font-size: 14px;
+}
+
+/* A board without rows: its steps, with cards that say nothing. */
+.b-template-board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.8em;
+  padding-top: 0.6em;
+}
+.b-template-board > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6em;
+}
+.b-template-board .b-db-pill {
+  max-width: 100%;
+  /* As small as the words around it. */
+  height: auto;
+  padding: 0.15em 0.5em;
+  font-size: 0.95em;
+  line-height: 1.5;
+}
+.b-template-board .b-db-dot {
+  width: 0.5em;
+  height: 0.5em;
+}
+.b-template-card-line {
+  width: 100%;
+  height: 2.9em;
+  border: 1px solid var(--b-line-card);
+  border-radius: 0.45em;
+  background: var(--b-white);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 4%);
+}

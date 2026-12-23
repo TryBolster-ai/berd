@@ -1,0 +1,229 @@
+/* What a file looks like, in whatever box it is put. The words in it get larger with
+   the box, so that a tile on a phone shows as much of a page as one on a desk. */
+
+.b-look {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.b-look > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* A document is known by its top. */
+.b-look[data-kind="pdf"] > img {
+  object-position: top;
+}
+.b-look-icon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.b-look-late {
+  animation: b-look-late 200ms 500ms both;
+}
+@keyframes b-look-late {
+  from {
+    opacity: 0;
+  }
+}
+.b-look-play {
+  position: absolute;
+  inset: 0;
+  width: 34px;
+  height: 34px;
+  margin: auto;
+  border-radius: 50%;
+  background: rgba(20, 18, 19, 0.6);
+}
+.b-look-play::after {
+  position: absolute;
+  inset: 0;
+  width: 11px;
+  height: 13px;
+  margin: auto;
+  /* A triangle looks off when it is in the middle. */
+  translate: 1.5px;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  content: "";
+}
+
+/* A page */
+.b-look-page {
+  height: 100%;
+  background: var(--b-white);
+  color: var(--b-pitch-600);
+  font-size: clamp(6.5px, 3.9cqw, 11px);
+  line-height: 1.5;
+}
+.b-look-cover {
+  height: 22cqw;
+  overflow: hidden;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--b-pitch-50);
+}
+.b-look-page img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.b-look-paper {
+  padding: 1.6em 1.9em 0;
+}
+.b-look-cover + .b-look-paper {
+  padding-top: 1em;
+}
+.b-look-emoji {
+  position: relative;
+  display: block;
+  margin-bottom: 0.15em;
+  font-size: 2.2em;
+  line-height: 1;
+}
+/* On the edge of the cover, as in the page. */
+.b-look-cover + .b-look-paper > .b-look-emoji {
+  margin-top: -0.95em;
+}
+.b-look-paper > * + * {
+  margin-top: 0.35em;
+}
+.b-look-paper :is(p, .b-look-cells > span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.b-look-title {
+  color: var(--b-pitch);
+  font-size: 1.65em;
+  line-height: 1.25;
+}
+.b-look-heading {
+  padding-top: 0.25em;
+  color: var(--b-pitch);
+  font-size: 1.25em;
+}
+.b-look-heading.is-small {
+  font-size: 1.05em;
+}
+/* Running text goes on, unlike all else, up to a few lines. */
+.b-look-paper > p.is-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: normal;
+}
+.b-look-paper > p.is-quote {
+  padding-left: 0.8em;
+  border-left: 2px solid var(--b-pitch-300);
+}
+.b-look-paper > p.is-code {
+  margin-top: 0;
+  padding-inline: 0.6em;
+  background: var(--b-pitch-50);
+  font-family: var(--b-font-mono);
+  font-size: 0.9em;
+  white-space: pre;
+}
+.b-look-paper > p.is-code:empty::before {
+  content: " ";
+}
+.b-look-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+}
+.b-look-item > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.b-look-mark {
+  flex-shrink: 0;
+  min-width: 0.7em;
+}
+.b-look-tick {
+  flex-shrink: 0;
+  width: 0.95em;
+  height: 0.95em;
+  border: 1px solid var(--b-pitch-300);
+  border-radius: 0.2em;
+}
+.b-look-tick.is-done {
+  border-color: var(--b-blueprint);
+  background: var(--b-blueprint);
+}
+.b-look-paper > hr {
+  margin-block: 0.7em;
+  border: 0;
+  border-top: 1px solid var(--b-line-card);
+}
+.b-look-paper > .b-look-cells {
+  display: flex;
+  margin-top: 0;
+  border-bottom: 1px solid var(--b-line-card);
+}
+.b-look-cells > span {
+  flex: 1;
+  min-width: 0;
+  padding: 0.15em 0.4em;
+}
+.b-look-cells.is-head {
+  color: var(--b-pitch);
+  font-weight: 500;
+}
+.b-look-picture:not(:empty) {
+  height: 34cqw;
+  overflow: hidden;
+  border-radius: 0.4em;
+}
+
+/* Text and code */
+.b-look-text {
+  height: 100%;
+  margin: 0;
+  padding: 1.4em 1.6em;
+  overflow: hidden;
+  background: var(--b-white);
+  color: var(--b-pitch-600);
+  font-family: var(--b-font-mono);
+  font-size: clamp(6px, 3.6cqw, 10px);
+  line-height: 1.6;
+}
+
+/* A table */
+.b-look-table {
+  height: 100%;
+  background: var(--b-white);
+  color: var(--b-pitch-600);
+}
+.b-look-table > div {
+  display: grid;
+  border-bottom: 1px solid var(--b-line-card);
+}
+.b-look-table > div > span {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  overflow: hidden;
+  padding: 0 8px;
+  /* Chips and faces have a size of their own. This makes them as small as the rest. */
+  zoom: 0.62;
+  height: 27px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.b-look-table > div > span + span {
+  border-left: 1px solid var(--b-line-card);
+}
+.b-look-table > .is-head {
+  background: var(--b-pitch-50);
+  color: var(--b-pitch);
+}
+.b-look-table > .is-head > span {
+  font-weight: 500;
+}

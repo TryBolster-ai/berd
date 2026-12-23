@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { changedSince, fitsFilters, NO_FILTERS } from "../drive/filters";
-import { paperLines } from "../drive/paper";
 import { filesAt, filesInFolder, placeOf } from "../drive/places";
 import { firstSort, nextSort, sortFiles } from "../drive/sorting";
 import { isWithin, shownIn, topOnly, treeRows } from "../drive/tree";
@@ -140,27 +139,6 @@ describe("order and filters", () => {
     expect(fits({ changed: "week" })).toBe(true);
     expect(fits({ changed: "today" })).toBe(false);
     expect(new Date(changedSince("year", now)).getMonth()).toBe(0);
-  });
-});
-
-describe("a small picture of a page", () => {
-  it("shows words and not the marks around them", () => {
-    expect(
-      paperLines("# Hi **you**\n\n---\n- [x] [Site](https://a.b)\n> Said"),
-    ).toEqual([
-      { text: "Hi you", look: "heading" },
-      { text: "• Site", look: "item" },
-      { text: "Said", look: "text" },
-    ]);
-    // Tables, toggles, files and code showed their marks.
-    const blocks =
-      '| Job | Price |\n| - | - |\n| Roof | 12 |\n:::details[More]\n:::\n::file{id="f"}\n```js\nlet a;\n```';
-    expect(paperLines(blocks).map((l) => l.text)).toEqual([
-      "Job  Price",
-      "Roof  12",
-      "More",
-      "let a;",
-    ]);
   });
 });
 

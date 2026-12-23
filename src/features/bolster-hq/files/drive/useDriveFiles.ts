@@ -27,9 +27,9 @@ export function useDriveFiles(folder: HqFile | null) {
   const query = useDrive((s) => s.query);
   const filters = useDrive((s) => s.filters);
   const { sort: kept, setLooks } = useLooks();
-  const results = useSearch(query);
-
   const place: Place = folder ? placeOf(files, folder) : chosenPlace;
+  // The box looks for templates there, see TemplatesPlace.
+  const results = useSearch(place === "templates" && !folder ? "" : query);
   const moment: Moment =
     results || folder ? "changed" : (MOMENTS[place] ?? "changed");
   const usual = moment === "changed";
@@ -55,7 +55,7 @@ export function useDriveFiles(folder: HqFile | null) {
 
   const mayAdd = folder
     ? canDo(folder, "editor") && !inTrash(files, folder)
-    : place !== "trash" && place !== "everyone";
+    : !["trash", "everyone", "templates"].includes(place);
   const to: Destination | null = mayAdd
     ? { parentId: folder?.id ?? null, onlyMine: place === "private" }
     : null;

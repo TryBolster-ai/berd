@@ -2,6 +2,11 @@
    time is kept in UTC, "2026-12-24T14:30:00.000Z", and shown in each person's own time.
    A value is { start } or { start, end }, both days or both times. */
 
+/** In a template, the day it is used. HQ fills that in when it is, see `fillIn`. Before
+    that it counts as the day it is now, so that a board or a calendar in a template
+    works like any other. */
+export const TODAY = "today";
+
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MS_DAY = 86_400_000;
 const two = (n) => String(n).padStart(2, "0");
@@ -20,6 +25,7 @@ export const dayText = (date) =>
 
 /** A day starts at midnight here, not in London. */
 export function asDate(text) {
+  if (text === TODAY) return asDate(dayText(new Date()));
   if (!DAY.test(text)) return new Date(text);
   const [y, m, d] = text.split("-").map(Number);
   const date = new Date(2000, m - 1, d);
@@ -30,7 +36,7 @@ export const dayOf = (text) => (isDay(text) ? text : dayText(asDate(text)));
 export const msOf = (text) => asDate(text).getTime();
 /** In the same form as `like`: a day stays a day. */
 const written = (date, like) =>
-  isDay(like) ? dayText(date) : date.toISOString();
+  isDay(like) || like === TODAY ? dayText(date) : date.toISOString();
 
 const daysIn = (y, m) => new Date(y, m + 1, 0).getDate();
 
@@ -275,8 +281,7 @@ export function dateText(
   { format = "short", locale = "en", today, clock = true } = {},
 ) {
   if (!value?.start) return "";
-  // In a template: the day it is used on.
-  if (value.start === "today") return "Today";
+  if (value.start === TODAY) return "Today";
   const now = today ?? dayText(new Date());
   const thisYear = now.slice(0, 4);
   const one = (text) => {

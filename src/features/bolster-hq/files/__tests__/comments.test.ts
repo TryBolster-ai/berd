@@ -138,6 +138,30 @@ describe("words that were not sent", () => {
     expect(draft("f")).toBeUndefined();
   });
 
+  it("are sent as the same comment again, and as another one when changed", async () => {
+    const asked: string[] = [];
+    const fails = async (_text: string, sentAs: string) => {
+      asked.push(sentAs);
+      throw new Error("Offline");
+    };
+    const send = async () => {
+      const { text, on, sentAs } = draft("f") ?? { text: "First", on: null };
+      await sendDraft(file, "f", { text, on, sentAs }, fails);
+    };
+    await send();
+    await send();
+    expect(asked[1]).toBe(asked[0]);
+    // Typing in the box keeps the words without what they were sent as.
+    keepDraft("f", { text: "First!", on: null, problem: null });
+    await send();
+    expect(asked[2]).not.toBe(asked[0]);
+    // More words were in the box by the time these came back.
+    keepDraft("f", { text: "Second", on: null, problem: null });
+    giveBack(file, "f", { ...words, sentAs: asked[2] });
+    expect(draft("f")?.sentAs).toBeUndefined();
+    dropDraft("f");
+  });
+
   it("are said to be there when their box is not on screen", () => {
     const said = vi.spyOn(toast, "error");
     useOpenFile.setState({ fileId: "f", panel: "comments" });
@@ -233,6 +257,25 @@ describe("changes to comments", () => {
       await expect(sent[i]).rejects.toThrow("Offline");
       expect(shown()).toEqual(left);
     }
+  });
+
+  it("show once when they were there already, and only the answer was lost", async () => {
+    api.comments.mockResolvedValue([comment("com-3", { body: "New" })]);
+    await loadComments("f");
+    let answer = (_: { id: string }) => {};
+    api.comment.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const lists: ((list: FileComment[]) => void)[] = [];
+    api.comments.mockReturnValue(new Promise((r) => lists.push(r)));
+    const adding = commentActions.add("f", "New", { key: "same" });
+    answer({ id: "com-3" });
+    // Before the next list is there.
+    await vi.waitFor(() => expect(shown()).toEqual(["New"]));
+    for (const list of lists) list([comment("com-3", { body: "New" })]);
+    await adding;
   });
 
   it("are not undone by a list that was asked for before them", async () => {

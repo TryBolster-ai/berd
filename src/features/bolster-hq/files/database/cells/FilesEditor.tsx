@@ -3,6 +3,7 @@ import { FaIcon } from "../../../components/FaIcon";
 import { useBolsterHqStore } from "../../../store/useBolsterHqStore";
 import { fileApi } from "../../api";
 import { tellProblem } from "../../drive/tell";
+import { isListed } from "../../drive/tree";
 import { FileIcon } from "../../FileIcon";
 import { titleOf } from "../../types";
 import { fileActions, useFile, useFiles } from "../../useFiles";
@@ -58,6 +59,7 @@ export function FilesEditor({
   if (isPicking)
     return (
       <FilePicker
+        rowId={row.id}
         chosen={ids}
         onPick={(id) =>
           set(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id])
@@ -151,17 +153,19 @@ function FileLine({ id, onRemove }: { id: string; onRemove: () => void }) {
 }
 
 function FilePicker({
+  rowId,
   chosen,
   onPick,
   onTab,
 }: {
+  rowId: string;
   chosen: string[];
   onPick: (id: string) => void;
   onTab: () => void;
 }) {
   const files = useFiles((s) => s.files);
   const items = Object.values(files)
-    .filter((f) => !f.trashed && f.kind !== "folder" && !f.onlyAsAdmin)
+    .filter((f) => f.kind !== "folder" && isListed(files, f, rowId))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .map((f) => ({
       id: f.id,

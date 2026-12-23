@@ -32,4 +32,12 @@ export function shortDate(iso: string, now = new Date()): string {
   return (sameYear ? THIS_YEAR : EARLIER).format(date);
 }
 
+/** The day it is here, as the server writes days: 2026-12-24. */
+export const todayHere = (now = new Date()) =>
+  [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+
 export const fullDate = (iso: string) => FULL.format(new Date(iso));

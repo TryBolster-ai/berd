@@ -1,4 +1,8 @@
-import { emptyPage, pageToMarkdown } from "../../shared/page/format.mjs";
+import {
+  emptyPage,
+  isEmptyPage,
+  pageToMarkdown,
+} from "../../shared/page/format.mjs";
 import { FileError } from "../errors.mjs";
 import { applyEdits, editsBetween } from "./blockEdits.mjs";
 import { createDatabaseWork } from "./databaseWork.mjs";
@@ -8,10 +12,6 @@ import { writtenPage } from "./written.mjs";
    history, and undoing it leaves alone what people wrote since. */
 
 const blocksOf = (doc) => doc.content ?? [];
-const isEmpty = (blocks) =>
-  blocks.length === 1 &&
-  blocks[0].type === "paragraph" &&
-  !blocks[0].content?.length;
 
 /** The page as the model sees it, with a number before each block. What someone
     proposes to remove is left out, but still counts. */
@@ -22,7 +22,14 @@ export const numbered = (doc) =>
     )
     .join("\n\n");
 
-export function createChanges({ pages, content, versions, lookup, databases }) {
+export function createChanges({
+  pages,
+  content,
+  versions,
+  lookup,
+  databases,
+  templates,
+}) {
   const databaseWork = createDatabaseWork({ databases });
 
   const swapText = (text, { swaps, rewrite }) => {
@@ -58,8 +65,8 @@ export function createChanges({ pages, content, versions, lookup, databases }) {
       (now) => {
         if (whole) return whole;
         const old = blocksOf(now);
-        // Writing on an empty page leaves no empty line behind.
-        if (isEmpty(old) && edits.every((e) => e.from === e.to))
+        // Writing on an empty page leaves no empty lines behind.
+        if (isEmptyPage(now) && edits.every((e) => e.from === e.to))
           return { ...now, content: edits.flatMap((e) => e.content) };
         const next = applyEdits(old, edits, blocksOf(seen));
         return next.length ? { ...now, content: next } : emptyPage();
@@ -114,8 +121,9 @@ export function createChanges({ pages, content, versions, lookup, databases }) {
       );
     },
 
-    /** Takes back one change of the agent and keeps everything since. */
-    async undo(userId, fileId, { before, after, steps }) {
+    /** Takes back one change of the agent and keeps everything since.
+        @param started what the page got when it began with a template */
+    async undo(userId, fileId, { before, after, steps, started }) {
       const { file } = await lookup.open(userId, fileId, "editor");
       if (steps) return databaseWork.undo(userId, file.id, steps);
       const then = await versions.read(file, before);
@@ -129,7 +137,7 @@ export function createChanges({ pages, content, versions, lookup, databases }) {
       }
       const was = blocksOf(JSON.parse(then.doc));
       const made = blocksOf(JSON.parse((await versions.read(file, after)).doc));
-      return pages.replace(
+      await pages.replace(
         userId,
         file.id,
         (now) => ({
@@ -138,6 +146,7 @@ export function createChanges({ pages, content, versions, lookup, databases }) {
         }),
         { kind: "restore", restoredFrom: before },
       );
+      if (started) await templates.takeBack(userId, file.id, started);
     },
   };
 }

@@ -5,6 +5,7 @@ import {
   readSearch,
   searchName,
 } from "@hq-shared/search/query.mjs";
+import { isListed } from "@/features/bolster-hq/files/drive/tree";
 import { fileLink } from "@/features/bolster-hq/files/links";
 import type { HqFile } from "@/features/bolster-hq/files/types";
 import { fileOf, useFiles } from "@/features/bolster-hq/files/useFiles";
@@ -15,14 +16,20 @@ import {
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 
 /** Files with these words in their name, the best first. Without words, the ones
-    this person opened last. */
+    this person opened last.
+    @param from the page they are for, see `isListed` */
 export function findFiles(
   words: string,
-  { most = 8, kinds }: { most?: number; kinds?: HqFile["kind"][] } = {},
+  {
+    most = 8,
+    kinds,
+    from,
+  }: { most?: number; kinds?: HqFile["kind"][]; from?: string } = {},
 ): HqFile[] {
   const search = readSearch(words);
-  const files = Object.values(useFiles.getState().files).filter(
-    (f) => !f.trashed && !f.onlyAsAdmin && (!kinds || kinds.includes(f.kind)),
+  const all = useFiles.getState().files;
+  const files = Object.values(all).filter(
+    (f) => isListed(all, f, from) && (!kinds || kinds.includes(f.kind)),
   );
   const latest = (f: HqFile) => f.openedAt ?? f.updatedAt;
   if (isEmptySearch(search))
@@ -57,7 +64,7 @@ export function watchFile(
   let last: string | null = null;
   const look = () => {
     const [file, loaded] = fileNow(id);
-    const now = `${loaded}:${file && [file.title, file.icon, file.trashed, file.rev, file.kind].join("\n")}`;
+    const now = `${loaded}:${file && [file.title, file.icon, file.trashed, file.rev, file.preview, file.kind].join("\n")}`;
     if (now === last) return;
     last = now;
     draw(file, loaded);

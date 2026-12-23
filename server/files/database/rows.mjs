@@ -1,26 +1,25 @@
-import crypto from "node:crypto";
 import { FileError } from "../errors.mjs";
+import { onceId } from "../onceId.mjs";
+import { fillPage, userNow } from "../templates/fill.mjs";
 import { checkValues, MAX_AT_ONCE } from "./cells.mjs";
 import { inChunks, rowOf } from "./load.mjs";
+import { reserveNumbers } from "./numbers.mjs";
 import { cleanTitle, fillIn } from "./shared/index.mjs";
+import { store } from "./store.mjs";
 
 const MAX_COPIES = 200;
-const isToday = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text ?? "");
-
-/** The id of a row for the same request each time it is made, or none for a new one. */
-const idFor = (key, i) =>
-  key &&
-  `file-${crypto.createHash("sha256").update(`${key}\n${i}`).digest("hex").slice(0, 36)}`;
 
 /** Makes, copies and deletes rows. */
 export function createRows({
   db,
   loader,
-  store,
+  lookup,
+  steps,
   cells,
-  quiet,
+  quietPages,
   pages,
-  content,
+  copying,
+  brain,
   announce,
 }) {
   /** What a new row starts with. Nothing when the template is gone, or not for this
@@ -44,24 +43,26 @@ export function createRows({
     };
   };
 
-  /** Numbers nobody else gets, or null when no column shows them. */
-  const reserve = (databaseId, count) =>
+  /**
+   * Gets ready to make rows, each of which takes a transaction of its own.
+   *
+   * @param numbered how many of them get a number
+   * @returns the number of the `step` all of them are in, and the `first` one for the
+   *   rows, or null when no column shows them
+   */
+  const begin = (userId, databaseId, numbered) =>
     db.transaction(async (tx) => {
-      const file = await store.hold(tx, databaseId);
-      const props = file.props_json && JSON.parse(file.props_json);
-      if (!props?.columns?.some((c) => c.type === "counter")) return null;
-      const first = props.next ?? 1;
-      await tx.exec("UPDATE hq_files SET props_json = ? WHERE id = ?", [
-        JSON.stringify({ ...props, next: first + count }),
-        databaseId,
-      ]);
-      return first;
+      const held = await (await steps.begin(tx, userId)).hold(databaseId);
+      return {
+        step: await steps.open(tx, databaseId),
+        first: numbered ? await reserveNumbers(tx, held, numbered) : null,
+      };
     });
 
   /** Which of some files are there, also in the trash. */
   const already = async (ids) => {
     const there = new Set();
-    for (const some of inChunks(ids))
+    for (const some of inChunks(ids.filter(Boolean)))
       for (const { id } of await db.queryAll(
         `SELECT id FROM hq_files WHERE id IN (${some.map(() => "?").join(",")})`,
         some,
@@ -90,9 +91,8 @@ export function createRows({
      *   the columns, unless a row says otherwise itself
      * @param asTemplate to make templates instead of rows
      * @param today the day it is for the person, which the server cannot know
-     * @param key the same when a browser asks again, because it got no answer. Rows that
-     *   are there from the first time are not made twice, also when the server died in
-     *   the middle of them. once.mjs forgets what it did by then
+     * @param key see onceId.mjs. Rows that are there from the first time are not made
+     *   twice. once.mjs forgets what it did when the server stops
      */
     async add(
       userId,
@@ -104,26 +104,29 @@ export function createRows({
       const opened = await loader.open(userId, databaseId, "editor");
       const { file, props } = opened;
       const from = await readTemplate(userId, opened, template);
-      const who = {
-        me: userId,
-        today: isToday(today) ? today : new Date().toISOString().slice(0, 10),
-      };
+      const who = await userNow(db, userId, today);
+      // A template keeps "me" and "today" for whoever uses it.
+      const doc = from.doc && (asTemplate ? from.doc : fillPage(from.doc, who));
       const valuesOf = (row) => {
         const values = {
           ...from.values,
           ...checkValues(props.columns, row?.values),
         };
-        // A template keeps "me" and "today" for whoever uses it.
         return asTemplate ? values : fillIn(props.columns, values, who);
       };
       // Checked before the first one is made.
-      const ready = list.map((row) => ({ ...row, values: valuesOf(row) }));
+      const ready = list.map((row, i) => ({
+        ...row,
+        id: onceId("file", key, i),
+        values: valuesOf(row),
+      }));
       const mirrors = props.columns.filter((c) => c.mirrorOf).map((c) => c.id);
-      const first = asTemplate ? null : await reserve(file.id, ready.length);
+      const there = await already(ready.map((row) => row.id));
+      const { step, first } =
+        ready.length > there.size
+          ? await begin(userId, file.id, asTemplate ? 0 : ready.length)
+          : {};
       const last = await lastPosition(file.id);
-      const there = key
-        ? await already(ready.map((_, i) => idFor(key, i)))
-        : new Set();
 
       const made = [];
       const linked = [];
@@ -132,11 +135,11 @@ export function createRows({
           ([, v]) => v !== null,
         );
         const isOther = ([id]) => mirrors.includes(id);
-        const newId = idFor(key, i);
-        const id = there.has(newId)
-          ? newId
-          : await quiet.pages.create(userId, {
-              newId,
+        const id = there.has(row.id)
+          ? row.id
+          : await quietPages.create(userId, {
+              newId: row.id,
+              step,
               title: cleanTitle(row.title),
               icon: row.icon ?? from.icon,
               parentId: file.id,
@@ -148,7 +151,7 @@ export function createRows({
                 ...(first !== null && { number: first + i }),
                 values: Object.fromEntries(entries.filter((e) => !isOther(e))),
               },
-              ...(from.doc && { doc: from.doc }),
+              ...(doc && { doc }),
             });
         made.push(id);
         const others = Object.fromEntries(entries.filter(isOther));
@@ -159,43 +162,79 @@ export function createRows({
       return made;
     },
 
-    /** Copies of rows with everything in their pages, each below the first. */
-    async duplicate(userId, databaseId, ids) {
+    /**
+     * Copies of rows with everything in their pages, each below the first.
+     *
+     * @param key see onceId.mjs. A copy that the server died in the middle of is
+     *   finished. It used to be made a second time
+     */
+    async duplicate(userId, databaseId, ids, key) {
       const { file } = await loader.open(userId, databaseId, "editor");
       const all = (await loader.rows(file.id)).map(rowOf);
-      const made = [];
-      for (const id of ids.slice(0, MAX_COPIES)) {
+      const ready = ids.slice(0, MAX_COPIES).flatMap((id) => {
         const at = all.findIndex((r) => r.id === id);
-        if (at < 0) continue;
+        if (at < 0) return [];
         const { title, position, props } = all[at];
         const next = all[at + 1]?.position ?? position + 1;
-        const copy = await content.copy(userId, id, { title });
-        const number = props?.template ? null : await reserve(file.id, 1);
-        await db.transaction(async (tx) => {
-          const row = await store.hold(tx, copy);
-          await store.saveRow(tx, userId, row, {
-            position: (position + next) / 2,
-          });
-          if (number !== null) await store.saveNumber(tx, row, number);
-        });
-        made.push(copy);
-      }
+        return [{ id, title, props, position: (position + next) / 2 }];
+      });
+      const keyOf = (i) => key && `${key}\n${i}`;
+      const there = await already(
+        ready.map((_, i) => onceId("file", keyOf(i))),
+      );
+      const { step, first } =
+        ready.length > there.size
+          ? await begin(userId, file.id, ready.length)
+          : {};
+      const made = [];
+      for (const [i, row] of ready.entries())
+        made.push(
+          await copying.copy(
+            userId,
+            row.id,
+            {
+              parentId: file.id,
+              title: row.title,
+              position: row.position,
+              props: {
+                ...row.props,
+                ...(first !== null &&
+                  !row.props?.template && { number: first + i }),
+              },
+            },
+            { key: keyOf(i), step },
+          ),
+        );
       await announce(file.id, { tree: true });
       return made;
     },
 
-    /** Into the trash, or back out of it. */
+    /** Into the trash, or back out of it. All of them or none. */
     async trash(userId, databaseId, ids, back = false) {
-      const { file } = await loader.open(userId, databaseId, "editor");
-      for (const id of ids.slice(0, MAX_AT_ONCE)) {
-        const row = await db.queryOne(
-          "SELECT id FROM hq_files WHERE id = ? AND parent_id = ?",
-          [String(id), file.id],
+      const { file, parents } = await loader.open(userId, databaseId, "editor");
+      const wanted = ids.slice(0, MAX_AT_ONCE).map(String);
+      const found = await db.transaction(async (tx) => {
+        const step = await steps.begin(tx, userId, [file.id]);
+        const rows = (await loader.byIds(wanted, tx)).filter(
+          (f) => f.parent_id === file.id,
         );
-        if (row && back) await quiet.tree.restore(userId, row.id);
-        else if (row) await quiet.tree.trash(userId, row.id);
-      }
+        const may = await loader.allowed(userId, rows, parents, "editor", tx);
+        const seen = await loader.allowed(userId, rows, parents, "viewer", tx);
+        if (seen.length > may.length)
+          throw new FileError(
+            "You can look at this file but not change it",
+            403,
+          );
+        for (const row of may) await store.trash(step, row, !back);
+        await step.end();
+        return may;
+      });
       await announce(file.id, { tree: true });
+      // Pages of the company brain can be in them, which agents stop finding.
+      const contents = [];
+      for (const { id } of found)
+        contents.push(...(await lookup.withContents(id)));
+      await brain.settle(contents);
     },
   };
 }

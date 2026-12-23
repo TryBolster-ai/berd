@@ -1,3 +1,5 @@
+import { isTemplate } from "../templates/marker.mjs";
+
 const MIN_LETTERS = 4;
 const MAX_WORDS = 12;
 const SHOWN = 5;
@@ -19,7 +21,8 @@ const COMMON = new Set(
  * open. An agent of a workflow answers for whoever made the workflow, whoever wrote the
  * message. It used to get the private files of the person it answers for.
  *
- * Company brain documents are left out, because agents get those already.
+ * Company brain documents are left out, because agents get those already, and so are
+ * templates, which say nothing yet.
  */
 export function createRelated({ db, lookup }) {
   return async (userId, question) => {
@@ -63,6 +66,7 @@ export function createRelated({ db, lookup }) {
       const seen = await lookup.open(userId, r.id).catch(() => null);
       if (!seen || seen.trashed || !seen.access.audience(r.id).everyone)
         continue;
+      if (seen.parents.some(isTemplate)) continue;
       const body = r.body ?? "";
       const at = Math.max(
         0,

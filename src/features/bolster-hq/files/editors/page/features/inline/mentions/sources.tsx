@@ -2,6 +2,7 @@ import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { MiniPersonAvatar } from "@/features/bolster-hq/components/DollArtwork";
 import { FileIcon } from "@/features/bolster-hq/files/FileIcon";
 import type { HqFile } from "@/features/bolster-hq/files/types";
+import { STAND_INS } from "@/features/bolster-hq/files/templates/standIns";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import type { HqPerson } from "@/features/bolster-hq/types";
 import { tellProblem } from "@/features/bolster-hq/files/drive/tell";
@@ -22,6 +23,8 @@ import {
 } from "./dates";
 import {
   insertMention,
+  isInTemplate,
+  mentionInTemplate,
   mentionNewPage,
   mentionOfDay,
   mentionOfFile,
@@ -89,10 +92,34 @@ const newPageLine = (title: string, page: OpenPage): Suggestion => ({
 });
 
 const files = (query: string, page: OpenPage, most: number) =>
-  findFiles(query, { most: most + 1 })
+  findFiles(query, { most: most + 1, from: page.id })
     .filter((f) => f.id !== page.id)
     .slice(0, most)
     .map(fileLine);
+
+const standInLine = (which: "me" | "today"): Suggestion => ({
+  key: `stand-in:${which}`,
+  group: "Filled in when it is used",
+  label: STAND_INS[which].name,
+  detail: STAND_INS[which].about,
+  icon: (
+    <FaIcon
+      name={which === "me" ? "user" : "calendar"}
+      className="mx-0.5 h-4 w-4 shrink-0"
+    />
+  ),
+  run: (editor, range) =>
+    insertMention(editor, range, mentionInTemplate(which)),
+});
+/** First in a template, because the day it is written and whoever writes it are not what
+    anyone wants in every copy. So that day is not offered there: two lines would say
+    "Today". */
+const standIns = (query: string, page: OpenPage) =>
+  isInTemplate(page)
+    ? (["today", "me"] as const)
+        .filter((w) => STAND_INS[w].name.toLowerCase().startsWith(query))
+        .map(standInLine)
+    : [];
 
 /** "@" for people, days, pages and files, as in Notion. */
 const atSource: SuggestSource = {
@@ -103,8 +130,11 @@ const atSource: SuggestSource = {
   spaces: true,
   find(query, page) {
     const today = dayOf(new Date());
-    const days = query ? findDays(query, today) : [today, plusDays(today, 1)];
+    const days = (
+      query ? findDays(query, today) : [today, plusDays(today, 1)]
+    ).filter((day) => day !== today || !isInTemplate(page));
     return [
+      ...standIns(query.trim().toLowerCase(), page),
       ...findPeople(query, query ? 8 : PEOPLE).map(personLine),
       ...days.map(dayLine),
       ...files(query, page, query ? 8 : 4),

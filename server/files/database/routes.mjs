@@ -1,3 +1,4 @@
+import { idsIn, objectsIn } from "../bodies.mjs";
 import { FileError } from "../errors.mjs";
 import { createOnce } from "./once.mjs";
 
@@ -29,8 +30,10 @@ export async function handleDatabaseRoute({
   const body = await readBody();
   const key = body.key && `${userId}:${body.key}`;
   switch (`${method} ${sub}`) {
-    case "POST ":
-      return files(await databases.changeStructure(userId, id, body.changes));
+    case "POST ": {
+      const done = await databases.changeStructure(userId, id, body.changes);
+      return { ...(await files(done.databases)), leftOut: done.leftOut };
+    }
     case "POST rows":
       return files(
         await once(key, () =>
@@ -44,16 +47,28 @@ export async function handleDatabaseRoute({
         ),
       );
     case "PATCH rows":
-      return files(await databases.changeRows(userId, id, body.rows));
+      return files(
+        await databases.changeRows(userId, id, objectsIn(body.rows)),
+      );
     case "POST duplicate":
       return files(
         await once(key, () =>
-          databases.duplicateRows(userId, id, body.ids ?? []),
+          databases.duplicateRows(userId, id, idsIn(body.ids), key),
         ),
       );
     case "POST trash":
-      await databases.trashRows(userId, id, body.ids ?? [], body.back === true);
+      await databases.trashRows(
+        userId,
+        id,
+        idsIn(body.ids),
+        body.back === true,
+      );
       return { ok: true };
+    // What would change if everything went back to before an entry of the history.
+    case "POST before":
+      return databases.lookBack(userId, id, body.eventId);
+    case "POST back":
+      return once(key, () => databases.putBack(userId, id, body));
     default:
       throw new FileError("Not found", 404);
   }

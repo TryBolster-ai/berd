@@ -4,6 +4,7 @@ import { fileOf, useFiles } from "../../useFiles";
 import {
   createWorld,
   type DatabaseProps,
+  ME,
   readProps,
   type World,
 } from "../model";
@@ -129,7 +130,8 @@ export function worldNow(id: string): World<HqFile> | null {
         { columns: d.props.columns, rows: d.rows },
       ]),
     ),
-    people: (person) => nameOf.get(person) ?? "Someone who left",
+    people: (person) =>
+      nameOf.get(person) ?? (person === ME ? "Me" : "Someone who left"),
     files: (file) => titleOfRow.get(file) ?? fileName(file),
     locale: locale(),
   });

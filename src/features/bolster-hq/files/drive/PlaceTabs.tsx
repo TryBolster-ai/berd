@@ -1,8 +1,9 @@
+import { useEffect, useRef } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { useMay } from "../../lib/permissions";
 import { useFiles } from "../useFiles";
 import { isOver, useDrag } from "./drag";
-import { PLACES, type Place } from "./places";
+import { ofOthers, PLACES, type Place } from "./places";
 import { driveActions } from "./useDrive";
 
 const TABS: Place[] = [
@@ -11,6 +12,7 @@ const TABS: Place[] = [
   "shared",
   "private",
   "starred",
+  "templates",
   "trash",
   "everyone",
 ];
@@ -19,12 +21,19 @@ const TABS: Place[] = [
     a file that is private to them. */
 export function PlaceTabs({ place }: { place: Place }) {
   const isAdmin = useMay("admin");
-  const others = useFiles((s) =>
-    Object.values(s.files).some((f) => f.onlyAsAdmin),
-  );
+  const others = useFiles((s) => ofOthers(s.files).length > 0);
   const overTop = useDrag((s) => isOver(s.over, null));
+  const nav = useRef<HTMLElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when another one is open
+  useEffect(() => {
+    // On a phone most of them are out of sight, also the one a link led to.
+    nav.current
+      ?.querySelector("[aria-current]")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [place]);
   return (
     <nav
+      ref={nav}
       aria-label="Lists of files"
       className="flex gap-0.5 overflow-x-auto b-no-scrollbar -mx-1 px-1 py-0.5"
     >

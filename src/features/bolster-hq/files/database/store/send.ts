@@ -4,7 +4,13 @@ import { tellProblem } from "../../drive/tell";
 import { createPauses } from "../../editors/refusal";
 import type { HqFile } from "../../types";
 import { fileActions, useFiles } from "../../useFiles";
-import { databaseApi, type NewRow, type RowEdit } from "../api";
+import {
+  databaseApi,
+  type LeftOut,
+  type Moment,
+  type NewRow,
+  type RowEdit,
+} from "../api";
 import type { Change } from "../model";
 import { today } from "./clock";
 import { gotId, isNew, realId, whenRealValues } from "./ids";
@@ -101,11 +107,18 @@ export const sendChanges = (databaseId: string, changes: Change[]) =>
   );
 
 /** Another type for a column, after which every row may be different. */
-export const sendConversion = (databaseId: string, change: Change) =>
+export const sendConversion = (
+  databaseId: string,
+  change: Change,
+  onDone: (leftOut: LeftOut) => void,
+) =>
   run(
     { databaseId, changes: [change] },
-    [() => databaseApi.change(databaseId, [change])],
-    refresh,
+    [() => databaseApi.convert(databaseId, change)],
+    ({ leftOut }) => {
+      onDone(leftOut);
+      return refresh();
+    },
   );
 
 const ready = <E extends NewRow>(edits: E[]): Promise<E[]> =>
@@ -174,6 +187,26 @@ export async function sendCopies(databaseId: string, ids: string[]) {
     },
   );
   return made;
+}
+
+/** What all of a database would be like, once everything that was done here has arrived. */
+export const askBefore = (databaseId: string, eventId: string) =>
+  inOrder(databaseId, () => databaseApi.lookBack(databaseId, eventId));
+
+/** Puts all of a database back.
+    @returns the way back again, or null when the server refused */
+export async function sendPutBack(databaseId: string, to: Moment) {
+  const key = crypto.randomUUID();
+  let next: Moment | null = null;
+  await run(
+    { databaseId },
+    [() => databaseApi.putBack(databaseId, { ...to, key })],
+    (moment) => {
+      next = moment;
+      return refresh();
+    },
+  );
+  return next as Moment | null;
 }
 
 /** Into the trash, or back out of it. */

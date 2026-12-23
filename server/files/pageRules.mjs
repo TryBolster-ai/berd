@@ -11,6 +11,15 @@ import { FRAGMENT } from "./pageMerge.mjs";
    not know it leaves out by itself, and refusing it would stop people who have a newer
    HQ open than the server is. */
 const LARGEST = { level: 6, colspan: 1_000, rowspan: 10_000 };
+/** Of a column, in pixels. */
+const WIDEST = 100_000;
+
+/** How wide the columns of a cell are, 0 for one that nobody has set. HQ could not read
+    a page any more in which this said something else. */
+const areWidths = (value) =>
+  Array.isArray(value) &&
+  value.length <= LARGEST.colspan &&
+  value.every((w) => typeof w === "number" && w >= 0 && w <= WIDEST);
 
 const isBlock = ({ content }) =>
   content instanceof Y.ContentType && content.type instanceof Y.XmlElement;
@@ -18,8 +27,9 @@ const isBlock = ({ content }) =>
 function isSound(item, top) {
   const setting = item.parentSub;
   if (setting === null) return item.parent !== top || isBlock(item);
-  if (!Object.hasOwn(LARGEST, setting)) return true;
+  if (setting !== "colwidth" && !Object.hasOwn(LARGEST, setting)) return true;
   const value = item.content.getContent().at(-1);
+  if (setting === "colwidth") return value === null || areWidths(value);
   return value === null || (value >= 0 && value <= LARGEST[setting]);
 }
 

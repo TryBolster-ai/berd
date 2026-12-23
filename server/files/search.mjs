@@ -54,15 +54,16 @@ export function createSearch({ db, lookup }) {
     return new Map(rows.map((r) => [r.file_id, r.body]));
   };
 
-  /** Files this person finds in their own lists, so not the trash and not what
-      they see only as an admin. */
+  /** Files this person finds in their own lists, so not the trash, not what they see
+      only as an admin, and not templates, which have a place of their own. */
   const mine = async (userId) => {
-    const { files, access, inTrash } = await lookup.all();
+    const { files, access, inTrash, inTemplate } = await lookup.all();
     return files.filter(
       (f) =>
         access.canSee(f.id)(userId) &&
         !access.onlyAsAdmin(userId, f.id) &&
-        !inTrash(f),
+        !inTrash(f) &&
+        !inTemplate(f),
     );
   };
 

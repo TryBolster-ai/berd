@@ -5,6 +5,8 @@ import {
 } from "@/features/bolster-hq/components/FaIcon";
 import { tellDone } from "@/features/bolster-hq/files/drive/tell";
 import { FileIcon } from "@/features/bolster-hq/files/FileIcon";
+import { PreviewLook } from "@/features/bolster-hq/files/previews/PreviewLook";
+import { usePreview } from "@/features/bolster-hq/files/previews/usePreview";
 import { useFile } from "@/features/bolster-hq/files/useFiles";
 import { copyToClipboard } from "@/features/bolster-hq/platform/bridge";
 import { Floating } from "../common/Floating";
@@ -33,12 +35,18 @@ const Button = ({
   </button>
 );
 
-/** Shows where a link leads while the mouse rests on it, and what can be done with it. */
+/** With the look at what is in a file. */
+const ROOM_WITH_LOOK = 220;
+
+/** Shows where a link leads while the mouse rests on it, and what can be done with it. A
+    link to a file in HQ also shows what is in there, when that can be told. */
 export function LinkCard({ editor }: { editor: Editor }) {
   const anchor = linkState.use(editor, (s) => s.hovered);
   const url = anchor?.getAttribute("href") ?? "";
   const place = url ? hqPlace(url) : null;
   const file = useFile(place?.fileId);
+  // Its place is there while it is on its way, so that nothing moves under the mouse.
+  const hasLook = usePreview(file) !== null || file?.kind === "database";
   if (!anchor) return null;
 
   const close = () => linkState.set(editor, { hovered: null });
@@ -58,8 +66,13 @@ export function LinkCard({ editor }: { editor: Editor }) {
       }}
       onClose={close}
       className="b-link-card"
-      room={48}
+      room={hasLook ? ROOM_WITH_LOOK : 48}
     >
+      {file && hasLook && (
+        <div className="b-link-card-look">
+          <PreviewLook file={file} />
+        </div>
+      )}
       <button
         type="button"
         className="b-link-card-address"

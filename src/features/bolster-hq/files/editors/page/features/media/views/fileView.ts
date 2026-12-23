@@ -1,5 +1,7 @@
 import { filenameOf } from "@/features/bolster-hq/files/download";
 import { KIND_LOOKS, sizeText } from "@/features/bolster-hq/files/kinds";
+import { showIn } from "@/features/bolster-hq/files/previews/showIn";
+import { takePreview } from "@/features/bolster-hq/files/previews/taken";
 import type { HqFile } from "@/features/bolster-hq/files/types";
 import {
   fileNow,
@@ -29,17 +31,57 @@ const detailOf = (file: HqFile) =>
     ...(file.size ? [sizeText(file.size)] : []),
   ].join(", ");
 
-/** One line with the name of a file, which opens it. */
-function card(file: HqFile | undefined): HTMLElement {
+interface Shown {
+  dom: HTMLElement;
+  stop: () => void;
+}
+
+const still = (dom: HTMLElement): Shown => ({ dom, stop: () => {} });
+
+/** A small picture of the file in place of its icon, when somebody's browser has drawn
+    one already. Nothing is drawn for this. */
+function face(file: HqFile): Shown {
+  const dom = el("span", "b-file-line-face", fileIconEl(file));
+  if (!file.preview) return still(dom);
+  dom.classList.add("has-look");
+  let isGone = false;
+  let leave = () => {};
+  let hide = () => {};
+  const stop = whenNear(dom, () => {
+    const taken = takePreview(file);
+    leave = taken?.leave ?? leave;
+    void taken?.ready.then((preview) => {
+      if (isGone || preview?.is !== "picture") return;
+      const img = el("img");
+      img.alt = "";
+      hide = showIn(img, preview.data);
+      dom.replaceChildren(img);
+    });
+  });
+  return {
+    dom,
+    stop: () => {
+      isGone = true;
+      stop();
+      leave();
+      hide();
+    },
+  };
+}
+
+/** One line with the name of a file, which opens it.
+    @param isOpen what is in it shows right under this */
+function card(file: HqFile | undefined, isOpen: boolean): Shown {
   const name = file
     ? file.ext
       ? filenameOf(file)
       : file.title || "Untitled"
     : NO_ACCESS;
+  const before = file && !isOpen ? face(file) : null;
   const dom = el(
     "button",
     "b-file-line",
-    file ? fileIconEl(file) : iconEl("lock"),
+    before?.dom ?? (file ? fileIconEl(file) : iconEl("lock")),
     el("span", "b-file-line-name", name),
     el(
       "span",
@@ -50,12 +92,7 @@ function card(file: HqFile | undefined): HTMLElement {
   dom.type = "button";
   dom.disabled = !file;
   if (file) dom.addEventListener("click", (e) => openHqFile(file.id, e));
-  return dom;
-}
-
-interface Shown {
-  dom: HTMLElement;
-  stop: () => void;
+  return { dom, stop: () => before?.stop() };
 }
 
 /** What a file looks like, when it comes into sight. */
@@ -93,8 +130,8 @@ function preview(file: HqFile, page: OpenPage): Shown {
     when that is different. */
 export const fileView = (page: OpenPage) =>
   nodeView(page, (tools) => {
-    let line: HTMLElement = el("div", "b-file-line is-waiting");
-    const dom = el("div", "b-file-block", line);
+    let line = still(el("div", "b-file-line is-waiting"));
+    const dom = el("div", "b-file-block", line.dom);
     let unwatch = () => {};
     let watched = "";
     let body: Shown | null = null;
@@ -126,29 +163,32 @@ export const fileView = (page: OpenPage) =>
         onReset: () => tools.change({ height: null }),
       });
 
-    const showBody = (file: HqFile | undefined) => {
-      const isOpen =
-        file &&
-        !file.trashed &&
-        hasPreview(file) &&
-        tools.node().attrs.view === "preview";
-      const next = isOpen ? `${file.id}:${file.versionId}` : "";
+    const showBody = (file: HqFile | undefined, isOpen: boolean) => {
+      const next = file && isOpen ? `${file.id}:${file.versionId}` : "";
       if (next === shown) return;
       shown = next;
       body?.stop();
       body?.dom.remove();
-      body = isOpen ? preview(file, page) : null;
-      if (!isOpen || !body) return;
+      body = file && isOpen ? preview(file, page) : null;
+      if (!file || !body) return;
       isTall = file.kind === "pdf";
       dom.append(body.dom);
       if (isTall && !page.readOnly) body.dom.append(edge(body.dom));
     };
     const show = (file: HqFile | undefined, known: boolean) => {
+      const isOpen =
+        file !== undefined &&
+        !file.trashed &&
+        hasPreview(file) &&
+        tools.node().attrs.view === "preview";
       const next =
-        file || known ? card(file) : el("div", "b-file-line is-waiting");
-      line.replaceWith(next);
+        file || known
+          ? card(file, isOpen)
+          : still(el("div", "b-file-line is-waiting"));
+      line.stop();
+      line.dom.replaceWith(next.dom);
       line = next;
-      showBody(file);
+      showBody(file, isOpen);
       setHeight();
     };
 
@@ -164,6 +204,7 @@ export const fileView = (page: OpenPage) =>
       },
       destroy: () => {
         unwatch();
+        line.stop();
         body?.stop();
       },
     };

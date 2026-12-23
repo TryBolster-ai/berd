@@ -1,13 +1,12 @@
 import { FaIcon } from "../../components/FaIcon";
 import { FileIcon } from "../FileIcon";
+import { PreviewLook } from "../previews/PreviewLook";
 import { useFiles } from "../useFiles";
 import { filesInFolder } from "./places";
 import { FileMenuButton } from "./FileMenu";
 import { FileName, Marked } from "./FileName";
 import { kindName, When } from "./fileFacts";
-import { paperLines } from "./paper";
 import { only } from "./selection";
-import { useThumb } from "./thumbs";
 import { driveActions } from "./useDrive";
 import type { ItemProps } from "./useItem";
 import type { HqFile } from "../types";
@@ -43,7 +42,11 @@ export function FileTile({
           borderBottom: "1px solid var(--b-line-card)",
         }}
       >
-        <Look file={file} />
+        {file.kind === "folder" ? (
+          <Contents folder={file} />
+        ) : (
+          <PreviewLook file={file} />
+        )}
         <span
           className={`absolute bottom-1.5 right-1.5 rounded-(--b-radius) b-card pointer-fine:opacity-0 group-hover:opacity-100 focus-within:opacity-100 ${selected ? "pointer-fine:opacity-100" : ""}`}
         >
@@ -59,11 +62,14 @@ export function FileTile({
           />
         </span>
         {file.starredAt && (
-          <FaIcon
-            name="star"
-            className="absolute top-2 right-2 w-3.5 h-3.5"
-            style={{ color: "var(--b-orange)" }}
-          />
+          // On a ground of its own, or it would be lost on a photo.
+          <span className="absolute top-1.5 right-1.5 w-6 h-6 grid place-items-center rounded-full b-card">
+            <FaIcon
+              name="star"
+              className="w-3 h-3"
+              style={{ color: "var(--b-orange)" }}
+            />
+          </span>
         )}
       </div>
       <div className="h-[58px] shrink-0 px-3 py-2">
@@ -86,64 +92,6 @@ export function FileTile({
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function Look({ file }: { file: HqFile }) {
-  const thumb = useThumb(file);
-  if (file.kind === "folder") return <Contents folder={file} />;
-  if (thumb && "image" in thumb)
-    return (
-      <img
-        src={thumb.image}
-        alt=""
-        draggable={false}
-        className="absolute inset-0 w-full h-full object-cover"
-      />
-    );
-  if (thumb && "text" in thumb && file.kind === "page")
-    return <Paper markdown={thumb.text} />;
-  if (thumb && "text" in thumb)
-    return (
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 px-3.5 pt-3 text-[8px] leading-[1.6] whitespace-pre overflow-hidden"
-        style={{
-          background: "var(--b-white)",
-          color: "var(--b-pitch-600)",
-          fontFamily: "var(--b-font-mono)",
-        }}
-      >
-        {thumb.text}
-      </div>
-    );
-  return <FileIcon file={file} className="w-9 h-9 text-4xl" />;
-}
-
-function Paper({ markdown }: { markdown: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className="absolute inset-0 px-3.5 pt-3 space-y-1 text-[8px] leading-[1.5] overflow-hidden"
-      style={{ background: "var(--b-white)", color: "var(--b-pitch-600)" }}
-    >
-      {paperLines(markdown).map(({ text, look }, i) => (
-        <p
-          // biome-ignore lint/suspicious/noArrayIndexKey: lines have nothing else
-          key={i}
-          className={
-            look === "heading"
-              ? "b-h text-[10px]"
-              : look === "item"
-                ? "pl-1.5"
-                : ""
-          }
-          style={look === "heading" ? { color: "var(--b-pitch)" } : undefined}
-        >
-          {text}
-        </p>
-      ))}
     </div>
   );
 }

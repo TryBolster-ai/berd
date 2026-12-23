@@ -36,6 +36,12 @@ const withIds = (node) => ({
 export const emptyPage = () =>
   withIds({ type: "doc", content: [{ type: "paragraph" }] });
 
+/** Whether there is nothing in a page but empty lines. */
+export const isEmptyPage = (page) =>
+  (page.content ?? []).every(
+    (block) => block.type === "paragraph" && !block.content?.length,
+  );
+
 /**
  * Checks content from outside against what a page can hold, and gives each block an
  * id. Throws when it does not fit, instead of saving something no editor can open.
