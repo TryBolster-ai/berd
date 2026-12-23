@@ -3,7 +3,6 @@ name: Deploy Bolster HQ to AWS
 on:
   push:
     branches:
-      - master
       - main
   workflow_dispatch:
 
@@ -29,6 +28,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # The role accepts only this repository's main branch. GitHub names the
+      # repository with its numbers in it: repo:TryBolster-ai@307770566/berd@1339701070.
+      # The role was made for the name without them, and refused every release.
       - name: Configure AWS credentials via GitHub OIDC
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -51,8 +53,13 @@ jobs:
           tags: |
             ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
             ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # The licensed fonts and icons, see scripts/publish-brand-assets.sh.
+          build-contexts: |
+            brand=docker-image://${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:brand-assets
+          # In the private registry. GitHub's own cache can be read from pull requests
+          # of anyone, and the licensed files are in there.
+          cache-from: type=registry,ref=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:buildcache
+          cache-to: type=registry,ref=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true
 
       - name: Roll out new ECS Fargate deployment & verify health
         run: |
