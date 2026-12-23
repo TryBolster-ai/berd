@@ -196,7 +196,11 @@ test("mods share what they store, and it goes when they do", async () => {
 
 test("styles cannot load anything or leave their scope", () => {
   const css = (appCss) => () => checkManifest({ name: "x", appCss });
-  assert.doesNotThrow(css(':scope { --b-yellow: #0af; content: "}" }'));
+  for (const fine of [
+    ':scope { --b-yellow: #0af; content: "}" }',
+    `[data-part="main"] [class*='x'] [aria-selected="true" i], [disabled] {}`,
+  ])
+    assert.doesNotThrow(css(fine), fine);
   for (const bad of [
     "a { background: url(https://x.test) }",
     "a { background: URL('//x.test') }",
@@ -206,6 +210,13 @@ test("styles cannot load anything or leave their scope", () => {
     "} body { color: red",
     'a { content: "x }',
     "</style><script>",
+    // What people type into HQ is in these.
+    'main:has(input[value$="a"]) p {}',
+    "[ VALUE ^= a ] {}",
+    "[/**/value] {}",
+    "[*|value] {}",
+    "[title*=a] {}",
+    "p { width: attr(value px) }",
   ])
     assert.throws(css(bad), bad);
 });

@@ -26,6 +26,7 @@ import {
   canUserAccessChannel,
 } from "./auth/auth.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
+import { toJson } from "./jsonText.mjs";
 import {
   acceptMessage,
   acceptPatch,
@@ -189,9 +190,11 @@ function setCors(res) {
 }
 
 function sendJson(res, status, data) {
+  // First, because this can fail. After the head is out no other answer can be given.
+  const text = toJson(data);
   setCors(res);
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(data));
+  res.end(text);
 }
 
 /* No other site may show it inside its own page and have someone press a button
@@ -868,7 +871,6 @@ export function createHqServer(adapter = db, options = {}) {
           ok: true,
           service: "bolster-hq-control-plane",
           rbacEnforced: true,
-          db: await adapter.getStats(),
           timestamp: new Date().toISOString(),
         });
       }
@@ -2393,6 +2395,10 @@ export function createHqServer(adapter = db, options = {}) {
 
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
+      if (res.headersSent) {
+        console.error("[http]", pathname, err.message);
+        return res.destroy();
+      }
       if (isDatabaseTrouble(err)) {
         console.error("[db]", err.message);
         return sendJson(res, 503, {
@@ -2421,6 +2427,10 @@ if (
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
+  // Something nobody waited for went wrong. It used to end HQ for everyone.
+  process.on("unhandledRejection", (err) =>
+    console.error("[bolster-hq-server]", err),
+  );
   db.init()
     .then(() => {
       const server = createHqServer(db);

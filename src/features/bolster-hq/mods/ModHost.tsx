@@ -133,9 +133,10 @@ class SafeDrawing extends Component<DrawingProps, { failed: boolean }> {
 /**
  * One component of a mod.
  *
- * It gets no typed text while a private conversation or restricted page is open
- * that it may not see: its text fields are off then. A mod's app_css can put its own
- * field over HQ's message box, and used to get what was meant for a colleague.
+ * While a private conversation or restricted page is open that it may not see, it
+ * gets clicks and ticks only: its text fields and lists are off, and it does not hear
+ * where the mouse goes. A mod's app_css can put its own field over HQ's message box,
+ * and used to get what was meant for a colleague.
  */
 export function ModMount({
   mod,

@@ -7,31 +7,34 @@
  * be told before it is accepted. A burst used to be accepted and then thrown away,
  * and it counted as the mod failing.
  *
- * The line is in memory: what still waits when the server stops is lost.
+ * The line is in memory, so it has a limit on what it holds as well. What still waits
+ * when the server stops is lost.
  */
-export function createJobs({ mayWait = 200 } = {}) {
+export function createJobs({ mayWait = 200, maySize = 10_000_000 } = {}) {
   const lines = new Map();
 
   const work = async (modId, line) => {
     while (line.length > 0) {
-      await line[0]().catch((err) => console.error("[mods]", err.message));
+      await line[0].job().catch((err) => console.error("[mods]", err.message));
       line.shift();
     }
     lines.delete(modId);
   };
 
   return {
-    /** Whether it was taken. `job` runs after everything added before it. */
-    add(modId, job) {
+    /** Whether it was taken. `job` runs after everything added before it. `size` is
+        how many characters it holds on to. */
+    add(modId, job, size = 0) {
       const line = lines.get(modId);
       if (!line) {
-        const fresh = [job];
+        const fresh = [{ job, size }];
         lines.set(modId, fresh);
         void work(modId, fresh);
         return true;
       }
-      if (line.length > mayWait) return false;
-      line.push(job);
+      const held = line.reduce((sum, waiting) => sum + waiting.size, 0);
+      if (line.length > mayWait || held + size > maySize) return false;
+      line.push({ job, size });
       return true;
     },
     async idle() {

@@ -275,19 +275,21 @@ export class GoogleSsoService {
     }
   }
 
-  async getConfig(requestOrigin = "") {
+  /** What was saved in Settings. */
+  async _stored() {
     const row = await this.db.queryOne(
       "SELECT value FROM workspace_meta WHERE key = ?",
       ["google_sso_config"],
     );
-    let stored = {};
-    if (row?.value) {
-      try {
-        stored = JSON.parse(row.value);
-      } catch {
-        stored = {};
-      }
+    try {
+      return JSON.parse(row?.value || "{}");
+    } catch {
+      return {};
     }
+  }
+
+  async getConfig(requestOrigin = "") {
+    const stored = await this._stored();
 
     const clientId = String(
       stored.clientId || process.env.GOOGLE_OAUTH_CLIENT_ID || "",
@@ -354,6 +356,7 @@ export class GoogleSsoService {
 
   async saveConfig(patch, actorId = "system", requestOrigin = "") {
     const current = await this.getConfig(requestOrigin);
+    const stored = await this._stored();
     const nextStored = {
       clientId:
         patch.clientId !== undefined
@@ -374,11 +377,13 @@ export class GoogleSsoService {
       redirectUri:
         patch.redirectUri !== undefined
           ? String(patch.redirectUri).trim()
-          : current.redirectUri,
+          : (stored.redirectUri ?? ""),
+      // Only what someone entered. The address of whoever saved used to be kept as
+      // HQ's own.
       publicBaseUrl:
         patch.publicBaseUrl !== undefined
           ? String(patch.publicBaseUrl).trim()
-          : current.publicBaseUrl,
+          : (stored.publicBaseUrl ?? ""),
     };
 
     if (patch.clientSecret && String(patch.clientSecret).trim() && this.vault) {

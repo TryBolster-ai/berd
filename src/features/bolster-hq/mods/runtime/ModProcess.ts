@@ -11,6 +11,8 @@ const GESTURE_MS = 10_000;
 const CALLS_PER_SECOND = 50;
 const MAX_WATCHES = 25;
 const MAX_STYLES = 100;
+/** One message of a mod, in characters. Pictures it draws are in there too. */
+const MAX_MESSAGE = 5_000_000;
 /** One of HQ's own variables, and a plain color, size or font for it. */
 const STYLE_NAME = /^--b-[a-z0-9-]{1,60}$/;
 const STYLE_VALUE = /^[\w\s#%.,()+/-]{1,120}$/;
@@ -112,42 +114,62 @@ export class ModProcess {
     this.send({ kind: "mount", mountId: id, component, props });
   }
 
+  /* From the frame, which is HQ's own. */
   private receive = ({ source, data }: MessageEvent) => {
     if (source !== this.frame.contentWindow || this.stopped) return;
+    if (data?.kind === "ready")
+      this.send({
+        kind: "start",
+        // A function, so "$&" in the mod's code is not read as a pattern.
+        program: workerSource.replace(
+          "/* MOD CODE */",
+          () => `${this.mod.manifest.code}\n`,
+        ),
+      });
+    // The browser refused the code, or it failed where nothing in it could tell.
+    else if (data?.kind === "error") this.report(data.message);
+    else if (data?.kind === "said") this.hear(data.text);
+  };
+
+  /* From the mod, so it can be anything. */
+  private hear(text: unknown) {
+    if (typeof text !== "string" || text.length > MAX_MESSAGE)
+      return this.fail(
+        "It sent HQ too much at once, or something it cannot read",
+      );
+    let data: Record<string, unknown> | null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      return this.fail("It sent HQ something it cannot read");
+    }
     switch (data?.kind) {
-      case "ready":
-        this.send({
-          kind: "start",
-          // A function, so "$&" in the mod's code is not read as a pattern.
-          program: workerSource.replace(
-            "/* MOD CODE */",
-            () => `${this.mod.manifest.code}\n`,
-          ),
-        });
-        break;
       case "started":
         this.started = true;
         for (const [id, mount] of this.mounts) this.sendMount(id, mount);
         break;
       case "tree":
         if (Array.isArray(data.tree))
-          this.mounts.get(data.mountId)?.onTree(data.tree);
+          this.mounts.get(Number(data.mountId))?.onTree(data.tree);
         break;
       case "call":
-        void this.answer(data.id, String(data.op), data.args);
+        if (Array.isArray(data.args))
+          void this.answer(Number(data.id), String(data.op), data.args);
         break;
       case "pong":
         this.unansweredSince = null;
         break;
-      case "error": {
-        const message = String(data.message).slice(0, 500);
-        // Also when the browser refuses the code, which only the frame notices.
-        if (!this.started) this.fail(message);
-        else this.onProblem(message, this.mounts.get(data.mountId)?.component);
+      case "error":
+        this.report(data.message, Number(data.mountId));
         break;
-      }
     }
-  };
+  }
+
+  private report(said: unknown, mountId?: number) {
+    const message = String(said).slice(0, 500);
+    if (!this.started) this.fail(message);
+    else this.onProblem(message, this.mounts.get(mountId ?? 0)?.component);
+  }
 
   private async answer(id: number, op: string, args: unknown[]) {
     try {

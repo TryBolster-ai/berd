@@ -5,7 +5,7 @@ import * as catalog from "../../../../server/mods/catalog.mjs";
 import { FaIcon } from "../components/FaIcon";
 import { renderTree } from "../mods/runtime/renderTree";
 import { ModMount } from "../mods/ModHost";
-import type { ModProcess } from "../mods/runtime/ModProcess";
+import { ModProcess } from "../mods/runtime/ModProcess";
 import { actions, maySee, reads, seesScreen } from "../mods/runtime/sdk";
 import workerSource from "../mods/runtime/worker.js?raw";
 import type { HqMod, ModManifest, ModNode } from "../mods/types";
@@ -102,14 +102,23 @@ describe("what a mod gets from the person", () => {
         el("input", { type: "checkbox", "aria-label": "tick" }, [], {
           onChange: 2,
         }),
-        el("div", { tabIndex: 0, title: "keys" }, [], { onKeyDown: 3 }),
+        // A list jumps to what is typed.
+        el("select", { "aria-label": "list" }, [el("option", {}, ["a"])]),
+        el("div", { tabIndex: 0, title: "keys" }, [], {
+          onKeyDown: 3,
+          onMouseEnter: 4,
+          onPointerMove: 5,
+        }),
       ],
       send,
       false,
     );
-    expect(screen.getByLabelText("text")).toBeDisabled();
-    expect(screen.getByLabelText("more")).toBeDisabled();
-    fireEvent.keyDown(screen.getByTitle("keys"), { key: "a" });
+    for (const field of ["text", "more", "list"])
+      expect(screen.getByLabelText(field), field).toBeDisabled();
+    const keys = screen.getByTitle("keys");
+    fireEvent.keyDown(keys, { key: "a" });
+    fireEvent.mouseEnter(keys);
+    fireEvent.pointerMove(keys);
     expect(send).not.toHaveBeenCalled();
     fireEvent.click(screen.getByLabelText("tick"));
     expect(send).toHaveBeenCalledWith("change", 2, expect.anything());
@@ -168,11 +177,16 @@ describe("a drawing that is no drawing", () => {
         <ModMount mod={mod} component="Bar" props={{}} />
       </>,
     );
-    act(() => draw([{ type: "div" }] as unknown as ModNode[]));
-    expect(screen.getByText("HQ")).toBeInTheDocument();
-    expect(isBroken(useMods.getState().problems.wild, "Bar")).toBe(true);
-    act(() => draw([el("b", {}, ["fine"])]));
-    expect(screen.getByText("fine")).toBeInTheDocument();
+    let endless = el("b");
+    for (let i = 0; i < 40; i++) endless = el("b", {}, [endless, endless]);
+    for (const wild of [{ type: "div" } as unknown as ModNode, endless]) {
+      useMods.getState().clearProblem("wild");
+      act(() => draw([wild]));
+      expect(screen.getByText("HQ")).toBeInTheDocument();
+      expect(isBroken(useMods.getState().problems.wild, "Bar")).toBe(true);
+      act(() => draw([el("b", {}, ["fine"])]));
+      expect(screen.getByText("fine")).toBeInTheDocument();
+    }
     quiet.mockRestore();
   });
 });
@@ -345,7 +359,7 @@ describe("when a mod goes wrong", () => {
     const said: Record<string, unknown>[] = [];
     let hear = (_: { data: unknown }) => {};
     const scope = {
-      postMessage: (message: Record<string, unknown>) => said.push(message),
+      postMessage: (message: string) => said.push(JSON.parse(message)),
       addEventListener: (type: string, fn: typeof hear) => {
         if (type === "message") hear = fn;
       },
@@ -396,6 +410,41 @@ describe("when a mod goes wrong", () => {
     expect(await sandbox('throw new Error("top");').errors()).toMatchObject([
       { message: "top" },
     ]);
+  });
+
+  it("takes nothing from a mod but text of a sane length", () => {
+    const mod = {
+      id: "loud",
+      manifest: manifest("Loud"),
+      isAuthor: true,
+      isDraft: false,
+    };
+    const tree = { kind: "tree", mountId: 1, tree: ["hi"] };
+    for (const [text, reason] of [
+      [JSON.stringify(tree), null],
+      [tree, /cannot read/],
+      ["{", /cannot read/],
+      [" ".repeat(5_000_001), /too much/],
+    ] as const) {
+      const problem = vi.fn();
+      const drawn = vi.fn();
+      const process = new ModProcess(mod, problem);
+      process.mount({ component: "Bar", props: {}, onTree: drawn });
+      const frame = document.querySelector("iframe");
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: frame?.contentWindow,
+          data: { kind: "said", text },
+        }),
+      );
+      if (reason)
+        expect(problem).toHaveBeenCalledWith(
+          expect.stringMatching(reason),
+          ALL_BROKEN,
+        );
+      else expect(drawn).toHaveBeenCalledWith(["hi"]);
+      process.stop();
+    }
   });
 
   it("gives back only what broke, and keeps saying why", () => {

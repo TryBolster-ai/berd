@@ -2,8 +2,6 @@ import crypto from "node:crypto";
 import { ModError } from "../errors.mjs";
 import { checkRequest, sendRequest } from "./egress.mjs";
 
-/** For an answer to a request that carried no key. */
-const UNCHANGED = { text: (v) => v, json: (v) => v };
 const MAX_AI = 5;
 const MAX_POSTS = 10;
 const MAX_FETCHES = 50;
@@ -203,20 +201,14 @@ export function createHost({
           : await keys.forRequest(space, keySpecs, request.key, url.hostname);
       Object.assign(headers, key?.headers);
       const res = await sendRequest({ url, method, headers, body });
-      const { text: clean, json: cleanJson } = key?.redact ?? UNCHANGED;
-      let json = null;
-      try {
-        json = JSON.parse(res.text);
-      } catch {
-        // Not JSON. The text says what it is.
-      }
+      const clean = key ? key.redact.text : (v) => v;
       const { location } = res.headers;
+      // Only as text. The mod's own engine makes JSON of it, within its limits.
       return {
         status: res.status,
         ok: res.status >= 200 && res.status < 300,
         location: location === undefined ? null : clean(location),
-        text: json === null ? clean(res.text) : "",
-        json: cleanJson(json),
+        text: clean(res.text),
       };
     },
 

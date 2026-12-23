@@ -21,6 +21,15 @@ const CALLS_PER_MINUTE = 60;
 const HOOKS_PER_MINUTE = 120;
 const TICK_MS = 30_000;
 
+/** What another tool sent, or null when it is not JSON. The mod gets the text too. */
+const parsed = (raw) => {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
 /**
  * The part of a mod that runs on HQ's server: functions its page calls, work on a
  * schedule, and a web address other tools can send to.
@@ -181,32 +190,38 @@ export function createBackend({
   /**
    * Has a mod run something by itself, when its turn comes. `pick` finds the
    * function in what is live by then: the mod may be off, paused or another version
-   * after waiting. Returns false when too much is waiting.
+   * after waiting. `readInput` makes the input then, from the `size` characters that
+   * wait: a delivery taken apart takes many times the memory of its text. Returns
+   * false when too much is waiting.
    */
-  const runAlone = (modId, trigger, pick, input) =>
-    jobs.add(modId, async () => {
-      const live = await findLive(modId);
-      const fn = live?.manifest.server && pick(live.manifest.server);
-      if (!fn || live.mod.paused_reason) return;
-      try {
-        await run({
-          manifest: live.manifest,
-          space: modId,
-          // Apart from what pages call, so a busy page cannot turn it away.
-          lane: `alone:${modId}`,
-          fn,
-          input,
-          trigger,
-          userId: live.publishedBy,
-        });
-      } catch (err) {
-        return countFailure(live.mod, err.message);
-      }
-      await db.exec(
-        "UPDATE hq_mods SET failures = 0 WHERE id = ? AND live_version_id = ? AND failures > 0",
-        [modId, live.mod.live_version_id],
-      );
-    });
+  const runAlone = (modId, trigger, pick, readInput, size) =>
+    jobs.add(
+      modId,
+      async () => {
+        const live = await findLive(modId);
+        const fn = live?.manifest.server && pick(live.manifest.server);
+        if (!fn || live.mod.paused_reason) return;
+        try {
+          await run({
+            manifest: live.manifest,
+            space: modId,
+            // Apart from what pages call, so a busy page cannot turn it away.
+            lane: `alone:${modId}`,
+            fn,
+            input: readInput(),
+            trigger,
+            userId: live.publishedBy,
+          });
+        } catch (err) {
+          return countFailure(live.mod, err.message);
+        }
+        await db.exec(
+          "UPDATE hq_mods SET failures = 0 WHERE id = ? AND live_version_id = ? AND failures > 0",
+          [modId, live.mod.live_version_id],
+        );
+      },
+      size,
+    );
 
   let timer = null;
   return {
@@ -249,7 +264,10 @@ export function createBackend({
       if (!live?.manifest.server?.webhook) return false;
       allow(`hook:${row.id}`, HOOKS_PER_MINUTE);
       if (live.mod.paused_reason) throw new ModError("This mod is paused", 503);
-      if (!runAlone(row.id, "webhook", (server) => server.webhook, delivery))
+      const { raw } = delivery;
+      const read = () => ({ body: parsed(raw), ...delivery });
+      const pick = (server) => server.webhook;
+      if (!runAlone(row.id, "webhook", pick, read, raw.length))
         throw new ModError("This mod has too much waiting", 503);
       return true;
     },
@@ -271,7 +289,7 @@ export function createBackend({
           if (!mine) continue;
           const pick = ({ schedules }) =>
             schedules.find((s) => s.name === name)?.fn;
-          if (!runAlone(id, "schedule", pick, { schedule: name }))
+          if (!runAlone(id, "schedule", pick, () => ({ schedule: name })))
             console.error(`[mods] ${id} has too much waiting to run "${name}"`);
         }
       }

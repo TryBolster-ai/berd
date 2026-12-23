@@ -10,6 +10,17 @@ const insideBase64 = (secret) =>
     return bytes.toString("base64").slice(skip ? 4 : 0, whole);
   });
 
+/** How it can look in JSON that is still text. Some programs escape slashes as well,
+    and everything that is not plain ASCII. */
+const insideJson = (secret) => {
+  const usual = JSON.stringify(secret).slice(1, -1);
+  const plain = usual.replace(
+    /[\u0080-\uffff]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return [usual, plain].flatMap((s) => [s, s.replace(/\//g, "\\/")]);
+};
+
 /** How it can look in an address. Programs do not agree on what needs encoding. */
 const insideAddress = (secret) => {
   const usual = encodeURIComponent(secret);
@@ -30,8 +41,8 @@ const insideAddress = (secret) => {
  * Takes a secret out of what an outside service answered. Some repeat the headers
  * they were sent, and the answer goes to people, agents and mods.
  *
- * `json` works on parsed JSON, where a secret with a quote in it is spelled as it
- * was entered. Both also find it URL-encoded and in base64. A service that means
+ * `json` works on parsed JSON, `text` on any text, JSON too. Both also find the secret
+ * URL-encoded and in base64. A service that means
  * to give the key away can still disguise it: the hosts a key is for are what
  * protects it.
  */
@@ -43,6 +54,7 @@ export function createRedactor(secret) {
       : [
           ...new Set([
             secret,
+            ...insideJson(secret),
             ...insideAddress(secret),
             ...encoded,
             ...encoded.map((f) => f.replace(/\+/g, "-").replace(/\//g, "_")),

@@ -88,7 +88,7 @@ test("server code has nothing but what HQ gives it", async () => {
       run("return input + 1;"),
       run("for (;;);"),
       run("console.log('x'); await null; for (;;);"),
-      run("return await hq.fetch({ a: 1 });", async (op, args) => [op, args]),
+      run("return await hq.hmac('k', 'x');", async (op, args) => [op, args]),
       run("return await hq.ai('x');", async () => {
         throw new Error("postgres://secret@db");
       }),
@@ -98,7 +98,7 @@ test("server code has nothing but what HQ gives it", async () => {
   assert.equal(sum, 3);
   assert.match(forever, /worked for too long/);
   assert.match(waits, /worked for too long/);
-  assert.deepEqual(asked, ["fetch", [{ a: 1 }]]);
+  assert.deepEqual(asked, ["hmac", ["k", "x"]]);
   assert.equal(refused, "failed: HQ could not do that");
   assert.match(memory, /^failed: /);
 });
@@ -202,6 +202,35 @@ test("a draft runs for its author alone, on data of its own", async () => {
   );
   await post("ana", `${id}/enabled`, { enabled: false });
   assert.equal((await answer("ben", id, "count", {})).status, 404);
+});
+
+test("nothing a mod answers or stores ends HQ, however deep it is", async () => {
+  const deep = "[".repeat(6000) + "]".repeat(6000);
+  const id = await draft(
+    "ana",
+    make(
+      `server.fn("f", () => { let a = null; for (let i = 0; i < 6000; i++) a = { a }; return a; });
+       server.fn("ok", () => "still here");`,
+      {},
+      ["storage"],
+    ),
+  );
+  await answer("ana", id, "f", {}, true);
+  await hq.db.exec(
+    "INSERT INTO hq_mod_storage (mod_id, key, value_json, updated_at) VALUES (?, 'deep', ?, '')",
+    [`${id}~ana`, deep],
+  );
+  for (const [path, shown] of [
+    ["storage?draft=1", `{"values":{"deep":${deep}}}`],
+    ["storage?draft=1&key=deep", `{"value":${deep}}`],
+    ["storage?draft=1&key=gone", '{"value":null}'],
+  ]) {
+    const res = await realFetch(`${hq.base}/mods/${id}/${path}`, {
+      headers: { authorization: `Bearer ${hq.tokens.ana}` },
+    });
+    assert.equal(await res.text(), shown);
+  }
+  assert.equal(await answer("ana", id, "ok", {}, true), "still here");
 });
 
 test("server code sees open channels only, even for a private channel's owner", async () => {

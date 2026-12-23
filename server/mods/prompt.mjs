@@ -67,7 +67,7 @@ mod.component("Name", (props) => {
 
 Reading (await hq.read(what, query), or hq.watch(what, query, callback) which calls back now and on each change and returns a stop function):
 ${lines(Object.entries(READS).map(([k, v]) => `"${k}"${v.query ? ` ${v.query}` : ""}: ${v.returns}`))}
-Private channels are left out unless the person looking is the mod's author. While someone else has one open, or a direct message or restricted page, the mod's text fields are off.
+Private channels are left out unless the person looking is the mod's author. While someone else has one open, or a direct message or restricted page, the mod's text fields and select lists are off, and it hears only clicks, ticks and submits.
 
 Doing (await hq.do(action, args), which rejects with a reason to show):
 ${lines(Object.entries(ACTIONS).map(([k, v]) => `"${k}" ${v.args}: ${v.label}`))}
@@ -105,7 +105,7 @@ server.fn("rates", async (input, context) => {
 - Colours only through variables, which follow light and dark mode: --b-pitch (text), --b-pitch-500 (quiet text), --b-body, --b-line-card (borders), --b-page, --b-cement-100, --b-cement-200, --b-hover-wash, --b-blueprint (links), --b-danger-ink, --b-yellow. Corners: --b-radius. Fonts: --b-font-header, --b-font-body.
 - Common Tailwind classes used by HQ work (flex, gap-2, p-5, text-sm, text-xs, font-medium). For anything unusual use css.
 - Sentence case, plain words, no emoji. Weight 500 at most.
-- css styles only the mod's own components. app_css styles all of HQ: ":scope" is the app itself, ":scope.bolster-dark" is dark mode, and regions carry data-part: topbar, sidebar, main, channel-header, messages, composer. Change variables on :scope to recolour everything. HQ sets many styles inline, so overriding one often needs !important. Neither may load anything: no url(), @import or @font-face, and no backslashes.
+- css styles only the mod's own components. app_css styles all of HQ: ":scope" is the app itself, ":scope.bolster-dark" is dark mode, and regions carry data-part: topbar, sidebar, main, channel-header, messages, composer. Change variables on :scope to recolour everything. HQ sets many styles inline, so overriding one often needs !important. Neither may load anything: no url(), @import or @font-face, and no backslashes. Attribute selectors only for class, data-part, type, role, disabled, open and aria-selected, -expanded, -pressed, -current or -checked, because other attributes hold what people type. No attr().
 - Never hide Settings.
 `;
 

@@ -190,14 +190,25 @@ function usedPermissions(code) {
   return needed;
 }
 
+/* Attributes whose values HQ sets itself. */
+const OPEN_ATTRIBUTES =
+  "data-part|data-mod|class|type|role|disabled|open|aria-(?:selected|expanded|pressed|current|checked|disabled)";
+const OPEN_SELECTOR = new RegExp(
+  `^\\s*(?:${OPEN_ATTRIBUTES})\\s*(?:[~|^$*]?=\\s*[\\w-]*\\s*[is]?\\s*)?$`,
+  "i",
+);
+
 /**
  * CSS may restyle anything but never load anything: an address in a stylesheet
  * can carry what is on screen to someone else's server. Backslashes are refused
  * because an escape can spell a blocked word another way.
+ *
+ * It selects by few attributes only. Others hold what people typed, passwords too,
+ * and a rule for each letter that moves something under the mouse tells the mod.
  */
 function checkCss(where, css) {
   const banned = css.match(
-    /\\|<|@import|@font-face|@namespace|@charset|(?:url|src|image|image-set|cross-fade|element)\(/i,
+    /\\|<|@import|@font-face|@namespace|@charset|(?:url|src|image|image-set|cross-fade|element|attr)\(/i,
   );
   if (banned) throw new ModError(`${where} may not contain "${banned[0]}"`);
   // The app wraps each sheet in a scope. A stray brace would close it early.
@@ -206,6 +217,11 @@ function checkCss(where, css) {
     .replace(/"[^"\n]*"|'[^'\n]*'/g, "");
   if (/["']|\/\*/.test(bare))
     throw new ModError(`${where} has an unclosed quote or comment`);
+  for (const [, selector] of bare.matchAll(/\[([^\]]*)/g))
+    if (!OPEN_SELECTOR.test(selector))
+      throw new ModError(
+        `${where} may not select by "[${selector}]". Use class, data-part, type, role or a state such as aria-selected`,
+      );
   let depth = 0;
   for (const ch of bare) {
     if (ch === "{") depth += 1;

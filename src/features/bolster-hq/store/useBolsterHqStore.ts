@@ -75,7 +75,10 @@ export interface ActiveThreadRef {
 interface BolsterHqState extends PersistedHqData {
   // Hydration & Offline Sync
   hydrated: boolean;
+  /** Shows the screen to sign in or start a company. */
   needsCompanySetup: boolean;
+  /** The server answers only people who have signed in, so none can be started. */
+  signInRequired: boolean;
   isOnline: boolean;
   simulateOffline: boolean;
   syncingOutbox: boolean;
@@ -441,7 +444,9 @@ const sync = createWorkspaceSync({
   isDeleted: (id) => deleted.has(id),
   // Asks rather than changing the screen, which would take away what they write.
   signedOut: () => {
-    if (!useBolsterHqStore.getState().hydrated) return;
+    useBolsterHqStore.setState({ signInRequired: true });
+    const { hydrated, needsCompanySetup } = useBolsterHqStore.getState();
+    if (!hydrated || needsCompanySetup) return;
     toast.error("You are signed out. Sign in again to save your changes.", {
       id: "signed-out",
       duration: Number.POSITIVE_INFINITY,
@@ -840,6 +845,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   ...warmSnapshot,
   hydrated: false,
   needsCompanySetup: false,
+  signInRequired: false,
   isOnline: typeof navigator === "undefined" ? true : navigator.onLine,
   simulateOffline: false,
   syncingOutbox: false,

@@ -72,18 +72,33 @@ const EVENTS: Record<string, string> = {
   onDragOver: "drag",
   onDrop: "drop",
 };
+/** What someone does with the mod itself, as opposed to passing over it. */
+const CHOSEN = new Set(["click", "input", "change", "submit"]);
 const IMAGE = /^data:image\/(png|jpeg|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i;
 /** The same words the server refuses in stylesheets, for the same reason. */
 const LOADS = /\\|(?:url|src|image|image-set|cross-fade|element)\(/i;
 
 export interface RenderContext {
   linkHosts: string[];
-  /** Whether the mod may get text that is typed. */
+  /** Whether the mod may get what is typed, and where the mouse goes. */
   mayType: boolean;
   send: (type: string, handler: number, detail: unknown) => void;
 }
 
-export function renderTree(nodes: ModNode[], ctx: RenderContext): ReactNode[] {
+/** Everything in one drawing. Many times more takes the whole tab down. */
+const MAX_PARTS = 20_000;
+
+/** Throws when it cannot be drawn. */
+export const renderTree = (nodes: ModNode[], ctx: RenderContext) =>
+  renderNodes(nodes, { ...ctx, partsLeft: MAX_PARTS });
+
+interface Drawing extends RenderContext {
+  partsLeft: number;
+}
+
+function renderNodes(nodes: ModNode[], ctx: Drawing): ReactNode[] {
+  ctx.partsLeft -= nodes.length;
+  if (ctx.partsLeft < 0) throw new Error("It draws too much at once");
   return nodes.map((node, index) =>
     typeof node === "string" ? node : renderNode(node, index, ctx),
   );
@@ -92,7 +107,7 @@ export function renderTree(nodes: ModNode[], ctx: RenderContext): ReactNode[] {
 function renderNode(
   node: Exclude<ModNode, string>,
   index: number,
-  ctx: RenderContext,
+  ctx: Drawing,
 ): ReactNode {
   const { type, props } = node;
   const key =
@@ -124,7 +139,7 @@ function renderNode(
     out.type = props.type === "submit" ? "submit" : "button";
   for (const [name, handler] of Object.entries(node.on)) {
     const event = Object.hasOwn(EVENTS, name) ? EVENTS[name] : null;
-    if (event && (event !== "keydown" || ctx.mayType))
+    if (event && (ctx.mayType || CHOSEN.has(event)))
       out[name] = (e: SyntheticEvent) => {
         if (event === "submit" || event === "drop" || name === "onDragOver")
           e.preventDefault();
@@ -138,7 +153,8 @@ function renderNode(
   if (type === "input" || type === "textarea" || type === "select") {
     if (type === "input")
       out.type = INPUT_TYPES.has(String(props.type)) ? props.type : "text";
-    if (!ctx.mayType && type !== "select" && !CHOICES.has(String(out.type)))
+    // A list too: it jumps to what is typed, so it can tell letter by letter.
+    if (!ctx.mayType && (type === "select" || !CHOICES.has(String(out.type))))
       out.disabled = true;
     out.name = props.name === undefined ? undefined : String(props.name);
     out.autoComplete = "off";
@@ -150,7 +166,7 @@ function renderNode(
         checked={props.checked}
         attrs={out}
       >
-        {type === "select" ? renderTree(node.children, ctx) : undefined}
+        {type === "select" ? renderNodes(node.children, ctx) : undefined}
       </ModField>
     );
   }
@@ -158,7 +174,7 @@ function renderNode(
     out.value = props.value;
   return VOID_TAGS.has(type)
     ? createElement(type, out)
-    : createElement(type, out, ...renderTree(node.children, ctx));
+    : createElement(type, out, ...renderNodes(node.children, ctx));
 }
 
 /* Keeps what is typed here instead of waiting for the mod to send it back, which

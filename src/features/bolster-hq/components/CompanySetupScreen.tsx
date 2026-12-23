@@ -19,9 +19,11 @@ export function CompanySetupScreen() {
   const finishSignIn = useBolsterHqStore((s) => s.finishSignIn);
   const resetWorkspaceData = useBolsterHqStore((s) => s.resetWorkspaceData);
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
-  const dbStats = useBolsterHqStore((s) => s.dbStats);
-
-  const hasExistingWorkspace = Boolean(dbStats && dbStats.tables.users > 0);
+  // A server that needs sign-in keeps its numbers from whoever is signed out. Going
+  // by those alone offered a new company there, and nobody could use a password.
+  const hasExistingWorkspace = useBolsterHqStore(
+    (s) => s.signInRequired || (s.dbStats?.tables.users ?? 0) > 0,
+  );
   const [signInEmail, setSignInEmail] = useState("");
   const [signInPassword, setSignInPassword] = useState("");
 
@@ -122,12 +124,17 @@ export function CompanySetupScreen() {
             </span>
             <div>
               <h1 className="b-h text-lg leading-tight">
-                Sign in or set up Bolster HQ
+                {hasExistingWorkspace
+                  ? "Sign in to Bolster HQ"
+                  : "Sign in or set up Bolster HQ"}
               </h1>
               <p className="text-xs" style={{ color: "var(--b-pitch-500)" }}>
                 Sign in with your @
                 {(ssoCfg?.allowedDomains ?? ["bolsterbuilt.com"]).join(", @")}{" "}
-                Google account, or create a clean local workspace below.
+                Google account, or{" "}
+                {hasExistingWorkspace
+                  ? "with your email and password below."
+                  : "create a clean local workspace below."}
               </p>
             </div>
           </div>

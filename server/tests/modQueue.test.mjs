@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { createJobs } from "../mods/backend/jobs.mjs";
 import { runInSandbox } from "../mods/backend/sandbox.mjs";
 import { createTurns } from "../mods/backend/turns.mjs";
+import { JsonText } from "../jsonText.mjs";
 
 const soon = () => new Promise((r) => setTimeout(r, 1));
 
@@ -81,8 +82,22 @@ test("jobs of one mod run in order, one at a time, and too many are refused", as
   );
 });
 
-const run = (code, host = async () => null) =>
+test("what waits for one mod holds a limited amount", async () => {
+  const jobs = createJobs({ maySize: 10 });
+  const job = async () => soon();
+  assert.deepEqual(
+    [4, 4, 4, 2].map((size) => jobs.add("m", job, size)),
+    [true, true, false, true],
+  );
+  assert.equal(jobs.add("other", job, 9), true);
+  await jobs.idle();
+  assert.equal(jobs.add("m", job, 9), true);
+  await jobs.idle();
+});
+
+const run = (code, host = async () => null, runMs = undefined) =>
   runInSandbox({
+    runMs,
     code: `server.fn("f", async () => { ${code} });`,
     fn: "f",
     input: null,
@@ -131,6 +146,19 @@ test("a large answer from HQ does no harm outside the run", async () => {
     ),
   );
   for (const { error } of results) assert.match(error, /memory/);
+
+  // Four megabytes that the mod does not even look at, asked for again and again.
+  const text = new JsonText(`"${"x".repeat(4_000_000)}"`);
+  let asked = 0;
+  const greedy = await run(
+    "JSON.parse = () => ({ id: 0 }); for (let i = 0; i < 200; i += 1) hq.storage.all(); await new Promise(() => {});",
+    async () => {
+      asked += 1;
+      return text;
+    },
+  );
+  assert.match(greedy.error, /asks HQ for too much/);
+  assert.ok(asked < 20, String(asked));
 });
 
 test("what a function does not wait for still happens", async () => {
@@ -147,6 +175,10 @@ test("what a function does not wait for still happens", async () => {
   // An answer stays one when what goes on after it goes wrong.
   const endless = "(async () => { for (;;) await hq.ai('x'); })(); return 1;";
   assert.equal((await run(endless)).value, 1);
+  // So it does when that is still not done after the longest a run may take.
+  const never = () => new Promise(() => {});
+  assert.equal((await run("hq.ai('x'); return 1;", never, 500)).value, 1);
+  assert.match((await run("await hq.ai('x');", never, 500)).error, /a minute/);
 });
 
 test("a run that can never end is ended at once", async () => {

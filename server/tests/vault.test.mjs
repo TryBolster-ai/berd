@@ -269,6 +269,8 @@ test("a secret is taken out of an answer however it is written", () => {
     encodeURIComponent(secret),
     new URL(`https://x.test/?a=${encodeURIComponent(secret)}`).search.slice(3),
     new URLSearchParams({ a: secret }).toString().slice(2),
+    JSON.stringify(secret).slice(1, -1),
+    JSON.stringify(secret).slice(1, -1).replaceAll("/", "\\/"),
     base64(secret),
     base64(`me:${secret}`),
     base64(`user:${secret}`),

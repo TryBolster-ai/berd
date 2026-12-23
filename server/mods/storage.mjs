@@ -1,3 +1,4 @@
+import { JsonText } from "../jsonText.mjs";
 import { ModError } from "./errors.mjs";
 
 const MAX_VALUE = 100_000;
@@ -30,22 +31,24 @@ export function createStorage({ db }) {
   };
 
   return {
+    /** Every value by its key, as JSON text. */
     async all(space) {
       const rows = await db.queryAll(
         "SELECT key, value_json FROM hq_mod_storage WHERE mod_id = ?",
         [space],
       );
-      return Object.fromEntries(
-        rows.map((r) => [r.key, JSON.parse(r.value_json)]),
+      const entries = rows.map(
+        (r) => `${JSON.stringify(r.key)}:${r.value_json}`,
       );
+      return new JsonText(`{${entries.join(",")}}`);
     },
-    /** One value, or null. */
+    /** One value as JSON text, or null. */
     async get(space, key) {
       const row = await db.queryOne(
         "SELECT value_json FROM hq_mod_storage WHERE mod_id = ? AND key = ?",
         [space, nameOf(key)],
       );
-      return row ? JSON.parse(row.value_json) : null;
+      return row ? new JsonText(row.value_json) : null;
     },
     async set(space, key, value) {
       const name = nameOf(key);

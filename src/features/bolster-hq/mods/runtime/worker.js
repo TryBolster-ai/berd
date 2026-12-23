@@ -2,7 +2,10 @@
    server/mods/prompt.mjs describes them. HQ loads this file as text and puts the
    mod's own code after it. Components draw plain data, never real elements. */
 ((scope, run) => {
-  const post = scope.postMessage.bind(scope);
+  const say = scope.postMessage.bind(scope);
+  /* As text, which is all HQ takes. An object can hold the same part a million times
+     and still be small to send, and drawing one like that ended the whole tab. */
+  const post = (message) => say(JSON.stringify(message));
   // The page's policy already blocks requests. This only gives a clear error.
   for (const name of ["fetch", "XMLHttpRequest", "WebSocket", "EventSource"])
     scope[name] = undefined;
@@ -78,6 +81,8 @@
     new Promise((resolve, reject) => {
       const id = nextId++;
       calls.set(id, { resolve, reject });
+      // What was left out stays left out. As text it would turn into null.
+      while (args.length > 0 && args.at(-1) === undefined) args.pop();
       post({ kind: "call", id, op, args });
     });
 

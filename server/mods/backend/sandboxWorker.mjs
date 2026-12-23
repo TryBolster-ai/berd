@@ -19,8 +19,8 @@ const MAX_CALLS = 300;
 const CALLS_AT_ONCE = 4;
 /** One request or answer, and all requests HQ has of one run. */
 const MAX_TEXT = 1_000_000;
-/** All requests that wait here. */
-const MAX_WAITING = 10_000_000;
+/** All requests of one run. */
+const MAX_REQUESTS = 10_000_000;
 const MAX_LOG = 4_000;
 const MAX_ERROR = 500;
 
@@ -57,7 +57,14 @@ const PRELUDE = `(() => {
     read: (what, query = {}) => call("read", what, query),
     post: (message) => call("post", message),
     ai: (prompt) => call("ai", prompt),
-    fetch: (request) => call("fetch", request),
+    fetch: async (request) => {
+      const { text, ...answer } = await call("fetch", request);
+      let json = null;
+      try {
+        json = JSON.parse(text);
+      } catch {}
+      return { ...answer, json, text: json === null ? text : "" };
+    },
     hmac: (key, text) => call("hmac", key, text),
     storage: Object.freeze({
       all: () => call("storage.all"),
@@ -106,34 +113,38 @@ const vm = runtime.newContext();
 /** What PRELUDE returns, once it has run. */
 let api = null;
 
-let settled = false;
-/** What the function returned or threw, once it has. */
-let outcome = null;
+let ended = false;
+/** Whether the function has returned or thrown. */
+let hasOutcome = false;
 let calls = 0;
 let logged = 0;
 /** Asked by the mod and not answered yet. */
 let unanswered = 0;
 const waiting = [];
-let waitingSize = 0;
+let requested = 0;
 /** How long each request is that HQ has now. */
 const asked = new Map();
 
-const settle = ({ kind, text }) => {
-  if (settled) return;
-  settled = true;
+/** What the function returned or threw. HQ is told at once and keeps to it. */
+const tellOutcome = (kind, text) => {
+  if (hasOutcome) return;
+  hasOutcome = true;
   const own = kind === "failed" && ENGINE_ERRORS.get(text);
   parentPort.postMessage({ kind, text: own || text });
 };
-/** Ends the run now. When the function already had its answer, that still counts:
-    this is about what it left running. */
-const giveUp = (reason) => settle(outcome ?? { kind: "failed", text: reason });
+/** Ends the run now. `reason` counts only when the function has no outcome yet. */
+const giveUp = (reason) => {
+  if (ended) return;
+  ended = true;
+  tellOutcome("failed", reason);
+  parentPort.postMessage({ kind: "end" });
+};
 const askHq = () => {
   while (waiting.length > 0 && asked.size < CALLS_AT_ONCE) {
     const size = waiting[0].text.length;
     const now = [...asked.values()].reduce((sum, n) => sum + n, 0);
     if (asked.size > 0 && now + size > MAX_TEXT) return;
     asked.set(waiting[0].id, size);
-    waitingSize -= size;
     parentPort.postMessage(waiting.shift());
   }
 };
@@ -152,7 +163,7 @@ const textOf = (handle, max) => {
 /** What PRELUDE sends. The mod can change what that builds on, so `text` may say
     anything, and only HQ takes it apart. */
 const receive = (kind, handle, id, op) => {
-  if (settled) return;
+  if (ended) return;
   const text = textOf(handle, MAX_TEXT);
   if (text === null) return giveUp("It hands HQ too much at once, or no data");
   if (kind === "log") {
@@ -161,13 +172,13 @@ const receive = (kind, handle, id, op) => {
     if (line) parentPort.postMessage({ kind, text: line });
   } else if (kind === "call") {
     calls += 1;
-    waitingSize += text.length;
-    if (calls > MAX_CALLS || waitingSize > MAX_WAITING)
+    requested += text.length;
+    if (calls > MAX_CALLS || requested > MAX_REQUESTS)
       return giveUp("It asks HQ for too much");
     unanswered += 1;
     waiting.push({ kind, text, id, op });
     askHq();
-  } else outcome ??= { kind, text };
+  } else tellOutcome(kind, text);
 };
 const fail = (handle) => {
   busyUntil = Date.now() + BUSY_MS;

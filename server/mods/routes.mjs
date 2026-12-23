@@ -1,3 +1,4 @@
+import { JsonText, toJson } from "../jsonText.mjs";
 import { ModError } from "./errors.mjs";
 
 const HOOKS = "/api/v1/mod-hooks/";
@@ -25,12 +26,6 @@ export async function handleModHook({ req, pathname, query, mods }) {
   const refused = { status: 404, body: { error: "Not found" } };
   if (!/^[a-f0-9]{40}$/.test(token)) return refused;
   const raw = await readRaw(req);
-  let body = null;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    // Not every tool sends JSON. The mod gets the text as well.
-  }
   // The rest of the headers name this server's own surroundings.
   const headers = Object.fromEntries(
     Object.entries(req.headers).filter(([name]) =>
@@ -38,7 +33,6 @@ export async function handleModHook({ req, pathname, query, mods }) {
     ),
   );
   const accepted = await mods.receive(token, {
-    body,
     raw,
     headers,
     query: Object.fromEntries(query),
@@ -74,12 +68,12 @@ export async function handleModRoute({
   if (id === "ask" && req.method === "POST")
     return ok(mods.ask(userId, await readBody()));
   if (!action && req.method === "DELETE") return ok(mods.remove(userId, id));
-  if (action === "storage" && req.method === "GET")
-    return query.has("key")
-      ? ok({
-          value: await mods.storage.get(userId, id, query.get("key"), isDraft),
-        })
-      : ok({ values: await mods.storage.all(userId, id, isDraft) });
+  if (action === "storage" && req.method === "GET") {
+    const [name, stored] = query.has("key")
+      ? ["value", mods.storage.get(userId, id, query.get("key"), isDraft)]
+      : ["values", mods.storage.all(userId, id, isDraft)];
+    return ok(new JsonText(`{"${name}":${toJson(await stored)}}`));
+  }
   if (action === "backend" && req.method === "GET") {
     const { hookToken, ...rest } = await mods.backend(userId, id, isDraft);
     const hookUrl = hookToken && `${origin}${HOOKS}${hookToken}`;
