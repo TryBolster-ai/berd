@@ -1,0 +1,118 @@
+import { emptyPage, pageToMarkdown } from "../../shared/page/format.mjs";
+import { FileError } from "../errors.mjs";
+import { applyEdits, editsBetween } from "./blockEdits.mjs";
+import { writtenPage } from "./written.mjs";
+
+/* Carries out what the agent decided. Every request is one entry in the file's
+   history, and undoing it leaves alone what people wrote since. */
+
+const blocksOf = (doc) => doc.content ?? [];
+const isEmpty = (blocks) =>
+  blocks.length === 1 &&
+  blocks[0].type === "paragraph" &&
+  !blocks[0].content?.length;
+
+/** The page as the model sees it, with a number before each block. What someone
+    proposes to remove is left out, but still counts. */
+export const numbered = (doc) =>
+  blocksOf(doc)
+    .map(
+      (b, i) => `[${i + 1}] ${pageToMarkdown({ type: "doc", content: [b] })}`,
+    )
+    .join("\n\n");
+
+export function createChanges({ pages, content, versions, lookup }) {
+  const swapText = (text, { swaps, rewrite }) => {
+    if (rewrite !== null) return rewrite;
+    let out = text;
+    for (const s of swaps) {
+      const parts = out.split(s.old);
+      if (parts.length !== 2)
+        throw new FileError(
+          parts.length === 1
+            ? `This <old> is not in the file: ${s.old.slice(0, 80)}`
+            : `This <old> is in the file ${parts.length - 1} times, add more around it: ${s.old.slice(0, 80)}`,
+        );
+      out = parts.join(s.new);
+    }
+    return out;
+  };
+
+  const inPage = async (userId, file, answer, { seen, given, suggest }) =>
+    pages.replace(
+      userId,
+      file.id,
+      (now) => {
+        const old = blocksOf(now);
+        if (answer.rewrite !== null) return writtenPage(answer.rewrite, given);
+        const edits = answer.blocks.map(({ from, to, markdown }) => ({
+          from,
+          to,
+          content:
+            markdown === null ? [] : blocksOf(writtenPage(markdown, given)),
+        }));
+        // Writing on an empty page leaves no empty line behind.
+        if (isEmpty(old) && edits.every((e) => e.from === e.to))
+          return { ...now, content: edits.flatMap((e) => e.content) };
+        const next = applyEdits(old, edits, blocksOf(seen));
+        return next.length ? { ...now, content: next } : emptyPage();
+      },
+      { kind: "agent" },
+      { suggest },
+    );
+
+  const inText = async (userId, file, answer) => {
+    const { data, file: now } = await content.read(userId, file.id);
+    const text = swapText(data.toString("utf8"), answer);
+    const saved = await content.save(userId, file.id, Buffer.from(text), {
+      rev: now.rev,
+      kind: "agent",
+    });
+    return { before: now.version_id, after: saved.versionId };
+  };
+
+  return {
+    /**
+     * @param seen the page the answer is about, as the agent saw it
+     * @param given everything the agent was given to read
+     * @param suggest `{ id, user }` to propose the changes, in a page
+     * @returns null when the answer changes nothing in the file
+     */
+    async apply(userId, file, answer, { seen, given, suggest = null }) {
+      const changes =
+        answer.rewrite !== null || answer.blocks.length || answer.swaps.length;
+      if (!changes) return null;
+      if (file.kind === "page")
+        return inPage(userId, file, answer, { seen, given, suggest });
+      if (file.kind === "text") return inText(userId, file, answer);
+      throw new FileError(
+        "This kind of file is changed with <operations> and nothing else",
+      );
+    },
+
+    /** Takes back one change of the agent and keeps everything since. */
+    async undo(userId, fileId, { before, after }) {
+      const { file } = await lookup.open(userId, fileId, "editor");
+      const then = await versions.read(file, before);
+      if (file.kind !== "page") {
+        if (file.version_id !== after)
+          throw new FileError(
+            "The file was changed since. Go back to an earlier version in its history instead",
+            409,
+          );
+        return content.restore(userId, file.id, before);
+      }
+      const was = blocksOf(JSON.parse(then.doc));
+      const made = blocksOf(JSON.parse((await versions.read(file, after)).doc));
+      return pages.replace(
+        userId,
+        file.id,
+        (now) => ({
+          ...now,
+          content: applyEdits(blocksOf(now), editsBetween(made, was), made),
+        }),
+        { kind: "restore", restoredFrom: before },
+      );
+    },
+  };
+}

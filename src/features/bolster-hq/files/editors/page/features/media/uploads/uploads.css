@@ -1,0 +1,55 @@
+/* Files on their way in. */
+.b-upload {
+  overflow: hidden;
+  margin-block: 0.5rem;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  background: var(--b-pitch-50);
+  font-size: 14px;
+}
+.b-upload-picture {
+  display: block;
+  max-width: 100%;
+  max-height: 24rem;
+  margin-inline: auto;
+  opacity: 0.55;
+}
+.b-upload-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  color: var(--b-pitch);
+}
+.b-upload-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.b-upload-note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--b-pitch-600);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.b-upload.has-failed .b-upload-note {
+  color: var(--b-danger-ink);
+}
+.b-upload-track {
+  height: 3px;
+  background: var(--b-pitch-200);
+}
+.b-upload-part {
+  display: block;
+  height: 100%;
+  background: var(--b-blueprint);
+  transition: width 0.15s;
+}
+.b-upload.has-failed .b-upload-track {
+  visibility: hidden;
+}

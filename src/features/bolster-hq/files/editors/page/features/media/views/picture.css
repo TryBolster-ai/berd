@@ -1,0 +1,91 @@
+/* Pictures. The space for one is there before it is, so the text below jumps less. */
+.b-page-picture {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-block: 0.75rem;
+}
+.b-page-picture[data-align="left"] {
+  align-items: flex-start;
+}
+.b-page-picture[data-align="right"] {
+  align-items: flex-end;
+}
+.b-page-picture-frame {
+  position: relative;
+  max-width: 100%;
+  border-radius: var(--b-radius);
+}
+.b-page-picture-frame > img {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--b-radius);
+  cursor: default;
+}
+.b-page-picture.has-size .b-page-picture-frame > img {
+  width: 100%;
+}
+.b-page-picture.is-loading .b-page-picture-frame {
+  width: 100%;
+  min-height: 12rem;
+  background: var(--b-pitch-50);
+}
+.b-page-picture.is-loading .b-page-picture-frame > img {
+  opacity: 0;
+}
+.b-page-picture-note:empty {
+  display: none;
+}
+.b-page-picture-note {
+  padding: 1.5rem;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  color: var(--b-pitch-600);
+  font-size: 14px;
+}
+.b-page-picture-frame:has(.b-page-picture-note:not(:empty)) > img {
+  display: none;
+}
+.b-page .ProseMirror-selectednode:is(.b-page-picture) .b-page-picture-frame,
+.b-page
+  .ProseMirror-selectednode:is(.b-file-block, .b-embed, .b-bookmark-block) {
+  outline: 2px solid var(--b-focus);
+  outline-offset: 2px;
+  border-radius: var(--b-radius);
+}
+.b-page .ProseMirror-selectednode:is(.b-page-link, .b-formula, .b-contents) {
+  background: var(--b-selected-bg);
+  border-radius: 4px;
+}
+.b-caption {
+  display: block;
+  width: 100%;
+  max-width: 40rem;
+  margin-top: 6px;
+  field-sizing: content;
+  resize: none;
+  background: none;
+  outline: none;
+  color: var(--b-pitch-600);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+}
+.b-page-picture[data-align="left"] .b-caption {
+  text-align: left;
+}
+.b-page-picture[data-align="right"] .b-caption {
+  text-align: right;
+}
+/* The caret shows where the focus is, as in the text. */
+.bolster-hq-root .b-caption:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.b-caption[hidden] {
+  display: none;
+}
+.b-caption::placeholder {
+  color: var(--b-pitch-400);
+}

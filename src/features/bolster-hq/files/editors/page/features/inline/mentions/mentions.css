@@ -1,0 +1,79 @@
+.b-page-mention {
+  cursor: pointer;
+  border-radius: 4px;
+  transition: background 0.1s;
+}
+.b-page-mention:hover {
+  background: var(--b-hover-wash);
+}
+.b-page-mention:focus-visible {
+  outline: 2px solid var(--b-focus);
+}
+.b-page-mention.ProseMirror-selectednode {
+  background: var(--b-selected-bg);
+}
+.b-page-mention[data-kind="person"] {
+  padding: 0 3px;
+  background: var(--b-blueprint-50);
+  color: var(--b-blueprint);
+  font-weight: 500;
+}
+.b-page-mention[data-kind="person"].is-me {
+  background: var(--b-orange-100, var(--b-blueprint-50));
+  color: var(--b-pitch);
+}
+.b-page-mention[data-kind="date"] {
+  color: var(--b-pitch-600);
+}
+.b-page-mention[data-kind="file"] .b-mention-name {
+  color: var(--b-pitch);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--b-pitch-300);
+  text-underline-offset: 3px;
+}
+.b-page-mention > svg,
+.b-page-mention > .b-file-face {
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0.25em;
+  vertical-align: -0.16em;
+}
+/* An emoji is wider than an icon. */
+.b-page-mention > span.b-file-face {
+  width: 1.3em;
+}
+.b-page-mention.is-gone,
+.b-page-mention.is-gone .b-mention-name {
+  background: none;
+  color: var(--b-pitch-500);
+  text-decoration: none;
+}
+
+.b-calendar-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+  font-size: 12px;
+}
+.b-calendar-day {
+  width: 32px;
+  height: 30px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.b-calendar-day:hover {
+  background: var(--b-hover-wash);
+}
+.b-calendar-day.is-outside {
+  color: var(--b-pitch-400);
+}
+.b-calendar-day[aria-current] {
+  box-shadow: inset 0 0 0 1px var(--b-pitch-300);
+}
+.b-calendar-day.is-chosen {
+  background: var(--b-pitch);
+  color: var(--b-white);
+}

@@ -1,0 +1,61 @@
+/* Groups of cards side by side. */
+
+.b-db-board {
+  --column: 264px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: max-content;
+  min-width: 100%;
+  padding: 0 var(--db-end) 40px var(--db-gutter);
+}
+.b-db-board.is-small {
+  --column: 224px;
+}
+.b-db-board.is-large {
+  --column: 320px;
+}
+.b-db.is-in-page .b-db-board {
+  width: auto;
+  overflow-x: auto;
+  padding-bottom: 12px;
+}
+.b-db-board-group {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  width: var(--column);
+  padding-bottom: 8px;
+}
+.b-db-board-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  background: var(--db-bg);
+  font-size: 13px;
+}
+.b-db-board-tools {
+  display: inline-flex;
+  margin-left: auto;
+  opacity: 0;
+}
+.b-db-board-group:hover .b-db-board-tools,
+.b-db-board-tools:is(:focus-within, :has([data-state="open"])) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .b-db-board-tools {
+    opacity: 1;
+  }
+}
+/* On a phone one group fills the screen, and the next one shows that there is more. */
+@container database (max-width: 480px) {
+  .b-db-board {
+    --column: 78cqw;
+  }
+}

@@ -1,0 +1,160 @@
+/* Callouts and columns, and what empty lines say. */
+
+.b-page [data-type="callout"] {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 0.75rem 0.75rem;
+  border-radius: var(--b-radius);
+}
+.b-page [data-type="callout"]:not([data-tone]) {
+  background: var(--b-pitch-100);
+}
+.b-page [data-type="callout"] > .b-callout-body {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+.b-page .b-callout-icon {
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: var(--b-radius-control);
+  overflow: hidden;
+  font-size: 1.125rem;
+  line-height: 1;
+}
+.b-page .b-callout-icon:not(:disabled):hover {
+  background: color-mix(in srgb, var(--b-pitch) 8%, transparent);
+}
+/* Without an icon there is still a place to press for one. */
+.b-page .b-callout-icon.is-empty::before {
+  content: "+";
+  color: var(--b-pitch-500);
+}
+.b-page .b-callout-icon[hidden] {
+  display: none;
+}
+/* An older version of the page has the icon only as a setting. */
+.b-page [data-type="callout"][data-icon]:not(.has-button) {
+  display: block;
+  position: relative;
+  padding-left: 2.75rem;
+}
+.b-page [data-type="callout"][data-icon]:not(.has-button)::before {
+  content: attr(data-icon);
+  position: absolute;
+  left: 0.875rem;
+  font-size: 1.125rem;
+}
+
+/* Columns, below each other when there is no room beside each other. */
+.b-page [data-type="columns"] {
+  /* They ask how wide they are and not the window, because panels open beside a page. */
+  container: columns / inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap) 2.5rem;
+}
+.b-page [data-type="column"] {
+  position: relative;
+  flex: var(--share, 1) 1 0;
+  min-width: 0;
+  margin-top: 0;
+}
+.b-page .b-column-line {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: -1.625rem;
+  width: 0.75rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+.b-page .b-column-line::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(50% - 1px);
+  border-radius: 1px;
+  background: var(--b-pitch-300);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.b-page .b-column-line:is(:hover, :focus-visible, .is-dragged)::before {
+  opacity: 1;
+}
+.b-page .b-column-line:is(:focus-visible, .is-dragged)::before {
+  background: var(--b-focus);
+}
+.bolster-hq-root .b-page .b-column-line:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.b-page [data-type="column"]:first-child > .b-column-line,
+.b-page[contenteditable="false"] .b-column-line {
+  display: none;
+}
+@container columns (width < 34rem) {
+  .b-page [data-type="column"] {
+    flex-basis: 100%;
+  }
+  .b-page .b-column-line {
+    display: none;
+  }
+}
+
+/* What an empty line says. The words are not text: they cannot be selected or copied.
+   A plain line only says something where the caret is, see hints.ts. */
+.b-page h1 {
+  --hint: "Heading 1";
+}
+.b-page h2 {
+  --hint: "Heading 2";
+}
+.b-page h3 {
+  --hint: "Heading 3";
+}
+.b-page h4 {
+  --hint: "Heading 4";
+}
+.b-page li > p:first-child {
+  --hint: "List";
+}
+.b-page li > div > p:first-child {
+  --hint: "To-do";
+}
+.b-page summary {
+  --hint: "Toggle";
+}
+.b-page [data-level="1"] > div > summary {
+  --hint: "Heading 1";
+}
+.b-page [data-level="2"] > div > summary {
+  --hint: "Heading 2";
+}
+.b-page [data-level="3"] > div > summary {
+  --hint: "Heading 3";
+}
+.b-page blockquote > p:first-child {
+  --hint: "Empty quote";
+}
+.b-page .b-callout-body > p:first-child {
+  --hint: "Write something";
+}
+.b-page [data-type="detailsContent"] > p:only-child {
+  --hint: "Empty toggle. Click to write in it.";
+}
+/* Also in a toggle that would say it is empty. */
+.b-page p.b-hint.b-hint {
+  --hint: "Type / for commands";
+}
+.b-page[contenteditable="true"]
+  :is(h1, h2, h3, h4, summary, p).is-empty::before {
+  content: var(--hint, none);
+  float: left;
+  height: 0;
+  color: var(--b-pitch-400);
+  pointer-events: none;
+}

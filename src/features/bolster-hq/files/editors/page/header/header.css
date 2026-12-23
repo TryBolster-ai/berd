@@ -1,0 +1,223 @@
+/* The cover is as wide as the screen the page is in, and the text stays where it is. */
+.b-page-scroll {
+  position: relative;
+}
+.b-page-sheet {
+  --cover: clamp(9rem, 24vh, 15rem);
+}
+.b-cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--cover);
+  overflow: hidden;
+}
+.b-page-sheet[data-cover] {
+  padding-top: calc(var(--cover) + 1rem);
+}
+.b-page-sheet[data-cover][data-icon] {
+  /* The icon stands half on the cover. */
+  padding-top: calc(var(--cover) - 2.75rem);
+}
+.b-cover > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+.b-cover > img:not([src]) {
+  visibility: hidden;
+}
+.b-cover-tools {
+  position: absolute;
+  right: 1rem;
+  bottom: 0.75rem;
+  display: flex;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius-control);
+  background: var(--b-line-card);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.b-cover:hover .b-cover-tools,
+.b-cover-tools:is(:focus-within, [data-open]) {
+  opacity: 1;
+}
+.b-cover-button {
+  padding: 4px 10px;
+  background: var(--b-page);
+  color: var(--b-pitch);
+  font-size: 12px;
+  font-weight: 500;
+}
+.b-cover-button:hover {
+  background: var(--b-hover-wash);
+}
+.b-cover-mover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+}
+.b-cover-mover:active {
+  cursor: grabbing;
+}
+.b-cover-hint {
+  padding: 4px 10px;
+  border-radius: var(--b-radius-control);
+  background: rgba(20, 18, 19, 0.7);
+  color: #fff;
+  font-size: 12px;
+  pointer-events: none;
+}
+
+/* Quiet bands in HQ's own colors. */
+:is(.b-cover, .b-cover-choice).is-sand {
+  background: linear-gradient(115deg, #efe9dc, #e3d7bb 60%, #d9c9a4);
+}
+:is(.b-cover, .b-cover-choice).is-dawn {
+  background: linear-gradient(115deg, #fbe9d9, #f6d3c4 55%, #e8bfc9);
+}
+:is(.b-cover, .b-cover-choice).is-blueprint {
+  background: linear-gradient(115deg, #084bff, #2f68ff 55%, #6f9bff);
+}
+:is(.b-cover, .b-cover-choice).is-sky {
+  background: linear-gradient(115deg, #ebf5ff, #cee4ff 55%, #b3cdf5);
+}
+:is(.b-cover, .b-cover-choice).is-moss {
+  background: linear-gradient(115deg, #e6ecdf, #c6d3b9 55%, #a5b897);
+}
+:is(.b-cover, .b-cover-choice).is-lilac {
+  background: linear-gradient(115deg, #efeaf7, #d9cdec 55%, #c1b2dc);
+}
+:is(.b-cover, .b-cover-choice).is-clay {
+  background: linear-gradient(115deg, #ecd8cb, #d3a88f 55%, #b98468);
+}
+:is(.b-cover, .b-cover-choice).is-graphite {
+  background: linear-gradient(115deg, #4f494b, #353133 55%, #1c1a1b);
+}
+/* The light ones would glare on a dark page. */
+.bolster-dark
+:is(.b-cover, .b-cover-choice):is(
+  .is-sand,
+  .is-dawn,
+  .is-sky,
+  .is-moss,
+  .is-lilac,
+  .is-clay
+) {
+  filter: brightness(0.55) saturate(1.5);
+}
+/* The buttons on it keep their own colors. */
+.bolster-dark .b-cover:is(
+    .is-sand,
+    .is-dawn,
+    .is-sky,
+    .is-moss,
+    .is-lilac,
+    .is-clay
+  )
+  .b-cover-tools {
+  filter: brightness(1.8) saturate(0.67);
+}
+.b-cover-choice {
+  height: 40px;
+  border-radius: var(--b-radius-control);
+  box-shadow: inset 0 0 0 1px rgba(20, 18, 19, 0.08);
+}
+.b-cover-choice[aria-pressed="true"] {
+  outline: 2px solid var(--b-focus);
+  outline-offset: 1px;
+}
+
+.b-page-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin-left: -0.375rem;
+  border-radius: var(--b-radius);
+  font-size: 3.5rem;
+  line-height: 1;
+}
+button.b-page-icon:hover {
+  background: var(--b-hover-wash);
+}
+.b-page-icon-picture {
+  width: 4rem;
+  height: 4rem;
+  border-radius: var(--b-radius);
+  object-fit: cover;
+}
+.b-page-icon-picture:not([src]) {
+  visibility: hidden;
+}
+.b-icon-choices .b-card {
+  border: 0;
+  box-shadow: none;
+}
+
+.b-page-top-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 28px;
+  margin: 2px 0 2px -8px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.b-page-top:hover > .b-page-top-buttons,
+.b-page-top-buttons:is(:focus-within, [data-open], :has([data-state="open"])) {
+  opacity: 1;
+}
+.b-page-top-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-600);
+  font-size: 13px;
+}
+.b-page-top-button:is(:hover, [data-state="open"]) {
+  background: var(--b-hover-wash);
+}
+/* The caret shows where the focus is, as in the text. */
+.bolster-hq-root .b-page-title:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.b-page-title[data-empty] {
+  color: var(--b-pitch-400);
+}
+@media (hover: none) {
+  .b-page-top-buttons,
+  .b-cover-tools {
+    opacity: 1;
+  }
+}
+
+/* The settings of the page. */
+.b-page-sheet[data-full-width] {
+  max-width: none;
+}
+.b-page-sheet[data-small-text] .b-page {
+  font-size: 0.875rem;
+}
+@media (max-width: 767px) {
+  .b-page-title {
+    font-size: 1.875rem;
+  }
+}
+@media print {
+  .b-page-top-buttons {
+    display: none;
+  }
+}

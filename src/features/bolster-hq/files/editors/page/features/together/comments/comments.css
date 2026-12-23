@@ -1,0 +1,58 @@
+/* Text with a comment on it. */
+.b-page .b-commented {
+  --mark: color-mix(in srgb, var(--b-yellow) 34%, transparent);
+  cursor: pointer;
+}
+.b-page .b-commented:not(div, hr, figure, img) {
+  border-radius: 2px;
+  background: var(--mark);
+  box-shadow: 0 1.5px 0 0 color-mix(in srgb, #d6c800 75%, transparent);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.b-page .b-commented.is-active {
+  --mark: color-mix(in srgb, var(--b-yellow) 78%, transparent);
+}
+/* Yellow light on dark is much brighter than the text on it. */
+.bolster-dark .b-page .b-commented {
+  --mark: color-mix(in srgb, var(--b-yellow) 13%, transparent);
+}
+.bolster-dark .b-page .b-commented.is-active {
+  --mark: color-mix(in srgb, var(--b-yellow) 32%, transparent);
+}
+/* A whole block: it keeps its own looks, with a frame around it. */
+.b-page :is(div, hr, figure, img).b-commented {
+  border-radius: 2px;
+  box-shadow: 0 0 0 3px var(--mark);
+}
+
+.b-comment-margin {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  display: none;
+}
+@media (min-width: 768px) {
+  .b-comment-margin {
+    display: block;
+  }
+}
+.b-comment-spot {
+  position: absolute;
+  left: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.625rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--b-pitch-600);
+  opacity: 0.8;
+  transition: opacity 0.15s;
+}
+.b-comment-spot:is(:hover, :focus-visible, .is-active) {
+  background: var(--b-hover-wash);
+  opacity: 1;
+}

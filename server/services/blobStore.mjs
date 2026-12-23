@@ -391,6 +391,45 @@ export class BlobStoreService {
     };
   }
 
+  /** How many bytes it has. Null when there is none with that id. */
+  async sizeOf(id) {
+    const row = await this.db.queryOne(
+      "SELECT size_bytes FROM blob_objects WHERE id = ?",
+      [blobIdOf(id)],
+    );
+    return row ? Number(row.size_bytes) : null;
+  }
+
+  /** The bytes from `from` to `to`, both included, without reading the rest. */
+  async getPart(id, from, to) {
+    const row = await this.db.queryOne(
+      "SELECT * FROM blob_objects WHERE id = ?",
+      [blobIdOf(id)],
+    );
+    if (row?.storage_backend === "s3") {
+      const cfg = await this.getS3Config();
+      const signed = buildSignedS3Request({
+        ...cfg,
+        method: "GET",
+        key: row.storage_key,
+      });
+      const res = await fetch(signed.url, {
+        headers: { ...signed.headers, Range: `bytes=${from}-${to}` },
+      });
+      // Anything else, such as 200, would be the whole file.
+      if (res.status !== 206) throw new Error(`S3 GET failed (${res.status})`);
+      return Buffer.from(await res.arrayBuffer());
+    }
+    const handle = await fs.promises.open(path.join(this.localDir, row.id));
+    try {
+      const data = Buffer.alloc(to - from + 1);
+      const { bytesRead } = await handle.read(data, 0, data.length, from);
+      return data.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  }
+
   async listBlobs({ category, authorizedBrainRepoIds } = {}) {
     const rows = category
       ? await this.db.queryAll(

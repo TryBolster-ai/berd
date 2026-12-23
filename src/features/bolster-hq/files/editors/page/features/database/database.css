@@ -1,0 +1,72 @@
+/* A database in the text of a page. */
+
+.b-page .b-db-block {
+  margin-block: 0.75rem 1.25rem;
+  /* The page keeps long words together by breaking them. Cells cut them off. */
+  overflow-wrap: normal;
+  white-space: normal;
+}
+.b-db-block-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  color: var(--b-pitch);
+  font-family: var(--b-font-header);
+  font-size: 1.125rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.b-db-block-name input {
+  min-width: 6rem;
+  max-width: 100%;
+  padding: 0;
+  field-sizing: content;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+/* The caret shows where one is, as in the title of a page. */
+.bolster-hq-root .b-db-block-name input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.b-db-block-name input::placeholder {
+  color: var(--b-pitch-400);
+}
+.b-db-block-name .b-tool {
+  opacity: 0;
+}
+.b-db-block:is(:hover, :focus-within) .b-db-block-name .b-tool {
+  opacity: 1;
+}
+@media (hover: none) {
+  .b-db-block-name .b-tool {
+    opacity: 1;
+  }
+}
+:is(.b-db-pick-one, .b-db-gone) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--b-radius-control);
+  background: var(--b-pitch-50);
+  color: var(--b-pitch-500);
+  font-size: 14px;
+}
+.b-db-restore {
+  margin-left: auto;
+  padding: 4px 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch);
+}
+.b-db-restore:hover {
+  background: var(--b-hover-wash);
+}
+.b-db-pick-one:hover {
+  background: var(--b-pitch-100);
+}

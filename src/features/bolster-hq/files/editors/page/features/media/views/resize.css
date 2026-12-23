@@ -1,0 +1,59 @@
+/* An edge that can be dragged. It shows on the way there, and always on touch, where
+   nothing can rest on it. */
+.b-resize-edge {
+  position: absolute;
+  z-index: 2;
+  touch-action: none;
+}
+.b-resize-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 999px;
+  background: rgba(20, 18, 19, 0.65);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.b-resize-edge:is(.is-left, .is-right) {
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  cursor: col-resize;
+}
+.b-resize-edge.is-left {
+  left: 0;
+}
+.b-resize-edge.is-right {
+  right: 0;
+}
+.b-resize-edge:is(.is-left, .is-right)::after {
+  width: 5px;
+  height: min(48px, 50%);
+}
+.b-resize-edge.is-bottom {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 12px;
+  cursor: row-resize;
+}
+.b-resize-edge.is-bottom::after {
+  width: 48px;
+  height: 5px;
+}
+:is(.b-page-picture-frame, .b-embed, .b-file-preview):hover
+  > .b-resize-edge::after,
+.is-resizing .b-resize-edge::after {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .ProseMirror-selectednode .b-resize-edge::after {
+    opacity: 1;
+  }
+}
+/* A frame would swallow the mouse while its own edge is dragged. */
+.is-resizing iframe {
+  pointer-events: none;
+}

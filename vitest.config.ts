@@ -19,6 +19,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: "@hq-shared",
+        replacement: resolve(__dirname, "server/shared"),
+      },
+      {
         find: "@",
         replacement: resolve(__dirname, "./src"),
       },

@@ -1,103 +1,135 @@
 import { useMemo, useState } from "react";
-import { buildFileTree, type FileTreeNode } from "../../lib/fileTree";
-import {
-  getAuthorizedBrainRepoIds,
-  useBolsterHqStore,
-} from "../../store/useBolsterHqStore";
+import { hasFileServer } from "../../files/api";
+import { makeNew } from "../../files/drive/actions";
+import { isOver, useDrag } from "../../files/drive/drag";
+import { FilesLayer } from "../../files/drive/FilesLayer";
+import { fileEntries } from "../../files/drive/fileEntries";
+import { SidebarFile } from "../../files/drive/SidebarFile";
+import { SidebarTree } from "../../files/drive/SidebarTree";
+import { useHeldMenu } from "../../files/drive/touch";
+import { inSidebar, isListed } from "../../files/drive/tree";
+import { driveActions } from "../../files/drive/useDrive";
+import { useFiles } from "../../files/useFiles";
+import { RightClickMenu } from "../../files/ui/Menu";
+import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { FaIcon } from "../FaIcon";
+import { NavRow } from "./NavRow";
 import { SidebarSection } from "./SidebarSection";
 
-const INDENT_PX = 14;
-
-/* The company brain as a page tree, so documents are one click away instead of
-   inside Settings. Only pages from brain repositories the person may read are
-   listed. Closed by default because the tree grows with the company. */
+/* Files, one click away: this person's favourites, then the company's folders and
+   pages. Other files are in the Drive, because thousands of them would bury the
+   pages. Closed at first because it grows with the company. */
 export function SidebarFiles({ title }: { title: string }) {
-  const brainDocs = useBolsterHqStore((s) => s.brainDocs);
-  const connectedRepos = useBolsterHqStore((s) => s.connectedRepos);
-  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
-  const openFile = useBolsterHqStore((s) => s.openFile);
-
-  const tree = useMemo(() => {
-    const allowed = getAuthorizedBrainRepoIds({
-      connectedRepos,
-      currentUserId,
-    });
-    return buildFileTree(
-      Object.values(brainDocs).filter((d) => allowed.includes(d.repoId)),
-    );
-  }, [brainDocs, connectedRepos, currentUserId]);
-
   return (
-    <SidebarSection
-      id="files"
-      title={title}
-      defaultOpen={false}
-      action={
-        <button
-          type="button"
-          onClick={() => openFile(null)}
-          className="p-0.5 rounded-(--b-radius) b-hover-btn"
-          style={{ color: "var(--b-pitch-600)" }}
-          title="New page"
-          aria-label="New page"
-        >
-          <FaIcon name="plus" className="w-4 h-4" />
-        </button>
-      }
-    >
-      {tree.length === 0 ? (
-        <div
-          className="px-2.5 py-1.5 text-xs"
-          style={{ color: "var(--b-pitch-500)" }}
-        >
-          No pages yet
-        </div>
-      ) : (
-        tree.map((node) => <TreeRow key={node.id} node={node} depth={0} />)
-      )}
-    </SidebarSection>
+    <>
+      <SidebarSection
+        id="files"
+        title={title}
+        defaultOpen={false}
+        action={
+          hasFileServer() && (
+            <button
+              type="button"
+              onClick={() => void makeNew("page", { parentId: null })}
+              className="p-0.5 rounded-(--b-radius) b-hover-btn"
+              style={{ color: "var(--b-pitch-600)" }}
+              title="New page"
+              aria-label="New page"
+            >
+              <FaIcon name="plus" className="w-4 h-4" />
+            </button>
+          )
+        }
+      >
+        <Contents />
+      </SidebarSection>
+      <FilesLayer />
+    </>
   );
 }
 
-function TreeRow({ node, depth }: { node: FileTreeNode; depth: number }) {
-  const [open, setOpen] = useState(false);
-  const activePath = useBolsterHqStore((s) =>
-    s.view === "file" ? s.activeFilePath : null,
+function Contents() {
+  const files = useFiles((s) => s.files);
+  const loaded = useFiles((s) => s.loaded);
+  /** The file that was right-clicked. */
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const held = useHeldMenu();
+  const aim = (e: React.MouseEvent) => {
+    const line = (e.target as Element).closest<HTMLElement>("[data-file-id]");
+    setMenuFor(line?.dataset.fileId ?? null);
+    if (!line) e.preventDefault();
+  };
+  const favourites = useMemo(
+    () =>
+      Object.values(files)
+        .filter((f) => f.starredAt && isListed(files, f))
+        // In the order they were starred, so none moves when another is added.
+        .sort((a, b) => (a.starredAt ?? "").localeCompare(b.starredAt ?? "")),
+    [files],
   );
-  const openFile = useBolsterHqStore((s) => s.openFile);
-  const isFolder = node.kind === "folder";
-  const active = !isFolder && activePath === node.id;
-
+  const chosen = menuFor ? files[menuFor] : undefined;
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => (isFolder ? setOpen((v) => !v) : openFile(node.id))}
-        aria-expanded={isFolder ? open : undefined}
-        aria-current={active ? "page" : undefined}
-        className="w-full flex items-center gap-2 pr-2.5 py-1.5 rounded-(--b-radius) text-sm leading-5 text-left transition b-hover-btn"
-        style={{
-          paddingLeft: 10 + depth * INDENT_PX,
-          background: active ? "var(--b-nav-active-bg)" : undefined,
-          color: active ? "var(--b-nav-active-fg)" : "var(--b-pitch)",
+    <RightClickMenu
+      entries={
+        chosen ? fileEntries([chosen], { addInside: inSidebar(chosen) }) : []
+      }
+      onOpen={held.onOpen}
+    >
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the menu is also behind a button on each line */}
+      <div
+        {...held.handlers}
+        // An iPhone says nothing more before the menu opens.
+        onPointerDown={(e) => {
+          if (e.pointerType === "touch") aim(e);
         }}
+        onContextMenu={aim}
       >
-        <FaIcon
-          name={
-            isFolder ? "chevronDown" : node.doc.restricted ? "lock" : "fileText"
-          }
-          className={`shrink-0 ${isFolder ? `w-3 h-3 mx-0.5 transition-transform ${open ? "" : "-rotate-90"}` : "w-4 h-4"}`}
-        />
-        <span className="truncate">
-          {isFolder ? node.name : node.doc.title}
-        </span>
-      </button>
-      {isFolder &&
-        open &&
-        node.children.map((child) => (
-          <TreeRow key={child.id} node={child} depth={depth + 1} />
-        ))}
-    </>
+        <AllFiles />
+        {favourites.length > 0 && (
+          <section aria-label="Favourites" className="pb-1">
+            <h3 className="b-eyebrow px-2.5 pt-2 pb-1">Favourites</h3>
+            {favourites.map((f) => (
+              <SidebarFile key={f.id} file={f} />
+            ))}
+          </section>
+        )}
+        {favourites.length > 0 && (
+          <h3 className="b-eyebrow px-2.5 pt-1 pb-1">Folders and pages</h3>
+        )}
+        <SidebarTree />
+        {loaded && Object.keys(files).length === 0 && (
+          <p
+            className="px-2.5 py-1.5 text-xs"
+            style={{ color: "var(--b-pitch-500)" }}
+          >
+            No pages yet
+          </p>
+        )}
+      </div>
+    </RightClickMenu>
+  );
+}
+
+/** Opens the Drive. Files dropped on it go to the top. */
+function AllFiles() {
+  const active = useBolsterHqStore(
+    (s) => s.view === "file" && s.activeFileId === null,
+  );
+  const over = useDrag((s) => isOver(s.over, null));
+  return (
+    <div
+      data-drop-into=""
+      className="rounded-(--b-radius)"
+      style={{
+        boxShadow: over ? "inset 0 0 0 1.5px var(--b-focus)" : undefined,
+      }}
+    >
+      <NavRow
+        icon={<FaIcon name="layers" className="w-4 h-4 shrink-0" />}
+        label="All files"
+        active={active}
+        onClick={() => driveActions.show("all")}
+      />
+    </div>
   );
 }

@@ -1,0 +1,121 @@
+/* What stands between and under the rows of a table: groups, totals, and the bar for
+   rows that were picked. */
+
+/* Groups. */
+.b-db-group {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  height: 44px;
+  padding: 8px 0 0 calc(var(--db-gutter) - 2px);
+}
+.b-db-group-tools {
+  display: inline-flex;
+  opacity: 0;
+}
+.b-db-group:is(:hover, :focus-within, :has([data-state="open"]))
+  .b-db-group-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .b-db-group-tools {
+    opacity: 1;
+  }
+}
+
+/* A new row. */
+.b-db-new {
+  position: sticky;
+  left: var(--db-gutter);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  margin-left: var(--db-gutter);
+  padding: 0 10px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-500);
+  font-size: 13px;
+}
+.b-db-new:hover {
+  background: var(--b-hover-wash);
+}
+@container database (max-width: 640px) {
+  .b-db-new {
+    left: 0;
+  }
+}
+
+/* What the columns add up to. */
+.b-db-totals {
+  height: 36px;
+}
+.b-db-total-cell {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  min-width: 0;
+}
+.b-db-totals.is-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: var(--db-bg);
+}
+.b-db-totals.is-foot::after {
+  content: "";
+  flex: 1;
+}
+.b-db-totals.is-foot > .b-db-total-cell,
+.b-db-totals.is-foot::after {
+  box-shadow: inset 0 1px 0 var(--b-line-card);
+}
+.b-db-total {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 9px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+button.b-db-total:is(:hover, [data-state="open"]) {
+  background: var(--b-hover-wash);
+}
+.b-db-total-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  opacity: 0;
+}
+.b-db-totals:hover .b-db-total-hint,
+.b-db-total:focus-visible .b-db-total-hint {
+  opacity: 1;
+}
+
+/* What can be done with the rows that were picked. */
+.b-db-picked {
+  position: sticky;
+  bottom: 48px;
+  left: 50cqw;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  max-width: 100%;
+  margin-top: 8px;
+  padding: 4px;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  background: var(--b-white);
+  font-size: 13px;
+  transform: translateX(-50%);
+  box-shadow: var(--b-shadow-md);
+}

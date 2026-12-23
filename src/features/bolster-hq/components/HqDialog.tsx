@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import { FaIcon } from "./FaIcon";
 
 interface HqDialogProps {
@@ -7,6 +13,24 @@ interface HqDialogProps {
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+}
+
+const CAN_HAVE_FOCUS =
+  "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1']), [contenteditable='true']";
+
+/** Tab goes round inside the dialog, because what is behind it cannot be used. */
+function keepFocusIn(panel: HTMLElement, e: ReactKeyboardEvent) {
+  // A menu that was opened from the dialog looks after itself.
+  if (e.key !== "Tab" || !panel.contains(document.activeElement)) return;
+  const all = [...panel.querySelectorAll<HTMLElement>(CAN_HAVE_FOCUS)].filter(
+    (el) => el.getClientRects().length > 0,
+  );
+  const [from, to] = e.shiftKey ? [all[0], all.at(-1)] : [all.at(-1), all[0]];
+  const { activeElement } = document;
+  if (activeElement !== from && !(e.shiftKey && activeElement === panel))
+    return;
+  e.preventDefault();
+  to?.focus();
 }
 
 /* HQ's modal. It renders in place, not in a portal, because HQ's colours come
@@ -34,7 +58,8 @@ export function HqDialog({
       );
     (first ?? panel.current)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close.current();
+      // One that closed a menu in the dialog is used up.
+      if (e.key === "Escape" && !e.defaultPrevented) close.current();
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -54,6 +79,7 @@ export function HqDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
+        onKeyDown={(e) => keepFocusIn(e.currentTarget, e)}
         className={`b-card w-full ${wide ? "max-w-3xl" : "max-w-lg"} max-h-[88vh] flex flex-col overflow-hidden outline-none`}
         style={{ boxShadow: "var(--b-shadow-md)" }}
       >

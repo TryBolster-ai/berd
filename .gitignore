@@ -80,3 +80,8 @@ android/app/src/main/assets/capacitor.config.json
 # `pnpm brand:assets`; never commit
 public/assets/fonts/cera-pro/
 src/features/bolster-hq/brand-icons.generated.json
+
+# The office editors, downloaded and prepared by office/build.mjs. They are a program
+# by others under its own licence, 300 MB large, and come out the same every time.
+office/dist/
+office/.cache/

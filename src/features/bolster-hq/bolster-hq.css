@@ -38,6 +38,10 @@
 }
 
 .bolster-hq-root {
+  /* Berd's colors for selected text follow its own theme and not HQ's, and could not be
+     read when only HQ is dark. */
+  --text-selection-bg: color-mix(in srgb, var(--b-blueprint) 26%, transparent);
+  --text-selection-fg: currentColor;
   --b-header-bg: #1c1a1b;
   --b-header-surface: rgba(255, 255, 255, 0.1);
   --b-header-border: rgba(255, 255, 255, 0.15);

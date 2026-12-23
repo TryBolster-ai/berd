@@ -2,21 +2,32 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BolsterHqApp } from "../BolsterHqApp";
-import { newPagePath } from "../lib/fileTree";
+import { SidebarFiles } from "../components/sidebar/SidebarFiles";
+import { byId, fileWith } from "../files/__tests__/driveFiles";
+import { setFoldersOpen } from "../files/drive/openFolders";
+import { useFiles } from "../files/useFiles";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
-vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), message: vi.fn(), error: vi.fn() },
+/* Nothing has a size here, so a list that draws only what is on the screen would
+   draw nothing. That is tried in a browser. */
+vi.mock("../files/drive/useOuterRows", () => ({
+  useOuterRows: (_list: unknown, count: number) => ({
+    height: 0,
+    show: () => {},
+    lines: Array.from({ length: count }, (_, index) => ({ index, top: 0 })),
+  }),
 }));
 
-describe("sidebar sections and files", () => {
-  beforeEach(async () => {
-    window.localStorage.clear();
-    await act(async () => {
-      await useBolsterHqStore.getState().resetWorkspaceData();
-      useBolsterHqStore.setState({ view: "canvas", activeFilePath: null });
-    });
+const reset = async () => {
+  window.localStorage.clear();
+  await act(async () => {
+    await useBolsterHqStore.getState().resetWorkspaceData();
+    useBolsterHqStore.setState({ view: "canvas", activeFileId: null });
   });
+};
+
+describe("sidebar sections", () => {
+  beforeEach(reset);
 
   it("starts with Files closed and the other sections open", () => {
     render(<BolsterHqApp />);
@@ -37,32 +48,66 @@ describe("sidebar sections and files", () => {
       "false",
     );
   });
+});
 
-  it("opens a page and keeps its decisions when the text is edited", async () => {
+describe("files in the sidebar", () => {
+  beforeEach(async () => {
+    await reset();
+    setFoldersOpen(["handbook"], false);
+    useFiles.setState({
+      loaded: true,
+      files: byId(
+        fileWith({ id: "handbook", title: "Handbook" }),
+        fileWith({ id: "holidays", title: "Holidays", parentId: "handbook" }),
+        fileWith({ id: "photo", title: "Photo", kind: "image" }),
+        fileWith({ id: "plan", title: "Plan", starredAt: "2026-12-01" }),
+        fileWith({ id: "salaries", title: "Salaries", onlyAsAdmin: true }),
+      ),
+    });
+  });
+  const open = async () => {
     const user = userEvent.setup();
-    render(<BolsterHqApp />);
-    await user.click(screen.getByRole("button", { name: "Files" }));
-    await user.click(screen.getByRole("button", { name: "Company" }));
-    await user.click(screen.getByRole("button", { name: "Strategy" }));
-    await user.click(
-      screen.getByRole("button", { name: "2026 Q1 company OKRs" }),
-    );
-    const page = screen.getByRole("article");
-    await user.click(within(page).getByRole("button", { name: "Edit" }));
-    await user.type(screen.getByLabelText("Page content"), " Updated.");
-    await user.click(within(page).getByRole("button", { name: "Save" }));
+    const shown = render(<SidebarFiles title="Files" />);
+    if (!screen.queryByRole("tree"))
+      await user.click(screen.getByRole("button", { name: "Files" }));
+    const tree = () =>
+      screen.queryAllByRole("treeitem").map((i) => i.textContent);
+    return { user, tree, ...shown };
+  };
 
-    const doc =
-      useBolsterHqStore.getState().brainDocs[
-        "company/strategy/2026-q1-okrs.md"
-      ];
-    expect(doc.summary).toMatch(/Updated\.$/);
-    expect(doc.decisions).toHaveLength(1);
+  it("has pages and folders, without other files and those only an admin sees", async () => {
+    const { tree } = await open();
+    expect(tree()).toEqual(["Handbook", "Plan"]);
+    const favourites = screen.getByRole("region", { name: "Favourites" });
+    expect(within(favourites).getByText("Plan")).toBeInTheDocument();
   });
 
-  it("never reuses an existing page's path", () => {
-    expect(newPagePath("Road map", ["pages/road-map.md"])).toBe(
-      "pages/road-map-2.md",
+  it("opens a page's pages and remembers it", async () => {
+    const { user, tree, unmount } = await open();
+    await user.click(screen.getByRole("button", { name: "Open Handbook" }));
+    expect(tree()).toEqual(["Handbook", "Holidays", "Plan"]);
+    unmount();
+    expect(JSON.stringify({ ...window.localStorage })).toContain("handbook");
+    expect((await open()).tree()).toContain("Holidays");
+  });
+
+  it("opens what the open page is in and marks the page", async () => {
+    await open();
+    act(() => useBolsterHqStore.getState().openFile("holidays"));
+    expect(screen.getByRole("treeitem", { name: /Holidays/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
     );
+  });
+
+  it("works with the arrow keys", async () => {
+    const { user, tree } = await open();
+    act(() => screen.getByRole("tree").focus());
+    await user.keyboard("{ArrowRight}");
+    expect(tree()).toContain("Holidays");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(useBolsterHqStore.getState().activeFileId).toBe("holidays");
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(tree()).not.toContain("Holidays");
   });
 });

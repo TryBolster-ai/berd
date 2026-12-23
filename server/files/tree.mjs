@@ -1,0 +1,518 @@
+import crypto from "node:crypto";
+import { atLeast, audienceDiffers, GIVEN_ROLES } from "./access.mjs";
+import { HQ_ITSELF } from "./brain.mjs";
+import { FileError } from "./errors.mjs";
+import { NEW_KINDS } from "./kinds.mjs";
+
+const MAX_TITLE = 300;
+const MAX_PROPS = 200_000;
+
+/** Tables with rows for a file, emptied when it is deleted forever. */
+const OF_FILE = [
+  "hq_file_members",
+  "hq_file_versions",
+  "hq_file_events",
+  "hq_file_marks",
+  "hq_file_comments",
+  "hq_file_text",
+  "hq_file_chats",
+  "hq_page_docs",
+  "hq_page_updates",
+  "hq_page_clients",
+  "hq_page_links",
+  "hq_file_notices",
+];
+
+const cleanTitle = (title) =>
+  String(title ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_TITLE);
+
+const propsJson = (props) => {
+  if (props == null) return null;
+  const json = JSON.stringify(props);
+  if (typeof props !== "object" || json.length > MAX_PROPS)
+    throw new FileError("That is too much to keep on one file");
+  return json;
+};
+
+/** What a file keeps in its `props` that only server/files/database changes, which
+    checks it and tells everyone: what a row says in its columns, and the columns and
+    views of a database. */
+const KEPT = {
+  page: ["values", "number", "template"],
+  database: ["columns", "views", "removed", "next"],
+};
+
+/** Someone's props with those as they are now. Without this, choosing small text on a
+    row's page could put back a cell that someone else changed in the meantime. */
+function withKept(file, props) {
+  const now = file.props_json ? JSON.parse(file.props_json) : {};
+  const next = { ...props };
+  for (const key of KEPT[file.kind] ?? []) {
+    delete next[key];
+    if (key in now) next[key] = now[key];
+  }
+  return propsJson(next);
+}
+
+/** Files as a tree: where they are, what they are called and who they are for.
+    What is in them is kept by versions.mjs and pages.mjs. */
+export function createTree({
+  db,
+  lookup,
+  announce,
+  versions,
+  brain,
+  live,
+  notices,
+  now,
+}) {
+  const log = (tx, userId, fileId, kind, detail = {}) =>
+    tx.exec(
+      "INSERT INTO hq_file_events (id, file_id, user_id, kind, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [
+        `fev-${crypto.randomUUID()}`,
+        fileId,
+        userId,
+        kind,
+        JSON.stringify(detail),
+        now(),
+      ],
+    );
+
+  const describe = (file, access, userId, mark, trashed) => {
+    const { everyone, from } = access.audience(file.id);
+    const role = access.roleOf(userId, file.id);
+    return {
+      id: file.id,
+      kind: file.kind,
+      title: file.title,
+      ext: file.ext,
+      mime: file.mime,
+      icon: file.icon,
+      cover: file.cover,
+      // A folder they may not see is not named. The file shows at the top.
+      parentId:
+        file.parent_id && access.canSee(file.parent_id)(userId)
+          ? file.parent_id
+          : null,
+      position: file.position,
+      ownerId: file.owner_id,
+      access: file.access,
+      everyone,
+      accessFrom: from,
+      role,
+      onlyAsAdmin: access.onlyAsAdmin(userId, file.id),
+      starredAt: mark?.starred_at ?? null,
+      openedAt: mark?.opened_at ?? null,
+      props: file.props_json ? JSON.parse(file.props_json) : null,
+      versionId: file.version_id,
+      rev: file.rev,
+      size: file.size_bytes,
+      brain: file.brain_path
+        ? { repoId: file.brain_repo_id, path: file.brain_path }
+        : null,
+      createdBy: file.created_by,
+      createdAt: file.created_at,
+      updatedBy: file.updated_by,
+      updatedAt: file.updated_at,
+      trashed,
+      trashedAt: file.trashed_at,
+      trashedBy: file.trashed_by,
+    };
+  };
+
+  const nextPosition = async (tx, parentId) => {
+    const row = await tx.queryOne(
+      `SELECT MAX(position) AS top FROM hq_files WHERE ${parentId ? "parent_id = ?" : "parent_id IS NULL"}`,
+      parentId ? [parentId] : [],
+    );
+    return Number(row?.top ?? 0) + 1;
+  };
+
+  const marksOf = async (userId) =>
+    new Map(
+      (
+        await db.queryAll("SELECT * FROM hq_file_marks WHERE user_id = ?", [
+          userId,
+        ])
+      ).map((m) => [m.file_id, m]),
+    );
+
+  const mark = (userId, fileId, column, value) =>
+    db.exec(
+      `INSERT INTO hq_file_marks (file_id, user_id, ${column}) VALUES (?, ?, ?)
+       ON CONFLICT(file_id, user_id) DO UPDATE SET ${column} = excluded.${column}`,
+      [fileId, userId, value],
+    );
+
+  const tree = {
+    log,
+
+    /** Everything this person may see, in the trash or not. */
+    async list(userId) {
+      await brain.adopt();
+      const { files, access } = await lookup.all();
+      const marks = await marksOf(userId);
+      const byId = new Map(files.map((f) => [f.id, f]));
+      const inTrash = (f, seen = new Set()) => {
+        if (!f || seen.has(f.id)) return false;
+        return (
+          Boolean(f.trashed_at) ||
+          inTrash(byId.get(f.parent_id), seen.add(f.id))
+        );
+      };
+      return files
+        .filter((f) => access.canSee(f.id)(userId))
+        .map((f) => describe(f, access, userId, marks.get(f.id), inTrash(f)));
+    },
+
+    async get(userId, id) {
+      const { file, access, trashed } = await lookup.open(userId, id);
+      const m = await db.queryOne(
+        "SELECT * FROM hq_file_marks WHERE file_id = ? AND user_id = ?",
+        [file.id, userId],
+      );
+      return describe(file, access, userId, m, trashed);
+    },
+
+    /** Who can use a file, for the sharing screen. */
+    async people(userId, id) {
+      const { file, access } = await lookup.open(userId, id);
+      const { everyone, people, from } = access.audience(file.id);
+      return {
+        access: file.access,
+        everyone,
+        from,
+        people: [...people].map(([personId, role]) => ({ personId, role })),
+      };
+    },
+
+    /** Adds the row. What goes in it is up to the caller, within `fill`. */
+    async create(userId, input, fill = async () => {}) {
+      const kind = String(input.kind ?? "page");
+      if (!input.uploaded && !(kind in NEW_KINDS))
+        throw new FileError("HQ cannot make that kind of file");
+      const parentId = input.parentId || null;
+      // Set by HQ itself for documents from the brain, never by a browser.
+      const { trusted } = input;
+      if (parentId && !trusted) await lookup.open(userId, parentId, "editor");
+      if (input.access != null && !["public", "private"].includes(input.access))
+        throw new FileError("A file is public or private");
+      const id = `file-${crypto.randomUUID()}`;
+      const at = now();
+      await db.transaction(async (tx) => {
+        await tx.exec(
+          `INSERT INTO hq_files (id, kind, title, ext, mime, icon, cover, parent_id, position, owner_id, access, props_json, brain_repo_id, brain_path, created_by, created_at, updated_by, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            id,
+            kind,
+            cleanTitle(input.title),
+            input.ext ?? NEW_KINDS[kind] ?? "",
+            input.mime ?? "",
+            input.icon ?? null,
+            input.cover ?? null,
+            parentId,
+            Number.isFinite(input.position)
+              ? input.position
+              : await nextPosition(tx, parentId),
+            trusted?.ownerId ?? userId,
+            input.access ?? null,
+            propsJson(input.props),
+            trusted?.brain.repoId ?? null,
+            trusted?.brain.path ?? null,
+            userId,
+            at,
+            userId,
+            at,
+          ],
+        );
+        await log(tx, userId, id, input.uploaded ? "uploaded" : "created");
+        await fill(tx, id);
+      });
+      await announce(id);
+      return id;
+    },
+
+    /** Renames, moves and dresses up a file. */
+    async update(userId, id, change) {
+      const { file, access } = await lookup.open(userId, id, "editor");
+      const set = {};
+      const events = [];
+      if ("title" in change) {
+        set.title = cleanTitle(change.title);
+        if (set.title !== file.title)
+          events.push(["renamed", { from: file.title, to: set.title }]);
+      }
+      for (const field of ["icon", "cover"])
+        if (field in change)
+          set[field] = change[field]
+            ? String(change[field]).slice(0, 2_000)
+            : null;
+      if (Number.isFinite(change.position)) set.position = change.position;
+      const moves =
+        "parentId" in change &&
+        (change.parentId || null) !== (file.parent_id || null);
+      const before = access.canSee(file.id);
+      if (moves) {
+        set.parent_id = await tree.checkMove(userId, file, access, change);
+        set.position ??= await nextPosition(db, set.parent_id);
+        events.push(["moved", { from: file.parent_id, to: set.parent_id }]);
+      }
+      const dressed = "props" in change;
+      if (Object.keys(set).length === 0 && !dressed) return;
+      const renamedOrMoved = events.length > 0;
+      await db.transaction(async (tx) => {
+        if (dressed) {
+          const current = await tx.queryOne(
+            `SELECT kind, props_json FROM hq_files WHERE id = ?${tx.rowLock ?? ""}`,
+            [file.id],
+          );
+          set.props_json = withKept(current, change.props);
+        }
+        const columns = Object.keys(set);
+        await tx.exec(
+          `UPDATE hq_files SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
+          [...Object.values(set), file.id],
+        );
+        for (const [kind, detail] of events)
+          await log(tx, userId, file.id, kind, detail);
+      });
+      if (moves) await brain.settle(await lookup.withContents(file.id));
+      if (renamedOrMoved && file.brain_path) await brain.renamed(file.id);
+      await announce(file.id, { tree: moves, before });
+    },
+
+    /** The new parent, when this person may put the file there. */
+    async checkMove(userId, file, access, { parentId }) {
+      const target = parentId
+        ? await lookup.open(userId, parentId, "editor")
+        : null;
+      if (target?.parents.some((p) => p.id === file.id))
+        throw new FileError("A folder cannot go inside itself");
+      const moved = { ...file, parent_id: parentId || null };
+      const after = await lookup.accessTo([moved, ...(target?.parents ?? [])]);
+      // Anyone may tidy up public files, but not hide or show one by moving it.
+      if (
+        !atLeast(access.roleOf(userId, file.id), "owner") &&
+        audienceDiffers(access.audience(file.id), after.audience(file.id))
+      )
+        throw new FileError(
+          "Moving it there changes who can open it. Ask its owner or an admin",
+          403,
+        );
+      return moved.parent_id;
+    },
+
+    /**
+     * Decides who a file is for. `people` holds only the ones to change, null to
+     * take someone off, so two people sharing at once both succeed.
+     */
+    async share(
+      userId,
+      id,
+      { access: setting, everyone, people = {}, ownerId },
+    ) {
+      const { file, access } = await lookup.open(userId, id, "owner");
+      const before = access.canSee(file.id);
+      if (
+        setting !== undefined &&
+        ![null, "public", "private"].includes(setting)
+      )
+        throw new FileError("A file is public or private");
+      if (everyone !== undefined && !GIVEN_ROLES.includes(everyone))
+        throw new FileError("HQ does not know that role");
+      for (const role of Object.values(people))
+        if (role !== null && !GIVEN_ROLES.includes(role))
+          throw new FileError("HQ does not know that role");
+      const named = [...Object.keys(people), ...(ownerId ? [ownerId] : [])];
+      for (const personId of named)
+        if (
+          !(await db.queryOne("SELECT id FROM users WHERE id = ?", [personId]))
+        )
+          throw new FileError("That person is not in HQ");
+      await db.transaction(async (tx) => {
+        if (setting !== undefined)
+          await tx.exec("UPDATE hq_files SET access = ? WHERE id = ?", [
+            setting,
+            file.id,
+          ]);
+        if (everyone !== undefined)
+          await tx.exec("UPDATE hq_files SET everyone_role = ? WHERE id = ?", [
+            everyone,
+            file.id,
+          ]);
+        for (const [personId, role] of Object.entries(people))
+          if (role === null)
+            await tx.exec(
+              "DELETE FROM hq_file_members WHERE file_id = ? AND user_id = ?",
+              [file.id, personId],
+            );
+          else
+            await tx.exec(
+              `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, ?)
+               ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
+              [file.id, personId, role],
+            );
+        if (ownerId && ownerId !== file.owner_id) {
+          await tx.exec("UPDATE hq_files SET owner_id = ? WHERE id = ?", [
+            ownerId,
+            file.id,
+          ]);
+          // They gave it away and did not ask to be shut out.
+          await tx.exec(
+            `INSERT INTO hq_file_members (file_id, user_id, role) VALUES (?, ?, 'editor')
+             ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
+            [file.id, file.owner_id],
+          );
+        }
+        await log(tx, userId, file.id, "shared", {
+          access: setting,
+          everyone,
+          people,
+          ownerId,
+        });
+      });
+      await brain.settle(await lookup.withContents(file.id));
+      await announce(file.id, { tree: true, before });
+      const added = Object.keys(people).filter(
+        (p) => people[p] && p !== ownerId && !before(p),
+      );
+      await notices.send(userId, file.id, added, "shared");
+      if (ownerId && ownerId !== file.owner_id)
+        await notices.send(userId, file.id, [ownerId], "shared", {
+          owner: true,
+        });
+    },
+
+    /** Asks its owner to let them in, or every admin when it belongs to HQ itself.
+        Says nothing about whether there is such a file, because the person may only
+        have a link to it. */
+    async request(userId, id, message) {
+      const [file, ...parents] = await lookup.withParents(id);
+      if (!file) return;
+      const access = await lookup.accessTo([file, ...parents]);
+      if (access.canSee(file.id)(userId)) return;
+      const asked = await db.queryOne(
+        "SELECT id FROM hq_file_notices WHERE file_id = ? AND from_id = ? AND kind = 'request' AND read_at IS NULL",
+        [file.id, userId],
+      );
+      if (asked) return;
+      const people = await db.queryAll("SELECT id FROM users");
+      const asks =
+        file.owner_id === HQ_ITSELF
+          ? people
+              .map((p) => p.id)
+              .filter((p) => access.roleOf(p, file.id) === "owner")
+          : [file.owner_id];
+      await notices.send(userId, file.id, asks, "request", {
+        message: String(message ?? "").slice(0, 1_000),
+      });
+    },
+
+    async star(userId, id, on) {
+      const { file } = await lookup.open(userId, id);
+      await mark(userId, file.id, "starred_at", on ? now() : null);
+    },
+
+    /** Remembered for the list of recent files. */
+    async opened(userId, id) {
+      const { file } = await lookup.open(userId, id);
+      await mark(userId, file.id, "opened_at", now());
+    },
+
+    /** Everything in it goes with it, and comes back with it. */
+    async trash(userId, id) {
+      const { file } = await lookup.open(userId, id, "editor");
+      await db.transaction(async (tx) => {
+        await tx.exec(
+          "UPDATE hq_files SET trashed_at = ?, trashed_by = ? WHERE id = ?",
+          [now(), userId, file.id],
+        );
+        await log(tx, userId, file.id, "trashed");
+      });
+      await brain.removed(await lookup.withContents(file.id));
+      await announce(file.id, { tree: true });
+    },
+
+    async restore(userId, id) {
+      const { file, parents } = await lookup.open(userId, id, "editor", {
+        inTrash: true,
+      });
+      const set = { parent_id: file.parent_id, access: file.access };
+      // Taken out by itself, while the folder it was in stays in the trash.
+      if (parents.slice(1).some((p) => p.trashed_at)) {
+        set.parent_id = null;
+        const top = await lookup.accessTo([{ ...file, parent_id: null }]);
+        const here = await lookup.accessTo(parents);
+        // The top is open to everyone, and it may come from somewhere private.
+        if (top.audience(file.id).everyone && !here.audience(file.id).everyone)
+          set.access = "private";
+      }
+      await db.transaction(async (tx) => {
+        await tx.exec(
+          "UPDATE hq_files SET trashed_at = NULL, trashed_by = NULL, parent_id = ?, access = ? WHERE id = ?",
+          [set.parent_id, set.access, file.id],
+        );
+        await log(tx, userId, file.id, "untrashed");
+      });
+      await brain.settle(await lookup.withContents(file.id));
+      await announce(file.id, { tree: true });
+    },
+
+    /**
+     * What goes when a file is deleted, and what stays: files in it with a setting
+     * of their own that this person has no say over. Those move to the top, where
+     * their own setting still decides who sees them.
+     */
+    async split(userId, file) {
+      const contents = await lookup.withContents(file.id);
+      const around = await lookup.withParents(file.id);
+      const access = await lookup.accessTo([...contents, ...around.slice(1)]);
+      const gone = [];
+      const kept = [];
+      const visit = (f) => {
+        if (!atLeast(access.roleOf(userId, f.id), "owner")) return kept.push(f);
+        gone.push(f);
+        for (const child of contents)
+          if (child.parent_id === f.id) visit(child);
+      };
+      visit(contents.find((f) => f.id === file.id));
+      return { gone, kept };
+    },
+
+    /** Cannot be undone, so only from the trash and only by its owner or an admin. */
+    async remove(userId, id) {
+      const { file, access, trashed } = await lookup.open(userId, id, "owner", {
+        inTrash: true,
+      });
+      if (!trashed) throw new FileError("Move it to the trash first");
+      const before = access.canSee(file.id);
+      const { gone, kept } = await tree.split(userId, file);
+      const ids = gone.map((f) => f.id);
+      for (const goneId of ids) await live.end(goneId);
+      const list = ids.map(() => "?").join(",");
+      const blobs = await db.transaction(async (tx) => {
+        const rows = await tx.queryAll(
+          `SELECT DISTINCT blob_id FROM hq_file_versions WHERE file_id IN (${list}) AND blob_id IS NOT NULL`,
+          ids,
+        );
+        for (const table of OF_FILE)
+          await tx.exec(`DELETE FROM ${table} WHERE file_id IN (${list})`, ids);
+        await tx.exec(`DELETE FROM hq_files WHERE id IN (${list})`, ids);
+        for (const f of kept)
+          await tx.exec("UPDATE hq_files SET parent_id = NULL WHERE id = ?", [
+            f.id,
+          ]);
+        return rows.map((r) => r.blob_id);
+      });
+      await versions.dropBlobs(blobs);
+      await brain.removed(gone);
+      await announce(file.id, { tree: true, before });
+    },
+  };
+  return tree;
+}

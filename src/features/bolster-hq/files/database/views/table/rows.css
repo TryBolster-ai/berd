@@ -1,0 +1,167 @@
+/* The rows of a table with their cells, and what is selected in them. */
+
+.b-db-row {
+  min-height: 36px;
+  border-bottom: 1px solid var(--b-line-card);
+}
+/* The line starts at the name. */
+.b-db-row > .b-db-gutter {
+  margin-bottom: -1px;
+}
+.b-db-cell {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 9px;
+  line-height: 20px;
+  cursor: default;
+}
+/* Values are cut off at the edge of their cell, and the ring around it is not. */
+.b-db-cell > :not(.b-db-fill, .b-db-open) {
+  min-width: 0;
+}
+.b-db-row:not(.is-wrapped) .b-db-several {
+  overflow: hidden;
+}
+.b-db-row.is-wrapped .b-db-cell {
+  align-items: flex-start;
+  padding-block: 7px;
+}
+.b-db-cell + .b-db-cell {
+  box-shadow: inset 1px 0 0 var(--b-line-card);
+}
+.b-db-cell.is-number {
+  justify-content: flex-end;
+}
+:is(.b-db-cell, .b-db-head, .b-db-total-cell).is-title {
+  position: sticky;
+  left: var(--db-gutter);
+  z-index: 2;
+  background: var(--db-bg);
+}
+.b-db-row:is(.is-picked, .is-open) > * {
+  background:
+    linear-gradient(var(--b-selected-bg), var(--b-selected-bg)), var(--db-bg);
+}
+.b-db-row:is(.is-picked, .is-open) > .b-db-gutter {
+  background: var(--db-bg);
+}
+/* What is brought into view ends up beside the name and not under it. */
+:is(.b-db-cell, .b-db-head):not(.is-title) {
+  scroll-margin: 36px 12px 44px calc(var(--db-gutter) + var(--w-title));
+}
+.b-db-add-column {
+  scroll-margin-right: 12px;
+}
+/* The other columns go away under a line, and not under nothing. */
+.b-db-cell.is-title:not(:last-child) {
+  box-shadow: 1px 0 0 var(--b-line-card);
+}
+/* On a narrow screen only the name stays, and not what is in front of it. Its width is
+   what fits here, so there is nothing to pull. */
+@container database (max-width: 640px) {
+  .b-db-grid {
+    --db-name-most: 45cqw;
+  }
+  :is(.b-db-cell, .b-db-head, .b-db-total-cell).is-title {
+    left: 0;
+  }
+  :is(.b-db-cell, .b-db-head):not(.is-title) {
+    scroll-margin-left: calc(var(--w-title) + 12px);
+  }
+  .b-db-gutter {
+    position: relative;
+  }
+  .b-db-head.is-title > .b-db-edge {
+    display: none;
+  }
+}
+
+/* What is selected. */
+.b-db-cell.is-in::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -1px;
+  z-index: 1;
+  background: var(--b-selected-bg);
+  pointer-events: none;
+}
+.b-db-cell.is-top::before {
+  border-top: 1.5px solid var(--b-focus);
+}
+.b-db-cell.is-bottom::before {
+  border-bottom: 1.5px solid var(--b-focus);
+}
+.b-db-cell.is-left::before {
+  border-left: 1.5px solid var(--b-focus);
+}
+.b-db-cell.is-right::before {
+  border-right: 1.5px solid var(--b-focus);
+}
+.b-db-cell.is-active::before {
+  background: none;
+}
+.b-db-cell.is-filling::before {
+  border-style: dashed;
+}
+/* Above the name in the next row, which would cover half of the dot. */
+.b-db-cell.is-title:has(.b-db-fill) {
+  z-index: 3;
+}
+.b-db-fill {
+  position: absolute;
+  right: -4px;
+  bottom: -5px;
+  z-index: 3;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--db-bg);
+  border-radius: 50%;
+  background: var(--b-focus);
+  cursor: crosshair;
+  touch-action: none;
+}
+/* The selected cell shows where the focus is. Only before there is one, someone who
+   comes in with the keyboard sees a ring around the table. */
+.bolster-hq-root .b-db-grid:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.bolster-hq-root .b-db-grid:focus-visible:not([aria-activedescendant]) {
+  box-shadow: inset 0 0 0 2px var(--b-focus);
+}
+
+.b-db-open {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 7px;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius-control);
+  background: var(--b-white);
+  color: var(--b-pitch-600);
+  font-size: 12px;
+}
+.b-db-row:hover .b-db-open {
+  display: inline-flex;
+}
+.b-db-open:hover {
+  background: var(--b-hover-wash);
+  color: var(--b-pitch);
+}
+@media (hover: none) {
+  .b-db-row:has(.is-title.is-in) .b-db-open {
+    display: inline-flex;
+  }
+  .b-db-row:not(:has(.is-title.is-in)) .b-db-open {
+    display: none;
+  }
+}

@@ -1,0 +1,102 @@
+/* How values look, in a cell as in a menu. */
+
+.b-db-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.b-db-words.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.b-db-several {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+/* Those that do not fit are cut off as a whole, and the first one with dots. */
+.b-db-several:not(.flex-wrap) > * + * {
+  flex-shrink: 0;
+}
+.b-db-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 4px;
+  color: var(--b-pitch);
+  font-size: 13px;
+  line-height: 21px;
+}
+.b-db-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.b-db-linked {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--b-pitch-50);
+  font-size: 13px;
+}
+.b-db-number {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.b-db-bar {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--b-pitch-200);
+}
+.b-db-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--b-blueprint);
+}
+.b-db-address {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-color: var(--b-pitch-300);
+  text-underline-offset: 2px;
+}
+.b-db-address:hover {
+  color: var(--b-blueprint);
+}
+.b-db-address.is-wrapped {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.b-db-tick {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--b-pitch-300);
+  border-radius: 4px;
+}
+.b-db-tick.is-on {
+  border-color: var(--b-blueprint);
+  background: var(--b-blueprint);
+  color: var(--b-white);
+}

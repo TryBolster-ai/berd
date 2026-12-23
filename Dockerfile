@@ -20,6 +20,11 @@ COPY scripts ./scripts
 COPY tests ./tests
 COPY src-tauri/crates/berdctl/api-surface.json src-tauri/crates/berdctl/cli-surface.json ./src-tauri/crates/berdctl/
 COPY src ./src
+# What the browser and the server must agree on: what a page and a database can hold,
+# and what an agent can do in a file.
+COPY server/shared ./server/shared
+COPY server/files/agent/shared ./server/files/agent/shared
+COPY server/files/database/shared ./server/files/database/shared
 COPY public ./public
 
 RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build
@@ -41,14 +46,14 @@ ENV BOLSTER_HQ_PORT=4152
 ENV BOLSTER_HQ_DATA_DIR=/data
 ENV BOLSTER_HQ_STATIC_DIR=/app/dist
 
+# Only the packages the server imports, in the versions the app was built with
+# (scripts/server-packages.mjs keeps the list). None of them needs an install script.
+COPY server/package.json server/package-lock.json ./server/
+RUN npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
+
 COPY --from=builder /app/dist ./dist
 COPY server ./server
-
-# Install only the production PostgreSQL driver (`pg`, MIT)
-RUN npm init -y >/dev/null 2>&1 \
-  && npm install --omit=dev --no-audit --no-fund pg@^8.23.1 \
-  && mkdir -p /data \
-  && chown -R bolster:bolster /app /data
+RUN mkdir -p /data && chown -R bolster:bolster /app /data
 
 USER bolster
 EXPOSE 4152

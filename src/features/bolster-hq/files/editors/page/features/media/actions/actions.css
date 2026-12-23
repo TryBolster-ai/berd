@@ -1,0 +1,85 @@
+.b-media-bar {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  padding: 2px;
+  box-shadow: var(--b-shadow-md);
+}
+.b-add-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 21rem;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+}
+.b-ask-form {
+  width: 24rem;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+}
+
+/* A picture on the whole screen. Always dark, whatever HQ's own colours are, because
+   a picture looks best that way. */
+.b-lightbox-back {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(12, 11, 12, 0.92);
+}
+.b-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  outline: none;
+}
+.b-lightbox-stage {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  padding: 3.5rem 1rem 1rem;
+}
+.b-lightbox-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  cursor: zoom-in;
+}
+.b-lightbox-stage.is-real {
+  overflow: auto;
+  place-items: safe center;
+}
+.b-lightbox-stage.is-real img {
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+.b-lightbox-caption {
+  padding: 0 1rem 1rem;
+  text-align: center;
+  font-size: 14px;
+}
+.b-lightbox-tools {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.b-lightbox-tool {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--b-radius-control);
+  background: rgba(255, 255, 255, 0.08);
+}
+.b-lightbox-tool:hover {
+  background: rgba(255, 255, 255, 0.2);
+}

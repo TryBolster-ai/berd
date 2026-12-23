@@ -1,0 +1,197 @@
+/* Rows as bars over days. */
+
+.b-db-timeline {
+  width: max-content;
+  min-width: 100%;
+  padding-bottom: 40px;
+}
+.b-db-timeline.is-in-page {
+  width: auto;
+  padding-bottom: 8px;
+}
+.b-db-timeline.is-in-page > .b-db-time {
+  overflow-x: auto;
+}
+.b-db-time-bar {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100cqw;
+  padding: 4px var(--db-end) 6px var(--db-gutter);
+}
+.b-db-time-bar .b-db-empty {
+  padding: 0 8px;
+}
+.b-db-timeline.is-in-page .b-db-time-bar {
+  width: auto;
+}
+.b-db-time-all {
+  position: relative;
+  /* Here names start at the edge, because the days go on under them. */
+  --db-gutter: 12px;
+}
+.b-db-time-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 52px;
+  border-bottom: 1px solid var(--b-line-card);
+  background: var(--db-bg);
+  font-size: 12px;
+}
+.b-db-time-head > span {
+  position: absolute;
+  overflow: clip;
+  white-space: nowrap;
+}
+.b-db-time-head > .is-large {
+  top: 0;
+  height: 26px;
+  line-height: 26px;
+  font-weight: 500;
+}
+/* The name of a month stays in sight while its days pass. */
+.b-db-time-head > .is-large > span {
+  position: sticky;
+  left: 12px;
+  padding-right: 12px;
+}
+.b-db-time-head > .is-small {
+  top: 26px;
+  height: 25px;
+  color: var(--b-pitch-500);
+  line-height: 24px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.b-db-time-head > .is-today {
+  color: var(--b-blueprint);
+  font-weight: 500;
+}
+.b-db-time-grid {
+  position: absolute;
+  inset: 52px 0 0;
+  /* A line where each week starts. */
+  background:
+    linear-gradient(to right, var(--b-line-card) 1px, transparent 1px)
+    var(--week-at) 0 / calc(7 * var(--day)) 100%;
+  opacity: 0.6;
+  pointer-events: none;
+}
+.b-db-today {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--b-blueprint);
+}
+.b-db-time-all .b-db-group {
+  z-index: 1;
+}
+
+.b-db-track {
+  position: relative;
+  height: 38px;
+}
+.b-db-span {
+  position: absolute;
+  top: 4px;
+  height: 30px;
+  border: 1px solid var(--b-blueprint-100);
+  border-radius: var(--b-radius-control);
+  background: var(--b-blueprint-50);
+  color: var(--b-pitch);
+  font-size: 13px;
+  line-height: 20px;
+  cursor: pointer;
+  user-select: none;
+}
+.b-db-span:is(:hover, .is-open, .is-pulled) {
+  border-color: var(--b-focus);
+}
+.b-db-span.is-pulled {
+  z-index: 2;
+  box-shadow: var(--b-shadow-md);
+}
+.b-db-span:focus-visible {
+  outline: 2px solid var(--b-focus);
+  outline-offset: 1px;
+}
+.b-db-span-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 420px;
+  height: 100%;
+  padding: 0 10px;
+  pointer-events: none;
+}
+/* A name that does not fit stands beside its bar, over the days that follow. */
+.b-db-span.is-short > .b-db-span-text {
+  position: absolute;
+  left: 100%;
+  padding-left: 8px;
+}
+.b-db-span-end {
+  position: absolute;
+  inset-block: 0;
+  width: 8px;
+  cursor: ew-resize;
+}
+.b-db-span-end.is-from {
+  left: -2px;
+}
+.b-db-span-end.is-to {
+  right: -2px;
+}
+.b-db-span.can-move:hover .b-db-span-end::after {
+  content: "";
+  position: absolute;
+  inset: 8px 3px;
+  border-radius: 1px;
+  background: var(--b-pitch-400);
+}
+.b-db-undated {
+  position: absolute;
+  inset: 0;
+  text-align: left;
+}
+.b-db-undated:not(:disabled):hover {
+  background: var(--b-selected-bg);
+}
+.b-db-undated > span {
+  position: sticky;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+}
+.b-db-away {
+  position: sticky;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 26px;
+  margin-top: 6px;
+  padding: 0 8px;
+  border-radius: var(--b-radius-control);
+  background: var(--db-bg);
+  color: var(--b-pitch-500);
+  font-size: 13px;
+}
+.b-db-away:hover {
+  background: var(--b-hover-wash);
+}
+.b-db-away.is-left {
+  left: 8px;
+}
+.b-db-away.is-right {
+  left: calc(100cqw - 12px);
+  transform: translateX(-100%);
+}

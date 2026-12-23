@@ -1,0 +1,107 @@
+/* The page's colours. Text keeps enough contrast on the page and on its own
+   backgrounds, in light and in dark. */
+.bolster-hq-root {
+  --b-tint-gray: #6f696c;
+  --b-tint-brown: #8f5d43;
+  --b-tint-orange: #b9560b;
+  --b-tint-yellow: #8f6a00;
+  --b-tint-green: #1f7a4d;
+  --b-tint-blue: #1857d6;
+  --b-tint-purple: #7a45c7;
+  --b-tint-pink: #b83a80;
+  --b-tint-red: #c73434;
+  --b-tint-gray-bg: #edebe9;
+  --b-tint-brown-bg: #f2e6df;
+  --b-tint-orange-bg: #fde8d3;
+  --b-tint-yellow-bg: #fcf1b8;
+  --b-tint-green-bg: #dcf2e4;
+  --b-tint-blue-bg: #deebff;
+  --b-tint-purple-bg: #ede4fb;
+  --b-tint-pink-bg: #fbe3ef;
+  --b-tint-red-bg: #fde3e1;
+}
+.bolster-hq-root.bolster-dark {
+  --b-tint-gray: #aaa3a7;
+  --b-tint-brown: #cf9f84;
+  --b-tint-orange: #f0a057;
+  --b-tint-yellow: #e6c34a;
+  --b-tint-green: #6ccb96;
+  --b-tint-blue: #82adff;
+  --b-tint-purple: #bd9af2;
+  --b-tint-pink: #ec8fc0;
+  --b-tint-red: #f28b86;
+  --b-tint-gray-bg: #3d393b;
+  --b-tint-brown-bg: #47342a;
+  --b-tint-orange-bg: #553514;
+  --b-tint-yellow-bg: #4d4212;
+  --b-tint-green-bg: #1d4431;
+  --b-tint-blue-bg: #1d3a6b;
+  --b-tint-purple-bg: #422f63;
+  --b-tint-pink-bg: #55283f;
+  --b-tint-red-bg: #5b2826;
+}
+
+[data-color="gray"] {
+  color: var(--b-tint-gray);
+}
+[data-color="brown"] {
+  color: var(--b-tint-brown);
+}
+[data-color="orange"] {
+  color: var(--b-tint-orange);
+}
+[data-color="yellow"] {
+  color: var(--b-tint-yellow);
+}
+[data-color="green"] {
+  color: var(--b-tint-green);
+}
+[data-color="blue"] {
+  color: var(--b-tint-blue);
+}
+[data-color="purple"] {
+  color: var(--b-tint-purple);
+}
+[data-color="pink"] {
+  color: var(--b-tint-pink);
+}
+[data-color="red"] {
+  color: var(--b-tint-red);
+}
+[data-color$="-bg"],
+.b-page mark {
+  padding: 0.1em 0;
+  border-radius: 3px;
+  color: inherit;
+  /* Each line of longer text gets its own rounded end. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+[data-color="gray-bg"] {
+  background: var(--b-tint-gray-bg);
+}
+[data-color="brown-bg"] {
+  background: var(--b-tint-brown-bg);
+}
+[data-color="orange-bg"] {
+  background: var(--b-tint-orange-bg);
+}
+[data-color="yellow-bg"],
+.b-page mark {
+  background: var(--b-tint-yellow-bg);
+}
+[data-color="green-bg"] {
+  background: var(--b-tint-green-bg);
+}
+[data-color="blue-bg"] {
+  background: var(--b-tint-blue-bg);
+}
+[data-color="purple-bg"] {
+  background: var(--b-tint-purple-bg);
+}
+[data-color="pink-bg"] {
+  background: var(--b-tint-pink-bg);
+}
+[data-color="red-bg"] {
+  background: var(--b-tint-red-bg);
+}

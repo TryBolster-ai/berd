@@ -1,0 +1,72 @@
+/* biome-ignore-all lint/complexity/noImportantStyles: it has to win from every style of HQ */
+
+/* A page on paper, or saved as a PDF from the print window: the page and nothing of
+   HQ around it. */
+
+@media print {
+  @page {
+    margin: 18mm 16mm;
+  }
+
+  html:has(.b-page-sheet),
+  body:has(.b-page-sheet) {
+    height: auto !important;
+    overflow: visible !important;
+    background: none !important;
+  }
+
+  /* HQ's screens scroll inside the window, and paper would get only what is in it. */
+  :has(.b-page-sheet) {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    background: none !important;
+    transform: none !important;
+  }
+  body :has(.b-page-sheet) > :not(:has(.b-page-sheet), .b-page-sheet),
+  body:has(.b-page-sheet) > :not(:has(.b-page-sheet), .b-page-sheet) {
+    display: none !important;
+  }
+
+  .b-page-sheet {
+    max-width: none;
+    padding: 0;
+  }
+  /* Menus, handles and where the others are typing. */
+  .b-page-sheet :is(button, .b-caret, .ProseMirror-gapcursor, [role="menu"]) {
+    display: none !important;
+  }
+  .b-caret-selection {
+    background: none;
+  }
+  .b-caret-block {
+    outline: none;
+  }
+
+  .b-page {
+    font-size: 11pt;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .b-page :is(h1, h2, h3, h4, h5, h6) {
+    break-after: avoid;
+  }
+  .b-page :is(img, svg, tr, figure) {
+    break-inside: avoid;
+  }
+  .b-page pre {
+    white-space: pre-wrap;
+    overflow: visible;
+  }
+  .b-page :is(p, li) {
+    orphans: 3;
+    widows: 3;
+  }
+}

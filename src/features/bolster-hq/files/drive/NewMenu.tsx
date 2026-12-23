@@ -1,0 +1,72 @@
+import type { ReactNode } from "react";
+import type { NewFileKind } from "../types";
+import { afterMenu, DropMenu, type MenuEntry } from "../ui/Menu";
+import { type Destination, makeNew } from "./actions";
+import { openDialog } from "./dialogs";
+import { chooseFiles, fromFiles } from "./dropped";
+import { tellProblem } from "./tell";
+import { uploadTo } from "./uploads";
+import { driveActions } from "./useDrive";
+
+const bring = async (to: Destination, folder: boolean) => {
+  const chosen = await chooseFiles({ folder });
+  if (chosen.length) await uploadTo(fromFiles(chosen), to);
+};
+
+/** A folder gets its name where it stands in the list, and everything else opens. */
+async function make(kind: NewFileKind, to: Destination) {
+  const file = await makeNew(kind, to);
+  if (file?.kind === "folder") driveActions.nameNew(file.id, to);
+}
+
+/** Everything new, also for a right click on empty space. */
+export function newEntries(to: Destination): MenuEntry[] {
+  const kind = (
+    label: string,
+    icon: Extract<MenuEntry, object>["icon"],
+    of: NewFileKind,
+  ): MenuEntry => ({ label, icon, onSelect: () => void make(of, to) });
+  return [
+    kind("Page", "fileText", "page"),
+    kind("Document", "fileWord", "document"),
+    kind("Spreadsheet", "fileExcel", "sheet"),
+    kind("Slides", "filePowerpoint", "slides"),
+    kind("Database", "table", "database"),
+    "line",
+    kind("Folder", "folderPlus", "folder"),
+    "line",
+    {
+      label: "Upload files",
+      icon: "upload",
+      onSelect: () => void bring(to, false).catch(tellProblem),
+    },
+    {
+      label: "Upload folder",
+      icon: "folderOpen",
+      onSelect: () => void bring(to, true).catch(tellProblem),
+    },
+    {
+      label: "Import from Notion or Drive",
+      icon: "import",
+      onSelect: afterMenu(() =>
+        openDialog({ kind: "import", parentId: to.parentId }),
+      ),
+    },
+  ];
+}
+
+export function NewMenu({
+  to,
+  children,
+  align,
+}: {
+  to: Destination;
+  children: ReactNode;
+  align?: "start" | "end";
+}) {
+  return (
+    <DropMenu entries={newEntries(to)} align={align}>
+      {children}
+    </DropMenu>
+  );
+}

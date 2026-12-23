@@ -1,16 +1,33 @@
 /* Live server events for features that keep their own state. The main store owns
    the one connection and passes these on, so a feature never opens another. */
 export type RealtimeEvent =
+  /** Also after a break, when anything may have been missed. */
+  | "connected"
   | "list_changed"
   | "workflow_changed"
   | "mod_changed"
-  | "models_changed";
+  | "models_changed"
+  | "file_changed"
+  | "file_update"
+  | "file_live"
+  | "file_presence"
+  | "file_comments"
+  | "file_chat"
+  | "file_notice";
 
 export const REALTIME_EVENTS: RealtimeEvent[] = [
+  "connected",
   "list_changed",
   "workflow_changed",
   "mod_changed",
   "models_changed",
+  "file_changed",
+  "file_update",
+  "file_live",
+  "file_presence",
+  "file_comments",
+  "file_chat",
+  "file_notice",
 ];
 
 type Listener = (data: Record<string, unknown>) => void;

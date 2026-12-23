@@ -1,0 +1,49 @@
+/* What the menus and small forms of a page share. */
+
+/* What someone selected stays visible while they type in a menu about it. */
+.b-held-text {
+  background: color-mix(in srgb, var(--b-blueprint) 24%, transparent);
+}
+
+.b-floating {
+  position: absolute;
+  z-index: 40;
+  box-shadow: var(--b-shadow-md);
+  overflow-y: auto;
+  font-size: 14px;
+  color: var(--b-pitch);
+}
+/* What is in it brings its own card. */
+.b-floating.b-floating-bare {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  overflow: visible;
+}
+.b-suggest-menu {
+  width: 22rem;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+}
+.b-along-page {
+  position: absolute;
+  bottom: 0;
+  z-index: 30;
+  /* It lies over the text, which must stay easy to reach. */
+  pointer-events: none;
+}
+.b-along-page > * {
+  pointer-events: auto;
+}
+
+/* A file's own emoji or picture, as large as its icon would be. */
+.b-file-face {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 1.1em;
+  height: 1.1em;
+  line-height: 1;
+  border-radius: 3px;
+  object-fit: cover;
+}

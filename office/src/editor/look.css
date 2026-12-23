@@ -1,0 +1,117 @@
+/* What HQ changes in the look of the editors. The build adds this to each editor's page,
+   see build/patches.mjs. The names on the left are the editors' own; the --hq- ones are
+   set by look.js and come from HQ's page. */
+
+:root body.theme-white,
+:root body.theme-night {
+  /* Around the page */
+  --background-pane: var(--hq-page);
+  --canvas-background: var(--hq-page);
+  --border-toolbar-active-panel-top: var(--hq-page);
+
+  /* Toolbars, menus, dialogs */
+  --toolbar-header-document: var(--hq-surface);
+  --toolbar-header-spreadsheet: var(--hq-surface);
+  --toolbar-header-presentation: var(--hq-surface);
+  --background-normal: var(--hq-surface);
+  --background-toolbar: var(--hq-surface);
+  --background-toolbar-tab: var(--hq-surface);
+  --background-contrast-popover: var(--hq-surface);
+  --background-toolbar-additional: var(--hq-soft);
+  --border-toolbar: var(--hq-line);
+  --border-divider: var(--hq-line);
+  --border-regular-control: var(--hq-control);
+  --border-contrast-popover: var(--hq-line);
+  --border-radius-form-control: 6px;
+  --border-radius-button-base: 6px;
+  --shadow-toolbar: none;
+  --shadow-toolbar-style-off: none;
+  --shadow-side-panel: none;
+
+  /* Buttons */
+  --highlight-button-hover: var(--hq-hover);
+  --highlight-button-pressed: var(--hq-pressed);
+  --highlight-button-pressed-hover: var(--hq-pressed);
+  --highlight-header-button-hover: var(--hq-hover);
+  --highlight-header-button-pressed: var(--hq-pressed);
+  --highlight-category-button-hover: var(--hq-hover);
+  --highlight-category-button-pressed: var(--hq-pressed);
+  --background-primary-dialog-button: var(--hq-action);
+  --background-accent-button: var(--hq-action);
+  --highlight-primary-dialog-button-hover: var(--hq-action);
+  --highlight-primary-dialog-button-pressed: var(--hq-action);
+  --text-contrast-background: var(--hq-action-text);
+  --border-control-focus: var(--hq-accent);
+  --border-fill-input-focused: var(--hq-accent);
+  --border-button-pressed-focus: var(--hq-accent);
+  --border-preview-select: var(--hq-accent);
+  --chb-border-normal-focus: var(--hq-accent);
+  --chb-border-checked-focus: var(--hq-accent);
+  --highlight-toolbar-tab-underline-document: var(--hq-text);
+  --highlight-toolbar-tab-underline-spreadsheet: var(--hq-text);
+  --highlight-toolbar-tab-underline-presentation: var(--hq-text);
+
+  /* Words */
+  --text-normal: var(--hq-text);
+  --text-normal-pressed: var(--hq-text);
+  --text-toolbar-header: var(--hq-text);
+  --text-secondary: var(--hq-quiet);
+  --text-tertiary: var(--hq-faint);
+  --text-link: var(--hq-accent);
+  --text-link-hover: var(--hq-accent);
+  --text-link-active: var(--hq-accent);
+  --text-link-visited: var(--hq-accent);
+
+  /* What the editor draws itself: rulers, scrollbars, the edges of a spreadsheet. */
+  --canvas-page-border: var(--hq-line);
+  --canvas-ruler-background: var(--hq-surface);
+  --canvas-ruler-border: var(--hq-line);
+  --canvas-ruler-margins-background: var(--hq-line);
+  --canvas-ruler-mark: var(--hq-quiet);
+  --canvas-cell-title-text: var(--hq-quiet);
+  --canvas-cell-title-background: var(--hq-soft);
+  --canvas-cell-title-border: var(--hq-line);
+  --canvas-scroll-thumb: var(--hq-surface);
+  --canvas-scroll-thumb-border: var(--hq-line);
+  --canvas-scroll-arrow: var(--hq-faint);
+
+  font-family: var(--hq-font);
+}
+
+:root body.theme-white,
+:root body.theme-night {
+  --highlight-header-tab-underline-document: var(--hq-text);
+  --highlight-header-tab-underline-spreadsheet: var(--hq-text);
+  --highlight-header-tab-underline-presentation: var(--hq-text);
+}
+
+/* The sheet that is open, marked as the open tab of the toolbar is. */
+#statusbar #status-sheets-bar li.active.selected > span[tabtitle] {
+  box-shadow: inset 0 3px var(--hq-text);
+}
+
+/* Shown elsewhere in HQ: the file's name, who is there, the colours, whether everything
+   is saved, and the File tab with saving, printing and versions. The place of the logo is empty, because these
+   editors come without one. */
+#header-logo,
+#fm-btn-info,
+#title-doc-name,
+#left-btn-support,
+#left-btn-chat,
+.btn-current-user,
+.slot-btn-user-name,
+#slot-btn-user-name,
+#tlb-box-users,
+.btn-users,
+.toolbar .group:has(#slot-btn-save),
+.toolbar .group:has(#slot-btn-save) + .separator,
+#label-action,
+#status-label-action,
+#slot-btn-interface-theme,
+#slot-lbl-interface-theme,
+a[data-tab="file"],
+li.ribtab:has(> a[data-tab="file"]) {
+  /* biome-ignore lint/complexity/noImportantStyles: the editor shows them by itself, on
+     the element */
+  display: none !important;
+}

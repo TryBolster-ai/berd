@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { hasFileServer } from "../files/api";
+import { makeNew } from "../files/drive/actions";
+import { usePaletteFiles } from "../files/drive/paletteFiles";
+import { FileIcon } from "../files/FileIcon";
+import { type HqFile, titleOf } from "../files/types";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
-  getAuthorizedBrainRepoIds,
   useBolsterHqStore,
 } from "../store/useBolsterHqStore";
 import { FaIcon } from "./FaIcon";
@@ -12,7 +16,9 @@ interface PaletteItem {
   group: string;
   label: string;
   meta: string;
-  icon: "channel" | "person" | "agent" | "brain" | "task" | "action";
+  icon: "channel" | "person" | "agent" | "task" | "action";
+  /** Shows this file's own icon instead. */
+  file?: HqFile;
   onSelect: () => void;
 }
 
@@ -26,8 +32,6 @@ export function CommandPalette() {
   const people = useBolsterHqStore((s) => s.people);
   const agents = useBolsterHqStore((s) => s.agents);
   const tasks = useBolsterHqStore((s) => s.tasks);
-  const brainDocs = useBolsterHqStore((s) => s.brainDocs);
-  const connectedRepos = useBolsterHqStore((s) => s.connectedRepos);
 
   const openChannel = useBolsterHqStore((s) => s.openChannel);
   const openDm = useBolsterHqStore((s) => s.openDm);
@@ -41,6 +45,8 @@ export function CommandPalette() {
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  // Nothing is looked for while the palette is closed.
+  const files = usePaletteFiles(open ? query : "");
 
   useEffect(() => {
     if (open) {
@@ -51,9 +57,6 @@ export function CommandPalette() {
   }, [open]);
 
   const items = useMemo<PaletteItem[]>(() => {
-    const allowedBrainRepos = new Set(
-      getAuthorizedBrainRepoIds({ connectedRepos, currentUserId }),
-    );
     const list: PaletteItem[] = [
       {
         id: "nav-canvas",
@@ -71,6 +74,18 @@ export function CommandPalette() {
         icon: "task",
         onSelect: () => switchView("myday"),
       },
+      ...(hasFileServer()
+        ? [
+            {
+              id: "act-new-page",
+              group: "Actions",
+              label: "New page",
+              meta: "Opens ready to type",
+              icon: "action" as const,
+              onSelect: () => void makeNew("page", { parentId: null }),
+            },
+          ]
+        : []),
       {
         id: "act-theme",
         group: "Actions",
@@ -138,18 +153,6 @@ export function CommandPalette() {
       });
     }
 
-    for (const doc of Object.values(brainDocs)) {
-      if (!allowedBrainRepos.has(doc.repoId)) continue;
-      list.push({
-        id: `brain-${doc.path}`,
-        group: "Company brain",
-        label: doc.title,
-        meta: `${doc.folder} · ${doc.path}`,
-        icon: "brain",
-        onSelect: () => openFile(doc.path),
-      });
-    }
-
     for (const t of tasks.slice(0, 12)) {
       list.push({
         id: `task-${t.id}`,
@@ -165,14 +168,11 @@ export function CommandPalette() {
     return list;
   }, [
     agents,
-    brainDocs,
     channels,
-    connectedRepos,
     currentUserId,
     flushOutbox,
     openChannel,
     openDm,
-    openFile,
     openSettings,
     people,
     setSimulateOffline,
@@ -183,22 +183,38 @@ export function CommandPalette() {
     toggleTheme,
   ]);
 
+  /* The last files come first before anyone types, because that is what most people
+     open this for. After that, names of anything come before files that only have
+     the words in them, and those before a match in small print. */
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items.slice(0, 14);
-    return items
-      .filter(
-        (i) =>
-          i.label.toLowerCase().includes(q) ||
-          i.meta.toLowerCase().includes(q) ||
-          i.group.toLowerCase().includes(q),
-      )
-      .slice(0, 16);
-  }, [items, query]);
+    const found = files.map(
+      ({ file, about }): PaletteItem => ({
+        id: `file-${file.id}`,
+        group: "Files",
+        label: titleOf(file),
+        meta: about,
+        icon: "action",
+        file,
+        onSelect: () => openFile(file.id),
+      }),
+    );
+    if (!q) return [...found, ...items].slice(0, 14);
+    const named = items.filter((i) => i.label.toLowerCase().includes(q));
+    const others = items.filter(
+      (i) =>
+        !named.includes(i) &&
+        (i.meta.toLowerCase().includes(q) || i.group.toLowerCase().includes(q)),
+    );
+    return [...named.slice(0, 8), ...found, ...others].slice(0, 16);
+  }, [files, items, openFile, query]);
 
   if (!open) return null;
 
   const renderIcon = (item: PaletteItem) => {
+    if (item.file) return <FileIcon file={item.file} className="w-3.5 h-3.5" />;
+    if (item.id === "act-new-page")
+      return <FaIcon name="fileText" className="w-3.5 h-3.5" />;
     if (item.id === "act-theme")
       return (
         <FaIcon
@@ -224,8 +240,6 @@ export function CommandPalette() {
         return <FaIcon name="user" className="w-3.5 h-3.5" />;
       case "agent":
         return <FaIcon name="sparkles" className="w-3.5 h-3.5" />;
-      case "brain":
-        return <FaIcon name="brain" className="w-3.5 h-3.5" />;
       case "task":
         return <FaIcon name="checkSquare" className="w-3.5 h-3.5" />;
       default:
@@ -283,7 +297,7 @@ export function CommandPalette() {
                 setOpen(false);
               }
             }}
-            placeholder="Jump to channel, person, @agent, brain doc, task, or command…"
+            placeholder="Jump to a file, channel, person, @agent, task or command…"
             className="flex-1 text-sm bg-transparent focus:outline-none"
             style={{ color: "var(--b-pitch)" }}
           />
@@ -304,7 +318,7 @@ export function CommandPalette() {
               className="py-8 text-center text-xs"
               style={{ color: "var(--b-pitch-500)" }}
             >
-              No matching channels, docs, or commands.
+              Nothing found. Try other words.
             </div>
           ) : (
             filtered.map((item, idx) => (

@@ -1,0 +1,178 @@
+import { OfficeError } from "../conversation.js";
+import { pickPicture } from "../files/pictures.js";
+import { addPicture, createEngine } from "./engine.js";
+import { dress, themeId } from "./look.js";
+
+/* Starts one of the three editors in this page. CryptPad's `api.js` makes a frame for it
+   and carries messages between the editor and whoever plays its server. */
+
+const EDITOR = { document: "word", sheet: "cell", slides: "slide" };
+const SLOW_MS = 90_000;
+/** Under this height a file needs the room more than the buttons do. */
+const LOW = 640;
+
+/** Someone who cannot edit gets no buttons for it. What they send would not count
+    either, see server/files/live.mjs. */
+const allowed = (canEdit) => ({
+  edit: canEdit,
+  comment: canEdit,
+  review: canEdit,
+  // HQ has buttons of its own for these.
+  download: false,
+  print: false,
+  chat: false,
+  protect: false,
+  userInfoGroups: [""],
+});
+
+/* Everything that would leave the page, run a program or sell something is off. "About"
+   stays, because it names who made the editors and under which licence. */
+const custom = (theme, canEdit) => ({
+  macros: false,
+  macrosMode: "disable",
+  plugins: false,
+  chat: false,
+  help: false,
+  feedback: false,
+  about: true,
+  forcesave: false,
+  compactHeader: true,
+  // Closed, the toolbar only shows its tabs. Somebody who only looks has no use for more.
+  compactToolbar: !canEdit || window.innerHeight < LOW,
+  hideRightMenu: true,
+  uiTheme: themeId(theme),
+  anonymous: { request: false },
+  features: { spellcheck: { mode: true, change: true }, featuresTips: false },
+});
+
+/** What the editor asks of the page around it, under the names that CryptPad chose. */
+const helpers = ({ pictures, openLink, onProblem }) => {
+  const insert = async (files) => {
+    const urls = [];
+    for (const file of files) urls.push(await pictures.insert(file));
+    return urls;
+  };
+  const failed = (err) =>
+    onProblem({
+      code: "picture",
+      text: err.message || "The picture could not be put in.",
+    });
+  return {
+    urlArgs: "",
+    /** Dropped, or pasted from the clipboard. */
+    UploadImageFiles: (files, _document, _user, _token, done) =>
+      insert([...files]).then((urls) => done(null, urls), failed),
+    AddImage: async (done) => {
+      try {
+        const file = await pickPicture();
+        if (file) done({ url: (await insert([file]))[0] });
+      } catch (err) {
+        failed(err);
+      }
+    },
+    openURL: openLink,
+    changeTheme() {},
+    remoteTheme() {},
+    onFastChange() {},
+    getUserColor() {},
+  };
+};
+
+/**
+ * @param text the file in the editor's own form
+ * @returns the engine, once the first page is on screen
+ */
+export async function openEditor({
+  kind,
+  ext,
+  title,
+  text,
+  canEdit,
+  theme,
+  bridge,
+  pictures,
+  openLink,
+  onProblem,
+  onStopped,
+}) {
+  const { userId, name } = bridge.self();
+  forgetSettings();
+  Object.assign(window.APP, helpers({ pictures, openLink, onProblem }));
+  let editor;
+  await new Promise((resolve, reject) => {
+    const slow = setTimeout(
+      () => reject(new OfficeError("failed", "The editor did not start.")),
+      SLOW_MS,
+    );
+    const onReady = () => {
+      clearTimeout(slow);
+      resolve();
+    };
+    editor = new window.DocsAPI.DocEditor("editor", {
+      documentType: EDITOR[kind],
+      type: "desktop",
+      width: "100%",
+      height: "100%",
+      document: {
+        fileType: ext,
+        key: "file",
+        title,
+        url: URL.createObjectURL(new Blob([text])),
+        permissions: allowed(canEdit),
+      },
+      editorConfig: {
+        mode: canEdit ? "edit" : "view",
+        lang: "en",
+        region: navigator.language,
+        user: { id: `${userId}-`, name },
+        coEditing: { mode: "fast", change: false },
+        plugins: { autostart: [], pluginsData: [] },
+        customization: custom(theme, canEdit),
+      },
+      events: {
+        onAppReady: () => dress(editor.getIframe().contentWindow, theme),
+        onDocumentReady: onReady,
+        onError: ({ data }) => {
+          console.error("[office] the editor reports", JSON.stringify(data));
+          reject(
+            new OfficeError("damaged", "The editor could not open this file."),
+          );
+        },
+        onWarning: ({ data }) =>
+          console.warn("[office] the editor warns", JSON.stringify(data)),
+      },
+    });
+    pictures.onFound((name, url) =>
+      addPicture(editor.getIframe().contentWindow, name, url),
+    );
+    editor.connectMockServer({
+      getInitialChanges: bridge.changes,
+      getParticipants: () => ({
+        index: bridge.self().index,
+        list: bridge.participants(),
+      }),
+      getImageURL: pictures.urlOf,
+      onAuth: () => bridge.attach((message) => editor.sendMessageToOO(message)),
+      onMessage: bridge.fromEditor,
+    });
+  });
+  const engine = createEngine({
+    kind,
+    canEdit,
+    frame: editor.getIframe().contentWindow,
+  });
+  engine.begin(onStopped);
+  return engine;
+}
+
+/** The editors keep choices in the browser, for example that macros may run. They start
+    without those each time, so a file cannot count on what somebody once clicked. */
+function forgetSettings() {
+  try {
+    for (const key of Object.keys(localStorage))
+      if (/custom-functions|macros|ui-theme|plugin/i.test(key))
+        localStorage.removeItem(key);
+  } catch {
+    // The browser keeps nothing for frames.
+  }
+}

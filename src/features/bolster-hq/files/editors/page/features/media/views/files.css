@@ -1,0 +1,71 @@
+/* A file on one line. */
+.b-file-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--b-radius);
+  background: var(--b-pitch-50);
+  color: var(--b-pitch);
+  font-size: 15px;
+  text-align: left;
+}
+.b-file-line:not(:disabled):hover {
+  background: var(--b-hover-wash);
+}
+.b-file-line:disabled {
+  color: var(--b-pitch-500);
+}
+.b-file-line.is-waiting {
+  opacity: 0.5;
+}
+.b-file-line-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.b-file-line-detail {
+  flex-shrink: 0;
+  color: var(--b-pitch-500);
+  font-size: 13px;
+}
+.b-file-preview {
+  position: relative;
+  margin-top: 6px;
+  overflow: hidden;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  background: var(--b-page);
+}
+.b-file-preview:is(.is-image, .is-audio, .is-video) {
+  border: 0;
+  background: none;
+}
+.b-file-preview.is-image > img {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--b-radius);
+}
+.b-file-viewer {
+  height: 100%;
+}
+.b-player video {
+  display: block;
+  width: 100%;
+  max-height: 32rem;
+  border-radius: var(--b-radius);
+  background: #000;
+}
+.b-player audio {
+  display: block;
+  width: 100%;
+}
+.b-player-problem {
+  padding: 1rem;
+  color: var(--b-pitch-600);
+  font-size: 14px;
+}

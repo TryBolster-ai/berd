@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Office editor</title>
+    <style>
+      html, body, #editor { margin: 0; height: 100%; overflow: hidden; }
+    </style>
+  </head>
+  <body>
+    <div id="editor"></div>
+    <!-- CryptPad's api.js looks for this when it loads. editor/open.js fills it. -->
+    <script>window.APP = {};</script>
+    <script src="{version}/editors/web-apps/apps/api/documents/api.js"></script>
+    <script type="module" src="{version}/hq/main.js"></script>
+  </body>
+</html>

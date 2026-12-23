@@ -1,0 +1,32 @@
+/* Whole blocks that are selected, and the box that selects them. */
+
+.b-page .b-chosen {
+  position: relative;
+}
+/* Over the block and not behind it, so that it also shows on pictures and colors. */
+.b-page .b-chosen::after {
+  content: "";
+  position: absolute;
+  /* Also over what stays in sight at the top of a database. */
+  z-index: 6;
+  inset: -3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--b-blueprint) 16%, transparent);
+  pointer-events: none;
+}
+/* A line of a list with its sign. */
+.b-page li.b-chosen:not([data-type="taskItem"])::after {
+  left: -1.5rem;
+}
+
+.b-select-box {
+  position: fixed;
+  z-index: 50;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--b-blueprint) 12%, transparent);
+  pointer-events: none;
+}
+/* Safari also draws the browser's own selection in the space between blocks. */
+.b-page.ProseMirror-hideselection::selection {
+  background: transparent;
+}

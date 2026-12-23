@@ -1,0 +1,26 @@
+.b-link-card {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  max-width: min(24rem, calc(100vw - 16px));
+}
+.b-link-card-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-600);
+  font-size: 13px;
+}
+.b-link-card-address:hover {
+  background: var(--b-hover-wash);
+  color: var(--b-pitch);
+}
+.b-paste-menu {
+  width: 15rem;
+  padding: 5px;
+}

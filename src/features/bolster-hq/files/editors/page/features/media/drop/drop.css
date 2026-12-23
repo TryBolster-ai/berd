@@ -1,0 +1,14 @@
+/* Where files will land. */
+.b-drop-line {
+  position: absolute;
+  z-index: 20;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--b-focus);
+  pointer-events: none;
+}
+.b-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+}

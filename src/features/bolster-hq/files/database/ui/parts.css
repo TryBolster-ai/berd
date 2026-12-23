@@ -1,0 +1,229 @@
+/* What menus and settings of databases are made of, and what is dragged. */
+
+.b-db-quiet {
+  color: var(--b-pitch-500);
+}
+
+/* Lines in menus and lists. */
+.b-db-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch);
+  font-size: 13px;
+  text-align: left;
+}
+.b-db-line:is(:hover, .is-active) {
+  background: var(--b-hover-wash);
+}
+.b-db-line.b-db-quiet {
+  color: var(--b-pitch-500);
+}
+.b-db-choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--b-line-input);
+  border-radius: var(--b-radius-control);
+  background: var(--b-white);
+  color: var(--b-pitch);
+  font-size: 13px;
+}
+.b-db-choice:is(:hover, [data-state="open"]) {
+  border-color: var(--b-line-input-hover);
+}
+.b-db-switch {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 26px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--b-pitch-300);
+  transition: background 0.12s;
+}
+.b-db-switch > span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--b-fixed-white);
+  transition: transform 0.12s;
+}
+.b-db-switch.is-on {
+  background: var(--b-blueprint);
+}
+.b-db-switch.is-on > span {
+  transform: translateX(10px);
+}
+.b-db-swatch {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--b-line-card);
+}
+:is(.b-db-more, .b-db-out) {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-500);
+}
+.b-db-more {
+  width: 24px;
+  height: 24px;
+}
+.b-db-out {
+  width: 18px;
+  height: 18px;
+}
+:is(.b-db-more, .b-db-out):hover {
+  background: var(--b-hover-wash);
+  color: var(--b-pitch);
+}
+
+/* Fields. */
+.b-db-find {
+  flex: 1;
+  min-width: 80px;
+  padding: 4px 2px;
+  background: none;
+  color: var(--b-pitch);
+  font-size: 13px;
+  outline: none;
+}
+/* The list below moves with it, so where the focus is needs no ring. */
+.bolster-hq-root
+:is(.b-db-find, .b-db-field, .b-db-search input):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.b-db-find::placeholder {
+  color: var(--b-pitch-500);
+}
+.b-db-field {
+  display: block;
+  width: 100%;
+  max-height: 40vh;
+  padding: 8px 9px;
+  background: none;
+  color: var(--b-pitch);
+  font-size: 14px;
+  line-height: 20px;
+  field-sizing: content;
+  resize: none;
+  outline: none;
+}
+.b-card.b-db-over {
+  border-radius: 3px;
+  outline: 2px solid var(--b-focus);
+  outline-offset: -2px;
+}
+
+/* A month to pick a day from. */
+.b-db-month {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  row-gap: 2px;
+  font-size: 12px;
+  text-align: center;
+}
+.b-db-month button {
+  height: 28px;
+  border-radius: var(--b-radius-control);
+  font-variant-numeric: tabular-nums;
+}
+.b-db-month button:hover {
+  background: var(--b-hover-wash);
+}
+.b-db-month button.is-outside {
+  color: var(--b-pitch-400);
+}
+.b-db-month button[aria-current] {
+  box-shadow: inset 0 0 0 1px var(--b-blueprint);
+}
+.b-db-month button.is-in {
+  border-radius: 0;
+  background: var(--b-selected-bg);
+}
+.b-db-month button.is-end {
+  border-radius: var(--b-radius-control);
+  background: var(--b-blueprint);
+  color: var(--b-white);
+}
+
+/* A value outside a table, which opens its editor. */
+.b-db-value {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch);
+  font-size: 14px;
+  line-height: 21px;
+  cursor: pointer;
+}
+.b-db-value:is(:hover, [aria-expanded="true"]) {
+  background: var(--b-hover-wash);
+}
+.b-db-value:focus-visible {
+  outline: 2px solid var(--b-focus);
+  outline-offset: -1px;
+}
+.b-db-value.is-fixed {
+  background: none;
+  cursor: default;
+}
+
+/* Dragging. */
+.b-db-grip {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-400);
+  cursor: grab;
+  touch-action: none;
+}
+.b-db-grip:hover {
+  background: var(--b-hover-wash);
+  color: var(--b-pitch-600);
+}
+.b-db-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  overflow: hidden;
+  border-radius: var(--b-radius-control);
+  background: var(--b-white);
+  opacity: 0.85;
+  box-shadow: var(--b-shadow-md);
+  pointer-events: none;
+}
+.b-db-mark {
+  position: fixed;
+  z-index: 59;
+  border-radius: 1px;
+  background: var(--b-focus);
+  pointer-events: none;
+}
+.b-db-mark.is-box {
+  border-radius: var(--b-radius-control);
+  background: var(--b-focus-glow);
+  box-shadow: inset 0 0 0 2px var(--b-focus);
+}

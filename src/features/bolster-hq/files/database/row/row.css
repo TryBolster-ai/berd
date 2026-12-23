@@ -1,0 +1,36 @@
+/* What a database keeps of a row, above the text of its page. */
+
+.b-db-props {
+  margin: 0 -8px 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--b-line-card);
+}
+.b-db-prop {
+  display: grid;
+  grid-template-columns: minmax(110px, 170px) minmax(0, 1fr);
+  align-items: start;
+  gap: 4px;
+}
+.b-db-prop-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-500);
+  font-size: 14px;
+  text-align: left;
+}
+button.b-db-prop-name:is(:hover, [aria-expanded="true"]) {
+  background: var(--b-hover-wash);
+}
+.b-db-template {
+  margin: 0 8px 8px;
+  padding: 7px 10px;
+  border-radius: var(--b-radius-control);
+  background: var(--b-blueprint-50);
+  color: var(--b-blueprint-600);
+  font-size: 13px;
+}

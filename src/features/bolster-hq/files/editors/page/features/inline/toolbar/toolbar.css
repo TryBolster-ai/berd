@@ -1,0 +1,97 @@
+.b-page-tools {
+  position: absolute;
+  top: var(--top, 0);
+  left: var(--left, 0);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 3px;
+  overflow-x: auto;
+  box-shadow: var(--b-shadow-md);
+}
+/* It has to be there to be measured, before it can have a place. */
+.b-page-tools:not([data-placed]) {
+  visibility: hidden;
+}
+/* Someone who may only read gets it only when there is something in it for them, such
+   as commenting. */
+.b-page-tools:not(:has(button)) {
+  display: none;
+}
+.b-page-tools-more {
+  display: contents;
+}
+.b-page-tools-more:has(button)::before {
+  content: "";
+  flex-shrink: 0;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--b-pitch-200);
+}
+.b-page-tools > .b-page-tools-more:first-child::before {
+  display: none;
+}
+.b-tool-wide {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.b-tool-wide:is(:hover, [data-state="open"]) {
+  background: var(--b-hover-wash);
+}
+.b-color-sample {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--b-line-card);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+}
+.b-color-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 8px;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch);
+  outline: none;
+}
+/* The line that is lit up says enough. A ring would be there each time it opens. */
+.bolster-hq-root .b-color-line:is(:hover, :focus-visible) {
+  background: var(--b-hover-wash);
+  box-shadow: none;
+}
+@media (pointer: coarse) {
+  .b-page-tools {
+    position: fixed;
+    inset: auto 0 var(--keyboard, 0) 0;
+    width: auto;
+    max-width: none;
+    padding: 4px 8px;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .b-page-tools:not([data-placed]) {
+    visibility: visible;
+  }
+  .b-tool-wide {
+    height: 36px;
+  }
+}

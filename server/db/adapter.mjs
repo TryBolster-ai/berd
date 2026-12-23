@@ -31,6 +31,7 @@ const SCHEMA_FILES = [
   "workflows-schema.sql",
   "mods-schema.sql",
   "models-schema.sql",
+  "files-schema.sql",
   "workspace-schema.sql",
 ];
 

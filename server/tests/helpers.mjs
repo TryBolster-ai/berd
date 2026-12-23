@@ -36,6 +36,20 @@ const channel = (id, memberIds) => ({
   memory: [],
 });
 
+/** Files have a brain document or a person's name in common between tests. */
+export async function clearFiles(db) {
+  for (const table of [
+    "hq_files",
+    "hq_file_members",
+    "hq_file_versions",
+    "hq_page_docs",
+    "hq_page_updates",
+    "hq_live_sessions",
+    "hq_live_log",
+  ])
+    await db.exec(`DELETE FROM ${table}`);
+}
+
 /**
  * A real server with sign-in enforced, on a temporary SQLite database. Set
  * HQ_TEST_DATABASE_URL to an empty Postgres database to test what production runs,
@@ -51,6 +65,8 @@ export async function startServer(options = {}) {
   // Test files share the Postgres database, and must not see each other's messages.
   await db.exec("DELETE FROM messages");
   await db.exec("DELETE FROM blob_objects");
+  await db.exec("DELETE FROM brain_docs");
+  await clearFiles(db);
   await db.exec("DELETE FROM wf_claims").catch(() => {}); // not there on a first run
   await db.upsertUser(person("ana"));
   await db.upsertUser(person("ben"));
@@ -122,6 +138,7 @@ export async function startServer(options = {}) {
     async close() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
+      await server.files.stop();
       await db.close();
       fs.rmSync(dataRoot, { recursive: true, force: true });
     },

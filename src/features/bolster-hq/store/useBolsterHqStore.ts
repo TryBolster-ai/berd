@@ -105,7 +105,8 @@ interface BolsterHqState extends PersistedHqData {
   activeDmId: string;
   activeThread: ActiveThreadRef | null;
   settingsSection: SettingsSectionId;
-  activeFilePath: string | null;
+  /** The open file, or null for the list of all files. */
+  activeFileId: string | null;
   /** The open mod page, as "modId/pageId". */
   activeModPage: string | null;
   activePersonId: string;
@@ -183,8 +184,8 @@ interface BolsterHqState extends PersistedHqData {
   setTheme: (theme: HqThemeMode) => void;
   toggleTheme: () => void;
   switchView: (view: HqViewId) => void;
-  /** Opens a company brain page; null starts a new one. */
-  openFile: (path: string | null) => void;
+  /** Opens a file; null shows all files. */
+  openFile: (id: string | null) => void;
   openModPage: (page: string) => void;
   openChannel: (channelId: string, tab?: ChannelTabId) => void;
   openDm: (dmKey: string) => void;
@@ -851,7 +852,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   activeDmId: "person:marcus",
   activeThread: null,
   settingsSection: "general",
-  activeFilePath: null,
+  activeFileId: null,
   activeModPage: null,
   activePersonId: warmSnapshot.currentUserId,
   canvasFilter: "all",
@@ -1582,8 +1583,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     }));
   },
 
-  openFile: (path) => {
-    set({ activeFilePath: path });
+  openFile: (id) => {
+    set({ activeFileId: id });
     get().switchView("file");
   },
 

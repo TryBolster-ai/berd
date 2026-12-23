@@ -1,0 +1,45 @@
+/* Formulas. */
+.b-formula {
+  border-radius: 4px;
+  cursor: pointer;
+}
+.b-formula:hover {
+  background: var(--b-hover-wash);
+}
+.b-formula.is-block {
+  padding: 10px;
+  overflow-x: auto;
+  text-align: center;
+}
+.b-formula.is-block .katex-display {
+  margin: 0;
+}
+.b-formula.is-empty {
+  padding-inline: 4px;
+  background: var(--b-pitch-100);
+  color: var(--b-pitch-500);
+  font-size: 0.9em;
+}
+.b-formula-form {
+  width: 24rem;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+}
+.b-formula-preview {
+  min-height: 44px;
+  max-height: 10rem;
+  overflow: auto;
+  padding: 8px;
+  text-align: center;
+}
+.b-formula-field {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  field-sizing: content;
+  max-height: 12rem;
+  resize: none;
+  font-family: var(--b-font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+}

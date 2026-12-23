@@ -1,0 +1,137 @@
+/* A website as a card. */
+.b-page a.b-bookmark {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--b-line-card);
+  border-radius: var(--b-radius);
+  color: var(--b-pitch);
+  text-decoration: none;
+}
+.b-page a.b-bookmark:hover {
+  background: var(--b-pitch-50);
+}
+.b-bookmark-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+}
+.b-bookmark-title {
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.b-bookmark-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--b-pitch-600);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.b-bookmark-about[hidden] {
+  display: none;
+}
+.b-bookmark-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--b-pitch-500);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.b-bookmark-address svg {
+  flex-shrink: 0;
+}
+.b-bookmark-picture {
+  position: relative;
+  flex: 0 0 33%;
+}
+.b-bookmark-picture[hidden] {
+  display: none;
+}
+.b-bookmark-picture img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Another website in the page. */
+.b-embed {
+  position: relative;
+}
+.b-embed-box {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--b-radius);
+}
+.b-embed:not(.is-link) .b-embed-box {
+  border: 1px solid var(--b-line-card);
+  background: var(--b-pitch-50);
+}
+.b-embed iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  /* These sites are made for white. */
+  background: #fff;
+}
+.b-embed-name {
+  color: var(--b-pitch-500);
+  font-size: 14px;
+}
+
+/* A page on its own line. */
+.b-page-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  margin-inline: -6px;
+  border-radius: 4px;
+  color: var(--b-pitch);
+  font-weight: 500;
+  cursor: pointer;
+}
+.b-page-link:hover {
+  background: var(--b-hover-wash);
+}
+.b-page-link-name {
+  min-width: 0;
+  overflow: hidden;
+  text-decoration: underline;
+  text-decoration-color: var(--b-pitch-300);
+  text-overflow: ellipsis;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.b-page-link.is-gone,
+.b-page-link.is-gone .b-page-link-name {
+  color: var(--b-pitch-500);
+  text-decoration: none;
+}
+.b-page-link-note {
+  flex-shrink: 0;
+  color: var(--b-pitch-500);
+  font-size: 13px;
+  font-weight: 400;
+}
+.b-page-link-restore {
+  flex-shrink: 0;
+  color: var(--b-blueprint);
+  font-size: 13px;
+}
+.b-page-link-restore:hover {
+  text-decoration: underline;
+}

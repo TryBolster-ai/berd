@@ -1,0 +1,89 @@
+import { atLeast, createAccess } from "./access.mjs";
+import { FileError, notFound } from "./errors.mjs";
+import { COLLECTIONS, loadCollection } from "../workspace/collections.mjs";
+
+/* UNION and not UNION ALL, so that a loop in the data ends. */
+const UP = `WITH RECURSIVE up AS (
+    SELECT * FROM hq_files WHERE id = ?
+    UNION
+    SELECT f.* FROM hq_files f JOIN up ON f.id = up.parent_id
+  ) SELECT * FROM up`;
+const DOWN = `WITH RECURSIVE down AS (
+    SELECT * FROM hq_files WHERE id = ?
+    UNION
+    SELECT f.* FROM hq_files f JOIN down ON f.parent_id = down.id
+  ) SELECT * FROM down`;
+
+/** Reads files together with who may use them. Every other part goes through
+    this, so none can forget to ask. */
+export function createLookup({ db, admins }) {
+  const accessTo = async (files, tx = db) => {
+    const ids = files.map((f) => f.id);
+    const members = ids.length
+      ? await tx.queryAll(
+          `SELECT * FROM hq_file_members WHERE file_id IN (${ids.map(() => "?").join(",")})`,
+          ids,
+        )
+      : [];
+    const brains = files.some((f) => f.brain_repo_id)
+      ? await loadCollection(tx, COLLECTIONS.connectedRepos)
+      : [];
+    return createAccess({ files, members, brains, isAdmin: await admins() });
+  };
+
+  const lookup = {
+    /** Every file, for the lists. */
+    async all() {
+      const files = await db.queryAll("SELECT * FROM hq_files");
+      const members = await db.queryAll("SELECT * FROM hq_file_members");
+      const brains = await loadCollection(db, COLLECTIONS.connectedRepos);
+      const access = createAccess({
+        files,
+        members,
+        brains,
+        isAdmin: await admins(),
+      });
+      return { files, access };
+    },
+
+    /** The file first, then everything it is in. */
+    async withParents(id, tx = db) {
+      const rows = await tx.queryAll(UP, [String(id ?? "")]);
+      return rows.sort((a, b) => (b.id === id) - (a.id === id));
+    },
+    /** The file and everything in it. */
+    withContents: (id, tx = db) => tx.queryAll(DOWN, [String(id ?? "")]),
+    accessTo,
+
+    /**
+     * The file, when this person may do what `needed` says. Something in the trash
+     * can be read but not changed.
+     */
+    async open(
+      userId,
+      id,
+      needed = "viewer",
+      { inTrash = false, tx = db } = {},
+    ) {
+      const parents = await lookup.withParents(id, tx);
+      const file = parents[0];
+      if (!file) throw notFound();
+      const access = await accessTo(parents, tx);
+      const role = access.roleOf(userId, file.id);
+      if (!role) throw notFound();
+      if (!atLeast(role, needed))
+        throw new FileError(REFUSED[needed] ?? REFUSED.editor, 403);
+      const trashed = parents.some((f) => f.trashed_at);
+      if (trashed && !inTrash && needed !== "viewer")
+        throw new FileError("Take this out of the trash to change it", 409);
+      return { file, parents, access, role, trashed };
+    },
+  };
+  return lookup;
+}
+
+const REFUSED = {
+  commenter: "You can only look at this file",
+  editor: "You can look at this file but not change it",
+  owner: "Only its owner or an admin can do that",
+};

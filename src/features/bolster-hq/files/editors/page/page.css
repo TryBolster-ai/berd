@@ -1,0 +1,216 @@
+/* Pages. Everything a feature adds has its styles beside the feature. */
+
+.b-page-sheet {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 3.5rem 1.5rem 30vh;
+}
+@media (min-width: 768px) {
+  .b-page-sheet {
+    /* Room for the handle beside each block. */
+    padding-inline: 4rem;
+  }
+}
+
+.b-page-title {
+  display: block;
+  width: 100%;
+  field-sizing: content;
+  resize: none;
+  background: none;
+  outline: none;
+  margin-bottom: 1rem;
+  font-family: var(--b-font-header);
+  font-size: 2.25rem;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  color: var(--b-pitch);
+}
+.b-page-title::placeholder {
+  color: var(--b-pitch-400);
+}
+
+/* The caret shows where the focus is. A ring around the whole page would not help. */
+.bolster-hq-root .b-page:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.b-page {
+  /* The space between two blocks. Close enough that a page reads as one text. */
+  --gap: 0.375rem;
+  color: var(--b-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* Every place that blocks stand in, one below the other. Not with "+", which makes the
+   browser look at the whole page again for each block that is added. */
+.b-page > *,
+.b-page :is(li, li > div, blockquote, [data-type="detailsContent"]) > *,
+.b-page :is([data-type="column"], .b-column-body) > *,
+.b-page :is([data-type="callout"], .b-callout-body) > * {
+  margin-top: var(--gap);
+}
+.b-page > :first-child,
+.b-page
+  :is(li, li > div, blockquote, [data-type="detailsContent"])
+  > :first-child,
+.b-page :is([data-type="column"], .b-column-body) > :first-child,
+.b-page :is([data-type="callout"], .b-callout-body) > :first-child {
+  margin-top: 0;
+}
+
+/* What follows is for the text of the page. Small apps in it, such as a database, look
+   as they do elsewhere in HQ. */
+.b-page :is(h1, h2, h3, h4, h5, h6):not(.b-page [contenteditable="false"] *) {
+  font-family: var(--b-font-header);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  /* The colour someone gave the heading, or the block around it, goes first. */
+  color: var(--tint-ink, var(--b-pitch));
+}
+.b-page h1:not(.b-page [contenteditable="false"] *) {
+  font-size: 1.75rem;
+  margin-top: 1.75rem;
+}
+.b-page h2:not(.b-page [contenteditable="false"] *) {
+  font-size: 1.375rem;
+  margin-top: 1.375rem;
+}
+.b-page h3:not(.b-page [contenteditable="false"] *) {
+  font-size: 1.125rem;
+  margin-top: 1rem;
+}
+.b-page :is(h4, h5, h6):not(.b-page [contenteditable="false"] *) {
+  font-size: 1rem;
+  margin-top: 0.75rem;
+}
+/* At the top of the page, a column or a box there is nothing to keep away from. */
+.b-page
+:is(h1, h2, h3, h4, h5, h6):first-child:not(
+  .b-page [contenteditable="false"] *
+) {
+  margin-top: 0;
+}
+
+.b-page :is(ul, ol):not(.b-page [contenteditable="false"] *) {
+  padding-left: 1.5rem;
+}
+/* Every line of a list is as far from the next, also where one inside it begins. */
+.b-page li:not(:first-child, .b-page [contenteditable="false"] *),
+.b-page :is(li, li > div) > :is(ul, ol) {
+  margin-top: 0.25rem;
+}
+.b-page li::marker {
+  color: var(--b-pitch);
+  font-variant-numeric: tabular-nums;
+}
+/* Each step in has another sign, and starts over after three. */
+.b-page ul,
+.b-page ul ul ul ul {
+  list-style: disc;
+}
+.b-page ul ul,
+.b-page ul ul ul ul ul {
+  list-style: circle;
+}
+.b-page ul ul ul,
+.b-page ul ul ul ul ul ul {
+  list-style: square;
+}
+.b-page ol,
+.b-page ol ol ol ol {
+  list-style: decimal;
+}
+.b-page ol ol,
+.b-page ol[type="a"],
+.b-page ol ol ol ol ol {
+  list-style: lower-alpha;
+}
+.b-page ol ol ol,
+.b-page ol[type="i"],
+.b-page ol ol ol ol ol ol {
+  list-style: lower-roman;
+}
+
+.b-page a:not(.b-page [contenteditable="false"] *) {
+  color: var(--b-blueprint);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.b-page blockquote {
+  border-left: 3px solid var(--b-pitch);
+  padding-left: 1rem;
+}
+.b-page :is(code, pre) {
+  font-family: var(--b-font-mono);
+  font-size: 0.875em;
+}
+.b-page code {
+  padding: 0.15em 0.35em;
+  border-radius: 4px;
+  background: var(--b-pitch-100);
+}
+/* A line, with room around it to press on. */
+.b-page hr {
+  height: 1rem;
+  border: 0;
+  background:
+    linear-gradient(var(--b-line-card), var(--b-line-card)) center / 100% 1px
+    no-repeat;
+}
+
+/* Where someone was sent, by a comment, a link or a search. */
+.b-page .is-lit {
+  border-radius: 4px;
+  animation: b-lit 1.8s ease-out;
+}
+@keyframes b-lit {
+  0%,
+  40% {
+    background: color-mix(in srgb, var(--b-blueprint) 18%, transparent);
+  }
+}
+
+/* The others in the page. */
+.b-caret {
+  position: relative;
+  display: inline-block;
+  width: 0;
+  border-left: 2px solid var(--caret);
+  margin-inline: -1px;
+  height: 1.2em;
+  vertical-align: text-bottom;
+  pointer-events: none;
+}
+.b-caret.is-between {
+  display: block;
+  height: 0;
+  margin: 0;
+  border: 0;
+}
+.b-caret-block {
+  outline: 2px solid var(--caret);
+  outline-offset: 2px;
+}
+.b-caret-name {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding: 1px 6px;
+  border-radius: 4px 4px 4px 0;
+  background: var(--caret);
+  color: #fff;
+  font: 500 11px / 1.5 var(--b-font-body, inherit);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.b-caret.is-moving .b-caret-name {
+  opacity: 1;
+}
+.b-caret-selection {
+  background: color-mix(in srgb, var(--caret) 22%, transparent);
+}

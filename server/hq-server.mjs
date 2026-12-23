@@ -60,6 +60,10 @@ import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModRoute } from "./mods/routes.mjs";
+import { createFiles } from "./files/index.mjs";
+import { handleFileRoute } from "./files/routes.mjs";
+import { createOffice, officeSettings } from "./office.mjs";
+import { serveStatic } from "./staticFiles.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
@@ -82,64 +86,6 @@ const IS_PROD = process.env.NODE_ENV === "production";
 const STATIC_DIR = process.env.BOLSTER_HQ_STATIC_DIR
   ? path.resolve(process.env.BOLSTER_HQ_STATIC_DIR)
   : path.resolve(__dirname, "..", "dist");
-
-const STATIC_MIME = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".woff2": "font/woff2",
-  ".woff": "font/woff",
-  ".ico": "image/x-icon",
-};
-
-function tryServeStaticSpa(req, res, pathname, staticDir) {
-  if (req.method !== "GET" && req.method !== "HEAD") return false;
-  if (pathname.startsWith("/api/")) return false;
-  if (!staticDir || !fs.existsSync(path.join(staticDir, "index.html"))) {
-    return false;
-  }
-
-  const safeRel = path.posix
-    .normalize(decodeURIComponent(pathname))
-    .replace(/^\/+/, "");
-  if (safeRel.startsWith("..")) return false;
-
-  const candidate = path.resolve(staticDir, safeRel || "index.html");
-  const withinRoot =
-    candidate === staticDir || candidate.startsWith(`${staticDir}${path.sep}`);
-  const filePath =
-    withinRoot && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
-      ? candidate
-      : path.join(staticDir, "index.html");
-
-  const ext = path.extname(filePath).toLowerCase();
-  const isHashedAsset = filePath.includes(`${path.sep}assets${path.sep}`);
-  const headers = {
-    "Content-Type": STATIC_MIME[ext] || "application/octet-stream",
-    "X-Content-Type-Options": "nosniff",
-    "Cache-Control": isHashedAsset
-      ? "public, max-age=31536000, immutable"
-      : "no-cache",
-  };
-
-  if (req.method === "HEAD") {
-    res.writeHead(200, headers);
-    res.end();
-    return true;
-  }
-
-  const buf = fs.readFileSync(filePath);
-  res.writeHead(200, { ...headers, "Content-Length": buf.length });
-  res.end(buf);
-  return true;
-}
 
 fs.mkdirSync(BRAINS_ROOT, { recursive: true });
 
@@ -168,6 +114,14 @@ function broadcastScopedEvent(event, data, isAllowedForUser) {
   }
 }
 
+/* A connection that is quiet for a minute is closed by the load balancer, and by some
+   office networks sooner. Browsers ignore this line. */
+const KEEP_OPEN_MS = 25_000;
+const keepEventsOpen = () =>
+  setInterval(() => {
+    for (const { res } of sseClients) res.write(": still here\n\n");
+  }, KEEP_OPEN_MS).unref();
+
 /** Ends the live updates of a session, or of everything a person has open. They
     are only checked when they begin, so one left open would go on for good. */
 function endEvents(isOver) {
@@ -193,29 +147,50 @@ function sendJson(res, status, data) {
   res.end(JSON.stringify(data));
 }
 
-function readJsonBody(req) {
+/** An answer that arrives bit by bit, one JSON value on each line. The last line
+    says whether it is complete. */
+async function streamLines(res, work) {
+  setCors(res);
+  res.writeHead(200, {
+    "Content-Type": "application/x-ndjson; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
+  const write = (value) => res.write(`${JSON.stringify(value)}\n`);
+  try {
+    await work((text) => write({ text }));
+    write({ done: true });
+  } catch (err) {
+    if (!err.statusCode) console.error("[hq]", err.message);
+    write({
+      error: err.statusCode
+        ? err.message
+        : "The model could not be reached. Try again in a moment.",
+    });
+  }
+  res.end();
+}
+
+function readBytes(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     req.on("data", (chunk) => {
       total += chunk.length;
-      if (total > 16 * 1024 * 1024) {
-        reject(new Error("Payload exceeds 16 MB limit"));
+      if (total > limit) {
+        reject(new Error(`Payload exceeds ${limit / 1024 / 1024} MB limit`));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => {
-      try {
-        const raw = Buffer.concat(chunks).toString("utf8").trim();
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch (err) {
-        reject(err);
-      }
-    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
+}
+
+async function readJsonBody(req) {
+  const raw = (await readBytes(req, 16 * 1024 * 1024)).toString("utf8").trim();
+  return raw ? JSON.parse(raw) : {};
 }
 
 function validateRepoId(repoId) {
@@ -262,7 +237,7 @@ function ensureIsolatedBrainRepo(repoId) {
   return repoDir;
 }
 
-function rememberToBrain({
+function commitToBrain({
   repoId,
   relPath,
   title,
@@ -318,6 +293,28 @@ function rememberToBrain({
   }
 
   return { repoId: safeRepo, relPath: safeRel, commitHash, committedAt };
+}
+
+/** Takes a document out of the brain. Its earlier versions stay in git. */
+function removeFromBrain({ repoId, relPath }) {
+  const safeRel = validateRelMdPath(relPath);
+  const repoDir = ensureIsolatedBrainRepo(validateRepoId(repoId));
+  if (!fs.existsSync(path.join(repoDir, safeRel))) return;
+  fs.rmSync(path.join(repoDir, safeRel));
+  try {
+    runGit(repoDir, ["add", "-A", "--", safeRel]);
+    runGit(repoDir, [
+      "-c",
+      "user.name=Bolster HQ Brain",
+      "-c",
+      "user.email=brain@bolster.ai",
+      "commit",
+      "-m",
+      `brain(${repoId}): remove ${safeRel}`,
+    ]);
+  } catch (err) {
+    console.error("[brain]", err.message);
+  }
 }
 
 function walkMarkdown(baseDir, currentDir, out) {
@@ -460,6 +457,44 @@ export function createHqServer(adapter = db, options = {}) {
     modelCatalog,
   );
 
+  const files = createFiles({
+    db: adapter,
+    blobs: blobStore,
+    broadcast: broadcastScopedEvent,
+    git: { commit: commitToBrain, remove: removeFromBrain },
+    complete: (request) =>
+      modelGateway.complete({ effort: "medium", ...request }),
+    personaOf: async (agentId, userId) => {
+      if (!agentId) return null;
+      const agents = await loadCollection(adapter, COLLECTIONS.agents);
+      const agent = agents.find((a) => a.id === agentId);
+      if (!agent || !canUserAccessAgent(agent, userId)) {
+        const err = new Error("You cannot ask that agent");
+        err.statusCode = 403;
+        throw err;
+      }
+      return `You are ${agent.name} (${agent.handle}). Your focus: ${agent.task}`;
+    },
+    // Without sign-in HQ is one person's own.
+    admins: async () => {
+      if (!requireAuth) return () => true;
+      const people = await loadCollection(adapter, COLLECTIONS.people);
+      const ids = new Set(
+        people.filter((p) => may(p, "admin")).map((p) => p.id),
+      );
+      return (userId) => ids.has(userId);
+    },
+  });
+
+  /** Whatever is remembered is also a page that people can read and edit. */
+  const rememberToBrain = (input) => {
+    const saved = commitToBrain(input);
+    void files.brain
+      .written({ ...saved, ...input, relPath: saved.relPath })
+      .catch((err) => console.error("[files] brain", err.message));
+    return saved;
+  };
+
   const brainCommitAdapter = async ({
     repoId,
     relativePath,
@@ -591,7 +626,11 @@ export function createHqServer(adapter = db, options = {}) {
   });
 
   const mcpCatalog = new BolsterMcpCatalog({
-    extraTools: [...workflows.agentTools, ...mods.agentTools],
+    extraTools: [
+      ...workflows.agentTools,
+      ...mods.agentTools,
+      ...files.agentTools,
+    ],
     db: adapter,
     vault,
     searchBrain,
@@ -674,6 +713,11 @@ export function createHqServer(adapter = db, options = {}) {
       ? `\n\nAuthorized Company Brain context:\n${brainHits.map((h) => `- [${h.repoId}/${h.relPath}] ${h.title}: ${h.snippet}`).join("\n")}`
       : "";
 
+    const related = await files.related(userId, prompt);
+    const fileContext = related.length
+      ? `\n\nFiles in HQ that may be about this, all of which this person may open:\n${related.map((f) => `- "${f.title}" (id ${f.fileId}): ${f.snippet}`).join("\n")}`
+      : "";
+
     const systemPrompt = [
       `You are ${agent ? `${agent.name} (${agent.handle})` : `@${cleanId}`} inside Bolster HQ.`,
       callerAgentId
@@ -687,6 +731,7 @@ export function createHqServer(adapter = db, options = {}) {
       "- [[remember: folder/file.md | Short Title | Concise memory to save in Company Brain]]",
       "- [[call: @peer_agent | Specific sub-request for peer agent]]",
       brainContext,
+      fileContext,
     ]
       .filter(Boolean)
       .join("\n");
@@ -804,6 +849,7 @@ export function createHqServer(adapter = db, options = {}) {
   if (!options.disableScheduler) {
     routineEngine.start();
     modelCatalog.start();
+    void files.start().catch((err) => console.error("[files]", err.message));
     void Promise.all([workflows.start(), mods.start()]).catch((err) =>
       console.error("[workflows]", err.message),
     );
@@ -841,7 +887,7 @@ export function createHqServer(adapter = db, options = {}) {
       // ---------- Single-Origin Static Web SPA Serving ----------
       if (
         !pathname.startsWith("/api/") &&
-        tryServeStaticSpa(req, res, pathname, options.staticDir ?? STATIC_DIR)
+        serveStatic(req, res, pathname, options.staticDir ?? STATIC_DIR)
       ) {
         return;
       }
@@ -1056,6 +1102,40 @@ export function createHqServer(adapter = db, options = {}) {
         }
       }
 
+      // Before the workspace is loaded: a page saves with every few letters typed.
+      if (pathname.startsWith("/api/v1/files")) {
+        const person = await resolveRequestUser(
+          adapter,
+          req,
+          url,
+          requireAuth ? null : await adapter.loadWorkspaceSnapshot(),
+          requireAuth,
+        );
+        const reply = await handleFileRoute({
+          req,
+          url,
+          userId: person.userId,
+          readBody: () => readJsonBody(req),
+          readBytes: (limit) => readBytes(req, limit),
+          files,
+          office: options.office,
+        });
+        if (reply?.data) {
+          setCors(res);
+          res.writeHead(reply.status, {
+            ...fileHeaders({
+              filename: reply.file.name,
+              mimeType: reply.file.mime,
+            }),
+            ...reply.headers,
+            "Content-Length": reply.data.length,
+          });
+          return res.end(reply.data);
+        }
+        if (reply?.stream) return streamLines(res, reply.stream);
+        if (reply) return sendJson(res, reply.status, reply.body);
+      }
+
       const fullSnapshot = await adapter.loadWorkspaceSnapshot();
       const mayUseThread = (threadKey, userId) =>
         !fullSnapshot ||
@@ -1066,12 +1146,14 @@ export function createHqServer(adapter = db, options = {}) {
       /* A file sent in a channel is as private as the channel. Once the channel is
          gone, only whoever uploaded the file can open or delete it. */
       const mayUseBlob = (blob, userId) =>
-        !blob.channelId ||
-        mayUseThread(blob.channelId, userId) ||
-        (Boolean(userId) &&
-          blob.uploadedBy === userId &&
-          !blob.channelId.startsWith("dm:") &&
-          !channelExists(blob.channelId));
+        // What is in Files has its own permissions, which only its routes know.
+        blob.category !== "file" &&
+        (!blob.channelId ||
+          mayUseThread(blob.channelId, userId) ||
+          (Boolean(userId) &&
+            blob.uploadedBy === userId &&
+            !blob.channelId.startsWith("dm:") &&
+            !channelExists(blob.channelId)));
       /* Meetings and emails name a sample channel when nobody chose one. A real
          workspace does not have it, so they go to the first open channel. */
       const archiveChannel = (id) =>
@@ -1602,7 +1684,11 @@ export function createHqServer(adapter = db, options = {}) {
           !row ||
           sentByOther ||
           !mayUseBlob(
-            { channelId: row.channel_id, uploadedBy: row.uploaded_by },
+            {
+              category: row.category,
+              channelId: row.channel_id,
+              uploadedBy: row.uploaded_by,
+            },
             auth.userId,
           )
         )
@@ -2348,11 +2434,14 @@ export function createHqServer(adapter = db, options = {}) {
       });
     }
   });
+  const keepingOpen = keepEventsOpen();
   server.on("close", () => {
+    clearInterval(keepingOpen);
     routineEngine.stop();
     modelCatalog.stop();
     workflows.stop();
   });
+  server.files = files;
   server.workflows = workflows;
   server.mods = mods;
   server.modelCatalog = modelCatalog;
@@ -2366,11 +2455,18 @@ if (
 ) {
   db.init()
     .then(() => {
-      const server = createHqServer(db);
+      const office = createOffice(officeSettings(process.env, PORT));
+      void office.listen(HOST);
+      const server = createHqServer(db, { office });
       server.listen(PORT, HOST, () => {
         console.log(
           `[bolster-hq-server] listening on http://${HOST}:${PORT} (${db.engineKind}: ${db.engineKind === "postgres" ? "DATABASE_URL" : DB_PATH})`,
         );
+      });
+      // A deploy ends the old server this way. Pages put what was typed in the
+      // last seconds in their history and the brain first.
+      process.once("SIGTERM", () => {
+        void server.files.stop().finally(() => process.exit(0));
       });
     })
     .catch((err) => {

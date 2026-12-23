@@ -1,0 +1,19 @@
+.b-page-find-place {
+  right: 0;
+  width: min(26rem, 100%);
+}
+.b-page-find {
+  position: sticky;
+  top: 8px;
+  padding: 6px;
+  box-shadow: var(--b-shadow-md);
+  font-size: 14px;
+}
+.b-found {
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--b-orange) 32%, transparent);
+}
+.b-found.is-current {
+  background: var(--b-orange);
+  color: #1c1a1b;
+}

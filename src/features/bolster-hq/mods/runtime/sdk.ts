@@ -1,3 +1,4 @@
+import { useFiles } from "../../files/useFiles";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
@@ -201,8 +202,14 @@ export const actions: Record<string, (mod: RunningMod, args: Args) => unknown> =
     open: (mod, args) => {
       const s = useBolsterHqStore.getState();
       if (args.channelId) s.openChannel(requireChannel(mod, args.channelId));
-      else if (args.filePath) s.openFile(text(args.filePath));
-      else if (mod.manifest.pages.some((p) => p.id === args.page))
+      else if (args.filePath) {
+        // Mods know pages by their path in the company brain.
+        const file = Object.values(useFiles.getState().files).find(
+          (f) => f.brain?.path === args.filePath,
+        );
+        if (!file) throw new Error("That page is not available");
+        s.openFile(file.id);
+      } else if (mod.manifest.pages.some((p) => p.id === args.page))
         s.openModPage(`${mod.id}/${args.page}`);
       else if (args.view === "canvas" || args.view === "myday")
         s.switchView(args.view);

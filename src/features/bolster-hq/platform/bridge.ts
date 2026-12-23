@@ -66,7 +66,9 @@ export function isMobilePlatform(): boolean {
   return plat === "capacitor-ios" || plat === "capacitor-android";
 }
 
-const DEFAULT_DEV_CONTROL_PLANE = "http://127.0.0.1:4152";
+/* Another one lets several people work on HQ on one computer. */
+const DEFAULT_DEV_CONTROL_PLANE =
+  import.meta.env.VITE_HQ_SERVER || "http://127.0.0.1:4152";
 const AUTH_TOKEN_STORAGE_KEY = "bolster-hq:auth-token:v1";
 
 export function getStoredAuthToken(): string {
@@ -1655,6 +1657,31 @@ export class HqServerError extends Error {
   }
 }
 
+/** A signed-in request whose answer may be anything, such as the bytes of a file.
+    Throws only when there is no answer. */
+export async function requestHqServer(
+  path: string,
+  init: RequestInit & { headers?: Record<string, string> } = {},
+  configuredUrl?: string,
+): Promise<Response> {
+  const base = resolveControlPlaneBaseUrl(configuredUrl);
+  if (!base) throw new Error("This needs a connection to the HQ server");
+  const token = getStoredAuthToken();
+  try {
+    return await fetch(`${base}${path}`, {
+      ...init,
+      headers: {
+        ...init.headers,
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+  } catch (err) {
+    // Stopped on purpose.
+    if (init.signal?.aborted) throw err;
+    throw new Error("The HQ server could not be reached");
+  }
+}
+
 /** Calls the HQ server and throws its message on failure, for screens that show
     people what went wrong. The older helpers here return null instead. */
 export async function callHqServer<T>(
@@ -1662,23 +1689,18 @@ export async function callHqServer<T>(
   path: string,
   body?: unknown,
   configuredUrl?: string,
+  { keepalive }: Pick<RequestInit, "keepalive"> = {},
 ): Promise<T> {
-  const base = resolveControlPlaneBaseUrl(configuredUrl);
-  if (!base) throw new Error("This needs a connection to the HQ server");
-  const token = getStoredAuthToken();
-  let res: Response;
-  try {
-    res = await fetch(`${base}${path}`, {
+  const res = await requestHqServer(
+    path,
+    {
       method,
-      headers: {
-        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      keepalive,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch {
-    throw new Error("The HQ server could not be reached");
-  }
+    },
+    configuredUrl,
+  );
   const data = (await res.json().catch(() => null)) as
     | (T & { error?: string })
     | null;

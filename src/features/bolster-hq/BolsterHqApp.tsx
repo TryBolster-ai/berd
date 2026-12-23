@@ -6,7 +6,10 @@ import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { MiniPersonAvatar } from "./components/DollArtwork";
 import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
-import { FileView } from "./components/files/FileView";
+import { FilesView } from "./files/FilesView";
+import { FilesLayer } from "./files/drive/FilesLayer";
+import { connectFiles } from "./files/useFiles";
+import { useFileLinks } from "./files/links";
 import { HqCanvasView } from "./components/HqCanvasView";
 import { MyDayView } from "./components/MyDayView";
 import { ResizeHandle } from "./components/ResizeHandle";
@@ -190,6 +193,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectWorkflows = connectWorkflows();
     const disconnectMods = connectMods();
     const disconnectModels = connectModels();
+    const disconnectFiles = connectFiles();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
@@ -199,10 +203,13 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectWorkflows();
       disconnectMods();
       disconnectModels();
+      disconnectFiles();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
   }, [connectRealtimeEvents, hydrate, setNetworkOnline]);
+
+  useFileLinks();
 
   // Global FAANG-grade keyboard shortcuts (⌘K, ⌘B, ⌘\, ⌘⇧D)
   useEffect(() => {
@@ -346,7 +353,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 <FaIcon name="search" className="w-3.5 h-3.5" />
               </span>
               <span className="truncate block">
-                Search brain, channels, repos, artifacts, or @agent…
+                Search files, channels, people, or @agent…
               </span>
               <span
                 className="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-xs"
@@ -636,7 +643,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   onToggleVoice={(t) => void voice.toggle(t)}
                 />
               )}
-              {view === "file" && <FileView />}
+              {view === "file" && <FilesView />}
               {view === "apps" && <AppsView />}
               {view === "settings" && (
                 <SettingsView onSwitchToClassicBerd={onSwitchToClassicBerd} />
@@ -651,6 +658,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
         {/* ⌘K Command Palette */}
         <CommandPalette />
+        <FilesLayer />
       </div>
     </ModHost>
   );

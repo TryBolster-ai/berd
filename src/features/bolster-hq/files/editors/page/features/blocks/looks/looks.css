@@ -1,0 +1,252 @@
+/* What each kind of block looks like. An older version of a page is drawn without the
+   buttons in the blocks, by TipTap itself, and uses the same names. */
+
+/* How far a block is moved in. The same step as STEP in handle/find.ts. */
+.b-page [data-indent] {
+  margin-left: calc(var(--indent, 1) * 1.5rem);
+}
+.b-page [data-indent="2"] {
+  --indent: 2;
+}
+.b-page [data-indent="3"] {
+  --indent: 3;
+}
+.b-page [data-indent="4"] {
+  --indent: 4;
+}
+.b-page [data-indent="5"] {
+  --indent: 5;
+}
+.b-page [data-indent="6"] {
+  --indent: 6;
+}
+.b-page [data-indent="7"] {
+  --indent: 7;
+}
+.b-page [data-indent="8"] {
+  --indent: 8;
+}
+.b-page [data-indent="9"] {
+  --indent: 9;
+}
+.b-page [data-indent="10"] {
+  --indent: 10;
+}
+
+/* Colors. The one behind a block goes a little over its edge, so that the words do not
+   move when it gets one and colored blocks below each other become one area. */
+.b-page [data-tint] {
+  --tint-ink: var(--tint);
+  color: var(--tint);
+}
+.b-page [data-tint$="-bg"],
+.b-page [data-tone] {
+  background: var(--tint);
+}
+.b-page [data-tint$="-bg"]:not(td, th) {
+  box-shadow: 0 0 0 3.5px var(--tint);
+}
+.b-page [data-tint$="-bg"] {
+  --tint-ink: inherit;
+  color: inherit;
+}
+.b-page [data-tint="gray"] {
+  --tint: var(--b-tint-gray);
+}
+.b-page [data-tint="brown"] {
+  --tint: var(--b-tint-brown);
+}
+.b-page [data-tint="orange"] {
+  --tint: var(--b-tint-orange);
+}
+.b-page [data-tint="yellow"] {
+  --tint: var(--b-tint-yellow);
+}
+.b-page [data-tint="green"] {
+  --tint: var(--b-tint-green);
+}
+.b-page [data-tint="blue"] {
+  --tint: var(--b-tint-blue);
+}
+.b-page [data-tint="purple"] {
+  --tint: var(--b-tint-purple);
+}
+.b-page [data-tint="pink"] {
+  --tint: var(--b-tint-pink);
+}
+.b-page [data-tint="red"] {
+  --tint: var(--b-tint-red);
+}
+.b-page :is([data-tint="gray-bg"], [data-tone="gray"]) {
+  --tint: var(--b-tint-gray-bg);
+}
+.b-page :is([data-tint="brown-bg"], [data-tone="brown"]) {
+  --tint: var(--b-tint-brown-bg);
+}
+.b-page :is([data-tint="orange-bg"], [data-tone="orange"]) {
+  --tint: var(--b-tint-orange-bg);
+}
+.b-page :is([data-tint="yellow-bg"], [data-tone="yellow"]) {
+  --tint: var(--b-tint-yellow-bg);
+}
+.b-page :is([data-tint="green-bg"], [data-tone="green"]) {
+  --tint: var(--b-tint-green-bg);
+}
+.b-page :is([data-tint="blue-bg"], [data-tone="blue"]) {
+  --tint: var(--b-tint-blue-bg);
+}
+.b-page :is([data-tint="purple-bg"], [data-tone="purple"]) {
+  --tint: var(--b-tint-purple-bg);
+}
+.b-page :is([data-tint="pink-bg"], [data-tone="pink"]) {
+  --tint: var(--b-tint-pink-bg);
+}
+.b-page :is([data-tint="red-bg"], [data-tone="red"]) {
+  --tint: var(--b-tint-red-bg);
+}
+/* A title in a colored block has that color too. */
+.b-page [data-tint]:not([data-tint$="-bg"]) :is(summary, h1, h2, h3, h4) {
+  color: inherit;
+}
+
+/* To-dos. */
+.b-page ul[data-type="taskList"]:not(.b-page [contenteditable="false"] *) {
+  list-style: none;
+  padding-left: 0;
+}
+.b-page li[data-type="taskItem"] {
+  display: flex;
+  gap: 0.5rem;
+}
+.b-page li[data-type="taskItem"] > div {
+  flex: 1;
+  min-width: 0;
+  margin-top: 0;
+}
+.b-page li[data-type="taskItem"] > label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 1.6rem;
+}
+/* As large as a finger. */
+.b-page li[data-type="taskItem"] > label::after {
+  content: "";
+  position: absolute;
+  inset: -4px -6px -4px -10px;
+}
+.b-page li[data-type="taskItem"] input {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  width: 1.0625rem;
+  height: 1.0625rem;
+  border: 1.5px solid var(--b-line-input-hover);
+  border-radius: 4px;
+  background: var(--b-white);
+  transition: background 0.12s;
+}
+.b-page li[data-type="taskItem"] > label:hover input:not(:disabled, :checked) {
+  background: var(--b-hover-wash);
+}
+.b-page li[data-type="taskItem"] input:checked {
+  border-color: var(--b-check);
+  background: var(--b-check);
+}
+.b-page li[data-type="taskItem"] input:checked::before {
+  content: "";
+  width: 0.6rem;
+  height: 0.35rem;
+  margin-top: -0.15rem;
+  border: solid #fff;
+  border-width: 0 0 2px 2px;
+  rotate: -45deg;
+}
+.b-page li[data-checked="true"] > div > p:first-child {
+  color: var(--b-pitch-500);
+  text-decoration: line-through;
+  text-decoration-color: var(--b-pitch-400);
+}
+
+/* Toggles. */
+.b-page [data-type="details"] {
+  display: flex;
+}
+.b-page div[data-type="details"] > div {
+  flex: 1;
+  min-width: 0;
+}
+.b-page [data-type="details"] > button {
+  display: grid;
+  place-content: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.6em;
+  margin-left: -0.25rem;
+  margin-right: 0.125rem;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-700);
+}
+.b-page [data-type="details"] > button:hover {
+  background: var(--b-hover-wash);
+}
+.b-page [data-type="details"] > button::before {
+  content: "";
+  border-left: 0.5rem solid currentColor;
+  border-block: 0.3rem solid transparent;
+  transition: rotate 0.12s;
+}
+.b-page [data-type="details"].is-open > button::before {
+  rotate: 90deg;
+}
+.b-page summary {
+  display: block;
+}
+.b-page [data-type="detailsContent"] {
+  display: none;
+  margin-top: var(--gap);
+}
+.b-page [data-type="details"].is-open > div > [data-type="detailsContent"] {
+  display: block;
+}
+/* A title that hides what is under it looks like the title it would be. */
+.b-page [data-type="details"][data-level] :is(summary, button) {
+  line-height: 1.3;
+}
+.b-page [data-type="details"][data-level] > button {
+  height: 1.3em;
+}
+.b-page [data-type="details"][data-level] > div > summary {
+  font-family: var(--b-font-header);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--b-pitch);
+}
+.b-page [data-type="details"][data-level="1"] {
+  margin-top: 1.75rem;
+}
+.b-page [data-type="details"][data-level="2"] {
+  margin-top: 1.375rem;
+}
+.b-page [data-type="details"][data-level="3"] {
+  margin-top: 1rem;
+}
+.b-page [data-type="details"][data-level]:first-child {
+  margin-top: 0;
+}
+.b-page [data-level="1"] > :is(button, div > summary),
+.b-page [data-level="1"] > div > summary {
+  font-size: 1.75rem;
+}
+.b-page [data-level="2"] > button,
+.b-page [data-level="2"] > div > summary {
+  font-size: 1.375rem;
+}
+.b-page [data-level="3"] > button,
+.b-page [data-level="3"] > div > summary {
+  font-size: 1.125rem;
+}
+.b-page [data-type="details"][data-level] > button::before {
+  /* The arrow does not grow with the title. */
+  font-size: 1rem;
+}

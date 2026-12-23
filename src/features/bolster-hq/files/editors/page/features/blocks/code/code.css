@@ -1,0 +1,68 @@
+/* Code, with a bar above it that only stands out when someone needs it. */
+
+.b-page pre,
+.b-page [data-type="codeBlock"] {
+  border-radius: var(--b-radius);
+  background: var(--b-pitch-100);
+}
+.b-page pre {
+  padding: 1rem;
+  overflow-x: auto;
+  tab-size: 2;
+}
+.b-page pre code {
+  padding: 0;
+  font-size: inherit;
+  background: none;
+}
+.b-page [data-type="codeBlock"] pre {
+  padding: 0.25rem 1rem 1rem;
+  background: none;
+}
+.b-page [data-type="codeBlock"] code {
+  display: block;
+  min-width: max-content;
+}
+.b-page [data-type="codeBlock"].is-wrapped code {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.b-page .b-code-bar {
+  display: flex;
+  gap: 0.125rem;
+  padding: 0.375rem 0.5rem 0;
+  font-size: 0.75rem;
+  user-select: none;
+}
+.b-page .b-code-button {
+  padding: 0.125rem 0.5rem;
+  border-radius: var(--b-radius-control);
+  color: var(--b-pitch-600);
+}
+.b-page .b-code-button:not(:disabled):hover {
+  background: var(--b-pitch-200);
+  color: var(--b-pitch);
+}
+.b-page .b-code-button[aria-pressed="true"] {
+  color: var(--b-blueprint);
+}
+.b-page .b-code-language {
+  margin-right: auto;
+}
+@media (hover: hover) {
+  .b-page .b-code-button:not(.b-code-language) {
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .b-page [data-type="codeBlock"]:is(:hover, :focus-within) .b-code-button {
+    opacity: 1;
+  }
+}
+
+/* Both colors of each word are in the page, so that changing to dark is only this. */
+.b-page .shiki {
+  color: var(--shiki-light);
+}
+.bolster-dark .b-page .shiki {
+  color: var(--shiki-dark);
+}

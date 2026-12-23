@@ -1,0 +1,57 @@
+/* One line for each row. */
+
+.b-db-list {
+  padding-bottom: 40px;
+}
+.b-db-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 36px;
+  margin: 0 var(--db-end) 0 var(--db-gutter);
+  padding: 0 8px;
+  border-radius: var(--b-radius-control);
+  line-height: 20px;
+  cursor: pointer;
+}
+.b-db-item:is(:hover, .is-open) {
+  background: var(--b-hover-wash);
+}
+.b-db-item:focus-visible {
+  outline: 2px solid var(--b-focus);
+  outline-offset: -2px;
+}
+.b-db-item > .b-db-grip {
+  position: absolute;
+  left: -22px;
+  opacity: 0;
+}
+.b-db-item:hover > .b-db-grip {
+  opacity: 1;
+}
+.b-db-item-name {
+  display: flex;
+  flex: 1;
+  min-width: 30%;
+  align-items: center;
+  gap: 8px;
+}
+.b-db-item-value {
+  display: flex;
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--b-pitch-600);
+  font-size: 13px;
+}
+@media (hover: none) {
+  .b-db-item > .b-db-grip {
+    display: none;
+  }
+}
+@container database (max-width: 560px) {
+  .b-db-item-value:nth-of-type(n + 4) {
+    display: none;
+  }
+}
