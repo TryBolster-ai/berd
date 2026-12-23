@@ -80,7 +80,9 @@ jobs:
           - database: Postgres
             url: postgres://postgres:postgres@127.0.0.1:5432/postgres
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Files asks every one of its addresses as everyone there can be. A slow machine
+    # needs about a quarter of an hour for all of it on Postgres, which was the limit.
+    timeout-minutes: 30
     services:
       postgres:
         image: ${{ matrix.url && 'postgres:16-alpine' || '' }}
@@ -103,6 +105,16 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      # Nothing in it has to survive, so it need not wait for the disk after every write.
+      - name: Let Postgres skip the disk
+        if: ${{ matrix.url }}
+        run: >-
+          docker exec ${{ job.services.postgres.id }} psql -U postgres
+          -c "ALTER SYSTEM SET fsync = off"
+          -c "ALTER SYSTEM SET synchronous_commit = off"
+          -c "ALTER SYSTEM SET full_page_writes = off"
+          -c "SELECT pg_reload_conf()"
 
       # One file at a time: they share the Postgres database, and each empties tables
       # when it starts.
