@@ -1,13 +1,17 @@
 import { OfficeError } from "../conversation.js";
 import { convert } from "../converter/convert.js";
-import { formatOf, hasPassword, NEW_FORMAT } from "./formats.js";
+import { formatOf, isLocked, needsPassword, NEW_FORMAT } from "./formats.js";
+import { mendAxes } from "./axes.js";
 import { rewriteCells } from "./cells.js";
 import { noPicture } from "./drawing.js";
 import { rewriteRtf, writeSymbolsOut } from "./letters.js";
+import { hideLinked } from "./linked.js";
+import { lossesIn } from "./losses.js";
 import { takeOutMacros } from "./macros.js";
 import { hideMetafiles, labelOf } from "./standIns.js";
+import { hasCommas, sheetFile } from "./sheetFile.js";
 import { readTable } from "./tables.js";
-import { mustBeWhole } from "./whole.js";
+import { isWhole } from "./whole.js";
 import { pack, readZip, unpack, writeZip } from "./zip.js";
 
 /* From a file to what an editor starts from: the text in the editor's own form, and the
@@ -24,74 +28,101 @@ const HIDDEN = [
 ];
 /** Pictures that the editor cannot show, by the name of the one it shows instead. */
 const ORIGINALS = "originals/";
+/** What the saved file will not have any more. Everyone who opens the file from here on
+    hears of it, and only the first one has the file itself. */
+const LOSSES = "losses.json";
 /** How the editor's own form starts, for each kind. */
 const STARTS = { document: "DOCY", sheet: "XLSY", slides: "PPTY" };
 
 const DAMAGED = "This file could not be read. It may be damaged.";
+const NOT_WHOLE =
+  "Part of this file is missing or damaged. Look for another copy, or for an earlier version in its history.";
 
-/** What the converter must not see, or would read wrongly. */
+/** What the converter must not see, or would read wrongly.
+    @returns {bytes, hidden}: the pictures that it got something else for, see
+    `editable` */
 async function prepared(kind, bytes) {
   const parts = readZip(bytes);
-  await mustBeWhole(kind, parts);
+  if (!(await isWhole(parts))) throw new OfficeError("damaged", NOT_WHOLE);
+  const hidden = await hideLinked(parts);
   const changes = [
+    hidden.size > 0,
     await takeOutMacros(parts),
     kind === "sheet" && (await rewriteCells(parts)),
+    kind === "sheet" && (await mendAxes(parts)),
     kind !== "sheet" && (await writeSymbolsOut(parts)),
   ];
-  return changes.some(Boolean) ? writeZip(parts) : bytes;
+  return { bytes: changes.some(Boolean) ? writeZip(parts) : bytes, hidden };
+}
+
+/** Like `convert`, for a file that may have a password. Old files say so only when the
+    converter reads them. */
+const convertLocked = (job) =>
+  convert(job).catch((err) => {
+    throw err.message === "password"
+      ? needsPassword(Boolean(job.password))
+      : err;
+  });
+
+/** Takes off the password. What comes out is the file as it was before it got one, down
+    to the last byte of each part. */
+async function unlocked({ kind, bytes, password }) {
+  if (!isLocked(bytes)) return bytes;
+  const ext = NEW_FORMAT[kind];
+  return (await convertLocked({ bytes, from: ext, to: ext, password })).bytes;
 }
 
 /** @returns the file in the form it is saved in */
-async function modern({ kind, ext, bytes }) {
+async function modern(given) {
+  const { kind, ext, password } = given;
+  const bytes = await unlocked(given);
   const from = formatOf(kind, ext, bytes);
   const to = NEW_FORMAT[kind];
   if (from === to) return bytes;
-  const job =
-    from === "csv" || from === "tsv"
-      ? { ...readTable(bytes, ext), from: "csv" }
-      : { bytes: from === "rtf" ? rewriteRtf(bytes) : bytes, from };
-  const { bytes: made } = await convert({ ...job, to }).catch((err) => {
-    throw err.message === "password" ? hasPassword() : err;
-  });
-  return made;
+  if (from === "csv" || from === "tsv") {
+    const table = readTable(bytes, ext);
+    return sheetFile(table.rows, hasCommas(table));
+  }
+  const file = from === "rtf" ? rewriteRtf(bytes) : bytes;
+  return (await convertLocked({ bytes: file, from, to, password })).bytes;
 }
 
-/** The editor's own form. When the converter cannot redraw a picture in the file, the
-    file still opens, with a grey box in the place of each picture of that sort. They are
-    all there again in the saved file.
+/** The editor's own form. A grey box is in the place of each picture in `hidden`. When
+    the converter cannot redraw one of the old kinds of drawings, those get one too, and
+    the file still opens. They are all there again in the saved file.
     @returns {{bytes, pictures: {name, bytes, original?}[]}} */
-async function editable(kind, bytes) {
+async function editable(kind, { bytes, hidden }) {
   const from = NEW_FORMAT[kind];
-  const toBin = (file) => convert({ from, to: "bin", bytes: file });
-  try {
-    const made = await toBin(bytes);
-    return {
-      bytes: made.bytes,
-      pictures: made.media.map(([name, picture]) => ({ name, bytes: picture })),
-    };
-  } catch (err) {
-    const parts = readZip(bytes);
-    const hidden = await hideMetafiles(parts);
-    if (hidden.size === 0) throw err;
-    console.warn("[office] opened without its metafiles", err);
-    const made = await toBin(writeZip(parts));
-    const box = await noPicture(HIDDEN);
+  const toBin = async (file, originals) => {
+    const made = await convert({ from, to: "bin", bytes: file });
+    const box = originals.size > 0 ? await noPicture(HIDDEN) : null;
     return {
       bytes: made.bytes,
       pictures: made.media.map(([name, picture]) => {
-        const original = hidden.get(labelOf(picture));
+        const original = originals.get(labelOf(picture));
         return { name, bytes: original ? box : picture, original };
       }),
     };
+  };
+  try {
+    return await toBin(bytes, hidden);
+  } catch (err) {
+    const parts = readZip(bytes);
+    const drawings = await hideMetafiles(parts);
+    if (drawings.size === 0) throw err;
+    console.warn("[office] opened without its metafiles", err);
+    return toBin(writeZip(parts), new Map([...hidden, ...drawings]));
   }
 }
 
 /** Throws with a sentence for the person when the file cannot be opened. */
 export async function makeBase(file) {
   let made;
+  let losses;
   try {
-    const bytes = await prepared(file.kind, await modern(file));
-    made = await editable(file.kind, bytes);
+    const whole = await modern(file);
+    made = await editable(file.kind, await prepared(file.kind, whole));
+    losses = await lossesIn(file.kind, readZip(whole));
   } catch (err) {
     if (err instanceof OfficeError) throw err;
     console.error("[office]", err);
@@ -100,6 +131,11 @@ export async function makeBase(file) {
   const start = new TextDecoder().decode(made.bytes.subarray(0, 4));
   if (start !== STARTS[file.kind]) throw new OfficeError("damaged", DAMAGED);
   const parts = new Map([[TEXT, await pack(made.bytes)]]);
+  if (losses.length > 0)
+    parts.set(
+      LOSSES,
+      await pack(new TextEncoder().encode(JSON.stringify(losses))),
+    );
   for (const { name, bytes, original } of made.pictures) {
     parts.set(MEDIA + name, await pack(bytes, { store: true }));
     if (original)
@@ -125,7 +161,7 @@ async function originalsIn(parts) {
   return originals;
 }
 
-/** @returns {{text: Uint8Array, pictures: {name, bytes, original?}[]}} */
+/** @returns {{text: Uint8Array, pictures: {name, bytes, original?}[], losses: string[]}} */
 export async function openBase(base) {
   const parts = readZip(base);
   const originals = await originalsIn(parts);
@@ -136,5 +172,8 @@ export async function openBase(base) {
     const original = originals.get(name);
     pictures.push({ name, bytes: await unpack(part), original });
   }
-  return { text: await unpack(parts.get(TEXT)), pictures };
+  const losses = parts.has(LOSSES)
+    ? JSON.parse(new TextDecoder().decode(await unpack(parts.get(LOSSES))))
+    : [];
+  return { text: await unpack(parts.get(TEXT)), pictures, losses };
 }

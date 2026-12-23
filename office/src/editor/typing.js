@@ -36,7 +36,8 @@ const NEW_WORD_MS = 1_000;
 
 /** @param core the editor, see engine.js
     @param onTaken somebody else was first in the cell, so what was typed there is gone
-    @returns what heldKeys.js has to know */
+    @returns what heldKeys.js has to know, and `stopAsking` for a file that nobody else
+    gets to see any more */
 export function askWhoseCell({ core, frame, onTaken }) {
   const locks = core.collaborativeEditing;
   core.CoAuthoringApi._CoAuthoringApi.errorTimeOut = NEVER_MS;
@@ -96,6 +97,10 @@ export function askWhoseCell({ core, frame, onTaken }) {
     core.wb.lastFPos < 0 &&
     frame.document.querySelector("#menu-formula-selection.open") !== null;
   return {
+    stopAsking() {
+      asked = Number.NEGATIVE_INFINITY;
+      onStopEditCell.call(locks);
+    },
     isRefused,
     mustWait: (e) =>
       ENDS_TYPING.has(e.key) && (locks.getGlobalLockEditCell() || isListLate()),

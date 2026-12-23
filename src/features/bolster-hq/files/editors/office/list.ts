@@ -15,9 +15,10 @@ const RETRY_MS = 1_500;
 const ECHO_MS = 1_500;
 
 /** Why a list is over: somebody put another file in the place of this one, others went on
-    while this tab could not be reached, or it was gone so long that the list was thrown
-    away. */
-export type WhyListOver = "replaced" | "behind" | "away";
+    while this tab could not be reached, it was gone so long that the list was thrown
+    away, or the server says no to what this tab sends, most often because the person may
+    only look by now. */
+export type WhyListOver = "replaced" | "behind" | "away" | "refused";
 
 export class ListOver extends Error {
   constructor(readonly why: WhyListOver) {
@@ -59,11 +60,17 @@ export function createList({
   events: ListEvents;
 }) {
   let session: string | null = null;
+  let isStopped = false;
   /** The newest entry this tab has, and the newest that changed the file. */
   let last = 0;
   let changed = 0;
+  /** The newest one of this tab's own. */
+  let own = 0;
   /** What is in the stored file, as far as this tab knows. */
   let written = 0;
+  /** The newest entry the server spoke of, also while this tab was still asking for
+      those before it. */
+  let newest = { session: "", seq: 0 };
   let sent = 0;
   let unsent = 0;
   let recovering: Promise<void> | null = null;
@@ -80,7 +87,10 @@ export function createList({
     if (entry.seq <= last) return;
     if (entry.seq > last + 1) return void recover();
     last = entry.seq;
-    if (entry.kind === "changes") changed = entry.seq;
+    if (entry.kind === "changes") {
+      changed = entry.seq;
+      if (entry.clientId === clientId) own = entry.seq;
+    }
     if (entry.kind === "join")
       editors.set(entry.clientId, (entry.body as { canEdit: boolean }).canEdit);
     if (entry.kind === "leave") editors.delete(entry.clientId);
@@ -94,6 +104,8 @@ export function createList({
   const join = async (): Promise<LiveStart> => {
     const known = session;
     const at = await api.open(known ? { session: known, after: last } : {});
+    // Another editor of this tab speaks to the server by now.
+    if (isStopped) throw new ListOver("replaced");
     if (known && at.session !== known) {
       over("away");
       throw new ListOver("away");
@@ -102,6 +114,11 @@ export function createList({
     written = Math.max(written, at.saved);
     return at;
   };
+
+  /** Something was added after the server had put its answer together and before this
+      tab had it. Nobody would speak of it again until somebody adds something else, and
+      without it the server lets this tab write nothing. */
+  const isMissing = () => newest.session === session && newest.seq > last;
 
   /** Fetches what was missed. Asks for as long as it takes. */
   const recover = () => {
@@ -112,7 +129,8 @@ export function createList({
           const { entries } = await join();
           for (const entry of entries) take(entry);
           events.onReachable(true);
-          return;
+          if (!isMissing()) return;
+          if (entries.length === 0) await wait(RETRY_MS);
         } catch (err) {
           if (err instanceof ListOver) return;
           if (!isUnreachable(err)) return over("replaced");
@@ -152,9 +170,11 @@ export function createList({
       if (session) void recover();
     }),
     onRealtime("file_live", (data) => {
-      if (data.fileId !== fileId || !session || data.session !== session)
-        return;
-      if (data.entry) take(data.entry as LiveEntry);
+      if (data.fileId !== fileId) return;
+      const entry = data.entry as LiveEntry | undefined;
+      if (entry) newest = { session: String(data.session), seq: entry.seq };
+      if (!session || data.session !== session) return;
+      if (entry) take(entry);
       if (data.save === clientId) events.onSave();
       if (data.base === "ready") events.onBase();
       if (data.saved) written = Math.max(written, Number(data.saved));
@@ -174,6 +194,7 @@ export function createList({
     async open() {
       const at = await join();
       for (const entry of at.entries) take(entry);
+      if (isMissing()) void recover();
       return at;
     },
 
@@ -183,7 +204,13 @@ export function createList({
       return inOrder(async () => {
         sent += 1;
         const n = sent;
-        const { seq } = await reach((s) => api.send(s, { ...item, n }));
+        const { seq } = await reach((s) => api.send(s, { ...item, n })).catch(
+          (err) => {
+            // The editor waits for this one, and would never send anything again.
+            over("refused");
+            throw err;
+          },
+        );
         setTimeout(() => {
           if (last < seq) void recover();
         }, ECHO_MS);
@@ -199,11 +226,12 @@ export function createList({
         try {
           return await api.mayWrite(session, seen);
         } catch (err) {
-          if (statusOf(err) === 410) over("behind");
-          else {
-            if (isUnreachable(err)) events.onReachable(false);
+          const status = statusOf(err);
+          if (status === 410) over("behind");
+          else if (status === 409 || isUnreachable(err)) {
+            if (status !== 409) events.onReachable(false);
             void recover();
-          }
+          } else over("refused");
           return false;
         }
       });
@@ -229,11 +257,14 @@ export function createList({
     },
     isUnsent: () => unsent > 0,
     isUnwritten: () => changed > written,
+    /** The same, for what somebody did in this tab. */
+    isOwnUnwritten: () => own > written,
     /** Whether somebody else can write the file when this tab is gone. */
     hasOtherEditors: () =>
       [...editors].some(([tab, canEdit]) => canEdit && tab !== clientId),
     isOver: () => session === null,
     stop() {
+      isStopped = true;
       session = null;
       for (const stop of stops) stop();
     },

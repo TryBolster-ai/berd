@@ -546,7 +546,7 @@ export function createTree({
       const { gone, kept, inside } = await tree.split(userId, file);
       const ids = gone.map((f) => f.id);
       const before = inside.firstSeen([...ids, ...kept.map((f) => f.id)]);
-      for (const goneId of ids) await live.end(goneId);
+      for (const goneId of ids) await live.replace(goneId);
       const list = ids.map(() => "?").join(",");
       const blobs = await db.transaction(async (tx) => {
         const rows = await tx.queryAll(

@@ -1,13 +1,17 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import zlib from "node:zlib";
+import { fetchArchive } from "../build/archive.mjs";
 import { isTaken } from "../build/contents.mjs";
 import { createFolder } from "../build/folder.mjs";
 import { checkFont, redirectFonts } from "../build/fonts.mjs";
 import { PATCHES, patched } from "../build/patches.mjs";
+import { tidyUp } from "../build/prepare.mjs";
 import { openZip } from "../build/unzip.mjs";
 
 /* The build takes a gigabyte by others from the internet. It must not write outside its
@@ -113,6 +117,21 @@ test("a patch finds its place across a line break", () => {
   assert.ok(patched(files[0], `${before} ${cut}`).endsWith(replace));
 });
 
+test("space around lines that is a part of their height is saved as that", () => {
+  const { find, replace } = PATCHES.find((p) => p.find.includes("spacing.Bef"));
+  const saved = (text, spacing) => {
+    const said = [];
+    const oThis = { _WriteInt1: (...what) => said.push(what) };
+    new Function("spacing", "oThis", `let _value;${text}`)(spacing, oThis);
+    return said;
+  };
+  const part = { Before: 0, BeforePct: 20_000 };
+  assert.deepEqual(saved(find, part), [[1, 0]], "what the editors do");
+  assert.deepEqual(saved(replace, part), [[0, 20_000]]);
+  const points = { Before: 0.00352777778 * 600.5 };
+  assert.deepEqual(saved(replace, points), saved(find, points));
+});
+
 test("a font whose licence nobody has read stops the build", () => {
   assert.throws(
     () => checkFont("Unknown-Regular.ttf", Buffer.alloc(200)),
@@ -136,6 +155,89 @@ test("manuals, other languages and macros stay behind", () => {
   assert.ok(!isTaken(`${app}/mobile/app.js`));
   assert.ok(!isTaken(`${app}/main/resources/help/en/a.html`));
   assert.ok(!isTaken("web-apps/vendor/monaco/a.js"));
+});
+
+/** A server that has one archive, and hangs up in the middle of it as often as told. */
+async function archiveServer(
+  t,
+  { breaks = 0, knowsRanges = true, status } = {},
+) {
+  const bytes = Buffer.alloc(300_000, "berd");
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    const { range } = req.headers;
+    asked.push(range);
+    if (status) return res.writeHead(status).end();
+    const from = knowsRanges ? Number(range?.match(/\d+/)?.[0] ?? 0) : 0;
+    const rest = bytes.subarray(from);
+    res.writeHead(from ? 206 : 200, { "content-length": rest.length });
+    if (asked.length > breaks) return res.end(rest);
+    res.write(rest.subarray(0, 100_000), () => res.destroy());
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "office-cache-"));
+  t.after(() => {
+    server.close();
+    fs.rmSync(cache, { recursive: true });
+  });
+  const source = {
+    file: "editors.zip",
+    url: `http://127.0.0.1:${server.address().port}/editors.zip`,
+    size: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  return { source, cache, bytes, asked };
+}
+
+test("a download that breaks off goes on where it was", async (t) => {
+  const { source, cache, bytes, asked } = await archiveServer(t, { breaks: 1 });
+  const target = await fetchArchive(source, cache);
+  assert.ok(fs.readFileSync(target).equals(bytes));
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /^bytes=[1-9]\d*-$/);
+  assert.deepEqual(fs.readdirSync(cache), ["editors.zip"]);
+});
+
+test("a download starts again where the server cannot go on in the middle", async (t) => {
+  const { source, cache, bytes } = await archiveServer(t, {
+    breaks: 1,
+    knowsRanges: false,
+  });
+  const target = await fetchArchive(source, cache);
+  assert.ok(fs.readFileSync(target).equals(bytes));
+});
+
+test("an archive that is not there, or not the right one, stops the build at once", async (t) => {
+  const gone = await archiveServer(t, { status: 404 });
+  await assert.rejects(fetchArchive(gone.source, gone.cache), /answered 404/);
+  assert.equal(gone.asked.length, 1);
+  const { source, cache, asked } = await archiveServer(t);
+  const other = { ...source, sha256: "0".repeat(64) };
+  await assert.rejects(fetchArchive(other, cache), /not the expected file/);
+  const small = { ...source, size: 1_000 };
+  await assert.rejects(fetchArchive(small, cache), /larger than expected/);
+  assert.equal(asked.length, 2);
+  assert.deepEqual(fs.readdirSync(cache), []);
+});
+
+test("a build removes what is old and leaves alone what another one is making", (t) => {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "office-cache-"));
+  t.after(() => fs.rmSync(cache, { recursive: true }));
+  // Higher than any process has.
+  const stopped = "preparing-2147483646";
+  const running = `preparing-${process.pid}`;
+  for (const name of ["prepared-old", "prepared-new", stopped, running])
+    fs.mkdirSync(path.join(cache, name));
+  const loading = `editors.zip.${process.pid}.part`;
+  for (const name of ["editors.zip", "editors.zip.2147483646.part", loading])
+    fs.writeFileSync(path.join(cache, name), "");
+  tidyUp(cache, path.join(cache, "prepared-new"));
+  assert.deepEqual(fs.readdirSync(cache).sort(), [
+    "editors.zip",
+    loading,
+    "prepared-new",
+    running,
+  ]);
 });
 
 test("the same files give the same version, in any order", (t) => {

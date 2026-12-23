@@ -1,4 +1,5 @@
 import { asPng } from "./drawing.js";
+import { LINKED } from "./linked.js";
 import { labelOf, POINT } from "./standIns.js";
 import { pack, unpack } from "./zip.js";
 
@@ -11,6 +12,7 @@ const LINK = /<Relationship\b[^>]*>/g;
 /** Links to the drawing itself. All others are for the PNG. */
 const DRAWING =
   /<a:ext\b[^>]*>\s*<asvg:svgBlip\b[^>]*\br:embed="([^"]+)"[^>]*?(?:\/>|>\s*<\/asvg:svgBlip>)\s*<\/a:ext>/g;
+const EMBEDDED = /\br:embed="([^"]+)"/g;
 const TYPES = "[Content_Types].xml";
 const TYPE_OF = {
   png: "image/png",
@@ -64,6 +66,8 @@ async function linkToReal(parts, places) {
     const drawings = new Set([...text.matchAll(DRAWING)].map(([, id]) => id));
     /** Links to the drawing the editor showed for a picture that is no drawing. */
     const needless = new Set();
+    /** Links out of the file, which are written in another way. */
+    const outside = new Set();
     const changed = links.replace(LINK, (link) => {
       const [, file] = /\bTarget="[^"]*media\/([^"/]+)"/.exec(link) ?? [];
       const place = places.get(file);
@@ -73,16 +77,27 @@ async function linkToReal(parts, places) {
         needless.add(id);
         return "";
       }
+      if (place.picture.original?.ext === LINKED) {
+        outside.add(id);
+        const target = new TextDecoder().decode(place.picture.original.bytes);
+        return link
+          .replace(/\bTarget="[^"]*"/, () => `Target="${target}"`)
+          .replace(/\s*\/?>$/, ' TargetMode="External"/>');
+      }
       const real = realName(file, place.picture, drawings.has(id));
       wanted.set(place.path.replace(file, real), place.picture);
       return link.replace(file, real);
     });
     if (changed !== links) parts.set(name, await packText(changed));
-    if (needless.size)
+    if (needless.size + outside.size)
       parts.set(
         owner,
         await packText(
-          text.replace(DRAWING, (all, id) => (needless.has(id) ? "" : all)),
+          text
+            .replace(DRAWING, (all, id) => (needless.has(id) ? "" : all))
+            .replace(EMBEDDED, (all, id) =>
+              outside.has(id) ? `r:link="${id}"` : all,
+            ),
         ),
       );
   }

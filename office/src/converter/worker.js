@@ -6,14 +6,14 @@
    gives a picture, never becomes a path. */
 
 const ROOT = "/working";
-/** Text with commas in it is read as UTF-8, whatever language the computer is in. */
-const UTF8 = 46;
-/** What the converter ends with when a file has a password. */
+/** What the converter ends with when a file has a password: none was given, or it is
+    another one. */
 const PASSWORD = [90, 91];
-const DELIMITERS = { "\t": 1, ";": 2, ",": 4 };
 
 const tag = (name, value) => `<${name}>${value}</${name}>`;
-const orders = ({ from, to, fonts, delimiter }) =>
+/** For what a person wrote. */
+const inXml = (text) => text.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
+const orders = ({ from, to, fonts, password }) =>
   [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<TaskQueueDataConvert xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"',
@@ -22,11 +22,8 @@ const orders = ({ from, to, fonts, delimiter }) =>
     tag("m_sFileTo", `${ROOT}/output.${to}`),
     tag("m_sThemeDir", `${ROOT}/themes`),
     fonts ? tag("m_sFontDir", `${ROOT}/fonts/`) : "",
-    delimiter
-      ? tag("m_nCsvTxtEncoding", UTF8) +
-        tag("m_nCsvDelimiter", DELIMITERS[delimiter])
-      : "",
     tag("m_bIsNoBase64", "false"),
+    password ? tag("m_sPassword", inXml(password)) : "",
     "</TaskQueueDataConvert>",
   ].join("");
 

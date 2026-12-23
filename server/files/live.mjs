@@ -55,6 +55,8 @@ export function createLive({
     if (!member) return;
     await add(s, { kind: "leave", clientId, userId: member.userId });
     if (s.opening?.clientId === clientId) s.opening = null;
+    // The rest of what it was writing counts for nobody now, so nobody has to wait for it.
+    if (s.writer?.clientId === clientId) s.writer = null;
     // It was asked for the file, and will not answer now.
     if (s.saving?.clientId === clientId) saving.ask(s);
   };
@@ -81,6 +83,13 @@ export function createLive({
     if (member?.userId !== userId)
       throw new FileError("This tab has to join again", 409);
     return member;
+  };
+
+  const writersNow = (s, userId, { clientId, seq }) => {
+    memberOf(s, clientId, userId);
+    if (!Number.isInteger(seq) || seq > s.seq)
+      throw new FileError("That is not in the list");
+    return saving.writersOf(s, seq);
   };
 
   const live = {
@@ -294,29 +303,46 @@ export function createLive({
 
     /** Who wrote what is in a file that includes everything up to `seq`, or null when
         all of that is saved already. */
-    async writersOf(userId, id, { clientId, session: known, seq }) {
+    async writersOf(userId, id, at) {
       const { file } = await lookup.open(userId, id, "editor");
-      const s = await session(file.id, known);
-      memberOf(s, clientId, userId);
-      if (!Number.isInteger(seq) || seq > s.seq)
-        throw new FileError("That is not in the list");
-      return saving.writersOf(s, seq);
+      return writersNow(await session(file.id, at.session), userId, at);
     },
-    saved: (fileId, { session: known, seq }) =>
+
+    /**
+     * Puts the whole file in place that one of the tabs wrote.
+     *
+     * Two can be on their way at the same time, when the first tab took so long that
+     * another one was asked. The older one used to be stored over the newer one, and
+     * what was typed in between was gone. So was a file that somebody replaced in that
+     * moment. Now the list is asked once more, and nothing else happens to it meanwhile.
+     *
+     * @param put stores the file. It gets who wrote what is new in it, and is not
+     *   called when there is nothing new.
+     */
+    save: (userId, fileId, at, put) =>
       inOrder(fileId, async () => {
-        const s = await load(fileId);
-        if (s?.id === known) await saving.done(s, seq);
+        const s = await session(fileId, at.session);
+        const writers = writersNow(s, userId, at);
+        if (!writers) return null;
+        const done = await put(writers);
+        await saving.done(s, at.seq);
+        return done;
       }),
     /** See liveSaving.mjs. */
     settle: saving.settle,
 
-    /** The file was replaced by something else, or is gone. Open tabs load it again. */
-    end: (fileId) =>
+    /** Something else takes the place of the file, or it is gone. Open tabs load it
+        again.
+        @param put stores the new one. When it throws, everything stays as it was. */
+    replace: (fileId, put = async () => {}) =>
       inOrder(fileId, async () => {
+        const done = await put();
         const s = await load(fileId);
-        if (!s) return;
-        lists.tell(s, { over: true });
-        await lists.drop(s);
+        if (s) {
+          lists.tell(s, { over: true });
+          await lists.drop(s);
+        }
+        return done;
       }),
 
     /** A tab closed the file, may no longer see it, or did not say anything for long. */

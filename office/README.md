@@ -55,6 +55,34 @@ HQ's server gives out `office/dist` on the port after its own. These settings ch
   address of HQ itself, because another address is what keeps the editors away from
   whoever is signed in there.
 
+HQ's image has a stage of its own for this, which only runs again when something in this
+folder changes. In the image the editors are in `/app/office/dist`, on port 4153.
+
+## Behind a load balancer
+
+HQ is on port 4152 and the editors are on 4153 of the same container. A load balancer in
+front has to do this for the second one:
+
+- Give it a host name of its own, such as `office.example.com`, with HTTPS when HQ has it.
+  A path below HQ's name will not do: only another host name or port keeps the editors
+  apart from HQ.
+- Send that host name to port 4153 and set `BOLSTER_HQ_OFFICE_ORIGIN` to it. Without
+  that, HQ tells browsers to use its own host name with port 4153, so that port has to be
+  open to them.
+- Pass everything on as it comes. `Content-Security-Policy` keeps in what a harmful file
+  could find out, and `Content-Encoding` says how the files are packed. Do not add
+  `X-Frame-Options`, or HQ cannot show the editors.
+- Leave it open. It gives out the same program to everyone, and nothing of anybody's
+  files. There are no cookies, no sign-in and no WebSockets, only `GET` and `HEAD`.
+- Check that it works with `GET /host.html`, which answers 200.
+- Keep a browser on one container while a new version goes out, for example with sticky
+  sessions of an hour. `host.html` names the folder of its own version, and a container
+  with another version does not have that folder.
+
+A CDN may keep everything for good except `host.html`. That is worth it: a browser needs
+14 to 20 MB for the first file, about 7 of them for the converter. HQ fetches most of that
+ahead of time for people who have such files, see `src/warm.js`.
+
 ## What HQ changes, and why
 
 - [build/contents.mjs](build/contents.mjs): what is left out.
@@ -68,6 +96,7 @@ HQ's server gives out `office/dist` on the port after its own. These settings ch
 | `src/main.js`, `src/file.js` | One frame, one file. |
 | `src/list/` | Plays the editors' server on top of the list of changes that HQ keeps. |
 | `src/editor/` | Starts the editor, how it looks, its keys, and mistakes of the editor that are mended from outside. |
+| `src/places/` | What somebody has selected, and how it is found again after others changed the file. For comments, links and cursors. |
 | `src/commands/` | What an agent can do in a file, one file for each kind. |
 | `src/files/` | Reads and writes files around the converter: macros, pictures, and what the converter gets wrong. |
 | `src/converter/` | Runs the converter in a worker that is thrown away after each file. |
@@ -81,5 +110,9 @@ The browser runs these files as they are. There is no bundler.
    a list of fonts in another form, and says which.
 3. Run the tests: `node --test office/tests/*.test.mjs`.
 4. Open a file of each kind with two people, and try what `src/editor/undo.js`,
-   `typing.js`, `cells.js`, `heldKeys.js`, `write.js` and `clipboard.js` mend. These use
-   names from the inside of the editors, like `engine.js`. The build cannot check those.
+   `typing.js`, `cells.js`, `heldKeys.js`, `write.js` and `clipboard.js` mend, and in a
+   document `keepOthers.js`, `lockedLine.js`, `chartData.js`, `writeOn.js` and
+   `plainLooks.js`. These use names from the inside of the editors, like `engine.js`. The
+   build cannot check those.
+5. Open one of each on a phone, make a PDF of it there, and click a comment. That is what
+   `narrow.js`, `pages.js` and `src/places/` do.

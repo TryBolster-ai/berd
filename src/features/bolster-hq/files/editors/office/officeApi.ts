@@ -61,7 +61,7 @@ export function officeApi(fileId: string, clientId: string) {
     callHqServer<T>(
       "POST",
       `/api/v1/files${root}${path}`,
-      { clientId, ...body },
+      { ...body, clientId },
       server(),
     );
   const at = (path: string, query: Record<string, string>) =>
@@ -77,7 +77,7 @@ export function officeApi(fileId: string, clientId: string) {
     open: (known: { session?: string; after?: number }) =>
       post<LiveStart>("", known),
     send: (session: string, item: LiveItem & { n: number }) =>
-      post<{ seq: number }>("/send", { session, ...item }),
+      post<{ seq: number }>("/send", { ...item, session }),
     mayWrite: async (session: string, seen: number) =>
       (await post<{ granted: boolean }>("/may-write", { session, seen }))
         .granted,

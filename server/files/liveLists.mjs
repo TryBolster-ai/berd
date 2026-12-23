@@ -100,19 +100,28 @@ export function createLiveLists({ db, blobs, presence, clock }) {
 
   const add = async (s, { kind, clientId, userId, n = null, body = null }) => {
     const e = { seq: s.seq + 1, kind, clientId, userId, n, at: clock(), body };
-    await db.exec(
-      "INSERT INTO hq_live_log (file_id, seq, kind, client_id, user_id, client_n, body_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        s.fileId,
-        e.seq,
-        kind,
-        clientId,
-        userId,
-        n,
-        JSON.stringify(body),
-        new Date(e.at).toISOString(),
-      ],
-    );
+    try {
+      await db.exec(
+        "INSERT INTO hq_live_log (file_id, seq, kind, client_id, user_id, client_n, body_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          s.fileId,
+          e.seq,
+          kind,
+          clientId,
+          userId,
+          n,
+          JSON.stringify(body),
+          new Date(e.at).toISOString(),
+        ],
+      );
+    } catch (err) {
+      // Maybe it is in there all the same, or during a release the other server has
+      // added something. What is in memory is looked up again, so that asking once more
+      // helps.
+      clearTimeout(s.timer);
+      sessions.delete(s.fileId);
+      throw err;
+    }
     take(s, e);
     tell(s, { entry: e });
     return e;

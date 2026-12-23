@@ -1,13 +1,28 @@
 import { createCells } from "./cells.js";
+import { createGrid } from "./grid.js";
+import { createChartData } from "./chartData.js";
 import { holdKeys, isUndo } from "./heldKeys.js";
+import { mendLines } from "./lines.js";
+import { waitForLine } from "./lockedLine.js";
+import { createNarrow } from "./narrow.js";
+import { createOnlyReading } from "./onlyReading.js";
+import { drawPages } from "./pages.js";
+import { noticeStop } from "./stopping.js";
+import { mendTakingBack } from "./takingBack.js";
 import { askWhoseCell } from "./typing.js";
 import { mendUndo } from "./undo.js";
 import { createWriter } from "./write.js";
 
 /* Everything that relies on names inside the editors. No other file uses one, except the
-   scripts in commands/, which only use the editors' published interface for macros, and
-   the files here that mend one thing each: cells.js, clipboard.js, heldKeys.js,
-   typing.js, undo.js and write.js. After an update of the editors, look here first.
+   scripts in commands/ and places/, which only use the editors' published interface for
+   macros, and the files here that mend one thing each: cells.js, chartData.js,
+   clipboard.js, document.js (with the files it brings in), grid.js (with copying.js,
+   filtering.js, fitting.js, formulas.js and looker.js), heldKeys.js, icons.js, inner.js,
+   lines.js, lockedLine.js, narrow.js (with swipes.js), onlyReading.js, pages.js, sheet.js
+   (with noMarks.js, sheetColors.js, sheetKeys.js and sheetPasting.js), slides.js (with show.js and the
+   others for slides), stopping.js, takingBack.js, typing.js, undo.js and write.js. What the scripts for
+   slides need beyond the published interface is in commands/slides/inside.js. After an
+   update of the editors, look here first.
 
    `core` is the editor's own object, the same that its buttons call. */
 
@@ -48,8 +63,18 @@ export function createEngine({ kind, frame, canEdit }) {
   };
 
   let isStopped = false;
+  let isReadOnly = false;
   /** In spreadsheets, and only for somebody who may edit. */
   let cells = null;
+  /** The same: whose cell it is that somebody types in, see typing.js. */
+  let cell = null;
+  /** What was typed and waits, see heldKeys.js. */
+  let keys = null;
+  let narrow = null;
+  /** In spreadsheets, what the scripts in commands/ find as `Grid`. */
+  let grid = null;
+  /** In documents and slides, the window with the numbers of a chart. */
+  let chart = null;
 
   /** Whether the editor would drop this key now. */
   const isDeaf = (e) =>
@@ -75,6 +100,8 @@ export function createEngine({ kind, frame, canEdit }) {
       (isSheet && ((canEdit && !editor.canSave) || hasUnread()))
     );
   };
+
+  const markLooking = createOnlyReading({ kind, frame });
 
   const engine = {
     core,
@@ -105,7 +132,9 @@ export function createEngine({ kind, frame, canEdit }) {
       canEdit &&
       ((!core().canSave && !isStopped) ||
         common.History.Have_Changes() ||
-        isTypingInCell()),
+        isTypingInCell() ||
+        Boolean(keys?.isHolding()) ||
+        Boolean(chart?.isChanged())),
 
     /** Takes what was typed in a cell, as Enter would.
         @param ifAway only when the person has gone on to something outside the frame,
@@ -122,7 +151,12 @@ export function createEngine({ kind, frame, canEdit }) {
     /** Hands over now what would wait for a pause, and ends typing in a cell. */
     sendNow({ atOnce = false } = {}) {
       if (!canEdit) return;
+      if (atOnce) {
+        cell?.stopAsking();
+        keys?.letGo();
+      }
       engine.endTyping({ atOnce });
+      chart?.finish();
       if (core().canSave && common.History.Have_Changes())
         core().asc_Save(true);
     },
@@ -134,17 +168,28 @@ export function createEngine({ kind, frame, canEdit }) {
         did not happen */
     begin({ onStopped, onTaken }) {
       const editor = core();
-      const setViewMode = editor.asc_setViewMode;
-      editor.asc_setViewMode = (on) => {
-        setViewMode.call(editor, on);
-        if (!on || isStopped) return;
-        isStopped = true;
-        frame.document.body.classList.add("hq-stopped");
-        onStopped();
-      };
+      noticeStop({
+        core: editor,
+        frame,
+        onStopped() {
+          isStopped = true;
+          onStopped();
+        },
+      });
+      narrow = createNarrow({ kind, core: editor, frame });
+      markLooking(!canEdit);
+      if (isSheet) {
+        grid = createGrid({ core: editor, frame });
+        frame.Grid = grid.tools;
+      }
       if (canEdit) {
-        let cell = null;
+        const isLineTaken =
+          kind === "document"
+            ? waitForLine(editor.WordControl.m_oLogicDocument)
+            : () => false;
         if (isSheet) {
+          mendTakingBack({ core: editor, frame });
+          mendLines({ core: editor, frame });
           cells = createCells({ core: editor, frame });
           cell = askWhoseCell({
             core: editor,
@@ -152,16 +197,19 @@ export function createEngine({ kind, frame, canEdit }) {
             onTaken: () => onTaken("typing"),
           });
         }
-        holdKeys({
+        keys = holdKeys({
           core: editor,
           frame,
-          mustWait: (e) => isDeaf(e) || Boolean(cell?.mustWait(e)),
+          mustWait: (e) =>
+            isDeaf(e) || Boolean(cell?.mustWait(e)) || isLineTaken(e),
           isRefused: cell?.isRefused,
           onWaiting: cell?.onWaiting,
         });
         const document = isSheet
           ? editor.wb
           : editor.WordControl.m_oLogicDocument;
+        if (!isSheet)
+          chart = createChartData({ core: editor, frame, document });
         mendUndo({
           core: editor,
           document,
@@ -209,7 +257,23 @@ export function createEngine({ kind, frame, canEdit }) {
       return typeof text === "string" ? new TextEncoder().encode(text) : text;
     },
 
-    setReadOnly: (on) => core().asc_setRestriction(on ? LOOK_ONLY : FREE),
+    /** For a PDF, see pages.js. */
+    drawPages: () =>
+      narrow.asPages(() => drawPages({ kind, core: core(), frame })),
+
+    /** Without the first part, what somebody is typing in a cell would be gone. When it
+        is not known yet whose cell it is, they can type on in that one cell until it is,
+        because only then it can be kept. */
+    setReadOnly(on) {
+      isReadOnly = on;
+      if (on) engine.endTyping();
+      if (on && isTypingInCell())
+        setTimeout(() => isReadOnly && engine.setReadOnly(true), LOOK_MS);
+      else core().asc_setRestriction(on ? LOOK_ONLY : FREE);
+      markLooking(on);
+    },
+    /** On a phone, see narrow.js. */
+    setNarrow: (on) => narrow.set(on),
     /** Also for new colours of the same theme: what the editor draws itself, such as
         rulers, only changes when it is handed the colours again. */
     setTheme(id) {
@@ -229,27 +293,59 @@ export function createEngine({ kind, frame, canEdit }) {
     },
     undo: () => (isSheet ? core().asc_Undo() : core().Undo()),
     redo: () => (isSheet ? core().asc_Redo() : core().Redo()),
-    focus: () => core().asc_enableKeyEvents(true),
+    /** The first line is for when the keyboard was outside of the editors. HQ can only
+        hand it to the page around this one, and what was typed went nowhere. */
+    focus() {
+      frame.focus();
+      core().asc_enableKeyEvents(true);
+    },
 
     selectedText: () => core().asc_GetSelectedText() ?? "",
+    /** On a slide, also the one that somebody writes in. By the ids that the published
+        interface gives them too. */
+    selectedShapes: () =>
+      core()
+        .WordControl.m_oLogicDocument.GetCurrentSlide?.()
+        ?.graphicObjects.selectedObjects.map((shape) => shape.Get_Id()) ?? [],
     /** Which slide is on screen, for the cursor. The other kinds need nothing. */
     slide: () => (kind === "slides" ? { slide: core().getCurrentPage() } : {}),
+    /** The published interface can do this too, but stops at a slide that was added a
+        moment ago. */
+    showSlide: (slide) => core().WordControl.GoToPage(slide),
     /** Finding something leaves marks on every place that has the same words. */
     endSearch() {
-      if (!isSheet) core().asc_endFindText();
+      if (isSheet) return;
+      core().asc_endFindText();
+      // On a slide, words in a shape that nobody was in are selected, but not drawn so.
+      if (kind === "slides")
+        core().WordControl.m_oLogicDocument.UpdateSelection();
     },
     /** Selects cells as clicks on the tab and on the grid do. A script for macros can do
         that too, but then the old tab stays marked, the old cells as well, and the box
         with the name of the cell keeps the old one. Hidden sheets stay hidden: showing
         one would change the file.
-        @param sheet its name, or the one that is open */
+        @param sheet its name, or the one that is open
+        @returns whether they are there and can be shown */
     selectCells({ sheet: name, range }) {
       const { wb, wbModel: all } = core();
       const sheet = name ? all.getWorksheetByName(name) : all.getActiveWs();
       const cells = sheet?.getRange2(range);
-      if (!cells || sheet.getHidden()) return;
+      if (!cells || sheet.getHidden()) return false;
       core().asc_showWorksheet(sheet.getIndex());
       wb.getWorksheet().setSelection(cells.getBBox0());
+      return true;
+    },
+    /** Opens the sheet that a chart or picture is on and scrolls there.
+        @param nth in the order of the published interface
+        @returns whether it can be shown */
+    showDrawing({ sheet: name, nth }) {
+      const sheet = core().wbModel.getWorksheetByName(name);
+      const { from } = sheet?.Drawings[nth] ?? {};
+      if (!from || sheet.getHidden()) return false;
+      core().asc_showWorksheet(sheet.getIndex());
+      const { col, row } = from;
+      core().wb.getWorksheet()._scrollToRange(sheet.getCell3(row, col).bbox);
+      return true;
     },
     /** Scrolls to where somebody else is. What this person selected stays.
         @param user as the editor names them
@@ -257,7 +353,7 @@ export function createEngine({ kind, frame, canEdit }) {
     showOther(user, where) {
       const control = core().WordControl;
       if (kind === "slides") {
-        if (where.slide >= 0) control.GoToPage(where.slide);
+        if (where.slide >= 0) engine.showSlide(where.slide);
       } else if (isSheet) {
         const { sheetId, ranges } =
           core().collaborativeEditing.m_aForeignCursorsData[user] ?? {};
@@ -281,7 +377,12 @@ export function createEngine({ kind, frame, canEdit }) {
       ),
 
     /** Runs a script that changes the file, see write.js. */
-    write: createWriter({ core, kind, frame }),
+    write: createWriter({
+      core,
+      kind,
+      frame,
+      within: (work) => (grid ? grid.within(work) : work()),
+    }),
 
     /** Asks for cells the way the grid does, see cells.js. */
     async lockCells(areas) {

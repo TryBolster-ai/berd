@@ -9,16 +9,26 @@ export function NotOpened({
   file,
   problem,
   onRetry,
+  onGoBack,
 }: {
   file: HqFile;
   problem: string | null;
   /** Left out when trying again cannot help. */
   onRetry?: () => void;
+  /** Opens the file as it was stored last, when what was typed since is what cannot be
+      opened. */
+  onGoBack?: () => Promise<void>;
 }) {
-  const [notDownloaded, setNotDownloaded] = useState<string | null>(null);
-  const download = () => {
-    setNotDownloaded(null);
-    downloadFile(file).catch((err: Error) => setNotDownloaded(err.message));
+  const [notDone, setNotDone] = useState<string | null>(null);
+  /** Going back takes some seconds when others are in the file: what they just did is
+      stored first. */
+  const [isBusy, setBusy] = useState(false);
+  const attempt = (work: () => Promise<unknown>) => () => {
+    setNotDone(null);
+    setBusy(true);
+    work()
+      .catch((err: Error) => setNotDone(err.message))
+      .finally(() => setBusy(false));
   };
   return (
     <div
@@ -27,22 +37,40 @@ export function NotOpened({
     >
       <p className="b-h text-lg">This file could not be opened</p>
       <p className="max-w-md" style={{ color: "var(--b-pitch-600)" }}>
-        {notDownloaded ?? problem}
+        {notDone ?? problem}
       </p>
+      {onGoBack && (
+        <p className="max-w-md" style={{ color: "var(--b-pitch-600)" }}>
+          The last saved version may still open. Changes from the last seconds
+          before the problem are not in it.
+        </p>
+      )}
       <div className="flex gap-2 pt-1">
         {onRetry && (
           <button
             type="button"
             className="b-btn b-btn-secondary"
+            disabled={isBusy}
             onClick={onRetry}
           >
             Try again
           </button>
         )}
+        {onGoBack && (
+          <button
+            type="button"
+            className="b-btn b-btn-secondary"
+            disabled={isBusy}
+            onClick={attempt(onGoBack)}
+          >
+            {isBusy ? "One moment…" : "Open the last saved version"}
+          </button>
+        )}
         <button
           type="button"
           className="b-btn b-btn-secondary"
-          onClick={download}
+          disabled={isBusy}
+          onClick={attempt(() => downloadFile(file))}
         >
           <FaIcon name="download" className="w-4 h-4" />
           Download

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { hideLinked } from "../src/files/linked.js";
 import { createPictures } from "../src/files/pictures.js";
 import { putBack } from "../src/files/putBack.js";
 import { hideMetafiles, labelOf, withStandIns } from "../src/files/standIns.js";
@@ -120,6 +121,44 @@ test("a metafile is in the saved file, not the drawing the editor showed", async
     await textIn(parts, "word/_rels/document.xml.rels"),
     '<Relationships><Relationship Id="r1" Target="media/image1.emf"/></Relationships>',
   );
+});
+
+test("the converter gets no link to a picture elsewhere, and the saved file has it again", async () => {
+  const link =
+    '<Relationship Id="r1" Type="http://x/relationships/image" Target="https://example.com/a.png?b=1&amp;c=$&amp;" TargetMode="External"/>';
+  const page =
+    '<Relationship Id="r2" Type="http://x/relationships/hyperlink" Target="https://example.com" TargetMode="External"/>';
+  const parts = await partsOf({
+    "word/_rels/document.xml.rels": `<Relationships>${link}${page}</Relationships>`,
+  });
+  const hidden = await hideLinked(parts);
+  const links = await textIn(parts, "word/_rels/document.xml.rels");
+  assert.doesNotMatch(links, /a\.png/);
+  assert.ok(links.includes(page));
+  const label = labelOf(await unpack(parts.get("word/media/linked-1.png")));
+  const shown = { name: "image1.png", original: hidden.get(label) };
+
+  // What the converter writes for it.
+  const [[, standIn]] = withStandIns([shown]);
+  const saved = await partsOf({
+    "[Content_Types].xml": "<Types></Types>",
+    "word/document.xml": '<a:blip r:embed="r7"/><a:blip r:embed="r8"/>',
+    "word/_rels/document.xml.rels":
+      '<Relationships><Relationship Id="r7" Type="http://x/relationships/image" Target="media/image1.png"/><Relationship Id="r8" Target="media/b.png"/></Relationships>',
+    "word/media/image1.png": standIn,
+    "word/media/b.png": "png",
+  });
+  await putBack(saved, [shown]);
+  assert.equal(
+    await textIn(saved, "word/document.xml"),
+    '<a:blip r:link="r7"/><a:blip r:embed="r8"/>',
+  );
+  assert.ok(
+    (await textIn(saved, "word/_rels/document.xml.rels")).includes(
+      link.replace("r1", "r7"),
+    ),
+  );
+  assert.equal(saved.has("word/media/image1.png"), false);
 });
 
 test("a copied picture is good in another file, and is not in its own file twice", async () => {

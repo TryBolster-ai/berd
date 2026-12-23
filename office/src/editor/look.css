@@ -85,6 +85,12 @@
   --highlight-header-tab-underline-presentation: var(--hq-text);
 }
 
+/* "OK" in a dialog. The editors write white on it, which could not be read on HQ's yellow
+   when it is dark. */
+.btn.dlg-btn.primary {
+  color: var(--hq-action-text);
+}
+
 /* The sheet that is open, marked as the open tab of the toolbar is. */
 #statusbar #status-sheets-bar li.active.selected > span[tabtitle] {
   box-shadow: inset 0 3px var(--hq-text);
@@ -100,6 +106,7 @@
 #title-doc-name,
 #left-btn-support,
 #left-btn-chat,
+#left-btn-comments,
 .btn-current-user,
 .slot-btn-user-name,
 #slot-btn-user-name,
@@ -115,6 +122,151 @@ a[data-tab="file"],
 li.ribtab:has(> a[data-tab="file"]) {
   /* biome-ignore lint/complexity/noImportantStyles: the editor shows them by itself, on
      the element */
+  display: none !important;
+}
+
+/* Taking words from another file, and comparing two files. A server of the editors' own
+   would have to read the other file, and HQ has none, so these ended in "Unknown error". */
+#slot-btn-text-from-file,
+.toolbar .group:has(#slot-btn-compare),
+.toolbar .separator:has(+ .group > #slot-btn-compare) {
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
+  display: none !important;
+}
+
+/* A picture by its address on the internet. The editors may not load anything from there,
+   so all one got was a grey card. A picture from a file, or a copied one, works. */
+.cp-from-url {
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
+  display: none !important;
+}
+
+/* The tab for tracked changes and comments. For slides and spreadsheets there was nothing in
+   it: they have no tracked changes, and people comment in HQ's own panel. */
+ul:has(a[data-tab="transit"]) > li.ribtab:has(> a[data-tab="review"]),
+ul:has(a[data-tab="formula"]) > li.ribtab:has(> a[data-tab="review"]) {
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
+  display: none !important;
+}
+
+/* The toolbar of a document beside an open panel. The editor puts whatever does not fit behind
+   "More", and there it was the styles for headings that went first, and on a smaller screen
+   even bold. So the buttons that everybody has a key for, or finds elsewhere on the screen,
+   go before those do: copy, paste, cut, replace and select all, and in even less room
+   copying a look, the sizes one up and one down, and small letters above and below the
+   line. */
+@media (max-width: 980px) {
+  .toolbar:has(#slot-field-styles)
+    :is(.elset:has(> #slot-btn-copy), .elset:has(> #slot-btn-cut)),
+  .toolbar .group:has(#slot-btn-replace):has(#slot-btn-select-all) {
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
+    display: none !important;
+  }
+  /* Undo above redo, in line with the two rows beside them. */
+  .toolbar:has(#slot-field-styles) .elset:has(> #slot-btn-undo) {
+    /* biome-ignore lint/complexity/noImportantStyles: as above. Two rows high. */
+    height: auto !important;
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
+    margin: 0 !important;
+  }
+  .toolbar:has(#slot-field-styles) #slot-btn-redo {
+    margin-top: 12px;
+  }
+  .toolbar:has(#slot-field-styles)
+    .elset
+    > :is(#slot-btn-undo, #slot-btn-redo) {
+    display: block;
+  }
+  #slot-field-styles {
+    /* biome-ignore lint/complexity/noImportantStyles: as above. One style and the arrow. */
+    min-width: 139px !important;
+  }
+}
+@media (max-width: 800px) {
+  .toolbar:has(#slot-field-styles)
+    :is(
+      #slot-btn-incfont,
+      #slot-btn-decfont,
+      #slot-btn-superscript,
+      #slot-btn-subscript,
+      .group:has(> .elset > #slot-btn-copystyle)
+    ) {
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
+    display: none !important;
+  }
+}
+
+/* The toolbar of a spreadsheet beside an open panel, for the same reason. The formats of
+   numbers went first there, which people need more often than any of these: letters one
+   size up or down, small ones above the line, even edges, and names for cells. */
+@media (max-width: 980px) {
+  .toolbar:has(#slot-btn-setfilter, #slot-btn-percents)
+    :is(
+      #slot-btn-incfont,
+      #slot-btn-decfont,
+      #slot-btn-changecase,
+      #slot-btn-subscript,
+      #slot-btn-align-just,
+      #slot-btn-text-orient,
+      #slot-btn-direction
+    ),
+  .toolbar .group:has(#slot-btn-formula):has(#slot-btn-named-range),
+  .toolbar .group:has(#slot-btn-formula) + .separator {
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
+    display: none !important;
+  }
+}
+
+/* What is selected in a spreadsheet, worked out at the bottom. With all five numbers there
+   was no room for the names of the sheets beside an open panel. */
+@media (max-width: 1000px) {
+  #status-math-average,
+  #status-math-min,
+  #status-math-max {
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
+    display: none !important;
+  }
+}
+
+/* The bar at the bottom beside an open panel on a small screen. The name of the language
+   pushed the zoom off its end. The globe beside it still sets the
+   language of the whole file. */
+@media (max-width: 560px) {
+  #btn-cnt-lang {
+    display: none;
+  }
+}
+
+/* The same bar of a spreadsheet. The names of the sheets had 6 pixels there, so nobody saw
+   which one was open or got to another. An empty place for messages took the most, and the
+   zoom is on the View tab too. */
+@media (max-width: 620px) {
+  #status-sheets-bar-box {
+    /* biome-ignore lint/complexity/noImportantStyles: the editor writes its own there */
+    right: 0 !important;
+  }
+  #statusbar:has(#status-sheets-bar) :is(#status-action, #status-zoom-box) {
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
+    display: none !important;
+  }
+}
+
+/* On a phone, see narrow.js. */
+body.hq-narrow #left-menu,
+body.hq-narrow #right-menu,
+body.hq-narrow .layout-ct > .left-panel,
+body.hq-narrow #statusbar:not(:has(#status-sheets-bar)),
+body.hq-narrow.hq-looking #toolbar,
+body.hq-narrow.hq-looking #cell-editing-box {
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
+  display: none !important;
+}
+/* Of the bar below a spreadsheet only its sheets are of use there, and a new one only to
+   somebody who may add it. */
+body.hq-looking #status-addtabs-box,
+body.hq-narrow #status-zoom-box,
+body.hq-narrow #status-math-box {
+  /* biome-ignore lint/complexity/noImportantStyles: as above */
   display: none !important;
 }
 

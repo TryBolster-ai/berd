@@ -1,116 +1,59 @@
-/* What an agent can do in slides, see document.js. */
+import * as arrange from "./slides/arrange.js";
+import * as inside from "./slides/inside.js";
+import * as look from "./slides/look.js";
+import * as names from "./slides/names.js";
+import * as numbers from "./slides/numbers.js";
+import * as reading from "./slides/read.js";
+import * as replacing from "./slides/replaceText.js";
+import * as room from "./slides/room.js";
+import * as texts from "./slides/texts.js";
+import * as things from "./slides/things.js";
+import * as whole from "./slides/whole.js";
+
+/* What an agent can do in slides, see document.js. The steps are in slides/: those about
+   slides as a whole and those about what is on one.
+
+   They are made so that the result looks like a person with some taste made it. New
+   slides use the layouts of the deck and never loose text boxes. Text takes over the
+   look of what was there and gets smaller before it runs over the edge. When there is more
+   than anybody can read it still goes in, and `finish` says so. Charts, tables and
+   pictures go into the place that a layout has for them, or where there is room. */
 
 export const STEPS = {
-  addSlide: {
-    run: ({ title, lines = [] }) => {
-      const show = Api.GetPresentation();
-      const slide = Api.CreateSlide();
-      const MM = 36_000;
-      const none = () => Api.CreateStroke(0, Api.CreateNoFill());
-      const add = (texts, { top, height, size, bold }) => {
-        const width = show.GetWidth() / MM - 24;
-        const box = Api.CreateShape(
-          "rect",
-          width * MM,
-          height * MM,
-          Api.CreateNoFill(),
-          none(),
-        );
-        box.SetPosition(12 * MM, top * MM);
-        const content = box.GetDocContent();
-        texts.forEach((text, i) => {
-          const paragraph = i ? Api.CreateParagraph() : content.GetElement(0);
-          const words = Api.CreateRun();
-          words.AddText(String(text));
-          words.SetFontSize(size * 2);
-          words.SetBold(bold);
-          words.SetFill(Api.CreateSolidFill(Api.CreateRGBColor(30, 30, 30)));
-          paragraph.AddElement(words);
-          paragraph.SetJc("left");
-          if (i) content.Push(paragraph);
-        });
-        slide.AddObject(box);
-      };
-      show.AddSlide(slide);
-      add([title], { top: 10, height: 25, size: 32, bold: true });
-      if (lines.length)
-        add(lines, { top: 45, height: 90, size: 20, bold: false });
-      return `Added slide ${show.GetSlidesCount()}, "${title}".`;
-    },
-  },
+  ...whole.WHOLE,
+  ...things.THINGS,
   replaceText: {
-    // Slides cannot delete a place that a search found, as documents can. So this goes
-    // through the pieces that a line is made of: a piece starts where the look of the
-    // letters changes. The new words look like the first letter of the old ones.
-    run: ({ find, replace }) => {
-      const BREAK = "\r";
-      const show = Api.GetPresentation();
-      let count = 0;
-      const replaceIn = (paragraph) => {
-        const pieces = [];
-        for (let i = 0; i < paragraph.GetElementsCount(); i++)
-          if (paragraph.GetElement(i).GetClassType?.() === "run")
-            pieces.push(paragraph.GetElement(i));
-        const letters = pieces.flatMap((piece) =>
-          piece
-            .GetText()
-            .split("")
-            .map((letter) => ({ letter, piece })),
-        );
-        const text = letters.map(({ letter }) => letter).join("");
-        const changed = new Set();
-        // From the end, so that the places before stay where they are.
-        let at = text.lastIndexOf(find);
-        while (at >= 0) {
-          const { piece } = letters[at];
-          const added = replace.split("").map((letter) => ({ letter, piece }));
-          for (const old of letters.splice(at, find.length, ...added))
-            changed.add(old.piece);
-          count++;
-          at = at < find.length ? -1 : text.lastIndexOf(find, at - find.length);
-        }
-        for (const piece of changed) {
-          const words = letters
-            .filter((l) => l.piece === piece)
-            .map(({ letter }) => letter)
-            .join("");
-          piece.ClearContent();
-          words.split(BREAK).forEach((line, i) => {
-            if (i) piece.AddLineBreak();
-            piece.AddText(line);
-          });
-          // Something else than letters was in there and is gone now.
-          if (piece.GetText() !== words)
-            throw new Error(
-              `The words around "${find}" cannot be changed here`,
-            );
-        }
-      };
-      for (let i = 0; i < show.GetSlidesCount(); i++)
-        for (const shape of show.GetSlideByIndex(i).GetAllShapes()) {
-          const content = shape.GetDocContent();
-          for (let p = 0; p < (content?.GetElementsCount() ?? 0); p++)
-            replaceIn(content.GetElement(p));
-        }
+    run: ({ find, replace, slides }) => {
+      const count = replaceOnSlides(find, replace, slides);
       if (count === 0) throw new Error(`No slide says "${find}"`);
       return `Replaced "${find}" ${count} time${count === 1 ? "" : "s"}.`;
     },
   },
 };
 
-export function read() {
-  const show = Api.GetPresentation();
-  const said = [];
-  for (let i = 0; i < show.GetSlidesCount(); i++) {
-    said.push(`## Slide ${i + 1}`);
-    for (const shape of show.GetSlideByIndex(i).GetAllShapes()) {
-      const text = shape
-        .GetDocContent()
-        ?.GetText()
-        .replace(/\r\n?/g, "\n")
-        .trim();
-      if (text) said.push(text);
-    }
-  }
-  return said.join("\n");
-}
+/** All of them, so everything in slides/ is a function and has to be exported. */
+export const HELPERS = [
+  arrange,
+  inside,
+  look,
+  names,
+  numbers,
+  reading,
+  replacing,
+  room,
+  texts,
+  things,
+  whole,
+].flatMap((file) =>
+  Object.values(file).filter((part) => typeof part === "function"),
+);
+
+/** Slides count as the agent saw them, also when somebody added one since then. */
+export const begin = (shown) => startWith(shown);
+export const finish = () => {
+  dropEmptyPlaces();
+  openFirst();
+  return whatIsFull();
+};
+
+export const read = () => readDeck();

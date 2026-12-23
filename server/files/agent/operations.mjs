@@ -18,7 +18,9 @@ const TYPES = {
   values: (v) => v !== null && typeof v === "object" && !Array.isArray(v),
 };
 
-/** `{ kind: { step: { help, fields: { name: { type, help, optional } } } } }` */
+/** `{ kind: { step: { help, fields: { name: { type, help, optional } }, check } } }`.
+    `check` gets a step whose fields have the right types, and returns what is wrong with
+    it in words, if anything. The model then tries again. */
 export const STEPS = {
   document: DOCUMENT_STEPS,
   sheet: SHEET_STEPS,
@@ -59,6 +61,8 @@ export function checkOperations(kind, list) {
         throw new FileError(`Step ${i + 1}: "${name}" should be ${field.help}`);
       clean[name] = step[name];
     }
+    const wrong = spec.check?.(clean);
+    if (wrong) throw new FileError(`Step ${i + 1}: ${wrong}`);
     return clean;
   });
 }

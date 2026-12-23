@@ -10,16 +10,39 @@ const DEFLATED = 8;
 /** Names are in UTF-8. */
 const UTF8_NAMES = 0x0800;
 const LONGEST_END = 22 + 0xffff;
+/** All parts together, unpacked. A few letters can unpack to more than any computer has
+    room for, and the whole page would stop with the file. No browser can show an office
+    file of this size either. */
+const LARGEST = 1024 ** 3;
 
-const through = async (bytes, stream) =>
+const through = (bytes, stream) =>
+  new Blob([bytes]).stream().pipeThrough(stream);
+const deflate = async (bytes) =>
   new Uint8Array(
     await new Response(
-      new Blob([bytes]).stream().pipeThrough(stream),
+      through(bytes, new CompressionStream("deflate-raw")),
     ).arrayBuffer(),
   );
-const inflate = (bytes) =>
-  through(bytes, new DecompressionStream("deflate-raw"));
-const deflate = (bytes) => through(bytes, new CompressionStream("deflate-raw"));
+/** Stops at the size that the file says, whatever else is in there. */
+async function inflate(bytes, size) {
+  const all = new Uint8Array(size);
+  let at = 0;
+  // Safari cannot go through a stream with `for`.
+  const reader = through(
+    bytes,
+    new DecompressionStream("deflate-raw"),
+  ).getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return all.subarray(0, at);
+    if (at + value.length > size) {
+      void reader.cancel().catch(() => {});
+      throw new Error("The zip file is damaged");
+    }
+    all.set(value, at);
+    at += value.length;
+  }
+}
 
 /** Whether these bytes start like a zip file. */
 export const isZip = (bytes) => bytes[0] === 0x50 && bytes[1] === 0x4b;
@@ -33,6 +56,7 @@ export function readZip(bytes) {
   if (end < first) throw new Error("This is not a zip file");
   const names = new TextDecoder();
   const parts = new Map();
+  let total = 0;
   let at = view.getUint32(end + 16, true);
   for (let left = view.getUint16(end + 10, true); left > 0; left--) {
     if (view.getUint32(at, true) !== ENTRY)
@@ -46,10 +70,13 @@ export function readZip(bytes) {
       30 +
       view.getUint16(header + 26, true) +
       view.getUint16(header + 28, true);
+    const size = view.getUint32(at + 24, true);
+    total += size;
+    if (total > LARGEST) throw new Error("The zip file is too large");
     parts.set(name, {
       method: view.getUint16(at + 10, true),
       crc: view.getUint32(at + 16, true),
-      size: view.getUint32(at + 24, true),
+      size,
       raw: bytes.subarray(start, start + packed),
     });
     at +=
@@ -63,7 +90,7 @@ export function readZip(bytes) {
 
 /** The bytes of one part. Throws when they are not the ones that were put in. */
 export async function unpack({ method, raw, size, crc }) {
-  const bytes = method === DEFLATED ? await inflate(raw) : raw;
+  const bytes = method === DEFLATED ? await inflate(raw, size) : raw;
   if (bytes.length !== size || crc32(bytes) !== crc)
     throw new Error("The zip file is damaged");
   return bytes;

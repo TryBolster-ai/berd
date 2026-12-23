@@ -5,12 +5,12 @@ import * as document from "../src/commands/document.js";
 import * as sheet from "../src/commands/sheet.js";
 import * as slides from "../src/commands/slides.js";
 
-/** The names in `({ sheet, range, bold }) => …`. */
+/** The names in `({ sheet, range: cells, bold = true }) => …`. */
 const fieldsOf = (run) =>
   /^\(\{([^}]*)\}\)/
     .exec(String(run))?.[1]
     .split(",")
-    .map((name) => name.split("=")[0].trim())
+    .map((name) => name.split(/[=:]/)[0].trim())
     .filter(Boolean)
     .sort() ?? [];
 

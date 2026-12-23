@@ -23,7 +23,7 @@ export const POINT = Uint8Array.from(
 );
 
 /** What comes after the end of a PNG means nothing to anybody else. */
-const standIn = (label) =>
+export const standIn = (label) =>
   Uint8Array.from([...POINT, ...new TextEncoder().encode(label)]);
 
 /** @returns what it stands for, or null for any other picture */

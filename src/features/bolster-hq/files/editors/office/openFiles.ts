@@ -41,7 +41,7 @@ export function showFile(what: OfficeFile, place: HTMLElement) {
   const entry = open.get(key) ?? {
     key,
     fileId: what.file.id,
-    session: createSession(what),
+    session: createSession({ ...what, after: retireOthers(what) }),
     isShown: true,
     stay: () => {},
   };
@@ -56,12 +56,43 @@ export function showFile(what: OfficeFile, place: HTMLElement) {
     hide() {
       entry.isShown = false;
       session.stage.hide();
-      closeSoon(entry);
+      if (open.get(key) === entry) closeSoon(entry);
     },
   };
 }
 
+/** Saves what was typed in the file itself, also while an earlier version of it is on
+    screen. Somebody who restores that one wants the last words in the history as well. */
+export async function flushFile(fileId: string) {
+  for (const { session, fileId: id } of open.values())
+    if (id === fileId && session.isLive && !session.readOnly)
+      await session.flush();
+}
+
+/** Another editor for the same file takes over, because what the person may do in it has
+    changed: it was put in the trash, or somebody took their right to edit. Two would
+    speak for one tab, and each take the other for gone.
+    @returns when the new one can begin */
+async function retireOthers({ file, version }: OfficeFile) {
+  if (version) return;
+  const others = [...open.values()].filter(
+    ({ session, fileId }) => session.isLive && fileId === file.id,
+  );
+  for (const other of others) {
+    // Whoever may edit again a moment later gets a fresh one.
+    open.delete(other.key);
+    other.stay();
+  }
+  await Promise.all(
+    others.map(async ({ session }) => {
+      await session.retire();
+      void session.saveRest().finally(session.end);
+    }),
+  );
+}
+
 function closeSoon(entry: Entry) {
+  entry.stay();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const look = () => {
     clearTimeout(timer);

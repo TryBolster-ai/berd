@@ -71,6 +71,7 @@ export function FileHeader({
             onClick={toggle}
           />
         ))}
+        <Present />
         <button
           type="button"
           className="b-btn b-btn-secondary"
@@ -239,6 +240,25 @@ function Saved() {
     >
       {problem ?? SAVE_TEXT[save]}
     </span>
+  );
+}
+
+/** For slides, also for whoever may only look: they present a deck as often as its author
+    does. On a phone it is only the sign, as there is no room for the word. */
+function Present() {
+  const present = useOpenFile((s) => s.editor.present);
+  if (!present) return null;
+  return (
+    <button
+      type="button"
+      className="b-btn b-btn-secondary"
+      onClick={present}
+      title="Present from this slide"
+      aria-label="Present"
+    >
+      <FaIcon name="play" className="w-3.5 h-3.5" />
+      <span className="max-sm:hidden">Present</span>
+    </button>
   );
 }
 
