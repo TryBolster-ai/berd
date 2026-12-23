@@ -804,11 +804,15 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "GET" && pathname === "/api/v1/auth/google/start") {
         try {
           const returnTo = url.searchParams.get("returnTo") || requestOrigin;
+          const desktopMode =
+            url.searchParams.get("mode") === "desktop" ||
+            returnTo.startsWith("tauri://");
           const started = await googleSso.createAuthorizationUrl({
             returnTo,
             requestOrigin,
+            desktopMode,
           });
-          if (url.searchParams.get("format") === "json") {
+          if (url.searchParams.get("format") === "json" || desktopMode) {
             return sendJson(res, 200, started);
           }
           res.writeHead(302, { Location: started.authUrl });
@@ -820,6 +824,11 @@ export function createHqServer(adapter = db, options = {}) {
               err instanceof Error ? err.message : "Google SSO start failed",
           });
         }
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/auth/google/poll") {
+        const pollId = url.searchParams.get("pollId") || "";
+        return sendJson(res, 200, googleSso.pollDesktopLogin(pollId));
       }
 
       if (req.method === "GET" && pathname === "/api/v1/auth/google/callback") {
@@ -847,6 +856,14 @@ export function createHqServer(adapter = db, options = {}) {
           });
           if (wantsJson) {
             return sendJson(res, 200, result);
+          }
+          if (result.desktopMode) {
+            setCors(res);
+            res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+            res.end(
+              `<!doctype html><html><head><title>Signed in to Bolster HQ</title><style>body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#131213;color:#f5f2ed;font-family:Inter,system-ui,sans-serif}.card{background:#1c1a1b;border:1px solid #353133;border-radius:16px;padding:32px;max-width:420px;text-align:center}.badge{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:12px;background:#fbff00;color:#1c1a1b;font-weight:800;font-size:20px;margin-bottom:16px}h1{font-size:18px;margin:0 0 8px}p{font-size:13px;color:#a8a29e;margin:0;line-height:1.5}</style></head><body><div class="card"><div class="badge">B</div><h1>Signed in to Bolster HQ</h1><p>Welcome, ${String(result.user?.name || "teammate").replace(/[<>&"]/g, "")}. You can close this browser tab and return to the <strong>Bolster HQ</strong> desktop app.</p></div></body></html>`,
+            );
+            return;
           }
           const target = String(result.returnTo || requestOrigin).replace(
             /\/$/,

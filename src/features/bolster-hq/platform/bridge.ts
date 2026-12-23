@@ -1331,6 +1331,32 @@ export function getGoogleSsoStartUrl(configuredUrl?: string): string {
   return `${base}/api/v1/auth/google/start?returnTo=${encodeURIComponent(returnTo)}`;
 }
 
+export async function startDesktopGoogleSsoApi(
+  configuredUrl?: string,
+): Promise<{ authUrl: string; pollId: string } | null> {
+  return fetchControlPlane<{ authUrl: string; pollId: string }>(
+    "/api/v1/auth/google/start?mode=desktop&format=json",
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
+export async function pollDesktopGoogleSsoApi(
+  pollId: string,
+  configuredUrl?: string,
+): Promise<{
+  status: "pending" | "complete" | "error" | "expired";
+  token?: string;
+  user?: { id: string; name: string; email: string };
+  error?: string;
+} | null> {
+  return fetchControlPlane(
+    `/api/v1/auth/google/poll?pollId=${encodeURIComponent(pollId)}`,
+    { method: "GET" },
+    configuredUrl,
+  );
+}
+
 // ---------- oi-kit StateMachine, Sub-Agents & Approval Workflows ----------
 
 export interface OiKitStepEntry {

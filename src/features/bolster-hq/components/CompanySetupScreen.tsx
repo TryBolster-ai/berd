@@ -4,7 +4,11 @@ import {
   fetchGoogleSsoConfigApi,
   type GoogleSsoConfig,
   getGoogleSsoStartUrl,
+  isTauriRuntime,
   openExternalUrl,
+  pollDesktopGoogleSsoApi,
+  setStoredAuthToken,
+  startDesktopGoogleSsoApi,
 } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { HUMAN_GLOOPIE_OPTIONS } from "./DollArtwork";
@@ -38,20 +42,55 @@ export function CompanySetupScreen() {
     });
   }, [controlPlaneUrl]);
 
-  const handleGoogleSignIn = () => {
+  const handleGoogleSignIn = async () => {
     if (!ssoCfg?.configured) {
       toast.error(
         "Set GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET in .env (or Settings -> Members & roles) to enable Google SSO",
       );
       return;
     }
+    if (isTauriRuntime()) {
+      setBusy(true);
+      try {
+        const started = await startDesktopGoogleSsoApi(controlPlaneUrl);
+        if (!started?.authUrl || !started?.pollId) {
+          toast.error("Could not start Google SSO — check server connection");
+          return;
+        }
+        await openExternalUrl(started.authUrl);
+        toast.message("Finish signing in with Google in your browser…");
+        for (let i = 0; i < 80; i += 1) {
+          await new Promise((r) => setTimeout(r, 1500));
+          const polled = await pollDesktopGoogleSsoApi(
+            started.pollId,
+            controlPlaneUrl,
+          );
+          if (polled?.status === "complete" && polled.token) {
+            setStoredAuthToken(polled.token);
+            useBolsterHqStore.setState({
+              serverAuthenticated: true,
+              needsCompanySetup: false,
+            });
+            await useBolsterHqStore.getState().hydrate();
+            toast.success(
+              `Signed in as ${polled.user?.name || polled.user?.email || "teammate"}`,
+            );
+            return;
+          }
+          if (polled?.status === "error" || polled?.status === "expired") {
+            toast.error(polled.error || "Google sign-in expired");
+            return;
+          }
+        }
+        toast.error("Google sign-in timed out — please try again");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const url = getGoogleSsoStartUrl(controlPlaneUrl);
     if (!url) return;
-    if (window.__TAURI_INTERNALS__) {
-      void openExternalUrl(url);
-    } else {
-      window.location.href = url;
-    }
+    window.location.href = url;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

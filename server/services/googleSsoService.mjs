@@ -239,6 +239,7 @@ export class GoogleSsoService {
     this.broadcastEvent = broadcastEvent;
     this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
     this.pendingStates = new Map();
+    this.desktopPolls = new Map();
   }
 
   _pruneExpiredStates() {
@@ -246,6 +247,11 @@ export class GoogleSsoService {
     for (const [k, v] of this.pendingStates.entries()) {
       if (now - v.createdAt > STATE_TTL_MS) {
         this.pendingStates.delete(k);
+      }
+    }
+    for (const [k, v] of this.desktopPolls.entries()) {
+      if (now - v.createdAt > STATE_TTL_MS) {
+        this.desktopPolls.delete(k);
       }
     }
   }
@@ -383,7 +389,11 @@ export class GoogleSsoService {
     return this.getConfig(requestOrigin);
   }
 
-  async createAuthorizationUrl({ returnTo = "", requestOrigin = "" }) {
+  async createAuthorizationUrl({
+    returnTo = "",
+    requestOrigin = "",
+    desktopMode = false,
+  }) {
     this._pruneExpiredStates();
     const cfg = await this.getConfig(requestOrigin);
     if (!cfg.configured) {
@@ -399,11 +409,19 @@ export class GoogleSsoService {
     const codeChallenge = base64Url(
       crypto.createHash("sha256").update(codeVerifier).digest(),
     );
+    const pollId = desktopMode ? base64Url(crypto.randomBytes(24)) : "";
+    if (pollId) {
+      this.desktopPolls.set(pollId, {
+        status: "pending",
+        createdAt: Date.now(),
+      });
+    }
 
     this.pendingStates.set(state, {
       codeVerifier,
       redirectUri: cfg.redirectUri,
       returnTo: String(returnTo || cfg.publicBaseUrl || "/").trim(),
+      pollId,
       createdAt: Date.now(),
     });
 
@@ -426,9 +444,31 @@ export class GoogleSsoService {
     return {
       authUrl: `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`,
       state,
+      ...(pollId ? { pollId } : {}),
       redirectUri: cfg.redirectUri,
       allowedDomains: cfg.allowedDomains,
     };
+  }
+
+  pollDesktopLogin(pollId) {
+    this._pruneExpiredStates();
+    const entry = this.desktopPolls.get(pollId);
+    if (!entry) {
+      return { status: "expired" };
+    }
+    if (entry.status === "complete") {
+      this.desktopPolls.delete(pollId);
+      return {
+        status: "complete",
+        token: entry.token,
+        user: entry.user,
+      };
+    }
+    if (entry.status === "error") {
+      this.desktopPolls.delete(pollId);
+      return { status: "error", error: entry.error };
+    }
+    return { status: "pending" };
   }
 
   async handleCallback({ code, state, requestOrigin = "" }) {
@@ -483,9 +523,18 @@ export class GoogleSsoService {
     const profile = await userInfoRes.json();
 
     const result = await this.completeVerifiedProfileLogin(profile, cfg);
+    if (pending.pollId) {
+      this.desktopPolls.set(pending.pollId, {
+        status: "complete",
+        token: result.token,
+        user: result.user,
+        createdAt: Date.now(),
+      });
+    }
     return {
       ...result,
       returnTo: pending.returnTo,
+      desktopMode: Boolean(pending.pollId),
     };
   }
 
