@@ -314,7 +314,7 @@ jobs:
         run: scripts/release/github/verify-release-ref.sh "$TAG"
 
       - name: Install just
-        uses: taiki-e/install-action@7f4eb899022d8fe70b20c4f3de697aa85c309026 # v2.85.11
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.48.0
 
