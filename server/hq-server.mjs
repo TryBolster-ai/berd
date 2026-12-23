@@ -121,8 +121,8 @@ function broadcastScopedEvent(event, data, isAllowedForUser) {
   }
 }
 
-/* A connection that is quiet for a minute is closed by the load balancer, and by some
-   office networks sooner. Browsers ignore this line. */
+/* Office networks and proxies close a connection that is quiet for long, some of them
+   within a minute. Browsers ignore this line. */
 const KEEP_OPEN_MS = 25_000;
 const keepEventsOpen = () =>
   setInterval(() => {
