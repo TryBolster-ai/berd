@@ -58,4 +58,15 @@ describe("Bolster HQ in a browser", () => {
       ),
     ).toEqual([]);
   });
+
+  it("downloads the pages of a product only when someone opens one", () => {
+    const start = "features/bolster-hq/products/";
+    // What the sidebar needs, which lists the products.
+    expect(files.filter((file) => file.startsWith(start)).sort()).toEqual([
+      `${start}AddProductDialog.tsx`,
+      `${start}SidebarProducts.tsx`,
+      `${start}parts.tsx`,
+      `${start}useProducts.ts`,
+    ]);
+  });
 });

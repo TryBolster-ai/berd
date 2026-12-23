@@ -33,6 +33,7 @@ const SCHEMA_FILES = [
   "models-schema.sql",
   "files-schema.sql",
   "workspace-schema.sql",
+  "products-schema.sql",
 ];
 
 function parseJson(raw, fallback) {

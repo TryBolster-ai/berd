@@ -18,10 +18,13 @@ env:
   CI: "true"
   FORCE_COLOR: "1"
 
+# Nothing here asks for a Mac. GitHub seldom has one for this organization: a job that
+# asks for one mostly waits 15 minutes and is then cancelled. The front-end jobs used to,
+# so none of their tests ran. What only a Mac can check is in ci-macos.yml.
 jobs:
   frontend:
     name: Frontend checks and unit tests
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -64,17 +67,53 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  rust:
-    name: Tauri Rust checks (${{ matrix.platform }})
+  # Bolster HQ's server, on both databases it supports: SQLite, which a computer of our
+  # own uses, and Postgres, which hq.bolsterbuilt.com runs on.
+  hq-server:
+    name: Bolster HQ server tests (${{ matrix.database }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-latest
-            platform: macOS
-          - runner: ubuntu-latest
-            platform: Linux
-    runs-on: ${{ matrix.runner }}
+          - database: SQLite
+            url: ""
+          - database: Postgres
+            url: postgres://postgres:postgres@127.0.0.1:5432/postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: ${{ matrix.url && 'postgres:16-alpine' || '' }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 2s
+          --health-retries 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Activate Hermit
+        uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # One file at a time: they share the Postgres database, and each empties tables
+      # when it starts.
+      - name: Run server tests
+        env:
+          HQ_TEST_DATABASE_URL: ${{ matrix.url }}
+        run: node --test --test-concurrency=1 "server/tests/*.test.mjs"
+
+  rust:
+    name: Tauri Rust checks (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       BERD_TAURI_CARGO_TARGET_DIR: ${{ github.workspace }}/src-tauri/target
@@ -93,7 +132,6 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Install Linux Tauri dependencies
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -129,8 +167,10 @@ jobs:
         with:
           persist-credentials: false
 
+      # Older versions of this action need `unzip`, which GitHub's Windows machines no
+      # longer have.
       - name: Install just
-        uses: taiki-e/install-action@7f4eb899022d8fe70b20c4f3de697aa85c309026 # v2.85.11
+        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: just@1.48.0
 
@@ -152,7 +192,7 @@ jobs:
   transcript-virtualization:
     name: Transcript virtualization
     needs: frontend
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out repository
@@ -189,7 +229,7 @@ jobs:
   build:
     name: Frontend build smoke
     needs: frontend
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: Check out repository

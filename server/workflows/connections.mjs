@@ -126,8 +126,13 @@ export function createConnections({ db, vault: wholeVault, registry }) {
             res.body?.message ??
             res.body?.error ??
             (res.location ? `it sends you to ${res.location}` : "");
-          throw new WorkflowError(
-            `${connection.name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
+          // `answered` tells "not there" from "not allowed" without reading words. The
+          // vault follows no redirect, so `location` is for a caller that may.
+          throw Object.assign(
+            new WorkflowError(
+              `${connection.name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
+            ),
+            { answered: res.status, location: res.location },
           );
         }
         return res.body;

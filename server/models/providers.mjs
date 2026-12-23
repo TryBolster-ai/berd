@@ -27,6 +27,10 @@ const outputLimit = (model, maxTokens) =>
     model.maxOutput ?? Number.POSITIVE_INFINITY,
   );
 
+/** A prompt in one piece, for providers that have no use for its parts. */
+const inOne = (prompt) =>
+  Array.isArray(prompt) ? prompt.join("\n\n") : prompt;
+
 const describe = (id, facts = {}) => ({
   id,
   name: id,
@@ -136,7 +140,32 @@ const anthropic = {
         });
       });
   },
-  request({ apiKey, model, systemPrompt, prompt, maxTokens, effort }) {
+  searchesWeb: true,
+  /* A prompt in parts is one that grows: the next request starts with the same ones.
+     The mark on the last part lets Claude keep them, and reading them again then costs
+     a tenth or less. An agent that reads code pays for little else. */
+  content(prompt, images) {
+    if (!Array.isArray(prompt) && !images.length) return prompt;
+    const parts = [prompt].flat().map((text) => ({ type: "text", text }));
+    if (parts.length > 1) parts.at(-1).cache_control = { type: "ephemeral" };
+    return [
+      ...images.map(({ mimeType, base64 }) => ({
+        type: "image",
+        source: { type: "base64", media_type: mimeType, data: base64 },
+      })),
+      ...parts,
+    ];
+  },
+  request({
+    apiKey,
+    model,
+    systemPrompt,
+    prompt,
+    images = [],
+    searches = 0,
+    maxTokens,
+    effort,
+  }) {
     const fallback = CLAUDE_FALLBACKS.has(model.id);
     return {
       url: "https://api.anthropic.com/v1/messages",
@@ -150,8 +179,20 @@ const anthropic = {
         model: model.id,
         max_tokens: outputLimit(model, maxTokens),
         system: systemPrompt || undefined,
-        messages: [{ role: "user", content: prompt }],
+        messages: [{ role: "user", content: this.content(prompt, images) }],
         stream: true,
+        // The plain version of the tool, because every Claude model takes it.
+        ...(searches
+          ? {
+              tools: [
+                {
+                  type: "web_search_20250305",
+                  name: "web_search",
+                  max_uses: searches,
+                },
+              ],
+            }
+          : {}),
         ...(model.efforts.includes(effort)
           ? { output_config: { effort } }
           : {}),
@@ -159,13 +200,28 @@ const anthropic = {
       },
     };
   },
-  read: (event) => ({
-    text: event.type === "content_block_delta" ? event.delta?.text : undefined,
-    inputTokens: event.message?.usage?.input_tokens,
-    outputTokens: event.usage?.output_tokens,
-    declined: event.delta?.stop_reason === "refusal",
-    error: event.type === "error" ? event.error?.message : undefined,
-  }),
+  read(event) {
+    // The last event counts what a search read as well, which the first cannot know.
+    const usage = event.usage ?? event.message?.usage;
+    return {
+      text:
+        event.type === "content_block_delta" ? event.delta?.text : undefined,
+      inputTokens: usage?.input_tokens,
+      outputTokens: event.usage?.output_tokens,
+      cacheRead: usage?.cache_read_input_tokens,
+      cacheWritten: usage?.cache_creation_input_tokens,
+      searches: usage?.server_tool_use?.web_search_requests,
+      // A search that went wrong has an error here in place of a list.
+      links:
+        event.content_block?.type === "web_search_tool_result" &&
+        Array.isArray(event.content_block.content)
+          ? event.content_block.content.map((r) => r.url)
+          : undefined,
+      cutOff: ["max_tokens", "pause_turn"].includes(event.delta?.stop_reason),
+      declined: event.delta?.stop_reason === "refusal",
+      error: event.type === "error" ? event.error?.message : undefined,
+    };
+  },
 };
 
 /* OpenAI lists every kind of model without saying what each is for, so models
@@ -231,7 +287,15 @@ const openai = {
         })
     );
   },
-  request({ apiKey, model, systemPrompt, prompt, maxTokens, effort }) {
+  request({
+    apiKey,
+    model,
+    systemPrompt,
+    prompt,
+    images = [],
+    maxTokens,
+    effort,
+  }) {
     return {
       url: "https://api.openai.com/v1/chat/completions",
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -241,7 +305,20 @@ const openai = {
         max_completion_tokens: outputLimit(model, maxTokens),
         messages: [
           ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
-          { role: "user", content: prompt },
+          ...(images.length
+            ? [
+                {
+                  role: "user",
+                  content: images.map(({ mimeType, base64 }) => ({
+                    type: "image_url",
+                    image_url: { url: `data:${mimeType};base64,${base64}` },
+                  })),
+                },
+              ]
+            : []),
+          // It keeps a request up to the end of its last message. As one message that
+          // grows, nothing of it could be used the next time.
+          ...[prompt].flat().map((content) => ({ role: "user", content })),
         ],
         stream: true,
         stream_options: { include_usage: true },
@@ -251,12 +328,26 @@ const openai = {
   },
   read: (event) => ({
     text: event.choices?.[0]?.delta?.content,
-    inputTokens: event.usage?.prompt_tokens,
+    ...newAndKept(
+      event.usage?.prompt_tokens,
+      event.usage?.prompt_tokens_details?.cached_tokens,
+      event.usage?.prompt_tokens_details?.cache_write_tokens,
+    ),
     outputTokens: event.usage?.completion_tokens,
+    cutOff: event.choices?.[0]?.finish_reason === "length",
     declined: Boolean(event.choices?.[0]?.delta?.refusal),
     error: event.error?.message,
   }),
 };
+
+/** OpenAI and Google count the text they kept from an earlier request, and the text they
+    keep for the next, as part of the rest. Both have a price of their own. Older OpenAI
+    models and Google do not say what they keep, and ask nothing for it. */
+const newAndKept = (all, cacheRead = 0, cacheWritten = 0) => ({
+  inputTokens: all && all - cacheRead - cacheWritten,
+  cacheRead,
+  cacheWritten,
+});
 
 const GEMINI_OTHER =
   /image|nano-banana|tts|audio|transcribe|live|omni|decision|embedding|robotics|computer-use|customtools|veo|deep-research/;
@@ -292,7 +383,7 @@ const google = {
         }),
       );
   },
-  request({ apiKey, model, systemPrompt, prompt, maxTokens }) {
+  request({ apiKey, model, systemPrompt, prompt, images = [], maxTokens }) {
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
       headers: {},
@@ -300,7 +391,17 @@ const google = {
         systemInstruction: systemPrompt
           ? { parts: [{ text: systemPrompt }] }
           : undefined,
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        contents: [
+          {
+            role: "user",
+            parts: [
+              ...images.map(({ mimeType, base64 }) => ({
+                inlineData: { mimeType, data: base64 },
+              })),
+              { text: inOne(prompt) },
+            ],
+          },
+        ],
         generationConfig: { maxOutputTokens: outputLimit(model, maxTokens) },
       },
     };
@@ -313,11 +414,12 @@ const google = {
         ?.filter((p) => !p.thought)
         .map((p) => p.text ?? "")
         .join(""),
-      inputTokens: usage?.promptTokenCount,
+      ...newAndKept(usage?.promptTokenCount, usage?.cachedContentTokenCount),
       // Google bills thinking as output but counts it apart.
       outputTokens:
         usage &&
         (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0),
+      cutOff: candidate?.finishReason === "MAX_TOKENS",
       declined:
         Boolean(event.promptFeedback?.blockReason) ||
         candidate?.finishReason === "SAFETY",

@@ -1,0 +1,592 @@
+import { ProductError } from "./errors.mjs";
+import { readCompetitors } from "./competitors.mjs";
+import { nowIso, needed, newId, text } from "./store.mjs";
+
+const PREFIX = "/api/v1/products";
+const COUNTED = {
+  why: "Nobody can say whether a change helps until this is counted",
+  mustStay: ["Everything customers see and can do. They notice nothing"],
+};
+
+/** "/:id/keeps/:keepId" against "/p1/keeps/k2". */
+function match(pattern, path) {
+  const [wanted, given] = [pattern.split("/"), path.split("/")];
+  if (wanted.length !== given.length) return null;
+  const params = {};
+  for (const [i, part] of wanted.entries()) {
+    if (part.startsWith(":"))
+      params[part.slice(1)] = decodeURIComponent(given[i]);
+    else if (part !== given[i]) return null;
+  }
+  return params;
+}
+
+/**
+ * What people may ask of products over HTTP. Everybody signed in can look, talk to a
+ * product manager, ask for a change and report a bug. Only the person responsible for a
+ * product or an admin can approve, confirm, drop and set up, and each route says so
+ * itself with `decide` or `admin`.
+ */
+export function createRoutes(products) {
+  const {
+    db,
+    store,
+    spec,
+    design,
+    work,
+    bugs,
+    view,
+    routines,
+    intake,
+    github,
+    setup,
+    pictureExists,
+    wakeTalk,
+  } = products;
+
+  /** The product, once it is clear that this person may decide about it. */
+  const decide = async ({ userId, params }) => {
+    const product = await store.get(params.id);
+    await store.mustDecide(userId, product);
+    return product;
+  };
+  const admin = ({ userId }) => store.mustBeAdmin(userId);
+  const forChange = async ({ userId, params }, { mustDecide }) => {
+    const change = await store.change(params.id);
+    const product = await store.get(change.productId);
+    if (mustDecide) await store.mustDecide(userId, product);
+    return { change, product };
+  };
+  const picture = async (id) => {
+    if (id === undefined || id === null || id === "") return null;
+    if (!(await pictureExists(id)))
+      throw new ProductError("That picture is not there. Add it again");
+    return id;
+  };
+
+  const routes = [
+    ["GET", "", ({ userId }) => view.home(userId)],
+    [
+      "POST",
+      "",
+      async (ask) => {
+        await admin(ask);
+        const product = await store.create({
+          name: ask.body.name,
+          covers: ask.body.covers,
+        });
+        await bugs.sortAgain();
+        return { product };
+      },
+    ],
+    [
+      "POST",
+      "/pause",
+      async (ask) => {
+        await admin(ask);
+        await store.pauseAll(Boolean(ask.body.paused));
+        store.announce();
+      },
+    ],
+    [
+      "GET",
+      "/github/:id/repos",
+      async ({ userId, params }) => {
+        // Names of private repos are not for everybody.
+        const all = await store.list();
+        const decides = await Promise.all(
+          all.map((p) => store.decides(userId, p)),
+        );
+        if (!decides.includes(true)) await store.mustBeAdmin(userId);
+        return { repos: await github.repos(params.id) };
+      },
+    ],
+
+    [
+      "POST",
+      "/systems",
+      async (ask) => {
+        await admin(ask);
+        return { system: await design.createSystem(ask.userId, ask.body) };
+      },
+    ],
+    [
+      "PATCH",
+      "/systems/:id",
+      async ({ userId, params, body }) => {
+        const users = (await store.list()).filter(
+          (p) => p.settings.designSystemId === params.id,
+        );
+        if (!users.some((p) => p.responsibleId === userId))
+          await store.mustBeAdmin(userId);
+        await design.updateSystem(params.id, body);
+      },
+    ],
+    [
+      "DELETE",
+      "/systems/:id",
+      async (ask) => {
+        await admin(ask);
+        await design.removeSystem(ask.params.id);
+      },
+    ],
+
+    [
+      "POST",
+      "/keys",
+      async (ask) => {
+        await admin(ask);
+        return { key: await intake.createKey(ask.userId, ask.body.name) };
+      },
+    ],
+    [
+      "DELETE",
+      "/keys/:id",
+      async (ask) => {
+        await admin(ask);
+        await intake.removeKey(ask.params.id);
+      },
+    ],
+
+    [
+      "POST",
+      "/bugs",
+      async ({ userId, body }) => {
+        const id = await bugs.add({
+          source: "hq",
+          externalId: newId("report"),
+          fromCustomer: false,
+          productId: body.productId || undefined,
+          title: body.title,
+          body: body.body,
+          page: body.page,
+          companies: (Array.isArray(body.companies) ? body.companies : [])
+            .map((c) => text(c, 100))
+            .filter(Boolean)
+            .slice(0, 50),
+          stopsWork: Boolean(body.stopsWork),
+          reportedBy: await store.nameOf(userId),
+        });
+        return { bug: await bugs.get(id) };
+      },
+    ],
+    ["PATCH", "/bugs/:id", ({ params, body }) => bugs.update(params.id, body)],
+    [
+      "GET",
+      "/bugs/:id/reports",
+      async ({ params }) => ({ reports: await bugs.reports(params.id) }),
+    ],
+    ["POST", "/bugs/:id/separate", ({ params }) => bugs.separate(params.id)],
+    [
+      "POST",
+      "/bugs/:id/plan",
+      async ({ userId, params }) => {
+        const bug = await bugs.get(params.id);
+        if (!bug.productId)
+          throw new ProductError("Say which product it belongs to first");
+        const product = await store.get(bug.productId);
+        if (product.stage !== "on")
+          throw new ProductError(
+            `${product.name} has no product manager yet. Set one up first`,
+            409,
+          );
+        const change = (await store.changes(product.id)).find(
+          (c) => c.bugId === bug.id && c.status !== "dropped",
+        );
+        if (change) throw new ProductError("There is a plan for it already");
+        const made = await work.create(product, {
+          kind: "fix",
+          status: "planning",
+          origin: "bug",
+          bugId: bug.id,
+          fromCustomer: bug.fromCustomer,
+          askedBy: userId,
+          title: bug.title,
+        });
+        products.wake(product.id);
+        return { changeId: made.id };
+      },
+    ],
+
+    [
+      "POST",
+      "/changes/:id/plan",
+      async (ask) => {
+        const { change, product } = await forChange(ask, {});
+        if (product.stage !== "on")
+          throw new ProductError("Finish setting it up first", 409);
+        await work.plan(change, ask.userId);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/build",
+      async (ask) => {
+        const { change } = await forChange(ask, { mustDecide: true });
+        await work.build(change, ask.userId);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/drop",
+      async (ask) => {
+        const { change } = await forChange(ask, { mustDecide: true });
+        await work.drop(change, ask.body.why);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/revise",
+      async (ask) => {
+        const { change } = await forChange(ask, { mustDecide: true });
+        await work.revise(change, ask.body.text);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/stop",
+      async (ask) => {
+        const { change } = await forChange(ask, { mustDecide: true });
+        await work.stop(change, await store.nameOf(ask.userId));
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/continue",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        await work.goOn(change, product);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/undo",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        const undo = await work.undo(change, product, ask.userId);
+        return { changeId: undo.id };
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/look",
+      async (ask) => products.lookAt((await forChange(ask, {})).change.id),
+    ],
+    [
+      "GET",
+      "/changes/:id/diff",
+      async (ask) => {
+        const { change, product } = await forChange(ask, {});
+        const repo = product.repos.find((r) => r.repo === change.repo);
+        if (!repo || !change.prNumber)
+          throw new ProductError("There is no pull request yet", 404);
+        const files = await (await github.open(repo)).pullFiles(
+          change.prNumber,
+        );
+        return {
+          files: files.map((f) => ({
+            path: f.filename,
+            patch: f.patch ?? "This file is too large to show here",
+          })),
+        };
+      },
+    ],
+
+    ["GET", "/:id", ({ userId, params }) => view.detail(userId, params.id)],
+    [
+      "GET",
+      "/:id/drawings",
+      async ({ params }) => ({ drawings: await design.drawings(params.id) }),
+    ],
+    [
+      "PATCH",
+      "/:id",
+      async (ask) => {
+        await spec.update(await decide(ask), ask.body);
+        if (ask.body.words !== undefined || ask.body.name !== undefined)
+          await bugs.sortAgain();
+      },
+    ],
+    [
+      "DELETE",
+      "/:id",
+      async (ask) => {
+        await admin(ask);
+        await spec.remove(await store.get(ask.params.id));
+      },
+    ],
+    [
+      "POST",
+      "/:id/repos",
+      async (ask) => {
+        await spec.addRepo(await decide(ask), ask.body);
+        await bugs.sortAgain();
+      },
+    ],
+    [
+      "PATCH",
+      "/:id/repos/:repoId",
+      async (ask) =>
+        spec.updateRepo(await decide(ask), ask.params.repoId, ask.body),
+    ],
+    [
+      "DELETE",
+      "/:id/repos/:repoId",
+      async (ask) => spec.removeRepo(await decide(ask), ask.params.repoId),
+    ],
+
+    [
+      "POST",
+      "/:id/setup/start",
+      async (ask) => setup.start(await decide(ask), ask.userId, ask.body),
+    ],
+    [
+      "POST",
+      "/:id/setup/north-star",
+      async (ask) => {
+        const product = await decide(ask);
+        if (ask.body.name)
+          await spec.setNorthStar(product, ask.body, ask.userId);
+        else await setup.pickNorthStar(product);
+      },
+    ],
+    [
+      "POST",
+      "/:id/setup/count",
+      async (ask) => {
+        const product = await decide(ask);
+        const star = product.spec.northStar;
+        if (!star) throw new ProductError("Pick its north star first", 409);
+        if (ask.body.alreadyCounted) {
+          await setup.startsCounting(product.id, star.name);
+          return;
+        }
+        await work.mayBuild(product, "count");
+        const { count } = await view.setupOf(product.id);
+        if (count !== "todo")
+          throw new ProductError("That change is on its way already", 409);
+        await work.create(product, {
+          kind: "count",
+          status: "queued",
+          origin: "person",
+          askedBy: ask.userId,
+          approvedBy: ask.userId,
+          title: `Count who uses ${product.name}`,
+          repo: product.repos.find((r) => r.access === "change").repo,
+          plan: {
+            ...COUNTED,
+            counts: star.name,
+            what: `Bolster starts to record, for ${product.name}: who uses it and how often, and "${star.name}" as started, finished and failed. ${star.why}`,
+            workedIf: "The Health tab shows numbers after the next release",
+          },
+          task: `This change only adds counting. Find how Bolster records usage today and use exactly that way, its names and its place on the server. Add what is missing: one event when somebody uses this product, and events for the north star started, finished and failed, each with the person, the company and the time. Count "finished" where the server has saved the result, never when a screen opens. Do not send names, addresses or prices along. If all of it is counted already, stop and say where.`,
+        });
+        products.wake(product.id);
+      },
+    ],
+    [
+      "POST",
+      "/:id/setup/baseline",
+      async (ask) => setup.writeBaseline(await decide(ask)),
+    ],
+    [
+      "POST",
+      "/:id/setup/finish",
+      async (ask) => setup.finish(await decide(ask)),
+    ],
+
+    [
+      "PATCH",
+      "/:id/spec",
+      async (ask) => spec.updateSpec(await decide(ask), ask.userId, ask.body),
+    ],
+    [
+      "POST",
+      "/:id/keeps",
+      async ({ userId, params, body }) => {
+        const product = await store.get(params.id);
+        // Anybody may suggest one. It counts once somebody who decides confirmed it.
+        const own = await store.decides(userId, product);
+        await store.addKeep(product.id, body, own ? userId : null);
+        store.announce(product.id);
+      },
+    ],
+    [
+      "PATCH",
+      "/:id/keeps/:keepId",
+      async (ask) =>
+        spec.updateKeep(await decide(ask), ask.params.keepId, ask.body),
+    ],
+    [
+      "POST",
+      "/:id/keeps/:keepId/confirm",
+      async (ask) =>
+        spec.confirmKeep(await decide(ask), ask.params.keepId, ask.userId),
+    ],
+    [
+      "POST",
+      "/:id/keeps/:keepId/drop",
+      async (ask) =>
+        spec.dropKeep(
+          await decide(ask),
+          ask.params.keepId,
+          ask.userId,
+          ask.body.why,
+        ),
+    ],
+    [
+      "DELETE",
+      "/:id/keeps/:keepId",
+      async (ask) => spec.removeKeep(await decide(ask), ask.params.keepId),
+    ],
+
+    [
+      "POST",
+      "/:id/messages",
+      async ({ userId, params, body }) => {
+        const product = await store.get(params.id);
+        // A drawing on the canvas and a picture that shows what is meant.
+        const pictures = [];
+        for (const id of (Array.isArray(body.pictureIds)
+          ? body.pictureIds
+          : []
+        ).slice(0, 2))
+          pictures.push(await picture(id));
+        const words = text(body.text, 8_000);
+        if (!words && !pictures.length)
+          throw new ProductError("Write something first");
+        const marks = (Array.isArray(body.marks) ? body.marks : [])
+          .map((m) => text(m, 500))
+          .filter(Boolean)
+          .slice(0, 40);
+        await db.exec(
+          `INSERT INTO pm_messages
+           (id, product_id, author_id, text, pictures_json, marks_json, about_json, failed, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+          [
+            newId("message"),
+            product.id,
+            userId || "local",
+            words,
+            JSON.stringify(pictures.filter(Boolean)),
+            JSON.stringify(marks),
+            JSON.stringify({
+              screenId: text(body.screenId, 80) || undefined,
+              seriesId: text(body.seriesId, 80) || undefined,
+              changeId: text(body.changeId, 80) || undefined,
+            }),
+            nowIso(),
+          ],
+        );
+        store.announce(product.id);
+        wakeTalk(product.id);
+      },
+    ],
+
+    [
+      "POST",
+      "/:id/lessons",
+      async ({ userId, params, body }) => {
+        const product = await store.get(params.id);
+        await store.addLesson(
+          product.id,
+          body.text,
+          await store.nameOf(userId),
+        );
+        store.announce(product.id);
+      },
+    ],
+    [
+      "DELETE",
+      "/:id/lessons/:lessonId",
+      async (ask) => {
+        const product = await decide(ask);
+        await db.exec(
+          "DELETE FROM pm_lessons WHERE id = ? AND product_id = ?",
+          [ask.params.lessonId, product.id],
+        );
+        store.announce(product.id);
+      },
+    ],
+
+    [
+      "PATCH",
+      "/:id/routines/:kind",
+      async (ask) =>
+        spec.updateRoutine((await decide(ask)).id, ask.params.kind, ask.body),
+    ],
+    [
+      "POST",
+      "/:id/routines/:kind/run",
+      async (ask) => routines.runNow(await decide(ask), ask.params.kind),
+    ],
+
+    [
+      "POST",
+      "/:id/screens",
+      async ({ params, body }) => ({
+        screenId: await design.addScreen(
+          (await store.get(params.id)).id,
+          needed(body.name, "A name", 80),
+        ),
+      }),
+    ],
+    [
+      "PATCH",
+      "/:id/screens/:screenId",
+      async ({ params, body }) => {
+        await picture(body.desktopPicture);
+        await picture(body.phonePicture);
+        await design.updateScreen(params.id, params.screenId, body);
+      },
+    ],
+    [
+      "DELETE",
+      "/:id/screens/:screenId",
+      async (ask) =>
+        design.removeScreen((await decide(ask)).id, ask.params.screenId),
+    ],
+    [
+      "PATCH",
+      "/:id/mockups/:seriesId",
+      async (ask) => {
+        // Turned down, it is no longer built. Anybody may see it in another look.
+        if (ask.body.turnedDown !== undefined) await decide(ask);
+        await design.updateMockup(ask.params.id, ask.params.seriesId, ask.body);
+      },
+    ],
+
+    [
+      "PUT",
+      "/:id/competitors",
+      async (ask) => {
+        const product = await decide(ask);
+        const clean = readCompetitors(ask.body);
+        await store.updateJson(product.id, "competitors_json", (now) => {
+          if ((ask.body.readAt ?? null) !== now.readAt)
+            throw new ProductError(
+              "It was read again meanwhile. Close this, and change the new answers",
+              409,
+            );
+          return { ...clean, readAt: now.readAt };
+        });
+      },
+    ],
+  ];
+
+  /** Returns null when the path is not one of these. */
+  return async ({ req, pathname, userId, readBody }) => {
+    if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return null;
+    const path = pathname.slice(PREFIX.length);
+    for (const [method, pattern, answer] of routes) {
+      const params = method === req.method && match(pattern, path);
+      if (!params) continue;
+      const body = method === "GET" ? {} : ((await readBody()) ?? {});
+      return {
+        status: 200,
+        body: (await answer({ userId, params, body })) ?? { ok: true },
+      };
+    }
+    return { status: 404, body: { error: "Not found" } };
+  };
+}

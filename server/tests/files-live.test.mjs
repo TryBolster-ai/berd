@@ -248,14 +248,17 @@ test("a list nobody comes back to is thrown away after a day", async () => {
   await ana.putBase("base");
   await ana.file("One", await ana.type("one"));
   await ana.leave();
-  const { lookup, presence } = hq.server.files;
+  const { live, lookup, presence } = hq.server.files;
+  // A tab that leaves gets its answer before that is written down. On a slow database
+  // the look below came first, and found a list that somebody still had open.
+  await live.stop();
   const lists = () => hq.db.queryAll("SELECT id FROM hq_live_sessions");
   const lookIn = async (hours) => {
     const clock = () => Date.now() + hours * 3_600_000;
     const blobs = { deleteBlob: async () => {} };
-    const live = createLive({ db: hq.db, blobs, lookup, presence, clock });
-    await live.look();
-    await live.stop();
+    const later = createLive({ db: hq.db, blobs, lookup, presence, clock });
+    await later.look();
+    await later.stop();
   };
   await lookIn(20);
   assert.equal((await lists()).length, 1);

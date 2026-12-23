@@ -12,6 +12,7 @@ const MIN_GAP = 0.001;
 const BUILT_IN: SidebarItem[] = [
   { id: "canvas", title: "HQ canvas", position: 1 * GAP },
   { id: "myday", title: "My day", position: 2 * GAP },
+  { id: "products", title: "Products", position: 3.5 * GAP },
   { id: "channels", title: "Channels", position: 4 * GAP },
   { id: "files", title: "Files", position: 5 * GAP },
 ].map((i) => ({ ...i, kind: "builtin", hidden: false }));

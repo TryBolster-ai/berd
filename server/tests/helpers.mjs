@@ -69,6 +69,9 @@ export async function startServer(options = {}) {
   await db.exec("DELETE FROM brain_docs");
   await clearFiles(db);
   await db.exec("DELETE FROM removed_people");
+  // Nor their people: a colleague one file made an admin, or invited, was still there
+  // for the next one, which counts on Ana being the only admin.
+  await db.exec("DELETE FROM users");
   await db.exec("DELETE FROM wf_claims").catch(() => {}); // not there on a first run
   await db.upsertUser(person("ana"));
   await db.upsertUser(person("ben"));

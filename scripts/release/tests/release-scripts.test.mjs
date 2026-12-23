@@ -17,6 +17,10 @@ import { parse as parseYaml } from "yaml";
 
 const repo = resolve(import.meta.dirname, "../../..");
 const tempDirs = [];
+/** For tests that pack an app the way a release does. That takes `ditto`, which only a
+    Mac has. On GitHub they run in ci-macos.yml. */
+const needsMac = (test) =>
+  test.skip(process.platform !== "darwin", "needs ditto");
 const releaseRepositoryEnv = { BERD_REPO: "block/berd" };
 
 async function tempDir() {
@@ -1131,7 +1135,8 @@ printf 'fake-signature\r\n' > "$payload.sig"
 });
 
 describe("package-signed-updater", () => {
-  it("keeps Berd.app at the archive root without AppleDouble entries", async () => {
+  it("keeps Berd.app at the archive root without AppleDouble entries", async (test) => {
+    needsMac(test);
     const dir = await tempDir();
     const app = join(dir, "Berd.app");
     const zip = join(dir, "Berd.app.zip");
@@ -1315,7 +1320,8 @@ describe("package-berd-call", () => {
     );
   }
 
-  it("archives the signed CLI alone at the root, reproducibly", async () => {
+  it("archives the signed CLI alone at the root, reproducibly", async (test) => {
+    needsMac(test);
     const { dir, zip } = await signedApp();
     const name = "berd-call_1.2.3_darwin-aarch64.tar.gz";
     const archives = [];
@@ -1349,7 +1355,8 @@ describe("package-berd-call", () => {
     );
   });
 
-  it("rejects apps without the CLI and non-macOS platforms", async () => {
+  it("rejects apps without the CLI and non-macOS platforms", async (test) => {
+    needsMac(test);
     const missing = await signedApp({ call: false });
     const result = packageCall(missing.zip, join(missing.dir, "out"));
     expect(result.status).not.toBe(0);
