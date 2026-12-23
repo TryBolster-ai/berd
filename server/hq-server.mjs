@@ -69,6 +69,7 @@ import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
+import { brainIdsForAnswer } from "./shared/brains/forAnswer.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
 import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
 import { splitSharedConversations } from "./workspace/directMessages.mjs";
@@ -624,6 +625,8 @@ export function createHqServer(adapter = db, options = {}) {
     db: adapter,
     vault,
     broadcast: broadcastScopedEvent,
+    // Without a place, so that the agent uses only what everyone may read. The steps
+    // after it can send the answer to any channel, list or other service.
     askAgent: async ({ agentId, prompt, userId }) =>
       invokeAgentWithTools({
         agentId,
@@ -703,11 +706,17 @@ export function createHqServer(adapter = db, options = {}) {
     broadcastEvent: announce,
   });
 
-  // Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
+  /**
+   * Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
+   *
+   * @param threadKey the conversation the answer is posted in. It decides which company
+   *   brains the agent may use, see brainIdsForAnswer
+   */
   async function invokeAgentWithTools({
     agentId,
     prompt,
     userId,
+    threadKey = null,
     fullSnapshot,
     callerAgentId = null,
     provider,
@@ -751,14 +760,19 @@ export function createHqServer(adapter = db, options = {}) {
       throw err;
     }
 
-    const allowedRepoIds =
+    const readableRepoIds =
+      fullSnapshot && userId
+        ? brainIdsForAnswer(fullSnapshot, userId, threadKey)
+        : ["repo-brain-pub"];
+    // Where it may remember something is still up to the person alone.
+    const writableRepoIds =
       fullSnapshot && userId
         ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, userId)
         : ["repo-brain-pub"];
 
     const brainHits = searchBrain({
       query: prompt || "",
-      allowedRepoIds,
+      allowedRepoIds: readableRepoIds,
       limit: 5,
     });
     const brainContext = brainHits.length
@@ -811,7 +825,7 @@ export function createHqServer(adapter = db, options = {}) {
         const relPath = match[1].trim();
         const title = match[2].trim();
         const summary = match[3].trim();
-        const targetRepo = allowedRepoIds[0] || "repo-brain-pub";
+        const targetRepo = writableRepoIds[0] || "repo-brain-pub";
         try {
           const committed = await rememberToBrain(
             {
@@ -849,6 +863,8 @@ export function createHqServer(adapter = db, options = {}) {
             agentId: peerId,
             prompt: peerPrompt,
             userId,
+            // The caller puts what it hears in its own answer.
+            threadKey,
             fullSnapshot,
             callerAgentId: cleanId,
             provider,
@@ -893,7 +909,7 @@ export function createHqServer(adapter = db, options = {}) {
       agentId: cleanId,
       callerAgentId,
       brainHitsCount: brainHits.length,
-      enforcedRepoIds: allowedRepoIds,
+      enforcedRepoIds: readableRepoIds,
       toolTrace: {
         brainCommits,
         delegatedCalls,
@@ -1895,6 +1911,7 @@ export function createHqServer(adapter = db, options = {}) {
             callerAgentId: body.callerAgentId || body.caller || "coder",
             prompt: body.prompt || "",
             userId: auth.userId,
+            threadKey: body.threadKey,
             fullSnapshot,
             provider: body.provider,
             model: body.model,
@@ -1952,6 +1969,7 @@ export function createHqServer(adapter = db, options = {}) {
             agentId: cleanId,
             prompt: body.prompt || "",
             userId: auth.userId,
+            threadKey: body.threadKey,
             fullSnapshot,
             provider: body.provider,
             model: body.model,
@@ -1983,6 +2001,7 @@ export function createHqServer(adapter = db, options = {}) {
             agentId,
             prompt: body.prompt || "",
             userId: auth.userId,
+            threadKey: body.threadKey,
             fullSnapshot,
             provider: body.provider,
             model: body.model,

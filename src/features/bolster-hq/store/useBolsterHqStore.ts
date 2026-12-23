@@ -1,3 +1,4 @@
+import { brainIdsForAnswer } from "@hq-shared/brains/forAnswer.mjs";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { joinFiles, type MessageFile, splitFiles } from "../chat/files";
@@ -1322,7 +1323,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
               prompt: post.text,
               threadKey,
               authorName: user?.name ?? "You",
-              allowedBrainRepoIds: getAuthorizedBrainRepoIds(cur),
+              allowedBrainRepoIds: brainIdsForAnswer(
+                cur,
+                cur.currentUserId,
+                threadKey,
+              ),
               cachedBrainDocs: Object.values(cur.brainDocs),
             });
             // Deleted while the agent was answering.
@@ -2180,7 +2185,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           prompt: text,
           threadKey,
           authorName: currentUser?.name ?? "You",
-          allowedBrainRepoIds: getAuthorizedBrainRepoIds(latest),
+          allowedBrainRepoIds: brainIdsForAnswer(
+            latest,
+            latest.currentUserId,
+            threadKey,
+          ),
           cachedBrainDocs: Object.values(latest.brainDocs),
           onStart: ({ sessionId, pluginId }) => {
             set((cur) => ({
@@ -2276,7 +2285,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         prompt: text,
         threadKey,
         authorName: currentUser?.name ?? "You",
-        allowedBrainRepoIds: getAuthorizedBrainRepoIds(latest),
+        allowedBrainRepoIds: brainIdsForAnswer(
+          latest,
+          latest.currentUserId,
+          threadKey,
+        ),
         cachedBrainDocs: Object.values(latest.brainDocs),
       });
       postAgentReply(set, get, threadKey, msgId, responder.handle, reply.text);
@@ -2540,7 +2553,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       prompt: `Follow up on this message from ${msg.author}: "${msg.text}"`,
       threadKey: key,
       authorName: user?.name ?? "You",
-      allowedBrainRepoIds: getAuthorizedBrainRepoIds(s),
+      allowedBrainRepoIds: brainIdsForAnswer(s, s.currentUserId, key),
       cachedBrainDocs: Object.values(s.brainDocs),
     });
 

@@ -296,6 +296,38 @@ describe("a shared workspace", () => {
     dispatch.mockRestore();
   });
 
+  it("gives an agent only the brains that all readers of its answer may read", async () => {
+    const dispatch = vi
+      .spyOn(agents, "dispatchAgentPrompt")
+      .mockResolvedValue({ text: "Done", via: "local" });
+    const [repo] = hq().connectedRepos.filter((r) => r.isBrain);
+    const [channel] = hq().channels;
+    const only = { private: true, memberIds: [hq().currentUserId] };
+    useBolsterHqStore.setState({
+      connectedRepos: [
+        { ...repo, id: "open", private: false },
+        { ...repo, id: "own", ...only },
+      ],
+      channels: [
+        { ...channel, id: "all", private: false },
+        { ...channel, id: "alone", ...only },
+      ],
+    });
+    const given = () => dispatch.mock.lastCall?.[0].allowedBrainRepoIds;
+    await hq().sendText("alone", "@coder hello");
+    expect(given()).toEqual(["open", "own"]);
+    await hq().sendText("all", "@coder hello");
+    expect(given()).toEqual(["open"]);
+    const id = hq().messages.all[0].id;
+    dispatch.mockClear();
+    await hq().sendThreadReply("all", id, "@coder and here");
+    expect(given()).toEqual(["open"]);
+    dispatch.mockClear();
+    await hq().runAgentOnMessage("all", id, "@coder");
+    expect(given()).toEqual(["open"]);
+    dispatch.mockRestore();
+  });
+
   it("adds a person as one change, and leaves nothing when refused", async () => {
     refuse = "That person is already here";
     hq().addPerson({ name: "Benjamin", role: "" });

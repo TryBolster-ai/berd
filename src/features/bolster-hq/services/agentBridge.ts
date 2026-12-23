@@ -10,6 +10,7 @@ export interface AgentDispatchInput {
   prompt: string;
   threadKey: string;
   authorName: string;
+  /** Those that everyone in `threadKey` may read, see brainIdsForAnswer. */
   allowedBrainRepoIds: string[];
   cachedBrainDocs: BrainDoc[];
   onStart?: (info: { sessionId: string; pluginId: string }) => void;
@@ -59,7 +60,7 @@ function searchCachedBrain(
 export async function dispatchAgentPrompt(
   input: AgentDispatchInput,
 ): Promise<AgentDispatchOutput> {
-  // 1. Gather authorized Federated Brain context (strict user ∩ agent repo boundary)
+  // 1. Gather Federated Brain context, only from what every reader of the answer may open
   let contextSnippets: string[] = [];
   const nativeHits = await searchNativeBrain({
     query: input.prompt,
