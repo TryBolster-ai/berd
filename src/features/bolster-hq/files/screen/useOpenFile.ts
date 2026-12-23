@@ -27,7 +27,8 @@ export interface EditorHandle {
   selection?: () => FileSelection | null;
   /** Scrolls to a place and lights it up for a moment. */
   goTo?: (anchor: unknown) => void;
-  /** Starts a comment on what is selected. False when nothing is. */
+  /** Starts a comment on what is selected. False when nothing is. For editors where that
+      is something else than the selected text, such as a cell or a picture. */
   comment?: () => boolean;
   /** Puts the keyboard back in the file, where it was. */
   focus?: () => void;
@@ -62,6 +63,10 @@ interface OpenFileState {
   editor: EditorHandle;
   /** Text someone wants to comment on, while they write the comment. */
   commentOn: FileSelection | null;
+  /** Counts how often somebody asked to write a comment, with something selected or not,
+      because each time the keyboard goes to the box for it. 0 when the panel was only
+      opened to read. */
+  askedToComment: number;
   /** The thread that is lit up, in the file and in the panel. */
   activeThread: string | null;
 }
@@ -75,6 +80,7 @@ const fresh: OpenFileState = {
   version: null,
   editor: {},
   commentOn: null,
+  askedToComment: 0,
   activeThread: null,
 };
 
@@ -87,17 +93,28 @@ export const openFileActions = {
   setPanel: (panel: FilePanel | null) =>
     useOpenFile.setState((s) => ({
       panel,
+      askedToComment: 0,
       // Closing the history goes back to the file as it is now.
       version: panel === "history" ? s.version : null,
     })),
   showVersion: (version: FileVersion | null) =>
     useOpenFile.setState({ version }),
+  /** @param selection null for a comment on the whole file. The keyboard used to stay
+      where it was then, and what somebody wrote as a comment went into the file. */
   startComment: (selection: FileSelection | null) =>
-    useOpenFile.setState({
+    useOpenFile.setState((s) => ({
       commentOn: selection,
+      askedToComment: s.askedToComment + 1,
       panel: "comments",
       activeThread: null,
-    }),
+    })),
+  /** What is written next is about the whole file. */
+  dropCommentOn: () => useOpenFile.setState({ commentOn: null }),
+  /** Opens the comments with the keyboard in the box. What they had begun stays. */
+  writeComment() {
+    openFileActions.setPanel("comments");
+    useOpenFile.setState({ askedToComment: 1 });
+  },
   showThread: (activeThread: string | null) =>
     useOpenFile.setState({ activeThread }),
 

@@ -26,7 +26,6 @@ function setUp() {
     away: false,
   };
   const asked: string[] = [];
-  const told: string[] = [];
   const saver = createOfficeSaver({
     file,
     list: {
@@ -53,10 +52,9 @@ function setUp() {
         if (say === "exportFile") return { bytes, ext: "docx", seq: 7 };
         return isAll || list.unsent ? bytes : null;
       },
-      tell: (say: string, what: unknown) => told.push(`${say} ${what}`),
     } as unknown as OfficeFrame,
   });
-  return { list, asked, told, saver };
+  return { list, asked, saver };
 }
 const shown = () => useOpenFile.getState().save;
 
@@ -109,14 +107,13 @@ test("being asked twice at once writes one file", async () => {
 });
 
 test("what came too late becomes a copy and leaves the file alone", async () => {
-  const { list, asked, told, saver } = setUp();
+  const { list, asked, saver } = setUp();
   const copy = { ...file, id: "f2", title: "Plan (my version)" };
   vi.spyOn(fileApi, "copy").mockResolvedValue(copy);
   const save = vi.spyOn(fileApi, "save").mockResolvedValue(copy);
   await saver.rescue();
   expect(save).not.toHaveBeenCalled();
   // From here on typing would be for nothing.
-  expect(told).toEqual(["setReadOnly true"]);
 
   list.unsent = true;
   await saver.rescue();

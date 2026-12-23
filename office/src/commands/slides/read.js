@@ -4,6 +4,7 @@ import {
   idOf,
   isSame,
   isEmptyPlace,
+  placeholderOf,
   numbersOf,
   rowsOf,
   textSizeOf,
@@ -102,7 +103,7 @@ export function thingInWords({ name, thing, group }) {
   if (kind === "shape") {
     const content = thing.GetDocContent();
     const fill = fillOf(thing);
-    if (fill && !thing.GetPlaceholder()) about.push(`fill ${fill}`);
+    if (fill && !placeholderOf(thing)) about.push(`fill ${fill}`);
     lines.push(...linesOf(content));
     if (lines.length > 0) about.push(`${textSizeOf(content.GetElement(0))} pt`);
     else if (isEmptyPlace(thing)) about.push("empty");
@@ -115,7 +116,7 @@ export function thingInWords({ name, thing, group }) {
 
 export function kindOf(kind, thing) {
   if (kind === "shape") {
-    if (thing.GetPlaceholder()) return "place";
+    if (placeholderOf(thing)) return "place";
     return "shape";
   }
   return { image: "picture", smartArt: "diagram" }[kind] ?? kind;

@@ -60,6 +60,15 @@ const MORE = {
   level: [within(1, 9), "of the list, from 1"],
 };
 
+/** What of it the editor can suggest. It has no suggestions for how paragraphs, tables and
+    pages look, and its published interface for agents skips lists, columns and headers as
+    well: rejecting those left them as they were. Checked by rejecting every step here. */
+const ON_WORDS = "bold italic underline strike color highlight size font".split(
+  " ",
+);
+const isMoreThanWords = ({ look = {} }) =>
+  Object.keys(look).some((name) => !ON_WORDS.includes(name));
+
 /** What is wrong with a set of named values, in words for the model. */
 const wrongIn = (values, known) => {
   for (const [name, value] of Object.entries(values)) {
@@ -196,6 +205,7 @@ export const DOCUMENT_STEPS = {
     check: (step) => wrongNumbers(step.paragraphs),
   },
   format: {
+    countsAtOnce: isMoreThanWords,
     help: 'Changes how paragraphs look, or only some words in them. With "words" and no "paragraphs" it is everywhere they are.',
     fields: {
       paragraphs: { ...paragraphs, optional: true },
@@ -211,6 +221,7 @@ export const DOCUMENT_STEPS = {
         : 'say which "paragraphs" or "words"',
   },
   changeStyle: {
+    countsAtOnce: true,
     help: "Changes a style, and with it everything that has it. The best way to change all headings, or the font or size of the whole document (Normal).",
     fields: {
       style: { type: "text", help: "its name" },
@@ -219,6 +230,7 @@ export const DOCUMENT_STEPS = {
     check: wrongLook,
   },
   makeList: {
+    countsAtOnce: true,
     help: "Makes a list of paragraphs that are there, or takes it away.",
     fields: {
       paragraphs,
@@ -285,6 +297,7 @@ export const DOCUMENT_STEPS = {
     check: (step) => wrongTable(step.rows) ?? wrongAfter(step),
   },
   addColumns: {
+    countsAtOnce: true,
     help: "Adds columns with their text, from the top cell down.",
     fields: {
       table,
@@ -303,11 +316,16 @@ export const DOCUMENT_STEPS = {
     check: ({ rows }) => wrongPlaces("rows", rows),
   },
   removeColumns: {
+    countsAtOnce: true,
     help: "Takes columns away.",
     fields: { table, columns: { type: "list", help: "[2]" } },
     check: ({ columns }) => wrongPlaces("columns", columns),
   },
   formatTable: {
+    countsAtOnce: (step) =>
+      isMoreThanWords(step) ||
+      step.widths !== undefined ||
+      step.header !== undefined,
     help: "Changes how a table looks, or only some rows and columns of it.",
     fields: {
       table,
@@ -338,6 +356,7 @@ export const DOCUMENT_STEPS = {
       }),
   },
   setPage: {
+    countsAtOnce: true,
     help: "Changes the pages of the whole document.",
     fields: {
       size: { type: "text", help: PAPERS.join(", "), optional: true },
@@ -359,16 +378,19 @@ export const DOCUMENT_STEPS = {
     },
   },
   setHeader: {
+    countsAtOnce: true,
     help: "Writes what stands above the text on every page.",
     fields: edge,
     check: wrongLook,
   },
   setFooter: {
+    countsAtOnce: true,
     help: "Writes what stands below it, such as page numbers.",
     fields: edge,
     check: wrongLook,
   },
   addContents: {
+    countsAtOnce: true,
     help: "Adds a table of contents, made from the paragraphs with heading styles. Put it after steps that change headings.",
     fields: {
       after,
@@ -384,6 +406,7 @@ export const DOCUMENT_STEPS = {
         : '"levels" should be a number from 1 to 9',
   },
   updateContents: {
+    countsAtOnce: true,
     help: "Brings a table of contents that is there up to date.",
     fields: {},
   },
@@ -400,6 +423,7 @@ export const DOCUMENT_STEPS = {
     fields: {},
   },
   settleSuggestions: {
+    countsAtOnce: true,
     help: "Accepts or rejects every suggested change in the document, only when they ask for that.",
     fields: { accept: { type: "yes", help: "true or false" } },
   },

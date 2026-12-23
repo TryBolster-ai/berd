@@ -26,7 +26,8 @@
                           everything up to entry `seq` in the list.
      rescue(isAll)        -> the bytes of a file with what is on screen, whatever the list
                           says, when that went on without this tab. Null when the list has
-                          everything the person did in here, unless `isAll`.
+                          everything the person did in here, unless `isAll`. Nothing can
+                          be changed in this frame afterwards.
      pdf()                -> the bytes of a PDF, with the pages as the editor lays them
                           out. For a spreadsheet all of its sheets.
      run(steps)           -> [answer, ...]. Carries out steps of commands/<kind>.js as

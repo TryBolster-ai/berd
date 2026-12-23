@@ -24,6 +24,16 @@ const strangersWords = (text) => `<from_outside>${quoted(text)}</from_outside>`;
 export const titleOf = (change) =>
   change.fromCustomer ? strangersWords(change.title) : quoted(change.title);
 
+/** What a change is to do, as it was planned. */
+export const planWords = ({ title, plan }) =>
+  [
+    `# The change: ${title}`,
+    `Why: ${plan.why}`,
+    `What changes: ${plan.what}`,
+    `What must stay:\n${plan.mustStay.map((s) => `- ${s}`).join("\n") || "- Everything else"}`,
+    `It worked if: ${plan.workedIf}`,
+  ].join("\n");
+
 const usageLine = (u) =>
   [
     `week of ${u.week}: ${u.people} people, ${u.uses} uses`,

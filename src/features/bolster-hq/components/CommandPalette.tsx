@@ -310,7 +310,8 @@ export function CommandPalette() {
               }
             }}
             placeholder="Jump to a file, channel, person, @agent, task or command…"
-            className="flex-1 text-sm bg-transparent focus:outline-none"
+            // Nothing else here takes the keyboard, so no ring has to say that this does.
+            className="flex-1 text-sm bg-transparent outline-none [box-shadow:none]"
             style={{ color: "var(--b-pitch)" }}
           />
           <kbd

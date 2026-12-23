@@ -215,7 +215,19 @@ export function createRoutes(products) {
         const { change, product } = await forChange(ask, {});
         if (product.stage !== "on")
           throw new ProductError("Finish setting it up first", 409);
-        await work.plan(change, ask.userId);
+        // Anybody may ask for one, because a plan changes nothing. But a deep one costs
+        // a lot, and a new one takes away what somebody may be about to approve.
+        if (change.deep || change.plan)
+          await store.mustDecide(ask.userId, product);
+        await work.plan(change, product, ask.userId);
+      },
+    ],
+    [
+      "PATCH",
+      "/changes/:id",
+      async (ask) => {
+        const { change } = await forChange(ask, { mustDecide: true });
+        await work.choose(change, ask.body);
       },
     ],
     [

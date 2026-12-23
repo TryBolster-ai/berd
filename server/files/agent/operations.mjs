@@ -20,7 +20,8 @@ const TYPES = {
 
 /** `{ kind: { step: { help, fields: { name: { type, help, optional } }, check } } }`.
     `check` gets a step whose fields have the right types, and returns what is wrong with
-    it in words, if anything. The model then tries again. */
+    it in words, if anything. The model then tries again. `countsAtOnce` is for steps
+    that no editor can show as a suggestion, or a function that says so of one step. */
 export const STEPS = {
   document: DOCUMENT_STEPS,
   sheet: SHEET_STEPS,
@@ -29,9 +30,26 @@ export const STEPS = {
   database: DATABASE_STEPS,
 };
 
-/** The list of steps for a kind, in words for the model. */
-export const guideFor = (kind) =>
+const SUGGEST = "suggest";
+
+/** Whether changes to this kind of file can be proposed, to accept or reject. */
+export const canSuggest = (kind) =>
+  kind === "page" || Object.hasOwn(STEPS[kind] ?? {}, SUGGEST);
+
+/** The same steps as suggestions. Someone who asked for that with the button gets it, also
+    when the model forgets to say so. */
+export const asSuggestions = (list) =>
+  list.some((step) => step?.do === SUGGEST) ? list : [...list, { do: SUGGEST }];
+
+/** The list of steps for a kind, in words for the model.
+    @param suggests leaves out what cannot be a suggestion, and the step that makes the
+      others that, which goes without saying then */
+export const guideFor = (kind, suggests = false) =>
   Object.entries(STEPS[kind] ?? {})
+    .filter(
+      ([step, { countsAtOnce }]) =>
+        !suggests || (countsAtOnce !== true && step !== SUGGEST),
+    )
     .map(([step, { help, fields }]) => {
       const shape = Object.entries(fields)
         .map(([name, f]) => `"${name}"${f.optional ? "?" : ""}: ${f.help}`)
@@ -42,11 +60,15 @@ export const guideFor = (kind) =>
 
 export const hasSteps = (kind) => Object.keys(STEPS[kind] ?? {}).length > 0;
 
+const countsAtOnce = ({ countsAtOnce: does = false }, step) =>
+  typeof does === "function" ? does(step) : does;
+
 const MAX_STEPS = 500;
 
 export function checkOperations(kind, list) {
   if (list.length > MAX_STEPS)
     throw new FileError(`Use at most ${MAX_STEPS} steps`);
+  const suggests = list.some((step) => step?.do === SUGGEST);
   return list.map((step, i) => {
     const spec = STEPS[kind]?.[step?.do];
     if (!spec)
@@ -63,6 +85,10 @@ export function checkOperations(kind, list) {
     }
     const wrong = spec.check?.(clean);
     if (wrong) throw new FileError(`Step ${i + 1}: ${wrong}`);
+    if (suggests && countsAtOnce(spec, clean))
+      throw new FileError(
+        `Step ${i + 1}: this "${step.do}" cannot be a suggestion, it would count at once. Leave it out and say in the reply what you would change`,
+      );
     return clean;
   });
 }

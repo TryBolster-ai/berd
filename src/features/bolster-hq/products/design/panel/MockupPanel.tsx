@@ -58,7 +58,11 @@ export function MockupPanel({
         </div>
       )}
       {change ? (
-        <PartOfChange change={change} mayDecide={product.mayDecide} />
+        <PartOfChange
+          change={change}
+          turnedDown={newest.turnedDown}
+          mayDecide={product.mayDecide}
+        />
       ) : (
         <Muted className="block mt-1">
           An idea. It is not part of a plan yet
@@ -112,23 +116,33 @@ const when = (iso: string) =>
     ? clock(iso)
     : day(iso);
 
+/** The change a mock-up was drawn for, and its buttons while it is a plan. One that was
+    turned down is not what Build it would build, so it only leads to the change. */
 function PartOfChange({
   change,
+  turnedDown,
   mayDecide,
 }: {
   change: Change;
+  turnedDown: boolean;
   mayDecide: boolean;
 }) {
   const { busy, error, run } = useAction();
-  const isPlan = change.status === "plan";
+  const isPlan = change.status === "plan" && !turnedDown;
+  const why = !turnedDown && (change.plan?.why || change.problem);
   return (
     <div className="mt-1 space-y-3">
       <Muted className="block">
-        {isPlan ? "Part of the plan" : "Part of the change"}: {change.title}
+        {turnedDown
+          ? "Drawn for"
+          : isPlan
+            ? "Part of the plan"
+            : "Part of the change"}
+        : {change.title}
       </Muted>
-      {(change.plan?.why || change.problem) && (
+      {why && (
         <p className="text-sm" style={{ color: "var(--b-body)" }}>
-          {change.plan?.why || change.problem}
+          {why}
         </p>
       )}
       {isPlan && mayDecide ? (

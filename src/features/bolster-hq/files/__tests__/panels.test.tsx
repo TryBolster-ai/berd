@@ -1,8 +1,10 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { useLeavePeek } from "../database/peek/useLeavePeek";
 import { peekActions, usePeek } from "../database/peek/usePeek";
+import { NewComment } from "../panels/comments/NewComment";
 import { FilePanel } from "../screen/FilePanel";
 import { openFileActions, useOpenFile } from "../screen/useOpenFile";
 import { usePanels } from "../screen/usePanels";
@@ -26,6 +28,7 @@ beforeEach(() => {
   openFileActions.reset(database.id);
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   act(() => {
     peekActions.close();
     peekActions.setPanelPlace(null);
@@ -81,4 +84,96 @@ it("Escape closes the panel that the keys are in, and then the row", async () =>
   expect(usePeek.getState().id).toBe(attic.id);
   await user.keyboard("{Escape}");
   expect(usePeek.getState().id).toBeNull();
+});
+
+/** A window for which these media queries are true. */
+const windowThat = (...queries: string[]) =>
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: queries.some((q) => query.includes(q)),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+
+it("a comment on nothing in particular can be written right away", () => {
+  windowThat("pointer: fine");
+  render(<NewComment file={database} />);
+  const box = screen.getByRole("textbox");
+  expect(document.activeElement).not.toBe(box);
+  act(() => openFileActions.startComment(null));
+  expect(document.activeElement).toBe(box);
+
+  // Asked again after they went back to the file.
+  act(() => box.blur());
+  act(() => openFileActions.startComment(null));
+  expect(document.activeElement).toBe(box);
+});
+
+it("the button above a file opens the comments to write, and on a phone to read", () => {
+  const toggle = () => press(buttons(database));
+  windowThat("pointer: fine");
+  toggle();
+  expect(useOpenFile.getState()).toMatchObject({
+    panel: "comments",
+    askedToComment: 1,
+  });
+  toggle();
+  windowThat("pointer: coarse");
+  toggle();
+  expect(useOpenFile.getState()).toMatchObject({
+    panel: "comments",
+    askedToComment: 0,
+  });
+});
+
+it("with text selected the button is for a comment on that, unless they may only look", () => {
+  windowThat("pointer: fine");
+  const chosen = { text: "two words", anchor: { quote: "two words" } };
+  openFileActions.register({ selection: () => chosen });
+  press(buttons(database));
+  expect(useOpenFile.getState().commentOn).toEqual(chosen);
+
+  openFileActions.reset(database.id);
+  act(() => openFileActions.setPanel(null));
+  openFileActions.register({ selection: () => chosen });
+  press(buttons({ ...database, role: "viewer" }));
+  expect(useOpenFile.getState()).toMatchObject({
+    panel: "comments",
+    commentOn: null,
+  });
+});
+
+const isFolded = () => useBolsterHqStore.getState().sidebarCollapsed;
+const fold = (sidebarCollapsed: boolean) =>
+  act(() => useBolsterHqStore.setState({ sidebarCollapsed }));
+const show = (panel: "comments" | null) =>
+  act(() => openFileActions.setPanel(panel));
+
+it("on a small laptop the sidebar makes room for a panel, and comes back", () => {
+  windowThat("max-width: 1199px");
+  render(<FilePanel file={database} />);
+  expect(isFolded()).toBe(false);
+  show("comments");
+  expect(isFolded()).toBe(true);
+  show(null);
+  expect(isFolded()).toBe(false);
+
+  // Whoever needs it meanwhile keeps it, and may fold it away again.
+  show("comments");
+  fold(false);
+  fold(true);
+  show(null);
+  expect(isFolded()).toBe(true);
+
+  // It was away before the panel came.
+  show("comments");
+  show(null);
+  expect(isFolded()).toBe(true);
+  fold(false);
+});
+
+it("with room for all of them the sidebar stays", () => {
+  windowThat("pointer: fine");
+  render(<FilePanel file={database} />);
+  show("comments");
+  expect(isFolded()).toBe(false);
 });

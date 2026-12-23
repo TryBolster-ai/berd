@@ -269,7 +269,14 @@ export function createView({
         bugs: bugsWithChanges(bugs, changes),
         changes: (await work.withMockups(productId, changes)).map(
           // Notes to the agent, and what keeps two servers apart.
-          ({ task: _t, heartbeatAt: _h, repairs: _r, restarts: _s, ...c }) => c,
+          ({
+            task: _t,
+            heartbeatAt: _h,
+            claim: _c,
+            repairs: _r,
+            restarts: _s,
+            ...c
+          }) => c,
         ),
         messages: messages.reverse().map((m) => ({
           id: m.id,

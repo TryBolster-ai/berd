@@ -3,6 +3,8 @@ import fs from "node:fs";
 import { test } from "node:test";
 import * as slides from "../src/commands/slides.js";
 import { partsOf as colorParts } from "../src/commands/slides/look.js";
+import { placeTypeOf } from "../src/commands/slides/names.js";
+import { kindOf } from "../src/commands/slides/read.js";
 import { fitInto, largestGap } from "../src/commands/slides/room.js";
 import { linesIn } from "../src/commands/slides/texts.js";
 import { lossesIn } from "../src/files/losses.js";
@@ -96,4 +98,18 @@ test("a deck says what it loses when it is saved here", async () => {
     "diagrams",
   ]);
   assert.deepEqual(await lossesIn("sheet", await deck("")), []);
+});
+
+test("a shape whose creation was half undone can still be read", () => {
+  // What the editor does with one.
+  const half = {
+    GetPlaceholder() {
+      throw new TypeError("Cannot read properties of null (reading 'ph')");
+    },
+  };
+  assert.equal(placeTypeOf(half), "");
+  assert.equal(kindOf("shape", half), "shape");
+  const title = { GetPlaceholder: () => ({ GetType: () => "title" }) };
+  assert.equal(placeTypeOf(title), "title");
+  assert.equal(kindOf("shape", title), "place");
 });

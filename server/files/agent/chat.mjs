@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { FileError } from "../errors.mjs";
 import { createAnswering } from "./answering.mjs";
 import {
@@ -7,7 +6,9 @@ import {
   shown,
   withoutLastTry,
 } from "./chatStore.mjs";
+import { correctionOf } from "./correcting.mjs";
 import { Job, Stopped } from "./job.mjs";
+import { canSuggest } from "./operations.mjs";
 import { createReading, cut, MAX_OTHER } from "./reading.mjs";
 import { createTurns } from "./turns.mjs";
 import { createWriting } from "./writing.mjs";
@@ -16,11 +17,8 @@ const MAX_ASK = 8_000;
 const MAX_FILES = 5;
 /** How much of the selected text is kept with a message, to show it. */
 const MAX_SHOWN = 300;
-
-/* The time is in the id, because a suggestion has nowhere else to keep it. The editor
-   makes them the same way: see suggesting/piece.ts. */
-const newSuggestionId = () =>
-  `${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
+/** Of what the editor says about its steps. */
+const MAX_RESULT = 2_000;
 
 /**
  * The chat beside an open file. Everyone has their own for each file, because
@@ -101,6 +99,7 @@ export function createFileChats({
         { failed: true },
       );
     }
+    if (request.corrects) reply.corrects = true;
     await inTurn(jobKey(userId, fileId), async () => {
       // Just now, so the chat says already that they did not wait.
       if (job.stopped) return;
@@ -110,15 +109,25 @@ export function createFileChats({
     say();
   };
 
-  /** Changes one message, in the chat as it is by now. */
-  const patch = async (fileId, userId, messageId, change) => {
-    const { messages, working } = await store.load(fileId, userId);
-    await store.save(
-      fileId,
-      userId,
-      messages.map((m) => (m.id === messageId ? { ...m, ...change } : m)),
-      working,
-    );
+  /** The messages with one of them changed. */
+  const patched = (messages, messageId, change) =>
+    messages.map((m) => (m.id === messageId ? { ...m, ...change } : m));
+
+  /** Saves a chat that waits for an answer, and starts to work on it. */
+  const launch = async (userId, fileId, request, talk) => {
+    await store.save(fileId, userId, talk, true);
+    tell(userId, fileId);
+    const key = jobKey(userId, fileId);
+    const job = new Job(userId, fileId);
+    jobs.set(key, job);
+    const run = work(request, talk, job)
+      .catch((err) => console.error("[files] agent", err.message))
+      .finally(() => {
+        active.delete(run);
+        if (jobs.get(key) === job) jobs.delete(key);
+      });
+    job.run = run;
+    active.add(run);
   };
 
   /**
@@ -127,7 +136,7 @@ export function createFileChats({
    * @param selection text the person has selected
    * @param content what the file says on their screen, for files that are not pages
    * @param files ids of other files to read along
-   * @param suggest proposes changes to a page instead of making them
+   * @param suggest proposes changes instead of making them, in a page or a document
    * @param again takes the place of the last request, which failed or was stopped
    */
   const begin = async (
@@ -157,10 +166,7 @@ export function createFileChats({
       selection: selection ? cut(String(selection), MAX_OTHER) : null,
       content: typeof onScreen === "string" ? onScreen : null,
       files: Array.isArray(files) ? files.map(String).slice(0, MAX_FILES) : [],
-      suggestion:
-        suggest && file.kind === "page"
-          ? { id: newSuggestionId(), user: `agent:${userId}` }
-          : null,
+      suggests: Boolean(suggest) && canSuggest(file.kind),
     };
     const talk = [
       ...(again ? withoutLastTry(messages) : messages),
@@ -173,19 +179,7 @@ export function createFileChats({
         ...(request.files.length && { files: request.files }),
       }),
     ];
-    await store.save(file.id, userId, talk, true);
-    tell(userId, file.id);
-    const key = jobKey(userId, file.id);
-    const job = new Job(userId, file.id);
-    jobs.set(key, job);
-    const run = work(request, talk, job)
-      .catch((err) => console.error("[files] agent", err.message))
-      .finally(() => {
-        active.delete(run);
-        if (jobs.get(key) === job) jobs.delete(key);
-      });
-    job.run = run;
-    active.add(run);
+    await launch(userId, file.id, request, talk);
   };
 
   return {
@@ -225,7 +219,7 @@ export function createFileChats({
     async undo(userId, fileId, messageId) {
       const { file } = await lookup.open(userId, fileId, "editor");
       await inTurn(jobKey(userId, file.id), async () => {
-        const { messages } = await store.load(file.id, userId);
+        const { messages, working } = await store.load(file.id, userId);
         const found = messages.find((m) => m.id === messageId);
         if (!found || found.undone || !canUndo(found))
           throw new FileError("There is nothing to undo there");
@@ -234,21 +228,41 @@ export function createFileChats({
         // Unless someone gave it another name since.
         if (renamed && file.title === renamed.to)
           await tree.update(userId, file.id, { title: renamed.from });
-        await patch(file.id, userId, messageId, { undone: true });
+        await store.save(
+          file.id,
+          userId,
+          patched(messages, messageId, { undone: true }),
+          working,
+        );
       });
       tell(userId, file.id);
     },
 
-    /** The open editor carried out the steps of a message, or could not. */
-    async carriedOut(userId, fileId, messageId, { result, failed }) {
+    /**
+     * The open editor carried out the steps of a message, or could not. When something
+     * came out wrong, the agent has another look right away, see correcting.mjs. Not when
+     * they have asked something else since, or said this before.
+     *
+     * @param content what the file says after it, when the agent may need it
+     */
+    async carriedOut(userId, fileId, messageId, { result, failed, content }) {
       const { file } = await lookup.open(userId, fileId, "editor");
       await inTurn(jobKey(userId, file.id), async () => {
-        const { messages } = await store.load(file.id, userId);
-        if (!messages.find((m) => m.id === messageId)?.operations) return;
-        await patch(file.id, userId, messageId, {
-          result: String(result ?? "").slice(0, 2_000),
+        const { messages, working } = await store.load(file.id, userId);
+        const found = messages.find((m) => m.id === messageId);
+        if (!found?.operations) return;
+        const said = String(result ?? "").slice(0, MAX_RESULT);
+        const isNews =
+          !working && found === messages.at(-1) && found.applied === undefined;
+        const request =
+          isNews && correctionOf(messages, { result: said, failed, content });
+        const next = patched(messages, messageId, {
+          result: said,
           applied: !failed,
+          ...(request && { corrected: true }),
         });
+        if (request) await launch(userId, file.id, request, next);
+        else await store.save(file.id, userId, next, working);
       });
       tell(userId, file.id);
     },

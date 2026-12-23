@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { createFakeGitHub, LOGS } from "./fakeGitHub.mjs";
+import { picksFor, together } from "../products/agents.mjs";
+import { createAsker } from "../products/asker.mjs";
+import { LimitError, Stopped } from "../products/errors.mjs";
+import { createStore } from "../products/store.mjs";
+import { createWork } from "../products/work.mjs";
+import { ModelError } from "../services/modelGateway.mjs";
 import { startServer } from "./helpers.mjs";
 
 /* The whole way through a real server: people press buttons, the two outside companies
@@ -15,9 +21,17 @@ const FILES = {
   ".env": "KEY=very-secret\n",
 };
 const realFetch = globalThis.fetch;
-const realKey = process.env.ANTHROPIC_API_KEY;
+/* Only Claude has a key from the start. Whoever runs this may have others set. */
+const KEYS = [
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+];
+const realKeys = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));
 let github;
-/** What Claude was asked, and what it answers: a function of the request. */
+/** What Claude was asked, and what it answers: a function of the request. `refuses` says
+    which requests end in an error. Other providers are played by it as well. */
 let claude;
 let hq;
 
@@ -25,6 +39,7 @@ const sse = (events) =>
   new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
 
 before(() => {
+  for (const key of KEYS) delete process.env[key];
   process.env.ANTHROPIC_API_KEY = "for-tests";
   globalThis.fetch = async (url, init = {}) => {
     const { hostname, pathname, searchParams } = new URL(url);
@@ -41,8 +56,29 @@ before(() => {
       assert.equal(init.headers, undefined);
       return github.logAt(pathname);
     }
+    if (hostname === "api.openai.com") {
+      if (!init.body)
+        return Response.json({
+          data: [{ id: claude.gpt, created: 1_780_000_000 }],
+        });
+      const body = JSON.parse(init.body);
+      const [system, { content }] = body.messages;
+      const all = Array.isArray(content)
+        ? content.map((c) => c.text ?? "").join("\n")
+        : content;
+      const asked = { system: system.content, parts: [all], all, body };
+      claude.asked.push(asked);
+      return sse([
+        { choices: [{ delta: { content: await claude.answer(asked) } }] },
+        { choices: [], usage: claude.gptUsage },
+      ]);
+    }
     if (hostname !== "api.anthropic.com") throw new Error(`Not for ${url}`);
-    if (!init.body) return Response.json({ data: [], has_more: false });
+    if (!init.body)
+      return Response.json({
+        data: [{ id: "claude-opus-5-6", display_name: "Claude Opus 5.6" }],
+        has_more: false,
+      });
     const body = JSON.parse(init.body);
     const { content } = body.messages[0];
     const parts = Array.isArray(content)
@@ -50,6 +86,8 @@ before(() => {
       : [content];
     const asked = { system: body.system, parts, all: parts.join("\n"), body };
     claude.asked.push(asked);
+    if (claude.refuses(asked))
+      return new Response("a key: very-secret", { status: 400 });
     const text = await claude.answer(asked);
     return sse([
       { type: "message_start", message: { usage: { input_tokens: 1_000 } } },
@@ -71,8 +109,9 @@ before(() => {
 });
 after(() => {
   globalThis.fetch = realFetch;
-  if (realKey === undefined) delete process.env.ANTHROPIC_API_KEY;
-  else process.env.ANTHROPIC_API_KEY = realKey;
+  for (const key of KEYS)
+    if (realKeys[key] === undefined) delete process.env[key];
+    else process.env[key] = realKeys[key];
 });
 
 const TABLES = [
@@ -96,11 +135,24 @@ const TABLES = [
 
 beforeEach(async () => {
   github = createFakeGitHub(REPO, FILES);
-  claude = { asked: [], answer: () => "<reply>Hello</reply>", links: null };
+  claude = {
+    asked: [],
+    answer: () => "<reply>Hello</reply>",
+    refuses: () => false,
+    links: null,
+    gpt: "gpt-6-sol",
+    gptUsage: { prompt_tokens: 10, completion_tokens: 5 },
+  };
   hq = await startServer();
   for (const table of TABLES) await hq.db.exec(`DELETE FROM pm_${table}`);
   // Its key was locked with another server's, when they share a Postgres.
-  await hq.db.exec("DELETE FROM wf_connections");
+  for (const table of [
+    "wf_connections",
+    "ai_model_lists",
+    "ai_model_choices",
+    "vault_secrets",
+  ])
+    await hq.db.exec(`DELETE FROM ${table}`);
   await hq.server.products.prepare();
 });
 afterEach(() => hq.close());
@@ -176,6 +228,8 @@ const EDIT = `<edit path="src/schedule/Board.tsx">
 'Week or day'
 </replace>
 </edit>`;
+const draw = (words, { screen = "Board", series = "" } = {}) =>
+  `<mockup screen="${screen}" title="Day" series="${series}"><note>Day</note><desktop><div>${words}</div></desktop><phone><div>${words}</div></phone></mockup>`;
 const DONE = `<done>
 <summary>The board has a Day view</summary>
 <try>Open the board and press Day</try>
@@ -197,6 +251,36 @@ async function planned(id) {
   const { changes } = await detail(id);
   return changes[0];
 }
+/** Lets agents wait until `open` is called, for what happens while they work. */
+function gate() {
+  let open;
+  const shut = new Promise((r) => {
+    open = r;
+  });
+  return { shut, open };
+}
+/** Waits until agents were asked so many times. */
+async function askedTimes(times) {
+  while (claude.asked.length < times)
+    await new Promise((r) => setTimeout(r, 5));
+}
+const setChange = (id, column, value) =>
+  hq.db.exec(`UPDATE pm_changes SET ${column} = ? WHERE id = ?`, [value, id]);
+/** Holds back what GitHub answers to one kind of request, for what people press just
+    then. `asked` is done when HQ has asked. */
+function holdGitHub(end) {
+  const { handle } = github;
+  const [asked, answer] = [gate(), gate()];
+  github.handle = async (method, path, ...more) => {
+    if (`${method} ${path}`.endsWith(end)) {
+      asked.open();
+      await answer.shut;
+    }
+    return handle(method, path, ...more);
+  };
+  return { asked: asked.shut, open: answer.open };
+}
+
 async function built(id) {
   const change = await planned(id);
   await ok("POST", `/changes/${change.id}/build`, "ana", {});
@@ -428,8 +512,7 @@ test("what the second agent finds is put right once, and shown when it stays", a
   claude.answer = (asked) => {
     if (isReview(asked))
       return `<review><problem file="src/schedule/Board.tsx">Week is gone</problem><keep id="${keep.id}" state="problem">It is gone</keep></review>`;
-    if (isBuild(asked) && asked.all.includes("An agent that checked it"))
-      return DONE;
+    if (isBuild(asked) && asked.all.includes("A check found this")) return DONE;
     return builds(asked);
   };
   await ok("POST", `/changes/${change.id}/build`, "ana", {});
@@ -441,6 +524,934 @@ test("what the second agent finds is put right once, and shown when it stays", a
   );
   assert.equal(states.review, "problem");
   assert.equal(states[`keep:${keep.id}`], "problem");
+});
+
+/** Connects an AI account, as an admin does in the settings. */
+async function connectAi(provider) {
+  const { status } = await hq.call("POST", "/vault/secrets", {
+    as: "ana",
+    body: {
+      handle: `vault://${provider}`,
+      provider,
+      secretValue: "for-tests",
+    },
+  });
+  assert.equal(status, 200);
+  await hq.server.modelCatalog.sync();
+}
+const GPT = { provider: "openai", model: "gpt-6-sol" };
+const modelOf = (kind) => claude.asked.filter(kind).at(-1).body.model;
+
+test("each role is done by the agent somebody picked for it", async () => {
+  await connectAi("anthropic");
+  await connectAi("openai");
+  const id = await working();
+  await refused(400, "PATCH", `/${id}`, "ana", {
+    settings: { agents: { build: { provider: "openai", model: "gpt-0" } } },
+  });
+  await refused(403, "PATCH", `/${id}`, "ben", {
+    settings: { agents: { build: GPT } },
+  });
+  await ok("PATCH", `/${id}`, "ana", { settings: { agents: { build: GPT } } });
+  // Another setting leaves them alone.
+  await ok("PATCH", `/${id}`, "ana", { settings: { deepLimitUsd: 60 } });
+  const { settings } = (await detail(id)).product;
+  assert.equal(settings.agents.build.model.id, "gpt-6-sol");
+  assert.equal(settings.deepLimitUsd, 60);
+
+  const change = await planned(id);
+  assert.equal(
+    modelOf((a) => !isReview(a) && !isBuild(a)),
+    "claude-opus-5-6",
+  );
+  // For this change alone.
+  await refused(403, "PATCH", `/changes/${change.id}`, "ben", {
+    agents: { check: GPT },
+  });
+  await ok("PATCH", `/changes/${change.id}`, "ana", {
+    agents: { check: GPT, build: null },
+  });
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  assert.equal(modelOf(isBuild), "gpt-6-sol");
+  assert.equal(modelOf(isReview), "gpt-6-sol");
+  const [pull] = github.pulls;
+  assert.match(pull.body, /in Bolster HQ, with gpt-6-sol\./i);
+  assert.match(pull.body, /gpt-6-sol found nothing wrong/i);
+
+  // The next one is built only when this one is finished.
+  github.check(pull.head, "Board", "success");
+  await hq.server.products.tick();
+  // Without the key HQ's own pick takes over, and nothing stops.
+  await hq.call("DELETE", "/vault/secrets?handle=vault://openai", {
+    as: "ana",
+  });
+  await built(id);
+  assert.equal(modelOf(isBuild), "claude-opus-5-6");
+});
+
+test("the pick for one change comes before the product's", () => {
+  const [mine, usual] = [{ provider: "a" }, { provider: "b" }];
+  const product = { settings: { agents: { build: usual } } };
+  assert.deepEqual(picksFor("build", product, { agents: { build: mine } }), [
+    mine,
+    usual,
+  ]);
+  assert.deepEqual(picksFor("build", product, null), [usual]);
+  assert.deepEqual(picksFor("check", product, { agents: { build: mine } }), []);
+});
+
+test("one agent's failure leaves the others' work, and a limit ends it for all", async () => {
+  const fails = (err) => async () => {
+    throw err;
+  };
+  const works = async () => "made";
+  assert.deepEqual(await together([works, fails(new Error("no"))]), [
+    "made",
+    null,
+  ]);
+  await assert.rejects(
+    together([works, fails(new LimitError("The limit", 409))]),
+    /The limit/,
+  );
+  await assert.rejects(
+    together([fails(new Error("first")), fails(new Error("second"))]),
+    /first/,
+  );
+});
+
+test("text a provider kept counts the same for the change and for the month", async () => {
+  // HQ has no price for this one.
+  claude.gpt = "gpt-99-sol";
+  await connectAi("openai");
+  const id = await working();
+  await ok("PATCH", `/${id}`, "ana", {
+    settings: {
+      agents: Object.fromEntries(
+        ["plan", "build", "check"].map((role) => [
+          role,
+          { provider: "openai", model: "gpt-99-sol" },
+        ]),
+      ),
+    },
+  });
+  const change = await planned(id);
+  claude.gptUsage = {
+    prompt_tokens: 150_000,
+    completion_tokens: 1_000,
+    prompt_tokens_details: {
+      cached_tokens: 140_000,
+      cache_write_tokens: 4_000,
+    },
+  };
+  const before = (await detail(id)).spentThisMonth;
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  const now = await detail(id);
+  const [{ costUsd }] = now.changes;
+  // For each of the two: 10,000 new at $10 a million, 140,000 kept at $1, 1,000 at $50.
+  assert.equal(costUsd.toFixed(4), "0.5800");
+  assert.equal((now.spentThisMonth - before).toFixed(4), "0.5800");
+});
+
+test("nobody waits for a busy model for a change that was stopped meanwhile", async () => {
+  let tries = 0;
+  let now = { id: "c", costUsd: 0, limitUsd: 10, agents: {} };
+  const asker = createAsker({
+    db: { queryOne: async () => ({}) },
+    store: {
+      get: async () => ({ settings: { monthLimitUsd: 1, agents: {} } }),
+    },
+    mine: async () => now,
+    complete: async () => {
+      tries += 1;
+      throw new ModelError("529", { model: { name: "Claude" }, busy: true });
+    },
+    pause: async () => {
+      now = null;
+    },
+  });
+  await assert.rejects(asker.ask("p", {}, now), Stopped);
+  assert.equal(tries, 1);
+});
+
+test("a model that fails is named, and what its provider said is not", async () => {
+  const id = await working();
+  const change = await planned(id);
+  claude.refuses = isBuild;
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(now.status, "stuck");
+  assert.match(now.note, /could not do this. Pick another agent/);
+  assert.ok(!JSON.stringify(await detail(id)).includes("very-secret"));
+});
+
+test("somebody asked again waits for a busy model, and gives up in the end", async () => {
+  const waited = [];
+  let tries = 0;
+  const asker = createAsker({
+    db: {
+      queryOne: async () => ({
+        known: 0,
+        unpriced_in: 0,
+        unpriced_cached: 0,
+        unpriced_out: 0,
+      }),
+    },
+    store: {
+      get: async () => ({ settings: { monthLimitUsd: 1, agents: {} } }),
+    },
+    complete: async () => {
+      tries += 1;
+      if (tries === 2) return { live: true, text: "Hi" };
+      throw new ModelError("529: too much", {
+        model: { name: "Claude" },
+        busy: true,
+      });
+    },
+    pause: async (ms) => waited.push(ms),
+  });
+  assert.equal((await asker.ask("p", {})).text, "Hi");
+  assert.equal(waited.length, 1);
+  await assert.rejects(asker.ask("p", {}), /Claude is too busy now/);
+  assert.equal(waited.length, 4);
+});
+
+const isPlanner = (asked) => asked.system.includes("one of three agents");
+const isJudge = (asked) => asked.system.includes("Three agents studied this");
+const lensOf = (asked) =>
+  ["gone, harder", "Follow the data", "used on a phone"].findIndex((words) =>
+    asked.system.includes(words),
+  );
+
+test("a deep plan is the best of three, and only who decides can ask for it", async () => {
+  const id = await working();
+  const change = await planned(id);
+  await refused(403, "POST", `/changes/${change.id}/plan`, "ben", {});
+  await refused(403, "PATCH", `/changes/${change.id}`, "ben", { deep: true });
+  await ok("PATCH", `/changes/${change.id}`, "ana", { deep: true });
+  let now = (await detail(id)).changes[0];
+  assert.equal(now.deep, true);
+  await setChange(change.id, "cost_usd", 22);
+
+  claude.asked = [];
+  let planner = 0;
+  claude.answer = (asked) => {
+    if (isPlanner(asked)) {
+      planner += 1;
+      return `<notes>Found by ${planner}</notes>${PLAN}`;
+    }
+    return `<reply>The best one</reply>${PLAN.replace("Show a day", "Show any day")}<other>A page of its own, because nobody would find it</other>`;
+  };
+  // One that fails does not take the others' work with it.
+  let failed = false;
+  claude.refuses = (asked) => {
+    if (failed || !isPlanner(asked)) return false;
+    failed = true;
+    return true;
+  };
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await idle();
+  assert.equal(claude.asked.filter(isPlanner).length, 3);
+  const [judge] = claude.asked.filter(isJudge);
+  assert.match(judge.all, /Found by 1/);
+  assert.match(judge.all, /Found by 2/);
+  assert.match(judge.all, /wants a better one/);
+  now = (await detail(id)).changes[0];
+  assert.equal(now.status, "plan");
+  assert.equal(now.title, "Show any day");
+  assert.equal(now.askedBy, "ben");
+  assert.equal(now.plan.deep, true);
+  assert.deepEqual(now.plan.others, [
+    "A page of its own, because nobody would find it",
+  ]);
+  // Whatever was spent before, a press lets it spend as much as Options says.
+  assert.equal(now.limitUsd, 62);
+});
+
+test("nobody without the right starts a deep plan, not even the first one", async () => {
+  const id = await working();
+  claude.answer = () =>
+    `<suggestion title="Drag"><problem>P</problem><solution>S</solution><proof>C</proof></suggestion>`;
+  await ok("POST", `/${id}/routines/suggest/run`, "ana", {});
+  await idle();
+  const [idea] = (await detail(id)).changes;
+  await ok("PATCH", `/changes/${idea.id}`, "ana", { deep: true });
+  await refused(403, "POST", `/changes/${idea.id}/plan`, "ben", {});
+  assert.equal((await detail(id)).changes[0].status, "suggested");
+});
+
+test("a deep change and a second plan never start by themselves", async () => {
+  const id = await working({ build: "auto" });
+  claude.answer = (asked) =>
+    asked.system.includes("up to three")
+      ? `<suggestion title="Drag"><problem>P</problem><solution>S</solution><proof>C</proof></suggestion>`
+      : builds(asked);
+  await ok("POST", `/${id}/routines/suggest/run`, "ana", {});
+  await idle();
+  const [idea] = (await detail(id)).changes;
+  const status = async () => (await detail(id)).changes[0].status;
+  await ok("PATCH", `/changes/${idea.id}`, "ana", { deep: true });
+  await ok("POST", `/${id}/routines/check/run`, "ana", {});
+  await idle();
+  assert.equal(await status(), "suggested");
+  await ok("POST", `/changes/${idea.id}/plan`, "ana", {});
+  await idle();
+  assert.equal(await status(), "plan");
+  await ok("PATCH", `/changes/${idea.id}`, "ana", { deep: false });
+  await ok("POST", `/changes/${idea.id}/plan`, "ana", {});
+  await idle();
+  assert.equal(await status(), "plan");
+  assert.equal(github.pulls.length, 0);
+});
+
+test("a new plan that is turned down leaves the one there was", async () => {
+  const id = await working();
+  const change = await planned(id);
+  claude.answer = () => "<cannot>It is as good as it gets</cannot>";
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await idle();
+  const now = await detail(id);
+  assert.equal(now.changes[0].status, "plan");
+  assert.equal(now.changes[0].plan.what, change.plan.what);
+  assert.match(
+    now.messages.at(-1).text,
+    /no better plan .*as good as it gets\. The plan from before/,
+  );
+});
+
+test("a stopped agent asks nothing more, whatever it was doing", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const stopAfter = async (what, answer) => {
+    const { shut, open } = gate();
+    claude.asked = [];
+    claude.answer = async () => {
+      await shut;
+      return answer;
+    };
+    await ok("POST", `/changes/${change.id}/${what}`, "ana", {});
+    await askedTimes(1);
+    await refused(409, "PATCH", `/changes/${change.id}`, "ana", { deep: true });
+    await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+    open();
+    await idle();
+    assert.equal(claude.asked.length, 1);
+    return (await detail(id)).changes[0].status;
+  };
+  assert.equal(await stopAfter("plan", '<list path="src"/>'), "plan");
+  // Not right yet, so it would be asked again without a look at the code between.
+  assert.equal(await stopAfter("plan", '<plan title="No why"></plan>'), "plan");
+  const lost = `<edit path="src/schedule/Board.tsx"><find>nowhere</find><replace>x</replace></edit>`;
+  assert.equal(await stopAfter("build", lost), "stuck");
+});
+
+test("an agent that was stopped does not hold up the next one", async (t) => {
+  const id = await working();
+  const change = await planned(id);
+  const { shut, open } = gate();
+  claude.asked = [];
+  claude.answer = async () => {
+    await shut;
+    return '<list path="src"/>';
+  };
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await askedTimes(1);
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  // The first one still waits for its model, and shows that its server is there.
+  t.mock.timers.tick(30_000);
+  claude.answer = builds;
+  open();
+  await idle();
+  assert.equal((await detail(id)).changes[0].status, "plan");
+});
+
+test("a build ends when another server has taken the change on since", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const { shut, open } = gate();
+  claude.asked = [];
+  claude.answer = async (asked) => {
+    await shut;
+    return builds(asked);
+  };
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await askedTimes(1);
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  await ok("POST", `/changes/${change.id}/continue`, "ana", {});
+  const store = createStore({ db: hq.db, broadcast() {} });
+  const elsewhere = createWork({ db: hq.db, store });
+  assert.equal((await elsewhere.claim(id)).id, change.id);
+  open();
+  await idle();
+  assert.equal(claude.asked.length, 1);
+  assert.equal(github.pulls.length, 0);
+});
+
+test("a build ends too when that server is one from before there were claims", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const { shut, open } = gate();
+  claude.asked = [];
+  claude.answer = async (asked) => {
+    await shut;
+    return builds(asked);
+  };
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await askedTimes(1);
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  // As an update goes on, the old server takes it on without writing whose it is.
+  await setChange(change.id, "status", "building");
+  open();
+  await idle();
+  assert.equal(claude.asked.length, 1);
+  assert.equal(github.pulls.length, 0);
+});
+
+test("what a person asks while the pull request opens is built next", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const opening = holdGitHub("POST /repos/example/app/pulls");
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await opening.asked;
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  claude.answer = (asked) =>
+    isReview(asked)
+      ? FINE
+      : `<edit path="src/schedule/Month.tsx"><find>'Month'</find><replace>'A month'</replace></edit>${DONE}`;
+  await ok("POST", `/changes/${change.id}/revise`, "ana", { text: "Month" });
+  opening.open();
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(github.pulls.length, 1);
+  assert.equal(now.prNumber, 1);
+  assert.equal(now.files.length, 2);
+});
+
+test("a change stopped while its pull request opens is not checked twice", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const opening = holdGitHub("POST /repos/example/app/pulls");
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await opening.asked;
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  opening.open();
+  await idle();
+  claude.asked = [];
+  await ok("POST", `/changes/${change.id}/continue`, "ana", {});
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(claude.asked.length, 0);
+  assert.equal(github.pulls.length, 1);
+  assert.deepEqual(
+    now.checks.map((c) => [c.id, c.state]),
+    [
+      ["tests", "waiting"],
+      ["review", "ok"],
+    ],
+  );
+});
+
+test("the screens hear of a pull request that opened after Stop", async () => {
+  const id = await working();
+  const { id: changeId } = await planned(id);
+  const heard = [];
+  const store = createStore({ db: hq.db, broadcast: (e) => heard.push(e) });
+  const work = createWork({ db: hq.db, store });
+  const change = await store.change(changeId);
+  assert.equal(await work.sent(change, { pr_number: 1 }), true);
+  assert.equal(heard.length, 1);
+  for (const over of ["dropped", "merged"]) {
+    await setChange(changeId, "status", over);
+    assert.equal(await work.sent(change, { pr_number: 2 }), false);
+  }
+  assert.equal(heard.length, 1);
+});
+
+test("Drop it closes a pull request that opened while it was pressed", async () => {
+  const id = await working();
+  const { id: changeId } = await planned(id);
+  const closed = [];
+  const store = createStore({ db: hq.db, broadcast() {} });
+  const work = createWork({
+    db: hq.db,
+    store,
+    closePull: async (c) => closed.push(c.prNumber),
+  });
+  const change = await store.change(changeId);
+  await setChange(changeId, "pr_number", 7);
+  await work.drop(change, "");
+  assert.deepEqual(closed, [7]);
+});
+
+test("a database that is away for a moment is no Stop, and loses nothing", async () => {
+  const id = await working();
+  const change = await planned(id);
+  /** Fails the first look at the change after so many requests to a model. */
+  const failOnceAfter = (times) => {
+    const { queryOne } = hq.db;
+    claude.asked = [];
+    hq.db.queryOne = async function (sql, ...more) {
+      if (
+        claude.asked.length < times ||
+        !sql.startsWith("SELECT * FROM pm_changes WHERE id")
+      )
+        return queryOne.call(this, sql, ...more);
+      hq.db.queryOne = queryOne;
+      throw new Error("Connection ended");
+    };
+  };
+  failOnceAfter(1);
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await idle();
+  let now = await detail(id);
+  assert.equal(now.changes[0].status, "plan");
+  assert.match(now.messages.at(-1).text, /plan from before is still there/);
+
+  claude.answer = (asked) =>
+    isReview(asked)
+      ? "<review><problem>Week is gone</problem></review>"
+      : builds(asked);
+  // The first round is built and checked by then.
+  failOnceAfter(2);
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  now = await detail(id);
+  assert.equal(claude.asked.length, 2);
+  assert.equal(github.pulls.length, 1);
+  assert.equal(now.changes[0].status, "building");
+  assert.match(
+    now.changes[0].checks.find((c) => c.id === "rounds").detail,
+    /went wrong in HQ/,
+  );
+});
+
+test("a change dropped while its pull request opens leaves none behind", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const opening = holdGitHub("POST /repos/example/app/pulls");
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await opening.asked;
+  await ok("POST", `/changes/${change.id}/drop`, "ana", {});
+  opening.open();
+  await idle();
+  assert.equal((await detail(id)).changes[0].status, "dropped");
+  assert.equal(github.pulls[0].state, "closed");
+});
+
+test("what the tests said does not end the round that was asked for since", async () => {
+  const id = await working();
+  const change = await built(id);
+  github.check(github.pulls[0].head, "Board", "success");
+  const tests = holdGitHub("/actions/runs");
+  const round = hq.server.products.tick();
+  await tests.asked;
+  const agent = gate();
+  claude.asked = [];
+  claude.answer = async (asked) => {
+    await agent.shut;
+    return isReview(asked)
+      ? FINE
+      : `<edit path="src/schedule/Month.tsx"><find>'Month'</find><replace>'A month'</replace></edit>${DONE}`;
+  };
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  await ok("POST", `/changes/${change.id}/revise`, "ana", { text: "Month" });
+  await askedTimes(1);
+  tests.open();
+  await round;
+  assert.equal((await detail(id)).changes[0].status, "building");
+  agent.open();
+  await idle();
+  assert.equal((await detail(id)).changes[0].files.length, 2);
+});
+
+test("a plan is dropped when another server has taken the change on since", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const { shut, open } = gate();
+  claude.asked = [];
+  claude.answer = async () => {
+    await shut;
+    return `<reply>Late</reply>${PLAN.replace("Show a day", "Too late")}`;
+  };
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await askedTimes(1);
+  // Stopped, asked for again and claimed there, all during one request here.
+  await setChange(change.id, "claim", "claim-of-another");
+  open();
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(now.status, "planning");
+  assert.equal(now.title, change.title);
+  assert.equal("claim" in now, false);
+});
+
+test("a new plan puts away the mock-up of the old one, a stopped one does not", async () => {
+  const id = await working();
+  claude.answer = () => `<reply>Here</reply>${PLAN}${draw("Old look")}`;
+  await ok("POST", `/${id}/messages`, "ben", { text: "Add a day view" });
+  await idle();
+  let now = await detail(id);
+  const [change] = now.changes;
+  const [{ seriesId }] = now.mockups;
+  const again = async (answer) => {
+    claude.asked = [];
+    claude.answer = () => answer;
+    await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+    await idle();
+    now = await detail(id);
+    return now.changes[0].mockupId;
+  };
+
+  assert.equal(await again("<cannot>No.</cannot>"), change.mockupId);
+  // Whoever plans again sees what was drawn, and may draw it again.
+  assert.match(claude.asked[0].all, /Old look/);
+  assert.match(claude.asked[0].all, /goes away with it/);
+  const redrawn = await again(
+    `<reply>Here</reply>${PLAN}${draw("New look", { series: seriesId })}`,
+  );
+  assert.equal(now.mockups.find((m) => m.id === redrawn).version, 2);
+
+  assert.equal(await again(`<reply>A list instead</reply>${PLAN}`), null);
+  assert.ok(now.mockups.every((m) => m.turnedDown));
+  claude.answer = builds;
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  assert.ok(
+    !claude.asked.some((a) => isBuild(a) && /(Old|New) look/.test(a.all)),
+  );
+});
+
+test("whoever plans again sees every mock-up of that plan, and only those", async () => {
+  const id = await working();
+  const plan = (looks) => () => `<reply>Here</reply>${PLAN}${looks}`;
+  claude.answer = plan(
+    draw("Board look") + draw("Month look", { screen: "Month" }),
+  );
+  await ok("POST", `/${id}/messages`, "ben", { text: "Add a day view" });
+  await idle();
+  const first = await detail(id);
+  const [change] = first.changes;
+  const series = first.mockups.find((m) => m.changeId === change.id).seriesId;
+  // Another plan that began with one of them.
+  claude.answer = plan(draw("Look of another", { series }));
+  await ok("POST", `/${id}/messages`, "ben", { text: "Or like this?" });
+  await idle();
+
+  const { shut, open } = gate();
+  claude.asked = [];
+  claude.answer = async (asked) => {
+    if (asked.all.includes("says now"))
+      return `<reply>Redrawn</reply>${draw("Asked for since", { series })}`;
+    await shut;
+    return `<reply>New</reply>${PLAN}${draw("Drawn too late", { series })}`;
+  };
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await askedTimes(1);
+  assert.match(claude.asked[0].all, /Board look/);
+  assert.match(claude.asked[0].all, /Month look/);
+  assert.doesNotMatch(claude.asked[0].all, /Look of another/);
+  // Drawn in the chat while the plan is written, for the change it is written for.
+  await ok("POST", `/${id}/messages`, "ben", {
+    text: "Bigger",
+    seriesId: series,
+  });
+  while ((await detail(id)).mockups.length < 4)
+    await new Promise((r) => setTimeout(r, 5));
+  const { mockups } = await detail(id);
+  await hq.db.exec("UPDATE pm_mockups SET change_id = ? WHERE id = ?", [
+    change.id,
+    mockups.at(-1).id,
+  ]);
+  open();
+  await idle();
+  const now = await detail(id);
+  assert.deepEqual(
+    now.mockups.map((m) => m.turnedDown),
+    [true, true, false, false],
+  );
+  assert.equal(
+    now.changes.find((c) => c.id === change.id).mockupId,
+    mockups.at(-1).id,
+  );
+  assert.match(now.messages.at(-1).text, /^New\. .*I kept that one/);
+});
+
+test("a mock-up that cannot be shown goes back to the agent, and nothing is lost", async () => {
+  const id = await working();
+  claude.answer = () => `<reply>Here</reply>${PLAN}${draw("Old look")}`;
+  await ok("POST", `/${id}/messages`, "ben", { text: "Add a day view" });
+  await idle();
+  const [change] = (await detail(id)).changes;
+  claude.asked = [];
+  claude.answer = () =>
+    claude.asked.length === 1
+      ? `<reply>New</reply>${PLAN}<mockup screen="Board" title="Day"><desktop><div>Wide</div></desktop></mockup>`
+      : `<reply>New</reply>${PLAN}${draw("New look")}`;
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await idle();
+  assert.match(claude.asked[1].all, /Draw it for desktop and for phone/);
+  const now = await detail(id);
+  assert.equal(now.mockups.length, 2);
+  assert.equal(now.changes[0].mockupId, now.mockups[1].id);
+  // The chat still shows the first answer, and has to know that this is not its plan.
+  const [old, fresh] = now.messages.filter((m) => m.changeId === change.id);
+  const { writtenAt } = now.changes[0].plan;
+  assert.ok(old.createdAt < writtenAt && writtenAt <= fresh.createdAt);
+});
+
+test("a plan begins again from the start after it failed", async () => {
+  const id = await working();
+  const change = await planned(id);
+  await setChange(change.id, "status", "stuck");
+  await setChange(change.id, "plan_json", "null");
+  await setChange(
+    change.id,
+    "steps_json",
+    JSON.stringify([{ text: "One agent compares their plans", state: "now" }]),
+  );
+  const { shut, open } = gate();
+  claude.asked = [];
+  claude.answer = async (asked) => {
+    await shut;
+    return builds(asked);
+  };
+  await ok("POST", `/changes/${change.id}/continue`, "ana", {});
+  await askedTimes(1);
+  assert.deepEqual((await detail(id)).changes[0].steps, [
+    { text: "One agent writes the plan", state: "now" },
+  ]);
+  open();
+  await idle();
+});
+
+test("Go on lets it spend up to the limit again, with a plan and without", async () => {
+  const id = await working();
+  const change = await planned(id);
+  const goOnAt = async (limit) => {
+    await setChange(change.id, "status", "stuck");
+    await setChange(change.id, "cost_usd", limit);
+    await setChange(change.id, "limit_usd", limit);
+    await ok("POST", `/changes/${change.id}/continue`, "ana", {});
+    await idle();
+    const [now] = (await detail(id)).changes;
+    return [now.status, now.limitUsd];
+  };
+  await setChange(change.id, "plan_json", "null");
+  assert.deepEqual(await goOnAt(10), ["plan", 20]);
+  assert.deepEqual(await goOnAt(20), ["building", 30]);
+});
+
+test("what starts by itself has only what planning left over", async () => {
+  const id = await working({ build: "auto" });
+  claude.answer = builds;
+  await ok("POST", "/bugs", "ana", {
+    title: "The month is one day off",
+    productId: id,
+  });
+  await ok("POST", `/${id}/routines/check/run`, "ana", {});
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(now.status, "building");
+  assert.ok(now.costUsd > 0);
+  assert.equal(now.limitUsd, 10);
+});
+
+test("each press lets it spend up to the limit again, and nothing else does", async () => {
+  const id = await working();
+  const change = await planned(id);
+  // As after a new plan that used up everything and failed.
+  await setChange(change.id, "cost_usd", 10);
+  await ok("PATCH", `/${id}`, "ana", { settings: { changeLimitUsd: 30 } });
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  let [now] = (await detail(id)).changes;
+  assert.equal(now.limitUsd, 40);
+  assert.equal(github.pulls.length, 1);
+
+  // Finished with nothing left to spend. A test that fails then is no person's yes.
+  await setChange(change.id, "cost_usd", 40);
+  github.check(github.pulls[0].head, "Board", "failure", "expected Week");
+  await hq.server.products.tick();
+  await idle();
+  [now] = (await detail(id)).changes;
+  assert.equal(now.status, "stuck");
+  assert.equal(now.limitUsd, 40);
+  claude.asked = [];
+  claude.answer = (asked) =>
+    isReview(asked)
+      ? FINE
+      : `<edit path="src/schedule/Month.tsx"><find>'Month'</find><replace>'A month'</replace></edit>${DONE}`;
+  await ok("POST", `/changes/${change.id}/revise`, "ana", { text: "Month" });
+  await idle();
+  [now] = (await detail(id)).changes;
+  assert.equal(now.limitUsd, 70);
+  assert.equal(now.status, "building");
+  assert.ok(claude.asked.some(isBuild));
+});
+
+test("a model that stays away in a later round leaves what was checked", async () => {
+  const id = await working();
+  const change = await planned(id);
+  claude.answer = (asked) =>
+    isReview(asked)
+      ? "<review><problem>Week is gone</problem></review>"
+      : builds(asked);
+  claude.refuses = (asked) =>
+    isBuild(asked) && asked.all.includes("A check found this");
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(github.pulls.length, 1);
+  assert.match(
+    now.checks.find((c) => c.id === "rounds").detail,
+    /could not do this/,
+  );
+});
+
+test("a new plan that is stopped or fails leaves the one there was", async () => {
+  const id = await working();
+  const change = await planned(id);
+  await ok("PATCH", `/changes/${change.id}`, "ana", { deep: true });
+  claude.refuses = isPlanner;
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  await idle();
+  let now = await detail(id);
+  assert.equal(now.changes[0].status, "plan");
+  assert.equal(now.changes[0].plan.what, change.plan.what);
+  assert.match(now.messages.at(-1).text, /plan from before is still there/);
+
+  let release;
+  const held = new Promise((r) => {
+    release = r;
+  });
+  claude.asked = [];
+  claude.refuses = () => false;
+  claude.answer = async () => {
+    await held;
+    return '<list path="src"/>';
+  };
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  while (claude.asked.length < 3) await new Promise((r) => setTimeout(r, 5));
+  await ok("POST", `/changes/${change.id}/stop`, "ana", {});
+  // Asked for again before the first three noticed: those stop all the same.
+  await ok("PATCH", `/changes/${change.id}`, "ana", { deep: false });
+  await ok("POST", `/changes/${change.id}/plan`, "ana", {});
+  claude.answer = builds;
+  release();
+  await idle();
+  now = await detail(id);
+  assert.equal(claude.asked.length, 4);
+  assert.equal(now.changes[0].status, "plan");
+  assert.equal(now.changes[0].plan.deep, false);
+});
+
+test("whoever checks the screens sees the approved mock-up", async () => {
+  const id = await working();
+  claude.answer = () => `<reply>Here</reply>${PLAN}${draw("Approved look")}`;
+  await ok("POST", `/${id}/messages`, "ben", { text: "Add a day view" });
+  await idle();
+  const [change] = (await detail(id)).changes;
+  await ok("PATCH", `/changes/${change.id}`, "ana", { deep: true });
+  claude.answer = builds;
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  const screens = claude.asked.find((a) => isReview(a) && lensOf(a) === 2);
+  assert.match(screens.all, /Approved look/);
+});
+
+test("three agents check a deep change until they find nothing more", async () => {
+  const id = await working();
+  const [keep] = (await detail(id)).keeps;
+  const change = await planned(id);
+  await ok("PATCH", `/changes/${change.id}`, "ana", { deep: true });
+  claude.asked = [];
+  let round = 0;
+  claude.answer = (asked) => {
+    if (isBuild(asked)) {
+      round += 1;
+      return round === 1
+        ? EDIT + DONE
+        : `<edit path="src/schedule/Board.tsx"><find>'Week${round > 2 ? "," : ""} or day'</find><replace>'Week${round > 2 ? " and" : ","} or day'</replace></edit>${DONE}`;
+    }
+    const found = `<problem file="src/schedule/Board.tsx">Lens ${lensOf(asked)} in round ${round}</problem>`;
+    const kept = `<keep id="${keep.id}" state="ok">It is there</keep>`;
+    if (round === 1 && lensOf(asked) === 1)
+      return `<review>${found}${kept}</review>`;
+    if (round === 2 && lensOf(asked) === 2) return `<review>${found}</review>`;
+    return `<review>${kept}</review>`;
+  };
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  const reviews = claude.asked.filter(isReview);
+  assert.equal(reviews.length, 9);
+  assert.deepEqual(
+    new Set(reviews.slice(0, 3).map(lensOf)),
+    new Set([0, 1, 2]),
+  );
+  assert.match(reviews.at(-1).all, /Lens 1 in round 1/);
+  assert.match(reviews.at(-1).all, /Lens 2 in round 2/);
+  const [now] = (await detail(id)).changes;
+  assert.deepEqual(
+    now.checks.map((c) => [c.id, c.state]),
+    [
+      ["tests", "waiting"],
+      ["review:keeps", "ok"],
+      ["review:data", "ok"],
+      ["review:screens", "ok"],
+      [`keep:${keep.id}`, "ok"],
+    ],
+  );
+});
+
+test("a deep change ends after four rounds, and says who could not check", async () => {
+  const id = await working();
+  const change = await planned(id);
+  await ok("PATCH", `/changes/${change.id}`, "ana", { deep: true });
+  claude.asked = [];
+  claude.refuses = (asked) => isReview(asked) && lensOf(asked) === 2;
+  claude.answer = (asked) => {
+    if (isReview(asked))
+      return lensOf(asked)
+        ? FINE
+        : "<review><problem>Week is gone</problem></review>";
+    return asked.all.includes("A check found this") ? DONE : builds(asked);
+  };
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  assert.equal(claude.asked.filter(isBuild).length, 4);
+  const [now] = (await detail(id)).changes;
+  const states = Object.fromEntries(now.checks.map((c) => [c.id, c.state]));
+  assert.equal(states["review:keeps"], "problem");
+  assert.equal(states["review:data"], "ok");
+  assert.equal(states["review:screens"], "unknown");
+  assert.equal(github.pulls.length, 1);
+});
+
+test("what was checked is not thrown away when the money is used up", async () => {
+  const id = await working();
+  const change = await planned(id);
+  claude.answer = async (asked) => {
+    if (!isReview(asked)) return builds(asked);
+    await hq.db.exec("UPDATE pm_changes SET limit_usd = 0 WHERE id = ?", [
+      change.id,
+    ]);
+    return "<review><problem>Week is gone</problem></review>";
+  };
+  await ok("POST", `/changes/${change.id}/build`, "ana", {});
+  await idle();
+  const [now] = (await detail(id)).changes;
+  assert.equal(github.pulls.length, 1);
+  assert.equal(now.status, "building");
+  const wrong = now.checks.filter((c) => c.state === "problem");
+  assert.deepEqual(
+    wrong.map((c) => c.id),
+    ["review", "rounds"],
+  );
+  assert.match(wrong[1].detail, /limit/);
 });
 
 test("a failing test sends it back once, and one that failed before does not", async () => {
@@ -918,8 +1929,6 @@ test("a fix somebody else asks for waits for whoever decides", async () => {
 
 test("what is built looks like the mock-up that was approved", async () => {
   const id = await working();
-  const draw = (words, series = "") =>
-    `<mockup screen="Board" title="Day" series="${series}"><note>Day</note><desktop><div>${words}</div></desktop><phone><div>${words}</div></phone></mockup>`;
   claude.answer = (asked) =>
     isBuild(asked) || isReview(asked)
       ? builds(asked)
@@ -941,7 +1950,7 @@ test("what is built looks like the mock-up that was approved", async () => {
     if (isBuild(asked)) await held;
     return isBuild(asked) || isReview(asked)
       ? builds(asked)
-      : `<reply>Redrawn</reply>${draw("Later look", seriesId)}`;
+      : `<reply>Redrawn</reply>${draw("Later look", { series: seriesId })}`;
   };
   await ok("POST", `/changes/${change.id}/build`, "ana", {});
   await ok("POST", `/${id}/messages`, "ben", { text: "Bigger", seriesId });

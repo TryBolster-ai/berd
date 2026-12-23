@@ -57,16 +57,16 @@ const CACHE_READ = 0.1;
 const CACHE_WRITE = 1.25;
 /** $10 for 1,000 searches of the web. */
 const SEARCH = 0.01;
+/* For a model without a price, where a limit has to hold: as one of the dearest. Counted
+   as nothing, it would never reach a limit. */
+const DEAR = { input: 10, output: 50 };
 
-/** The cost in dollars, or null when the price is not known. */
-export function costOf(
-  model,
+function dollarsAt(
+  price,
   inputTokens,
   outputTokens,
   { cacheRead = 0, cacheWritten = 0, searches = 0 } = {},
 ) {
-  if (!Object.hasOwn(PRICES, model)) return null;
-  const price = PRICES[model];
   const dollars =
     ((inputTokens + cacheWritten * CACHE_WRITE) * price.input +
       cacheRead * (price.cached ?? price.input * CACHE_READ) +
@@ -75,3 +75,15 @@ export function costOf(
     searches * SEARCH;
   return Number(dollars.toFixed(6));
 }
+
+/** The cost in dollars, or null when the price is not known. `inputTokens` is only the
+    new text. `more` is what a provider kept, and the searches of the web. */
+export const costOf = (model, inputTokens, outputTokens, more) =>
+  Object.hasOwn(PRICES, model)
+    ? dollarsAt(PRICES[model], inputTokens, outputTokens, more)
+    : null;
+
+/** What a limit counts for a model without a price, and so also what a change and a month
+    show for it. It is more than the likely cost. */
+export const cautiousCostOf = (inputTokens, outputTokens, more) =>
+  dollarsAt(DEAR, inputTokens, outputTokens, more);

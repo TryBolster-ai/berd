@@ -31,8 +31,10 @@ export interface OfficeView {
   /** Why it could not be opened. */
   problem: string | null;
   /** `cut off`: the server cannot be reached and typing has been stopped. `stranded`:
-      the file went on without this tab, and what was typed here could not be kept. */
-  notice: "cut off" | "stranded" | null;
+      the file went on without this tab, and what was typed here could not be kept.
+      `loading`: the old editor is still on screen and takes nothing any more, until the
+      file is loaded again. */
+  notice: "cut off" | "loading" | "stranded" | null;
   isPhone: boolean;
   /** On a phone, until somebody presses "Edit". */
   isReading: boolean;
@@ -211,6 +213,7 @@ export function createSession({
     const isWrong = password !== undefined;
     view.setState({
       phase: "locked",
+      notice: null,
       isLocked: true,
       problem: isWrong ? problem : null,
     });
@@ -228,6 +231,7 @@ export function createSession({
       return;
     }
     isStarting = true;
+    view.setState({ notice: "loading" });
     quickly = Date.now() - openedAt < SOON_MS ? quickly + 1 : 0;
     const isHopeless =
       (why === "stopped" && quickly > 0) ||
@@ -336,12 +340,14 @@ export function createSession({
     async apply(steps: unknown[]) {
       const whole = await withPictures(steps as OfficeStep[]);
       const frame = ask();
+      // The file can be loaded again meanwhile, and the new editor knows nothing of this.
+      const saver = run?.saver;
       // On a phone the file is open to read, so that a finger changes nothing. What they
       // ask an agent for is meant, so it does not have to wait for "Edit".
       run?.setReading(false);
       try {
         const said = await frame.ask("run", whole);
-        return ((await run?.saver?.confirmed(said)) ?? said).join("\n");
+        return ((await saver?.confirmed(said)) ?? said).join("\n");
       } finally {
         run?.setReading(view.getState().isReading);
       }

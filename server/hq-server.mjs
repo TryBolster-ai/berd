@@ -68,6 +68,7 @@ import { createMods } from "./mods/index.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
+import { keepIdle } from "./idleConnections.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
 import { createProducts } from "./products/index.mjs";
@@ -125,8 +126,8 @@ function broadcastScopedEvent(event, data, isAllowedForUser) {
   }
 }
 
-/* A connection that is quiet for a minute is closed by the load balancer, and by some
-   office networks sooner. Browsers ignore this line. */
+/* Office networks and proxies close a connection that is quiet for long, some of them
+   within a minute. Browsers ignore this line. */
 const KEEP_OPEN_MS = 25_000;
 const keepEventsOpen = () =>
   setInterval(() => {
@@ -719,6 +720,7 @@ export function createHqServer(adapter = db, options = {}) {
     may: mayDo,
     broadcast: broadcastScopedEvent,
     complete: (request) => modelGateway.complete(request),
+    findModel: modelCatalog.find,
     aiConnected: async () => Boolean(await modelCatalog.choose({})),
     connections: workflows.connections,
     // Everybody in HQ sees a product, so only pictures added to one can be in it. A
@@ -1012,6 +1014,7 @@ export function createHqServer(adapter = db, options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    if (options.office?.answer(req, res)) return;
     setCors(res);
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -2706,6 +2709,7 @@ export function createHqServer(adapter = db, options = {}) {
     mods.stop();
     products.stop();
   });
+  keepIdle(server);
   server.files = files;
   server.chatReview = chatReview;
   server.workflows = workflows;

@@ -6,6 +6,7 @@ import { ErrorText } from "../../workflows/fields";
 import { money, Muted, Pill, Section, useAction } from "../parts";
 import type { Product, ProductDetail, ProductSettings } from "../types";
 import { openAllProducts, productApi, useProducts } from "../useProducts";
+import { AgentsCard } from "./AgentsCard";
 import { SavedDollars, SavedSelect, SavedText } from "./fields";
 import { Button, Choices } from "./pieces";
 import { AddRepo, RepoList } from "./Repos";
@@ -22,6 +23,7 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
       <div className="grid gap-4 items-start lg:grid-cols-2">
         <div className="space-y-4 min-w-0">
           <StartsWork product={product} />
+          <AgentsCard product={product} />
           <RoutineCard detail={detail} />
           <SightCard detail={detail} />
         </div>
@@ -44,8 +46,10 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
   );
 }
 
-const saveSettings = (product: Product, settings: Partial<ProductSettings>) =>
-  productApi.update(product.id, { settings });
+const saveSettings = (
+  product: Product,
+  settings: Partial<Omit<ProductSettings, "agents">>,
+) => productApi.update(product.id, { settings });
 
 const STARTS: { id: ProductSettings["build"]; name: string; help: string }[] = [
   {
@@ -134,17 +138,24 @@ function Look({ product }: { product: Product }) {
 
 function Spending({ detail }: { detail: ProductDetail }) {
   const { product, spentThisMonth } = detail;
-  const { changeLimitUsd, monthLimitUsd } = product.settings;
+  const { changeLimitUsd, deepLimitUsd, monthLimitUsd } = product.settings;
   const month = new Date().toLocaleDateString("en-GB", { month: "long" });
   return (
     <Section title="Spending">
       <div>
         <SavedDollars
-          label="Each change pauses at"
-          help="It then asks before it spends more."
+          label="Each change pauses after"
+          help="It then asks before it spends more. Counted from each time somebody presses a button for it."
           value={changeLimitUsd}
           may={product.mayDecide}
           onSave={(usd) => saveSettings(product, { changeLimitUsd: usd })}
+        />
+        <SavedDollars
+          label="A deep change pauses after"
+          help="Several agents plan and check it. Nothing becomes one by itself: you pick Deep under Options."
+          value={deepLimitUsd}
+          may={product.mayDecide}
+          onSave={(usd) => saveSettings(product, { deepLimitUsd: usd })}
         />
         <SavedDollars
           label="Each month stops at"

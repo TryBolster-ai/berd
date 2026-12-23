@@ -58,23 +58,22 @@ const READING: Record<FileKind, Idea[]> = {
   folder: [],
 };
 
+const PROOFREAD = idea(
+  "Fix spelling and grammar",
+  "Fix the spelling and grammar, and change nothing else.",
+);
+const SHORTEN = idea(
+  "Make it shorter",
+  "Make this shorter and easier to read without losing anything important.",
+);
+
 const CHANGING: Partial<Record<FileKind, Idea[]>> = {
-  page: [
-    idea(
-      "Fix spelling and grammar",
-      "Fix the spelling and grammar, and change nothing else.",
-    ),
-    idea(
-      "Make it shorter",
-      "Make this shorter and easier to read without losing anything important.",
-    ),
-    start("Add a part about…", "Add a part about "),
-  ],
+  page: [PROOFREAD, SHORTEN, start("Add a part about…", "Add a part about ")],
   document: [
-    idea(
-      "Fix spelling and grammar",
-      "Fix the spelling and grammar, and change nothing else.",
-    ),
+    PROOFREAD,
+    SHORTEN,
+    start("Add a table with…", "Add a table with "),
+    start("Change how it looks…", "Change how the document looks: "),
   ],
   text: [start("Change something…", "Change ")],
   sheet: [

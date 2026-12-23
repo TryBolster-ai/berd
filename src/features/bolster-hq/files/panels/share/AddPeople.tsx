@@ -1,29 +1,28 @@
-import { useRef, useState } from "react";
-import type { GivenRole, HqFile, ShareChange } from "../../types";
+import { useRef } from "react";
+import type { HqFile } from "../../types";
 import { useNames } from "../people";
 import type { Member } from "./audience";
 import { PersonPicker } from "./PersonPicker";
 import { RoleMenu } from "./RoleMenu";
+import type { Adding } from "./useAdding";
 
 /** Adds one or more people with the same role. People who are on the list already
     are changed there. */
 export function AddPeople({
   file,
   members,
-  onAdd,
+  adding,
 }: {
   file: HqFile;
   members: Member[];
-  onAdd: (people: NonNullable<ShareChange["people"]>) => void;
+  adding: Adding;
 }) {
   const { people } = useNames();
-  const [chosen, setChosen] = useState<string[]>([]);
-  const [role, setRole] = useState<GivenRole>("editor");
+  const { chosen, setChosen, role, setRole } = adding;
   const listed = new Set(members.map((m) => m.personId));
   const picker = useRef<HTMLDivElement>(null);
   const add = () => {
-    onAdd(Object.fromEntries(chosen.map((id) => [id, role])));
-    setChosen([]);
+    adding.add();
     // The button goes, and the next person may come after this one.
     picker.current?.querySelector("input")?.focus();
   };

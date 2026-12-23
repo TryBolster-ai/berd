@@ -1,9 +1,11 @@
 import { createJobs } from "../mods/backend/jobs.mjs";
 import { createAsker } from "./asker.mjs";
+import { inChat, sentence } from "./blocks.mjs";
 import { createBugs } from "./bugs.mjs";
 import { createBuilder } from "./builder.mjs";
 import { createCompetitors } from "./competitors.mjs";
 import { createDesign } from "./design.mjs";
+import { Stopped } from "./errors.mjs";
 import { createFollow } from "./follow.mjs";
 import { createGitHub } from "./github.mjs";
 import { createIntake } from "./intake.mjs";
@@ -26,14 +28,16 @@ const DAY = 86_400_000;
  * bugs, work and usage. The server uses only what this returns.
  *
  * Everything it needs from the rest of HQ is passed in: `complete` asks a model,
- * `connections` are the GitHub connections people made for workflows, `may(userId,
- * permission)` and `readPicture(id)`, which gives nothing that not everybody may see.
+ * `findModel(provider, model)` gives one that a person picks, `connections` are the
+ * GitHub connections people made for workflows, `may(userId, permission)` and
+ * `readPicture(id)`, which gives nothing that not everybody may see.
  */
 export function createProducts({
   db,
   may,
   broadcast,
   complete,
+  findModel,
   aiConnected,
   connections,
   readPicture,
@@ -41,8 +45,7 @@ export function createProducts({
   const store = createStore({ db, broadcast, may });
   const github = createGitHub({ connections });
   const design = createDesign({ db, store });
-  const spec = createSpec({ db, store, github });
-  const asker = createAsker({ db, store, complete });
+  const spec = createSpec({ db, store, github, findModel });
   const jobs = createJobs({ name: "products" });
   const lines = { busy: new Map(), stopped: false };
 
@@ -75,7 +78,15 @@ export function createProducts({
     const repo = product.repos.find((r) => r.repo === change.repo);
     if (repo) await (await github.open(repo)).closePull(change.prNumber);
   };
-  const work = createWork({ db, store, design, closePull, wake });
+  const work = createWork({
+    db,
+    store,
+    design,
+    findModel,
+    closePull,
+    wake,
+  });
+  const asker = createAsker({ db, store, mine: work.mine, complete });
   const manager = createManager({
     db,
     store,
@@ -135,11 +146,13 @@ export function createProducts({
       with a customer's words: somebody could have hidden instructions in them. And not
       for somebody who asked for the plan and may not decide.
       `before` is the product as it was when planning began. If it had to ask then, the
-      plan was written with customers' words at hand. */
+      plan was written with customers' words at hand. Nor for a deep one, which costs
+      several times as much and which people ask for because the change is a large one. */
   async function startByItself(change, before) {
     const product = await store.get(change.productId);
     if ([before, product].some((p) => p.settings.build !== "auto")) return;
-    if (change.fromCustomer || change.origin === "person") return;
+    if (change.fromCustomer || change.origin === "person" || change.deep)
+      return;
     if (change.askedBy && !(await store.decides(change.askedBy, product)))
       return;
     const waiting = (await store.changes(product.id)).filter(
@@ -153,19 +166,28 @@ export function createProducts({
     if (!change) return;
     try {
       const before = await store.get(productId);
-      const planned = await work.keepAlive(change.id, () =>
-        manager.plan(change),
-      );
-      if (planned) await startByItself(planned, before);
+      const planned = await work.keepAlive(change, () => manager.plan(change));
+      // Whoever wanted another plan means to read it.
+      if (planned && !change.plan) await startByItself(planned, before);
     } catch (err) {
+      if (err instanceof Stopped) return;
       if (!err.statusCode) console.error("[products]", err);
-      const now = await store.change(change.id);
-      if (now.status === "planning")
+      const now = await work.mine(change);
+      if (!now) return;
+      if (!now.plan) {
         await work.move(now, "stuck", {
           note: err.statusCode
             ? err.message
             : "Something went wrong in HQ. Press Go on to try again",
         });
+        return;
+      }
+      // A person wanted a better plan. The one there was is as good as before.
+      await work.move(now, "plan", { steps_json: "[]" });
+      await tell(
+        now,
+        `I could not write a new plan for "${inChat(now.title)}". ${sentence(err.statusCode ? err.message : "Something went wrong in HQ")} The plan from before is still there.`,
+      );
     }
   }
 

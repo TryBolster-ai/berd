@@ -40,7 +40,7 @@ export function Conversation({
             key={m.id}
             file={file}
             message={m}
-            agentId={messages[i - 1]?.agentId}
+            agentId={askedBefore(messages, i)?.agentId}
             // An older one was answered by asking something else.
             onAgain={
               i === messages.length - 1 && !working ? onAgain : undefined
@@ -54,13 +54,23 @@ export function Conversation({
           {writing && <MessageText text={writing} />}
           <p className="b-agent-doing" role="status">
             <FaIcon name="refresh" spin className="w-3 h-3" />
-            {doing ?? (writing ? "Writing" : "Thinking")}
+            {doing ??
+              (writing
+                ? "Writing"
+                : messages.at(-1)?.corrected
+                  ? "Putting it right"
+                  : "Thinking")}
           </p>
         </div>
       )}
     </div>
   );
 }
+
+/** The question that a message answers. An agent that puts something right says a second
+    thing about the same one. */
+const askedBefore = (messages: FileChatMessage[], at: number) =>
+  messages.slice(0, at).findLast((m) => m.role === "user");
 
 function Question({ message }: { message: FileChatMessage }) {
   const { text, selection, files } = message;

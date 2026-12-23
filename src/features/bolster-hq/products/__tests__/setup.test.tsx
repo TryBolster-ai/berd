@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ModelProvider } from "../../models/types";
+import { useModels } from "../../models/useModels";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { HqPerson } from "../../types";
 import { SettingsPage } from "../setup/SettingsPage";
@@ -31,6 +33,8 @@ const PRODUCT: Product = {
     changeLimitUsd: 12,
     monthLimitUsd: 90,
     designSystemId: "s1",
+    deepLimitUsd: 40,
+    agents: {},
   },
   spec: {
     purpose: "",
@@ -104,6 +108,23 @@ const keepOf = (id: string, more: Partial<MustKeep> = {}): MustKeep => ({
   ...more,
 });
 const unread = { confirmedBy: null, confirmedAt: null };
+
+/** An AI account as HQ lists it, connected and with one model. */
+const account = (id: string, name: string): ModelProvider => {
+  const model = { id: `${id}-1`, name, retiring: false, preview: false };
+  return {
+    id,
+    label: id,
+    connected: true,
+    checkedAt: null,
+    error: null,
+    models: [model],
+    automatic: model,
+    picked: null,
+    missing: false,
+    using: { ...model, retiresAt: null },
+  };
+};
 
 /** What the server was asked to change, and what it answers. */
 let sent: { method: string; path: string; body: unknown }[];
@@ -373,7 +394,7 @@ describe("the settings", () => {
   it("saves a field when the person leaves it, and keeps what was refused", async () => {
     const user = userEvent.setup();
     render(<SettingsPage detail={detailOf({})} />);
-    const limit = screen.getByLabelText("Each change pauses at");
+    const limit = screen.getByLabelText("Each change pauses after");
     await user.click(limit);
     await user.tab();
     expect(sent).toEqual([]);
@@ -425,6 +446,49 @@ describe("the settings", () => {
     };
     rerender(<SettingsPage detail={detailOf({ usage: [week] })} />);
     expect(screen.getAllByText("Not connected")).toHaveLength(1);
+  });
+
+  it("picks a model of any connected account for each role", async () => {
+    const user = userEvent.setup();
+    useModels.setState({
+      providers: [account("crane", "Crane One"), account("lift", "Lift One")],
+      agents: {},
+    });
+    const picked = {
+      build: { provider: "lift", model: { id: "lift-1", name: "Lift One" } },
+      check: { provider: "lift", model: { id: "lift-0", name: "Lift Zero" } },
+    };
+    const settings = { ...PRODUCT.settings, agents: picked };
+    const { rerender } = render(
+      <SettingsPage detail={detailOf({ settings })} />,
+    );
+    expect(screen.getByLabelText("Talks and plans")).toHaveDisplayValue(
+      "HQ's pick (Crane One)",
+    );
+    expect(screen.getByLabelText("Builds")).toHaveDisplayValue("Lift One");
+    expect(screen.getByText(/Lift Zero is no longer available/)).toBeVisible();
+
+    await user.selectOptions(
+      screen.getByLabelText("Talks and plans"),
+      "Lift One",
+    );
+    await user.selectOptions(
+      screen.getByLabelText("Builds"),
+      "HQ's pick (Crane One)",
+    );
+    expect(sent.map((s) => s.body)).toEqual([
+      { settings: { agents: { plan: { provider: "lift", model: "lift-1" } } } },
+      { settings: { agents: { build: null } } },
+    ]);
+
+    rerender(
+      <SettingsPage detail={detailOf({ settings, mayDecide: false })} />,
+    );
+    expect(screen.queryByLabelText("Builds")).not.toBeInTheDocument();
+    expect(screen.getByText("Lift One")).toBeVisible();
+    // It names nothing that they cannot do.
+    expect(screen.queryByText(/Pick from/)).not.toBeInTheDocument();
+    expect(screen.getByText(/^To change one, ask .*an admin\.$/)).toBeVisible();
   });
 
   it("removes only a product nobody set up", async () => {

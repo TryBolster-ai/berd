@@ -6,6 +6,7 @@ import { HistoryPanel } from "../panels/HistoryPanel";
 import type { HqFile } from "../types";
 import { useFile } from "../useFiles";
 import { useOpenFile } from "./useOpenFile";
+import { useRoomForPanel } from "./useRoomForPanel";
 
 const PANELS = {
   agent: AgentPanel,
@@ -27,6 +28,8 @@ export function FilePanel({ file }: { file: HqFile }) {
   const hasVersion = useOpenFile((s) => s.version !== null);
   const place = usePeek((s) => s.panelPlace);
   const Panel = panel && PANELS[panel];
+  // In a row that lies over the file it takes nothing from the file.
+  useRoomForPanel(Boolean(Panel) && !place);
   if (!Panel) return null;
   const aside = (
     // On a phone it covers the file, and lies under an earlier version, which someone

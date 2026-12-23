@@ -48,7 +48,6 @@ export function Composer({
   const listId = useId();
   const files = useFilesNamed(naming, [file.id, ...ask.files]);
   const open = files.length > 0;
-  const maySuggest = file.kind === "page" && canDo(file, "editor");
 
   // It opened because they want to write. On a phone the keyboard would cover it all.
   useEffect(() => {
@@ -199,7 +198,7 @@ export function Composer({
           >
             <FaIcon name="at" className="w-3.5 h-3.5" />
           </button>
-          {maySuggest && (
+          {ask.maySuggest && (
             <button
               type="button"
               aria-pressed={ask.suggest}

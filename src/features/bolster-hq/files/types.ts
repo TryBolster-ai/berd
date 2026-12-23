@@ -182,7 +182,7 @@ export interface AgentRequest {
   /** Other files to read along. */
   files?: string[];
   agentId?: string;
-  /** Proposes changes to a page instead of making them. */
+  /** Proposes changes to a page or a document instead of making them. */
   suggest?: boolean;
   /** Takes the place of the last request, which came to nothing. */
   again?: boolean;
@@ -212,7 +212,18 @@ export interface FileChatMessage {
   /** Steps for the open editor to carry out, see server/files/agent/operations.mjs. */
   operations?: unknown[] | null;
   applied?: boolean;
+  /** What the editor said, one line for each step. */
   result?: string;
+  /** It did not come out right, and the next message is the agent's second try. */
+  corrected?: boolean;
+}
+
+/** What became of the steps of an agent. */
+export interface StepsOutcome {
+  result: string;
+  failed?: boolean;
+  /** What the file says now, when the agent should look at it again. */
+  content?: string;
 }
 
 /** Another tab with the same file open. */

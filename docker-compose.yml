@@ -60,11 +60,15 @@ services:
         condition: service_completed_successfully
     ports:
       - "${BOLSTER_HQ_PORT:-4152}:4152"
+      # The editors for Word, Excel and PowerPoint files. HQ sends browsers to port 4153 of
+      # its own host, so with another port here BOLSTER_HQ_OFFICE_ORIGIN has to say so.
+      - "${BOLSTER_HQ_OFFICE_PORT:-4153}:4153"
     environment:
       NODE_ENV: production
       BOLSTER_HQ_HOST: 0.0.0.0
       BOLSTER_HQ_PORT: 4152
       BOLSTER_HQ_DATA_DIR: /data
+      BOLSTER_HQ_OFFICE_ORIGIN: ${BOLSTER_HQ_OFFICE_ORIGIN:-}
       DATABASE_URL: ${DATABASE_URL:-postgres://bolster:bolster_change_me_in_prod@postgres:5432/bolster_hq}
       BOLSTER_VAULT_MASTER_KEY: ${BOLSTER_VAULT_MASTER_KEY:-}
       S3_BUCKET: ${S3_BUCKET:-bolster-hq-media}
