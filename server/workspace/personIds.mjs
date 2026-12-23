@@ -1,4 +1,5 @@
 import { hasFiles } from "../files/ownedBy.mjs";
+import { hasAgentChats } from "./agentChats.mjs";
 import { hasConversations } from "./directMessages.mjs";
 
 /**
@@ -16,5 +17,9 @@ export async function isUnusedPersonId(db, id) {
   );
   if (removed) return false;
   // People removed before that was written down can still be told by these.
-  return !(await hasConversations(db, id)) && !(await hasFiles(db, id));
+  return (
+    !(await hasConversations(db, id)) &&
+    !(await hasAgentChats(db, id)) &&
+    !(await hasFiles(db, id))
+  );
 }

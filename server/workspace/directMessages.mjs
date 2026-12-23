@@ -31,6 +31,16 @@ export async function hasConversations(db, id) {
   );
 }
 
+/** Finds the person behind the name on an old message, which does not hold an id. Null
+    when nobody has that name now, or more than one person. */
+export async function idsByName(db) {
+  const people = await db.queryAll("SELECT id, name FROM users");
+  return (name) => {
+    const matches = people.filter((p) => p.name === name);
+    return matches.length === 1 ? matches[0].id : null;
+  };
+}
+
 /* Moves conversations out of the old shared ones, and is safe to repeat.
    A message goes to its author and the person it was sent to. What that person
    wrote there themselves goes with it only when one other person took part, since
@@ -48,11 +58,7 @@ export async function splitSharedConversations(db) {
   ).filter((m) => !m.thread_key.slice(PREFIX.length).includes(":"));
   if (old.length === 0) return false;
 
-  const people = await db.queryAll("SELECT id, name FROM users");
-  const idOf = (name) => {
-    const matches = people.filter((p) => p.name === name);
-    return matches.length === 1 ? matches[0].id : null;
-  };
+  const idOf = await idsByName(db);
   const threads = Map.groupBy(old, (m) => m.thread_key);
 
   await db.transaction(async (tx) => {
@@ -89,16 +95,22 @@ export async function splitSharedConversations(db) {
   return true;
 }
 
-/* Two halves of a conversation each counted from zero. Message ids hold the time
-   they were written, and nothing else does. */
-async function sortByTime(tx, threadKey) {
+/** Messages in the order they were written. Their ids hold that time, and nothing else
+    does. */
+export function byTime(rows) {
+  const time = ({ id, created_at }) =>
+    Number(id.match(/\d{13}/)?.[0]) || Date.parse(created_at) || 0;
+  return rows.toSorted(
+    (a, b) => time(a) - time(b) || a.sort_order - b.sort_order,
+  );
+}
+
+/** Two halves of a conversation each counted from zero. */
+export async function sortByTime(tx, threadKey) {
   const rows = await tx.queryAll(
     "SELECT id, sort_order, created_at FROM messages WHERE thread_key = ?",
     [threadKey],
   );
-  const time = ({ id, created_at }) =>
-    Number(id.match(/\d{13}/)?.[0]) || Date.parse(created_at) || 0;
-  rows.sort((a, b) => time(a) - time(b) || a.sort_order - b.sort_order);
-  for (const [i, { id }] of rows.entries())
+  for (const [i, { id }] of byTime(rows).entries())
     await tx.exec("UPDATE messages SET sort_order = ? WHERE id = ?", [i, id]);
 }

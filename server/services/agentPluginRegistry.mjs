@@ -509,6 +509,7 @@ export class AgentPluginRegistry {
         agentId: cleanAgentId,
         prompt: composedPrompt,
         userId,
+        threadKey,
         fullSnapshot: snap,
         provider: providerHint,
         onDelta: (chunk) =>

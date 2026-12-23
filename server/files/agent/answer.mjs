@@ -1,23 +1,5 @@
+import { all, inner } from "../../tags.mjs";
 import { FileError } from "../errors.mjs";
-
-/* What a model answers with. Tags and not JSON, so text arrives as it is meant to
-   be: models slip on quotes and line breaks inside JSON strings. It also works the
-   same with every model provider. */
-
-const inner = (text, tag) =>
-  text.match(new RegExp(`<${tag}>\\n?([\\s\\S]*?)\\n?</${tag}>`))?.[1];
-
-const all = (text, tag) =>
-  [
-    ...text.matchAll(
-      new RegExp(`<${tag}((?:\\s[^>]*)?)>\\n?([\\s\\S]*?)\\n?</${tag}>`, "g"),
-    ),
-  ].map((m) => ({
-    of: Object.fromEntries(
-      [...m[1].matchAll(/(\w+)="([^"]*)"/g)].map((a) => [a[1], a[2]]),
-    ),
-    body: m[2],
-  }));
 
 const CHANGES = [
   "replace",

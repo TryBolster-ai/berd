@@ -3,6 +3,7 @@ import {
   canUserAccessAgent,
   getAuthorizedBrainRepoIdsForUser,
 } from "../auth/auth.mjs";
+import { brainIdsForAnswer } from "../shared/brains/forAnswer.mjs";
 
 const SENSITIVE_TOOLS = new Set([
   "brain_remember",
@@ -152,6 +153,7 @@ export class OiKitRuntimeService {
     depth = 0,
     fullSnapshot = null,
     postToChannel = false,
+    answerIn = null,
   }) {
     const cleanAgentId = String(agentId || "coder")
       .replace(/^@/, "")
@@ -232,6 +234,8 @@ export class OiKitRuntimeService {
     const initialState = {
       depth,
       postToChannel: Boolean(postToChannel),
+      // For a subagent: the channel its answer reaches through the run that started it.
+      answerIn,
       conversation: [{ role: "user", text: cleanGoal, at: now }],
       pendingToolCalls,
       approvedToolCallIds: [],
@@ -410,6 +414,9 @@ export class OiKitRuntimeService {
       const pending = state.pendingToolCalls || [];
       const approvedIds = new Set(state.approvedToolCallIds || []);
       const deniedIds = new Set(state.deniedToolCallIds || []);
+      // Null when only whoever started the run can read what comes out.
+      const answerIn =
+        state.answerIn ?? (state.postToChannel ? row.channel_id : null);
 
       // Step 1: ApprovalGateOperation (must run BEFORE ToolOperation!)
       if (row.require_approvals && pending.length > 0) {
@@ -494,6 +501,7 @@ export class OiKitRuntimeService {
               parentSessionId: sessionId,
               depth: Number(state.depth || 0) + 1,
               fullSnapshot: snap,
+              answerIn,
             });
             state.subagentSessionIds.push(child.id);
             state.toolCallsExecuted.push({
@@ -545,6 +553,7 @@ export class OiKitRuntimeService {
             userId: row.user_id,
             agentId: row.root_agent_id,
             channelId: row.channel_id,
+            answerIn,
             snap,
           });
           state.toolCallsExecuted.push({
@@ -698,23 +707,31 @@ export class OiKitRuntimeService {
     return done;
   }
 
-  async _executeTypedTool(call, { userId, agentId, channelId, snap }) {
+  async _executeTypedTool(
+    call,
+    { userId, agentId, channelId, answerIn, snap },
+  ) {
     const allowedRepoIds =
       snap && userId && userId !== "system"
         ? getAuthorizedBrainRepoIdsForUser(snap, userId)
         : ["repo-brain-pub"];
 
     if (call.name === "brain_search") {
+      // The names of documents end up in the summary, and that can go to a channel.
+      const readableRepoIds =
+        answerIn && snap
+          ? brainIdsForAnswer(snap, userId, answerIn)
+          : allowedRepoIds;
       const hits = this.searchBrain({
         query: String(call.arguments?.query || ""),
-        allowedRepoIds,
+        allowedRepoIds: readableRepoIds,
         limit: 4,
       });
       return {
         handled: true,
         text: hits.length
           ? `Found ${hits.length} authorized Brain doc(s): ${hits.map((h) => h.relPath).join(", ")}`
-          : `Searched ${allowedRepoIds.length} authorized Brain repo(s); 0 matching docs.`,
+          : `Searched ${readableRepoIds.length} authorized Brain repo(s); 0 matching docs.`,
       };
     }
 

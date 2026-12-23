@@ -11,6 +11,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -22,9 +23,11 @@ import {
   filterWorkspaceForUser,
   getAuthorizedBrainRepoIdsForUser,
   hashPassword,
+  isOpenThread,
   verifyPassword,
   canUserAccessChannel,
 } from "./auth/auth.mjs";
+import { createChatReview } from "./brains/chatReview.mjs";
 import { UnifiedDbAdapter } from "./db/adapter.mjs";
 import { toJson } from "./jsonText.mjs";
 import {
@@ -63,6 +66,7 @@ import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
+import { HQ_ITSELF } from "./files/brain.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
@@ -72,8 +76,10 @@ import { createReceiving } from "./receiving.mjs";
 import { sendPieces } from "./sending.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
+import { brainIdsForAnswer } from "./shared/brains/forAnswer.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
 import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
+import { splitAgentChats } from "./workspace/agentChats.mjs";
 import { splitSharedConversations } from "./workspace/directMessages.mjs";
 import { whoLostOrGained } from "./workspace/visibility.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
@@ -514,6 +520,17 @@ export function createHqServer(adapter = db, options = {}) {
     },
   });
 
+  /** Writes a document to the brain. Its page follows a moment later, as `page`. */
+  const writeToBrain = (input) => {
+    const saved = commitToBrain(input);
+    const page = files.brain.written({
+      ...saved,
+      ...input,
+      relPath: saved.relPath,
+    });
+    return { saved, page };
+  };
+
   /**
    * Whatever is remembered is also a page that people can read and edit.
    *
@@ -527,12 +544,40 @@ export function createHqServer(adapter = db, options = {}) {
         input.repoId,
         validateRelMdPath(input.relPath),
       );
-    const saved = commitToBrain(input);
-    void files.brain
-      .written({ ...saved, ...input, relPath: saved.relPath })
-      .catch((err) => console.error("[files] brain", err.message));
+    const { saved, page } = writeToBrain(input);
+    void page.catch((err) => console.error("[files] brain", err.message));
     return saved;
   };
+
+  const chatReview = createChatReview({
+    db: adapter,
+    complete: (request) =>
+      modelGateway.complete({ effort: "medium", ...request }),
+    connected: async () => Boolean(await modelCatalog.choose({})),
+    search: searchBrain,
+    // Under HQ's own name, because the page is for others and the chat was not.
+    save: (doc) => writeToBrain({ ...doc, author: HQ_ITSELF }).page,
+    async post(threadKey, words) {
+      const now = Date.now();
+      const message = {
+        // Holds the moment, like the ids that browsers give.
+        id: `msg-${now.toString(36)}${crypto.randomBytes(4).toString("hex")}`,
+        time: new Date(now).toLocaleTimeString([], {
+          hour: "numeric",
+          minute: "2-digit",
+        }),
+        reactions: [],
+        replies: [],
+        deliveryStatus: "sent",
+        ...words,
+      };
+      await adapter.insertMessage(threadKey, message);
+      const workspace = await adapter.loadWorkspaceSnapshot();
+      broadcastScopedEvent("message_created", { threadKey, message }, (uid) =>
+        canUserAccessThread(workspace, threadKey, uid),
+      );
+    },
+  });
 
   const brainCommitAdapter = async ({
     repoId,
@@ -614,6 +659,8 @@ export function createHqServer(adapter = db, options = {}) {
     db: adapter,
     vault,
     broadcast: broadcastScopedEvent,
+    // Without a place, so that the agent uses only what everyone may read. The steps
+    // after it can send the answer to any channel, list or other service.
     askAgent: async ({ agentId, prompt, userId }) =>
       invokeAgentWithTools({
         agentId,
@@ -711,11 +758,17 @@ export function createHqServer(adapter = db, options = {}) {
     broadcastEvent: announce,
   });
 
-  // Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
+  /**
+   * Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
+   *
+   * @param threadKey the conversation the answer is posted in. It decides which company
+   *   brains the agent may use, see brainIdsForAnswer
+   */
   async function invokeAgentWithTools({
     agentId,
     prompt,
     userId,
+    threadKey = null,
     fullSnapshot,
     callerAgentId = null,
     provider,
@@ -759,14 +812,23 @@ export function createHqServer(adapter = db, options = {}) {
       throw err;
     }
 
-    const allowedRepoIds =
+    const readableRepoIds =
+      fullSnapshot && userId
+        ? brainIdsForAnswer(fullSnapshot, userId, threadKey)
+        : ["repo-brain-pub"];
+    // What others may know of a private conversation is chosen after it, see
+    // brains/chatReview.mjs. The agent used to save it here, where all could read it.
+    const maySave =
+      !threadKey || !fullSnapshot || isOpenThread(fullSnapshot, threadKey);
+    // Where it may remember something is still up to the person alone.
+    const writableRepoIds =
       fullSnapshot && userId
         ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, userId)
         : ["repo-brain-pub"];
 
     const brainHits = searchBrain({
       query: prompt || "",
-      allowedRepoIds,
+      allowedRepoIds: readableRepoIds,
       limit: 5,
     });
     const brainContext = brainHits.length
@@ -788,8 +850,13 @@ export function createHqServer(adapter = db, options = {}) {
         : "",
       "Be concise, concrete, and action-oriented. Never claim to have secrets you were not given.",
       "Tool directives you may emit on their own line when needed:",
-      "- [[remember: folder/file.md | Short Title | Concise memory to save in Company Brain]]",
+      maySave
+        ? "- [[remember: folder/file.md | Short Title | Concise memory to save in Company Brain]]"
+        : "",
       "- [[call: @peer_agent | Specific sub-request for peer agent]]",
+      maySave
+        ? ""
+        : "This conversation is private to the people in it. You cannot save anything from it yourself. When it is quiet, HQ reads what they wrote, saves what is useful to others in the Company Brain, and tells them here. Say so if they ask you to remember something.",
       brainContext,
       fileContext,
     ]
@@ -815,11 +882,11 @@ export function createHqServer(adapter = db, options = {}) {
     if (cleanText) {
       const rememberRegex =
         /\[\[remember:\s*([^|\]]+)\|\s*([^|\]]+)\|\s*([^\]]+)\]\]/gi;
-      for (const match of cleanText.matchAll(rememberRegex)) {
+      for (const match of maySave ? cleanText.matchAll(rememberRegex) : []) {
         const relPath = match[1].trim();
         const title = match[2].trim();
         const summary = match[3].trim();
-        const targetRepo = allowedRepoIds[0] || "repo-brain-pub";
+        const targetRepo = writableRepoIds[0] || "repo-brain-pub";
         try {
           const committed = await rememberToBrain(
             {
@@ -857,6 +924,8 @@ export function createHqServer(adapter = db, options = {}) {
             agentId: peerId,
             prompt: peerPrompt,
             userId,
+            // The caller puts what it hears in its own answer.
+            threadKey,
             fullSnapshot,
             callerAgentId: cleanId,
             provider,
@@ -901,7 +970,7 @@ export function createHqServer(adapter = db, options = {}) {
       agentId: cleanId,
       callerAgentId,
       brainHitsCount: brainHits.length,
-      enforcedRepoIds: allowedRepoIds,
+      enforcedRepoIds: readableRepoIds,
       toolTrace: {
         brainCommits,
         delegatedCalls,
@@ -912,6 +981,7 @@ export function createHqServer(adapter = db, options = {}) {
   if (!options.disableScheduler) {
     routineEngine.start();
     modelCatalog.start();
+    chatReview.start();
     void files.start().catch((err) => console.error("[files]", err.message));
     void Promise.all([workflows.start(), mods.start()]).catch((err) =>
       console.error("[workflows]", err.message),
@@ -920,10 +990,13 @@ export function createHqServer(adapter = db, options = {}) {
       .start()
       .catch((err) => console.error("[products]", err.message));
     /* The server this one replaces goes on for a few minutes, and stores direct
-       messages in a way that nobody could read here. */
+       messages and chats with agents in a way that nobody could read here. */
     const collectLate = async () => {
-      if (await splitSharedConversations(adapter))
-        broadcastScopedEvent("workspace_refresh", {});
+      const moved = [
+        await splitSharedConversations(adapter),
+        await splitAgentChats(adapter),
+      ];
+      if (moved.includes(true)) broadcastScopedEvent("workspace_refresh", {});
     };
     for (const minutes of [2, 5, 15])
       setTimeout(
@@ -1506,6 +1579,7 @@ export function createHqServer(adapter = db, options = {}) {
           return sendJson(res, 409, { error: "This message already exists" });
         if (before?.is_agent) message.text = before.body;
         await adapter.insertMessage(threadKey, message);
+        await chatReview.wrote(threadKey, message.id);
         // A device that queued a message may have saved it here before it was
         // edited and sent. Marked like any edit, so nobody can change their words
         // unnoticed. An agent's words stay as they first were.
@@ -1558,6 +1632,7 @@ export function createHqServer(adapter = db, options = {}) {
           // Added to what is there. Sending the whole thread back would lose a
           // reply someone else sent at the same moment.
           await adapter.addReply(msgId, reply);
+          await chatReview.wrote(threadKey, msgId);
           broadcastScopedEvent(
             "reply_created",
             { threadKey, msgId, reply },
@@ -1573,7 +1648,8 @@ export function createHqServer(adapter = db, options = {}) {
               error: "Only its author can change a message",
             });
           await adapter.updateMessage(msgId, patch);
-          if (patch.text !== undefined)
+          if (patch.text !== undefined) {
+            await chatReview.wrote(threadKey, msgId);
             await deleteDroppedFiles({
               db: adapter,
               blobs: blobStore,
@@ -1581,6 +1657,7 @@ export function createHqServer(adapter = db, options = {}) {
               after: patch.text,
               userId: auth.userId,
             });
+          }
           broadcastScopedEvent(
             "message_updated",
             { threadKey, msgId, patch, changeId },
@@ -1933,6 +2010,7 @@ export function createHqServer(adapter = db, options = {}) {
             callerAgentId: body.callerAgentId || body.caller || "coder",
             prompt: body.prompt || "",
             userId: auth.userId,
+            threadKey: body.threadKey,
             fullSnapshot,
             provider: body.provider,
             model: body.model,
@@ -1990,6 +2068,7 @@ export function createHqServer(adapter = db, options = {}) {
             agentId: cleanId,
             prompt: body.prompt || "",
             userId: auth.userId,
+            threadKey: body.threadKey,
             fullSnapshot,
             provider: body.provider,
             model: body.model,
@@ -2021,6 +2100,7 @@ export function createHqServer(adapter = db, options = {}) {
             agentId,
             prompt: body.prompt || "",
             userId: auth.userId,
+            threadKey: body.threadKey,
             fullSnapshot,
             provider: body.provider,
             model: body.model,
@@ -2607,11 +2687,13 @@ export function createHqServer(adapter = db, options = {}) {
     clearInterval(keepingOpen);
     routineEngine.stop();
     modelCatalog.stop();
+    chatReview.stop();
     workflows.stop();
     mods.stop();
     products.stop();
   });
   server.files = files;
+  server.chatReview = chatReview;
   server.workflows = workflows;
   server.mods = mods;
   server.products = products;
