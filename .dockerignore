@@ -4,6 +4,8 @@ node_modules
 .hermit
 .bolster-hq-data
 dist
+office/.cache
+office/dist
 coverage
 src-tauri/target
 src-tauri/binaries
