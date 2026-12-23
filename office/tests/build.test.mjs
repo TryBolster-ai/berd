@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import zlib from "node:zlib";
 import { fetchArchive } from "../build/archive.mjs";
 import { isTaken } from "../build/contents.mjs";
@@ -157,11 +158,22 @@ test("manuals, other languages and macros stay behind", () => {
   assert.ok(!isTaken("web-apps/vendor/monaco/a.js"));
 });
 
-/** A server that has one archive, and hangs up in the middle of it as often as told. */
+/** Waits until something of a download is on the disk. */
+async function partIn(cache) {
+  const isThere = (name) =>
+    name.endsWith(".part") && fs.statSync(path.join(cache, name)).size > 0;
+  while (!fs.readdirSync(cache).some(isThere)) await setTimeout(5);
+}
+
+/** A server that has one archive, and hangs up in the middle of it as often as told. It
+    hangs up when a part has been written down, not when a part has been sent: on a busy
+    computer the connection can be gone before anything was, and then there is no place to
+    go on from. */
 async function archiveServer(
   t,
   { breaks = 0, knowsRanges = true, status } = {},
 ) {
+  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "office-cache-"));
   const bytes = Buffer.alloc(300_000, "berd");
   const asked = [];
   const server = http.createServer((req, res) => {
@@ -172,10 +184,10 @@ async function archiveServer(
     const rest = bytes.subarray(from);
     res.writeHead(from ? 206 : 200, { "content-length": rest.length });
     if (asked.length > breaks) return res.end(rest);
-    res.write(rest.subarray(0, 100_000), () => res.destroy());
+    res.write(rest.subarray(0, 100_000));
+    partIn(cache).then(() => res.destroy());
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const cache = fs.mkdtempSync(path.join(os.tmpdir(), "office-cache-"));
   t.after(() => {
     server.close();
     fs.rmSync(cache, { recursive: true });
