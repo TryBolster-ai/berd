@@ -33,23 +33,24 @@ export function sidebarProblem({ kind, url }) {
 const NOT_THE_SIDEBAR = "Only people who may change the sidebar can do this";
 
 /** Why this person may not make this change, or null when they may. */
-export function refusal({ collection, op, lists }, person) {
+export function refusal({ collection, lists }, person) {
   if (collection === "sidebarItems" && !may(person, "sidebar"))
     return NOT_THE_SIDEBAR;
-  if (collection === "people" && !may(person, "admin")) {
-    if (lists?.permissions) return "Only an admin can change permissions";
-    // It signs them out and takes them off everything. Anyone could do this.
-    if (op === "delete") return "Only an admin can remove people";
-  }
+  if (collection === "people" && lists?.permissions && !may(person, "admin"))
+    return "Only an admin can change permissions";
   return null;
 }
 
 /**
- * Why a channel may not be where a change has put it. Looks at the outcome: a
- * place can be taken away as well as given, and only a real move counts.
+ * Why this person may not have done what a change did. For rules that depend on the
+ * outcome, however the change was put.
  */
-export function moveRefusal({ change, before, after }, person) {
+export function outcomeRefusal({ change, before, after }, person) {
+  // It signs them out and takes them off everything. Anyone could do this.
+  if (change.collection === "people" && !after && !may(person, "admin"))
+    return "Only an admin can remove people";
   if (change.collection !== "channels" || !after) return null;
+  // A place can be taken away as well as given, and only a real move counts.
   const moved = (before?.position ?? null) !== (after.position ?? null);
   return moved && !may(person, "sidebar") ? NOT_THE_SIDEBAR : null;
 }

@@ -141,7 +141,8 @@ export class ModProcess {
         break;
       case "error": {
         const message = String(data.message).slice(0, 500);
-        if (data.starting) this.fail(message);
+        // Also when the browser refuses the code, which only the frame notices.
+        if (!this.started) this.fail(message);
         else this.onProblem(message, this.mounts.get(data.mountId)?.component);
         break;
       }

@@ -125,9 +125,11 @@ test("only an admin removes people", async () => {
     value: { name: "Kim", handle: "@kim" },
   });
   assert.equal(add.status, 200);
-  const remove = (as) =>
-    change(as, { collection: "people", key: "kim", op: "delete" });
+  const remove = (as, op = "delete") =>
+    change(as, { collection: "people", key: "kim", op });
   assert.equal((await remove("ben")).status, 409);
+  await remove("ben", ["delete"]);
+  assert.ok((await seen("ana")).people.some((p) => p.id === "kim"));
   assert.equal((await remove("ana")).status, 200);
 });
 
@@ -196,4 +198,7 @@ test("there is always an admin, and only admins remove one", async () => {
     permit("ben", "ben", [], ["admin"]),
   ]);
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
+  // The next test file finds Ana as the admin again, as on a new database.
+  await permit(both[0].status === 200 ? "ben" : "ana", "ana", ["admin"]);
+  await permit("ana", "ben", [], ["admin"]);
 });

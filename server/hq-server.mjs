@@ -1274,15 +1274,19 @@ export function createHqServer(adapter = db, options = {}) {
         if (result.status === "refused")
           return sendJson(res, 409, { error: result.error });
         if (result.status === "applied") {
-          if (change.collection === "channels" && change.op === "delete")
+          const { collection, key, op } = result.change;
+          const removed = op === "delete" ? collection : null;
+          if (removed === "channels")
             // Nobody could open them any more, and they would be kept for good.
             for (const { id } of await adapter.queryAll(
               "SELECT id FROM blob_objects WHERE channel_id = ? AND category = 'chat'",
-              [change.key],
+              [key],
             ))
               await blobStore.deleteBlob(id);
-          if (change.collection === "people" && change.op === "delete")
-            endEvents((sub) => sub.userId === change.key);
+          if (removed === "people") {
+            endEvents((sub) => sub.userId === key);
+            await mods.forgetPerson(key);
+          }
           const { sees, moved } = whoLostOrGained(result, fullSnapshot);
           broadcastScopedEvent(
             "workspace_changed",
@@ -1294,9 +1298,7 @@ export function createHqServer(adapter = db, options = {}) {
             "workspace_refresh",
             {},
             // Its tasks went with it or are now in no channel.
-            change.collection === "channels" && change.op === "delete"
-              ? sees
-              : moved,
+            removed === "channels" ? sees : moved,
           );
         }
         return sendJson(res, 200, { ok: true, status: result.status });

@@ -7,6 +7,8 @@ import { createKeys } from "./keys.mjs";
 import { runInSandbox } from "./sandbox.mjs";
 import { createTurns } from "./turns.mjs";
 
+/** What a page may hand to a function. Many can be waiting for their turn. */
+const MAX_INPUT = 250_000;
 const KEPT_RUNS = 50;
 const SHOWN_RUNS = 8;
 /** Runs a person set off on a page, and those that happen by themselves. */
@@ -213,6 +215,8 @@ export function createBackend({
     /** A page's `hq.server(fn, input)`. */
     async call({ manifest, space, isDraft, fn, input, user }) {
       allow(`call:${space}:${user.id}`, CALLS_PER_MINUTE);
+      if (JSON.stringify(input ?? null).length > MAX_INPUT)
+        throw new ModError("That is too much to send at once");
       const work = run({
         manifest,
         space,

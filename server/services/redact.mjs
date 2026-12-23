@@ -10,6 +10,22 @@ const insideBase64 = (secret) =>
     return bytes.toString("base64").slice(skip ? 4 : 0, whole);
   });
 
+/** How it can look in an address. Programs do not agree on what needs encoding. */
+const insideAddress = (secret) => {
+  const usual = encodeURIComponent(secret);
+  const hex = (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`;
+  const spellings = [
+    usual,
+    usual.replace(/'/g, hex),
+    usual.replace(/[!'()*]/g, hex),
+    new URLSearchParams({ "": secret }).toString().slice(1),
+  ];
+  return spellings.flatMap((s) => [
+    s,
+    s.replace(/%../g, (code) => code.toLowerCase()),
+  ]);
+};
+
 /**
  * Takes a secret out of what an outside service answered. Some repeat the headers
  * they were sent, and the answer goes to people, agents and mods.
@@ -27,7 +43,7 @@ export function createRedactor(secret) {
       : [
           ...new Set([
             secret,
-            encodeURIComponent(secret),
+            ...insideAddress(secret),
             ...encoded,
             ...encoded.map((f) => f.replace(/\+/g, "-").replace(/\//g, "_")),
           ]),
@@ -36,6 +52,9 @@ export function createRedactor(secret) {
     forms.reduce((now, form) => now.split(form).join(MARK), String(value));
   const json = (value) => {
     if (typeof value === "string") return text(value);
+    // A key can be all digits, and come back as a number.
+    if (typeof value === "number")
+      return text(value) === String(value) ? value : MARK;
     if (Array.isArray(value)) return value.map(json);
     if (!value || typeof value !== "object") return value;
     return Object.fromEntries(

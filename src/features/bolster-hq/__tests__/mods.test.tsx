@@ -1,10 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error The server is plain JavaScript without types.
 import * as catalog from "../../../../server/mods/catalog.mjs";
 import { FaIcon } from "../components/FaIcon";
 import { renderTree } from "../mods/runtime/renderTree";
-import { actions, maySee, reads } from "../mods/runtime/sdk";
+import { ModMount } from "../mods/ModHost";
+import type { ModProcess } from "../mods/runtime/ModProcess";
+import { actions, maySee, reads, seesScreen } from "../mods/runtime/sdk";
 import workerSource from "../mods/runtime/worker.js?raw";
 import type { HqMod, ModManifest, ModNode } from "../mods/types";
 import { isBroken, MOD_ANCHORS, MOD_POSITIONS, winner } from "../mods/types";
@@ -17,8 +19,10 @@ const el = (
   children: ModNode[] = [],
   on: Record<string, number> = {},
 ): ModNode => ({ type, props, on, children });
-const show = (tree: ModNode[], send = vi.fn()) =>
-  render(<div>{renderTree(tree, { linkHosts: ["github.com"], send })}</div>);
+const show = (tree: ModNode[], send = vi.fn(), mayType = true) =>
+  render(
+    <div>{renderTree(tree, { linkHosts: ["github.com"], send, mayType })}</div>,
+  );
 
 const manifest = (name: string) =>
   ({
@@ -85,6 +89,91 @@ describe("what a mod draws", () => {
       3,
       expect.objectContaining({ value: "ab" }),
     );
+  });
+});
+
+describe("what a mod gets from the person", () => {
+  it("is no text while it may not see what is open", () => {
+    const send = vi.fn();
+    show(
+      [
+        el("input", { "aria-label": "text" }, [], { onInput: 1 }),
+        el("textarea", { "aria-label": "more" }, [], { onInput: 1 }),
+        el("input", { type: "checkbox", "aria-label": "tick" }, [], {
+          onChange: 2,
+        }),
+        el("div", { tabIndex: 0, title: "keys" }, [], { onKeyDown: 3 }),
+      ],
+      send,
+      false,
+    );
+    expect(screen.getByLabelText("text")).toBeDisabled();
+    expect(screen.getByLabelText("more")).toBeDisabled();
+    fireEvent.keyDown(screen.getByTitle("keys"), { key: "a" });
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText("tick"));
+    expect(send).toHaveBeenCalledWith("change", 2, expect.anything());
+  });
+
+  it("follows the screen: open, private, direct or restricted", () => {
+    const s = useBolsterHqStore.getState();
+    const base = s.channels[0];
+    useBolsterHqStore.setState({
+      channels: [
+        { ...base, id: "open", private: false },
+        { ...base, id: "secret", private: true, memberIds: [s.currentUserId] },
+      ],
+    });
+    const sees = (isAuthor: boolean) =>
+      seesScreen({
+        id: "m",
+        manifest: manifest("x"),
+        isAuthor,
+        isDraft: false,
+      });
+    for (const [state, others] of [
+      [{ view: "myday", activeChannelId: "secret" }, true],
+      [{ view: "channel", activeChannelId: "open" }, true],
+      [{ view: "channel", activeChannelId: "secret" }, false],
+      [{ view: "dm" }, false],
+      [{ view: "file", activeFilePath: "gone.md" }, false],
+    ] as const) {
+      useBolsterHqStore.setState(state);
+      expect(sees(false), JSON.stringify(state)).toBe(others);
+      if (state.view !== "file") expect(sees(true)).toBe(true);
+    }
+    useBolsterHqStore.setState({ view: "channel", activeFilePath: null });
+  });
+});
+
+describe("a drawing that is no drawing", () => {
+  it("leaves only its own place empty, until the next one", () => {
+    let draw: (tree: ModNode[]) => void = () => {};
+    const mod = {
+      id: "wild",
+      manifest: manifest("Wild"),
+      isAuthor: true,
+      isDraft: false,
+      process: {
+        mount: ({ onTree }: { onTree: typeof draw }) => {
+          draw = onTree;
+          return { update() {}, event() {}, unmount() {} };
+        },
+      } as unknown as ModProcess,
+    };
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <>
+        <p>HQ</p>
+        <ModMount mod={mod} component="Bar" props={{}} />
+      </>,
+    );
+    act(() => draw([{ type: "div" }] as unknown as ModNode[]));
+    expect(screen.getByText("HQ")).toBeInTheDocument();
+    expect(isBroken(useMods.getState().problems.wild, "Bar")).toBe(true);
+    act(() => draw([el("b", {}, ["fine"])]));
+    expect(screen.getByText("fine")).toBeInTheDocument();
+    quiet.mockRestore();
   });
 });
 
@@ -305,7 +394,7 @@ describe("when a mod goes wrong", () => {
     expect(clicked).toMatchObject({ message: "click" });
     expect(clicked).not.toHaveProperty("mountId");
     expect(await sandbox('throw new Error("top");').errors()).toMatchObject([
-      { message: "top", starting: true },
+      { message: "top" },
     ]);
   });
 

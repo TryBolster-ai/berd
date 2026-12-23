@@ -51,6 +51,7 @@ export async function startServer(options = {}) {
   // Test files share the Postgres database, and must not see each other's messages.
   await db.exec("DELETE FROM messages");
   await db.exec("DELETE FROM blob_objects");
+  await db.exec("DELETE FROM removed_people");
   await db.exec("DELETE FROM wf_claims").catch(() => {}); // not there on a first run
   await db.upsertUser(person("ana"));
   await db.upsertUser(person("ben"));

@@ -27,6 +27,25 @@ test("schedules run when they say", () => {
     assert.equal(matchesCron(cron, at(date)), runs, `${cron} at ${date}`);
 });
 
+test("one from before HQ checked them runs as it did, but is not accepted", () => {
+  for (const [cron, date, runs] of [
+    ["0 8-24 * * *", "2026-03-02T23:00:00", true],
+    ["0 8-24 * * *", "2026-03-02T00:00:00", false],
+    ["0 9 * * 1-5,", "2026-03-02T09:00:00", true],
+    ["0 9 * * 1-5,", "2026-03-01T09:00:00", false],
+    ["0 9,24 * * *", "2026-03-02T09:00:00", true],
+    ["*/120 * * * *", "2026-03-02T09:00:00", true],
+    ["*/120 * * * *", "2026-03-02T09:30:00", false],
+    ["0 9 1-32 * *", "2026-03-31T09:00:00", true],
+    ["*/0 * * * *", "2026-03-02T09:00:00", false],
+    ["*/1e-9 * * * *", "2026-03-02T09:00:00", false],
+    ["x * * * *", "2026-03-02T09:00:00", false],
+  ]) {
+    assert.equal(matchesCron(cron, at(date)), runs, `${cron} at ${date}`);
+    assert.ok(cronProblem(cron), cron);
+  }
+});
+
 test("one that cannot run says what is wrong", () => {
   assert.equal(cronProblem("*/15 8-18 * * mon-fri"), null);
   for (const [cron, why] of [

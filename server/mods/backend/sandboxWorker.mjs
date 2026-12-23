@@ -17,14 +17,22 @@ const MAX_CALLS = 300;
 /** Asked of HQ at the same time. The rest wait here: what HQ reads to answer
     them takes memory that everyone's HQ needs. */
 const CALLS_AT_ONCE = 4;
-const MAX_MESSAGE = 1_000_000;
+/** One request or answer, and all requests HQ has of one run. */
+const MAX_TEXT = 1_000_000;
+/** All requests that wait here. */
+const MAX_WAITING = 10_000_000;
 const MAX_LOG = 4_000;
 const MAX_ERROR = 500;
+
+/** What the engine says when it stops a mod, in words for people. */
+const ENGINE_ERRORS = new Map([
+  ["interrupted", "It worked for too long without a pause"],
+  ["out of memory", "It used too much memory"],
+]);
 
 const PRELUDE = `(() => {
   const send = __send;
   delete globalThis.__send;
-  const post = (message) => send(JSON.stringify(message));
   const calls = new Map();
   const functions = new Map();
   let nextId = 1;
@@ -32,13 +40,14 @@ const PRELUDE = `(() => {
     new Promise((resolve, reject) => {
       const id = nextId++;
       calls.set(id, { resolve, reject });
-      post({ kind: "call", id, op, args });
+      send("call", JSON.stringify(args), id, op);
     });
+  const reason = (err) => String(err?.message ?? err).slice(0, ${MAX_ERROR});
   const say = (v) => (typeof v === "string" ? v : JSON.stringify(v) ?? String(v));
   globalThis.console = Object.fromEntries(
     ["log", "info", "warn", "error"].map((level) => [
       level,
-      (...parts) => post({ kind: "log", text: parts.map(say).join(" ") }),
+      (...parts) => send("log", parts.map(say).join(" ")),
     ]),
   );
   const server = Object.freeze({
@@ -78,14 +87,15 @@ const PRELUDE = `(() => {
           return fn(input, context);
         })
         .then(
-          (value) => post({ kind: "done", value: value === undefined ? null : value }),
-          (err) => post({ kind: "failed", error: String(err?.message ?? err) }),
+          (value) => send("done", JSON.stringify(value) ?? "null"),
+          (err) => send("failed", reason(err)),
         );
     },
+    reason,
   };
 })()`;
 
-const { code, fn, input, context } = workerData;
+const { code, fn, input } = workerData;
 const quickjs = await newQuickJSWASMModuleFromVariant(variant);
 const runtime = quickjs.newRuntime();
 runtime.setMemoryLimit(MEMORY_BYTES);
@@ -93,79 +103,80 @@ runtime.setMaxStackSize(STACK_BYTES);
 let busyUntil = 0;
 runtime.setInterruptHandler(() => Date.now() > busyUntil);
 const vm = runtime.newContext();
+/** What PRELUDE returns, once it has run. */
+let api = null;
 
 let settled = false;
+/** What the function returned or threw, once it has. */
+let outcome = null;
 let calls = 0;
 let logged = 0;
-/** Asked by the mod and not answered yet, and those of them HQ has. */
+/** Asked by the mod and not answered yet. */
 let unanswered = 0;
-let asked = 0;
 const waiting = [];
+let waitingSize = 0;
+/** How long each request is that HQ has now. */
+const asked = new Map();
 
-const settle = (message) => {
+const settle = ({ kind, text }) => {
   if (settled) return;
   settled = true;
-  parentPort.postMessage(message);
+  const own = kind === "failed" && ENGINE_ERRORS.get(text);
+  parentPort.postMessage({ kind, text: own || text });
 };
-const giveUp = (reason) =>
-  settle({
-    kind: "failed",
-    error:
-      // What the engine says when it stops busy code, inside a promise as well.
-      reason === "interrupted"
-        ? "It worked for too long without a pause"
-        : String(reason).slice(0, MAX_ERROR),
-  });
+/** Ends the run now. When the function already had its answer, that still counts:
+    this is about what it left running. */
+const giveUp = (reason) => settle(outcome ?? { kind: "failed", text: reason });
 const askHq = () => {
-  while (asked < CALLS_AT_ONCE && waiting.length > 0) {
-    asked += 1;
+  while (waiting.length > 0 && asked.size < CALLS_AT_ONCE) {
+    const size = waiting[0].text.length;
+    const now = [...asked.values()].reduce((sum, n) => sum + n, 0);
+    if (asked.size > 0 && now + size > MAX_TEXT) return;
+    asked.set(waiting[0].id, size);
+    waitingSize -= size;
     parentPort.postMessage(waiting.shift());
   }
 };
 
-/**
- * One message from the mod. The mod can change JSON and everything else PRELUDE
- * builds on, so a message may hold anything at all. Only what is checked here
- * goes on to HQ: a message of an unexpected shape used to stop the whole server.
- */
-const receive = (text) => {
+/** Text from the engine, or null when it is no text or too long. Nothing else is
+    ever taken over: a large object could need more memory than HQ has. */
+const textOf = (handle, max) => {
+  if (vm.typeof(handle) !== "string") return null;
+  // Asked first, because taking it over makes a copy.
+  const length = vm.getProp(handle, "length");
+  const size = vm.getNumber(length);
+  length.dispose();
+  return size > max ? null : vm.getString(handle);
+};
+
+/** What PRELUDE sends. The mod can change what that builds on, so `text` may say
+    anything, and only HQ takes it apart. */
+const receive = (kind, handle, id, op) => {
   if (settled) return;
-  if (text.length > MAX_MESSAGE) return giveUp("It hands HQ too much at once");
-  let message;
-  try {
-    message = JSON.parse(text);
-  } catch {
-    // Handled as any other message of no known kind.
-  }
-  switch (message?.kind) {
-    case "log": {
-      const line = `${message.text}\n`.slice(0, MAX_LOG - logged);
-      logged += line.length;
-      if (line) parentPort.postMessage({ kind: "log", text: line });
-      return;
-    }
-    case "call": {
-      const { id, op, args } = message;
-      if (!Number.isInteger(id) || typeof op !== "string") break;
-      if (!Array.isArray(args)) break;
-      calls += 1;
-      if (calls > MAX_CALLS) return giveUp("It asks HQ for too much");
-      unanswered += 1;
-      waiting.push({ kind: "call", id, op, args });
-      return askHq();
-    }
-    case "done":
-      return settle({ kind: "done", value: message.value ?? null });
-    case "failed":
-      return giveUp(message.error);
-  }
-  giveUp("It sent HQ something it does not understand");
+  const text = textOf(handle, MAX_TEXT);
+  if (text === null) return giveUp("It hands HQ too much at once, or no data");
+  if (kind === "log") {
+    const line = `${text}\n`.slice(0, MAX_LOG - logged);
+    logged += line.length;
+    if (line) parentPort.postMessage({ kind, text: line });
+  } else if (kind === "call") {
+    calls += 1;
+    waitingSize += text.length;
+    if (calls > MAX_CALLS || waitingSize > MAX_WAITING)
+      return giveUp("It asks HQ for too much");
+    unanswered += 1;
+    waiting.push({ kind, text, id, op });
+    askHq();
+  } else outcome ??= { kind, text };
 };
 const fail = (handle) => {
-  const err = vm.dump(handle);
+  busyUntil = Date.now() + BUSY_MS;
+  const said = api && vm.callFunction(vm.getProp(api, "reason"), api, handle);
   handle.dispose();
-  const message = String(err?.message ?? err);
-  throw new Error(message);
+  throw new Error(
+    (said?.value && textOf(said.value, MAX_ERROR)) ||
+      "It failed, and there may be no memory left to say why",
+  );
 };
 /** Runs something in the engine, then whatever that made ready to go on. */
 const enter = (work) => {
@@ -183,19 +194,30 @@ const report = (work) => {
     giveUp(err.message);
   }
 };
-/** With nothing left to run and nothing on its way, no answer will ever come. It
-    used to hold its place until the minute was over. */
-const checkStuck = () => {
+/**
+ * Ends the run once HQ has answered everything. What the function asked for without
+ * waiting for it happens too: it is common to save something that way, and ending
+ * the thread at once would lose what still waits here.
+ *
+ * Without an outcome by then none will ever come. Such a run used to hold its place
+ * until the minute was over.
+ */
+const checkDone = () => {
   if (unanswered === 0)
     giveUp("It never finished: it waits for something that will not happen");
 };
 
 report(() => {
-  const send = vm.newFunction("send", (text) => {
-    receive(vm.getString(text));
-  });
+  const send = vm.newFunction("send", (kind, text, id, op) =>
+    receive(
+      vm.getString(kind),
+      text,
+      id && vm.getNumber(id),
+      op && vm.getString(op),
+    ),
+  );
   vm.setProp(vm.global, "__send", send);
-  const api = enter(() => vm.evalCode(PRELUDE));
+  api = enter(() => vm.evalCode(PRELUDE));
   const call = (name, ...texts) => {
     const method = vm.getProp(api, name);
     const handles = texts.map((t) => vm.newString(t));
@@ -207,15 +229,15 @@ report(() => {
   );
   const [server, hq] = ["server", "hq"].map((name) => vm.getProp(api, name));
   enter(() => vm.callFunction(load, vm.undefined, server, hq)).dispose();
-  parentPort.on("message", (reply) =>
+  parentPort.on("message", ({ id, text }) =>
     report(() => {
-      asked -= 1;
+      asked.delete(id);
       unanswered -= 1;
       askHq();
-      call("reply", JSON.stringify(reply));
-      checkStuck();
+      call("reply", text);
+      checkDone();
     }),
   );
-  call("run", fn, JSON.stringify({ input, context }));
-  checkStuck();
+  call("run", fn, input);
+  checkDone();
 });

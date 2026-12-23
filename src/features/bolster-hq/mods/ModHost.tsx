@@ -1,4 +1,5 @@
 import {
+  Component,
   createContext,
   type ReactNode,
   useContext,
@@ -9,7 +10,8 @@ import {
 } from "react";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { ModProcess } from "./runtime/ModProcess";
-import { renderTree } from "./runtime/renderTree";
+import { type RenderContext, renderTree } from "./runtime/renderTree";
+import { seesScreen } from "./runtime/sdk";
 import {
   isBroken,
   type ModNode,
@@ -105,6 +107,36 @@ function ModStyles({ mod: { id, manifest } }: { mod: RunningMod }) {
 /** The mods that are running and may draw now, oldest first. */
 export const useActiveMods = () => useContext(ActiveMods);
 
+interface DrawingProps extends RenderContext {
+  tree: ModNode[];
+  onError: (message: string) => void;
+}
+const Drawing = ({ tree, ...ctx }: DrawingProps) => renderTree(tree, ctx);
+
+/** What a mod sent, drawn. It can send anything, and what cannot be drawn used to
+    take all of HQ down with it. Now that part stays empty until its next drawing. */
+class SafeDrawing extends Component<DrawingProps, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError = () => ({ failed: true });
+  componentDidCatch(err: Error) {
+    this.props.onError(err.message);
+  }
+  componentDidUpdate(before: DrawingProps) {
+    if (this.state.failed && before.tree !== this.props.tree)
+      this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? null : <Drawing {...this.props} />;
+  }
+}
+
+/**
+ * One component of a mod.
+ *
+ * It gets no typed text while a private conversation or restricted page is open
+ * that it may not see: its text fields are off then. A mod's app_css can put its own
+ * field over HQ's message box, and used to get what was meant for a colleague.
+ */
 export function ModMount({
   mod,
   component,
@@ -117,6 +149,7 @@ export function ModMount({
   fill?: boolean;
 }) {
   const { process } = mod;
+  const mayType = useBolsterHqStore(() => seesScreen(mod));
   const [tree, setTree] = useState<ModNode[]>([]);
   const handle = useRef<ReturnType<ModProcess["mount"]> | null>(null);
   const latest = useRef(props);
@@ -143,18 +176,24 @@ export function ModMount({
     <div
       data-mod={mod.id}
       className={fill ? "h-full overflow-y-auto b-scroll" : undefined}
-      // Clips what the mod draws to its own box, so it cannot cover HQ with a
-      // fake screen. Set here, where the mod's stylesheet cannot undo it.
+      // Clips what the mod draws to its own box. Set here, where the mod's
+      // stylesheet cannot undo it. Its app_css can still move that box.
       style={{ contain: "layout paint" }}
       ref={(el) => {
         el?.style.setProperty("contain", "layout paint", "important");
       }}
     >
-      {renderTree(tree, {
-        linkHosts: mod.manifest.linkHosts,
-        send: (type, handler, detail) =>
-          handle.current?.event(type, handler, detail),
-      })}
+      <SafeDrawing
+        tree={tree}
+        linkHosts={mod.manifest.linkHosts}
+        mayType={mayType}
+        send={(type, handler, detail) =>
+          handle.current?.event(type, handler, detail)
+        }
+        onError={(message) =>
+          useMods.getState().addProblem(mod.id, message, component)
+        }
+      />
     </div>
   );
 }

@@ -52,6 +52,8 @@ const INPUT_TYPES = new Set(
     " ",
   ),
 );
+/** Fields that take a choice and no text. */
+const CHOICES = new Set(["checkbox", "radio", "range", "color"]);
 const EVENTS: Record<string, string> = {
   onClick: "click",
   onDoubleClick: "click",
@@ -76,6 +78,8 @@ const LOADS = /\\|(?:url|src|image|image-set|cross-fade|element)\(/i;
 
 export interface RenderContext {
   linkHosts: string[];
+  /** Whether the mod may get text that is typed. */
+  mayType: boolean;
   send: (type: string, handler: number, detail: unknown) => void;
 }
 
@@ -120,7 +124,7 @@ function renderNode(
     out.type = props.type === "submit" ? "submit" : "button";
   for (const [name, handler] of Object.entries(node.on)) {
     const event = Object.hasOwn(EVENTS, name) ? EVENTS[name] : null;
-    if (event)
+    if (event && (event !== "keydown" || ctx.mayType))
       out[name] = (e: SyntheticEvent) => {
         if (event === "submit" || event === "drop" || name === "onDragOver")
           e.preventDefault();
@@ -134,6 +138,8 @@ function renderNode(
   if (type === "input" || type === "textarea" || type === "select") {
     if (type === "input")
       out.type = INPUT_TYPES.has(String(props.type)) ? props.type : "text";
+    if (!ctx.mayType && type !== "select" && !CHOICES.has(String(out.type)))
+      out.disabled = true;
     out.name = props.name === undefined ? undefined : String(props.name);
     out.autoComplete = "off";
     return (

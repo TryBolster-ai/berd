@@ -18,3 +18,8 @@ CREATE TABLE IF NOT EXISTS sidebar_items (
   position DOUBLE PRECISION,
   hidden INTEGER NOT NULL DEFAULT 0
 );
+
+-- The ids of people who were removed, so that nobody new gets one of them.
+CREATE TABLE IF NOT EXISTS removed_people (
+  id TEXT PRIMARY KEY
+);

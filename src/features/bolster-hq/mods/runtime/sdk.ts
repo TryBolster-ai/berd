@@ -54,6 +54,17 @@ export const maySee = (mod: RunningMod, { channelId, filePath }: ModProps) =>
   (!channelId || visibleChannels(mod).some((c) => c.id === channelId)) &&
   (!filePath || visibleFiles(mod).some((d) => d.path === filePath));
 
+/** Whether a mod may see what is on screen now. */
+export const seesScreen = (mod: RunningMod) => {
+  const { view, activeChannelId, activeFilePath } =
+    useBolsterHqStore.getState();
+  if (view === "dm") return mod.isAuthor;
+  return maySee(mod, {
+    channelId: view === "channel" ? activeChannelId : undefined,
+    filePath: (view === "file" && activeFilePath) || undefined,
+  });
+};
+
 const requireTask = (mod: RunningMod, id: unknown) => {
   const seen = reads.tasks(mod, {}) as { id: string }[];
   if (!seen.some((t) => t.id === id))

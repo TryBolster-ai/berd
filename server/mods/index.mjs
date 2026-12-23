@@ -209,6 +209,16 @@ export function createMods({
     await db.exec("DELETE FROM hq_mods WHERE id = ?", [id]);
   };
 
+  /** One person's draft, and the mod too when nothing of it was published. */
+  const dropDraft = async (mod, userId) => {
+    if (!mod.live_version_id) return removeAll(mod.id, userId);
+    await backend.forget(draftSpace(mod.id, userId), userId);
+    await db.exec(
+      "DELETE FROM hq_mod_drafts WHERE mod_id = ? AND owner_id = ?",
+      [mod.id, userId],
+    );
+  };
+
   const mods = {
     permissions: PERMISSIONS,
 
@@ -412,15 +422,20 @@ export function createMods({
 
     async discard(userId, id) {
       const { mod, mine } = await open(userId, id);
-      if (!mod.live_version_id) await removeAll(mod.id, userId);
-      else if (mine) {
-        await backend.forget(draftSpace(mod.id, userId), userId);
-        await db.exec(
-          "DELETE FROM hq_mod_drafts WHERE mod_id = ? AND owner_id = ?",
-          [mod.id, userId],
-        );
-      }
+      if (mine || !mod.live_version_id) await dropDraft(mod, userId);
       announce(mod.id, userId);
+    },
+
+    /** Someone was removed. What they had not published goes, with the keys they
+        entered for it: nobody else could see or delete it. Their published mods
+        stay, as others use those. */
+    async forgetPerson(userId) {
+      for (const mod of await db.queryAll(
+        `SELECT m.* FROM hq_mods m JOIN hq_mod_drafts d ON d.mod_id = m.id
+         WHERE d.owner_id = ?`,
+        [userId],
+      ))
+        await dropDraft(mod, userId);
     },
 
     /** Goes back to the version before. A mod never published before stays. */

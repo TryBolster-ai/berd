@@ -50,6 +50,11 @@ function loadOrCreateMasterKey(dataRoot) {
   return fresh;
 }
 
+/* Under amazonaws.com anyone can run a server of their own, so there it only ever
+   means S3. Also for secrets saved with that domain before. */
+const S3_HOST =
+  /(^|\.)s3([.-](dualstack\.)?[a-z]{2}(-[a-z]+)+-\d)?\.amazonaws\.com$/;
+
 function hostMatchesDomain(hostname, allowed) {
   const host = hostname.toLowerCase();
   const pattern = String(allowed || "")
@@ -57,6 +62,7 @@ function hostMatchesDomain(hostname, allowed) {
     .toLowerCase()
     .replace(/^\*\./, "");
   if (!pattern) return false;
+  if (pattern === "amazonaws.com") return S3_HOST.test(host);
   return host === pattern || host.endsWith(`.${pattern}`);
 }
 
@@ -354,6 +360,8 @@ export class VaultService {
     } catch {
       refuse("Invalid proxy target URL", 400);
     }
+    if (target.username || target.password)
+      refuse("The address may not hold a name or password", 400);
     if (
       this.allowLoopback &&
       target.protocol === "http:" &&
@@ -383,6 +391,9 @@ export class VaultService {
 
   /**
    * Zero-Context HTTP Proxy: injects decrypted secret server-side into an allowlisted outbound API request.
+   *
+   * Redirects are not followed but reported, with their address in `location`. The
+   * secret used to go along to hosts it is not for.
    */
   async proxyRequest(
     { handle, url, method = "GET", headers = {}, body, actorId = "system" },
@@ -407,28 +418,43 @@ export class VaultService {
       parsedUrl.searchParams.set(entry.headerName || "key", entry.secret);
     }
 
-    const res = await fetch(parsedUrl.toString(), {
-      method: String(method || "GET").toUpperCase(),
-      headers: outboundHeaders,
-      body:
-        body === undefined || body === null
-          ? undefined
-          : typeof body === "string"
-            ? body
-            : JSON.stringify(body),
-    });
-
-    const rawText = await res.text();
     const redact = createRedactor(entry.secret);
+    const verb = String(method || "GET").toUpperCase();
+    const audit = (statusCode, detail) =>
+      this.logAudit({
+        handle: entry.handle,
+        actorId,
+        action: "proxy_request",
+        targetUrl: `${parsedUrl.origin}${parsedUrl.pathname}`,
+        statusCode,
+        detail: `${verb} -> ${detail}`,
+      });
 
-    await this.logAudit({
-      handle: entry.handle,
-      actorId,
-      action: "proxy_request",
-      targetUrl: `${parsedUrl.origin}${parsedUrl.pathname}`,
-      statusCode: res.status,
-      detail: `${method.toUpperCase()} -> ${res.status}`,
-    });
+    let res;
+    let rawText;
+    try {
+      res = await fetch(parsedUrl, {
+        method: verb,
+        redirect: "manual",
+        headers: outboundHeaders,
+        body:
+          body === undefined || body === null
+            ? undefined
+            : typeof body === "string"
+              ? body
+              : JSON.stringify(body),
+      });
+      rawText = await res.text();
+    } catch {
+      // The reason is not passed on: it repeats the address or header it could not
+      // use, with the secret in it.
+      await audit(null, "no answer");
+      refuse(
+        `${parsedUrl.hostname} could not be reached, or the request or key is not valid`,
+        502,
+      );
+    }
+    await audit(res.status, res.status);
 
     // Update matching workspace vault_handle last_used timestamp if present
     await this.db.exec(
@@ -448,16 +474,23 @@ export class VaultService {
       status: res.status,
       handle: entry.handle,
       body: parsedBody,
+      ...(res.headers.has("location")
+        ? { location: redact.text(res.headers.get("location")) }
+        : {}),
     };
   }
 
   /** Without what other parts of HQ did with their own secrets. */
   async getAuditLog(limit = 40) {
     const owned = Object.values(VAULT_OWNERS).map((o) => `vault://${o}`);
+    // A folder with all in it, or exactly that name.
+    const outside = owned.map((o) =>
+      o.endsWith("/") ? `substr(handle, 1, ${o.length}) <> ?` : "handle <> ?",
+    );
     const rows = await this.db.queryAll(
       `SELECT id, handle, actor_id, action, target_url, status_code, detail, created_at
        FROM vault_audit_log
-       WHERE ${owned.map((o) => `substr(handle, 1, ${o.length}) <> ?`).join(" AND ")}
+       WHERE ${outside.join(" AND ")}
        ORDER BY created_at DESC LIMIT ?`,
       [...owned, Math.min(Math.max(Number(limit) || 40, 1), 200)],
     );

@@ -67,7 +67,7 @@ mod.component("Name", (props) => {
 
 Reading (await hq.read(what, query), or hq.watch(what, query, callback) which calls back now and on each change and returns a stop function):
 ${lines(Object.entries(READS).map(([k, v]) => `"${k}"${v.query ? ` ${v.query}` : ""}: ${v.returns}`))}
-Private channels are left out unless the person looking is the mod's author.
+Private channels are left out unless the person looking is the mod's author. While someone else has one open, or a direct message or restricted page, the mod's text fields are off.
 
 Doing (await hq.do(action, args), which rejects with a reason to show):
 ${lines(Object.entries(ACTIONS).map(([k, v]) => `"${k}" ${v.args}: ${v.label}`))}
@@ -96,6 +96,7 @@ server.fn("rates", async (input, context) => {
 - hq.storage is the same storage as the page's. console.log shows up in the mod's runs.
 - schedules: cron in UTC, at least 15 minutes apart. A day and a weekday together both have to fit. The function gets { schedule: name }.
 - webhook: HQ gives the mod a private address after publishing. The function gets { body, raw, headers, query } for each thing sent there. When the sender signs, check it with hq.hmac before trusting the body.
+- A page can send a function up to 250,000 characters. A run ends when everything it asked HQ for is done, also what the function did not await.
 - One run may take a minute. It is not repeated when it fails, and a mod whose schedule or webhook fails 5 times in a row is paused. Schedules and webhooks of a mod run one after the other, but its pages can call the server at the same time.
 - Schedules and the webhook work only after publishing. A draft's page can call its server functions at once.
 

@@ -5,8 +5,10 @@ import { ModError } from "../errors.mjs";
 
 const MAX_KEY = 8_000;
 
-const short = (text, length) =>
-  crypto.createHash("sha256").update(text).digest("hex").slice(0, length);
+/* As long as the vault has room for, and too long for anyone to find another text
+   with the same one. A host with the same one would get the key of the first. */
+const short = (text) =>
+  crypto.createHash("sha256").update(text).digest("hex").slice(0, 24);
 
 /**
  * The keys a mod needs for outside services. A person types each one once. Mods
@@ -18,13 +20,12 @@ const short = (text, length) =>
 export function createKeys({ vault: wholeVault }) {
   const vault = wholeVault.ownedBy(VAULT_OWNERS.mods);
   // Hashed, because the vault allows neither the length nor every character of it.
-  const folderOf = (space) =>
-    `vault://${VAULT_OWNERS.mods}${short(space, 40)}/`;
+  const folderOf = (space) => `vault://${VAULT_OWNERS.mods}${short(space)}/`;
   /* Where a key goes is part of its name. A version that sends it somewhere else
      has to ask for one, and going back to the version before still finds its own. */
   const boundTo = ({ host = "", header = "" }) => [host, header].join(" ");
   const handleOf = (space, spec) =>
-    `${folderOf(space)}${short(boundTo(spec), 8)}/${spec.name}`;
+    `${folderOf(space)}${short(boundTo(spec))}/${spec.name}`;
 
   const stored = async (space, spec) =>
     (await vault.getDecryptedSecretInternal(handleOf(space, spec)))?.secret ??

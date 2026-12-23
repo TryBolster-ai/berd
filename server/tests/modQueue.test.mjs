@@ -7,7 +7,12 @@ import { createTurns } from "../mods/backend/turns.mjs";
 const soon = () => new Promise((r) => setTimeout(r, 1));
 
 test("places are shared out, and drafts never take the last one", async () => {
-  const take = createTurns({ atOnce: 4, perLane: 2, mayWait: 3 });
+  const take = createTurns({
+    atOnce: 4,
+    perLane: 2,
+    mayWait: 3,
+    draftsMayWait: 1,
+  });
   const inside = [];
   const enter = async (name, lane, isDraft) => {
     const leave = await take(lane, { isDraft });
@@ -48,7 +53,11 @@ test("places are shared out, and drafts never take the last one", async () => {
   const mine = [take("x"), take("x"), take("x"), take("x"), take("x")];
   await assert.rejects(take("x"), { statusCode: 503 });
   await take("y");
+  const draft = { isDraft: true };
+  const drafts = [take("d", draft), take("d", draft)];
+  await assert.rejects(take("d", draft), { statusCode: 503 });
   for (const place of mine) (await place)();
+  for (const place of drafts) (await place)();
 });
 
 test("jobs of one mod run in order, one at a time, and too many are refused", async () => {
@@ -87,24 +96,57 @@ const run = (code, host = async () => null) =>
 test("whatever a mod sends, only its own run fails", async () => {
   const lie = (message) =>
     `JSON.stringify = () => ${JSON.stringify(JSON.stringify(message))}; await hq.ai("x");`;
+  // Few characters, and a lot of memory for whoever takes it apart.
+  const list = "const list = Array.from({ length: 300000 }, () => ({}));";
   const results = await Promise.all(
     [
-      lie({ kind: "log", text: { a: 1 } }),
-      lie({ kind: "call", id: 1, op: "x", args: null }),
-      lie({ kind: "call", id: "x", op: "x", args: [] }),
-      lie({ kind: "call", id: 1, op: { a: 1 }, args: [] }),
-      lie({ kind: "failed", error: { a: 1 } }),
-      lie({ kind: "nothing" }),
+      lie({ a: 1 }),
       lie(null),
       `JSON.stringify = () => "{"; await hq.ai("x");`,
       `JSON.stringify = () => undefined; await hq.ai("x");`,
+      `JSON.stringify = () => ({ length: 1 }); await hq.ai("x");`,
       `await hq.ai("x".repeat(2e6));`,
+      "throw null;",
+      "throw { message: { a: 1 } };",
+      "throw { get message() { throw 1; } };",
+      `String = () => ({}); throw new Error("x");`,
+      `${list} throw { message: list };`,
+      `${list} await Promise.all(Array.from({ length: 100 }, () => hq.ai(list)));`,
     ].map((code) => run(code)),
   );
   for (const [i, result] of results.entries()) {
     assert.ok(result.error, `${i}: ${JSON.stringify(result)}`);
     assert.equal(result.status, 400);
   }
+});
+
+test("a large answer from HQ does no harm outside the run", async () => {
+  const large = Array.from({ length: 1_600_000 }, () => ({}));
+  const results = await Promise.all(
+    [1, 2].map(() =>
+      run(
+        "return (await Promise.all([1, 2, 3, 4].map(() => hq.storage.all()))).length;",
+        async () => large,
+      ),
+    ),
+  );
+  for (const { error } of results) assert.match(error, /memory/);
+});
+
+test("what a function does not wait for still happens", async () => {
+  const saved = [];
+  const host = async (_op, [key]) => {
+    await soon();
+    saved.push(key);
+  };
+  const save = "for (let i = 0; i < 10; i += 1) hq.storage.set(i, i);";
+  assert.equal((await run(`${save} return "ok";`, host)).value, "ok");
+  assert.equal(saved.length, 10);
+  assert.equal((await run(`${save} throw new Error("no");`, host)).error, "no");
+  assert.equal(saved.length, 20);
+  // An answer stays one when what goes on after it goes wrong.
+  const endless = "(async () => { for (;;) await hq.ai('x'); })(); return 1;";
+  assert.equal((await run(endless)).value, 1);
 });
 
 test("a run that can never end is ended at once", async () => {

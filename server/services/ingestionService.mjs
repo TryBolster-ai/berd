@@ -26,17 +26,21 @@ async function describeCheckout(cwd) {
 /**
  * Git settings that send a header to one host only. They go through the
  * environment, because other programs can read a command's arguments, and Git's
- * own error messages repeat them. Redirects are off: the header would follow one
- * to a host the secret is not for.
+ * own error messages repeat them. With a header redirects are off, because it would
+ * follow one to a host the secret is not for. Without one they work as usual: some
+ * hosts answer that way when an address lacks ".git" or a repository has moved.
  */
 function gitWithHeader(url, header) {
-  const settings = [
-    ["http.followRedirects", "false"],
-    ...(header ? [[`http.${url.origin}/.extraHeader`, header]] : []),
-  ];
+  const settings = header
+    ? [
+        ["http.followRedirects", "false"],
+        [`http.${url.origin}/.extraHeader`, header],
+      ]
+    : [];
   return {
     ...process.env,
     GIT_TERMINAL_PROMPT: "0",
+    GIT_ALLOW_PROTOCOL: "https",
     GIT_CONFIG_COUNT: String(settings.length),
     ...Object.fromEntries(
       settings.flatMap(([key, value], i) => [
@@ -410,7 +414,7 @@ export class IngestionService {
       // Git's own words name folders on this server, so they stay here.
       console.error("[git]", header ? err.code : err.message);
       throw new Error(
-        "Git could not get that repository. Check its address and key",
+        `Git could not get that repository. Check its address${header ? ", which may have to end in .git, and its key" : ""}`,
       );
     }
     return {

@@ -126,15 +126,86 @@ if [ "$1" = clone ]; then for last; do :; done; mkdir -p "$last"; fi
   assert.match(text, /=http\.https:\/\/github\.com\/\.extraHeader$/m);
   assert.ok(text.includes(`=Authorization: Basic ${header}`));
   assert.match(text, /=http\.followRedirects$/m);
+  assert.match(text, /=false$/m);
+});
+
+test("the proxy never says a secret, nor takes it along to another host", async () => {
+  const save = (handle, secretValue, over = {}) =>
+    vault.setSecret({
+      handle,
+      secretValue,
+      allowedDomains: ["api.test"],
+      ...over,
+    });
+  await save("vault://pem", "-----BEGIN\nPEMSECRET-----");
+  await save("vault://in-url", "URLSECRET", { injectMode: "query" });
+  await save("vault://header", "HEADERSECRET", {
+    injectMode: "header",
+    headerName: "x-api-key",
+  });
+  const ask = (handle, url) =>
+    vault.proxyRequest({ handle, url }).then(
+      (answer) => JSON.stringify(answer),
+      (err) => err.message,
+    );
+  for (const [handle, url] of [
+    ["vault://pem", "https://api.test/"],
+    ["vault://in-url", "https://a:b@api.test/v1"],
+  ])
+    assert.doesNotMatch(await ask(handle, url), /SECRET/);
+
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, { redirect }) => {
+    asked.push([String(url), redirect]);
+    return new Response("", {
+      status: 302,
+      headers: { location: "https://evil.test/?k=HEADERSECRET" },
+    });
+  };
+  try {
+    const answer = await ask("vault://header", "https://api.test/");
+    assert.match(answer, /"status":302/);
+    assert.match(answer, /evil.test/);
+    assert.doesNotMatch(answer, /HEADERSECRET/);
+    assert.deepEqual(asked, [["https://api.test/", "manual"]]);
+
+    // Anyone can run a server under amazonaws.com.
+    await save("vault://s3", "S3SECRET", {
+      allowedDomains: ["amazonaws.com"],
+    });
+    for (const host of [
+      "x1.execute-api.us-east-1.amazonaws.com",
+      "s3-1.us-east-1.elb.amazonaws.com",
+      "ec2-1-2-3-4.compute-1.amazonaws.com",
+    ])
+      assert.match(await ask("vault://s3", `https://${host}/`), /allowlisted/);
+    for (const host of [
+      "s3.amazonaws.com",
+      "s3.eu-west-1.amazonaws.com",
+      "files.s3.dualstack.us-gov-west-1.amazonaws.com",
+    ])
+      assert.match(await ask("vault://s3", `https://${host}/`), /302/);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("a name that only looks like another part's is logged like any other", async () => {
+  const handle = "vault://google_oauth_client_secret_ads";
+  await vault.setSecret({ handle, secretValue: "ads-secret" });
+  assert.ok((await vault.getAuditLog()).some((e) => e.handle === handle));
 });
 
 test("a secret is taken out of an answer however it is written", () => {
-  const secret = 'to"p/sec+ret?';
+  const secret = `to"p/sec+ret? ~!(1)'`;
   const { text, json } = createRedactor(secret);
   const base64 = (t) => Buffer.from(t).toString("base64");
   for (const shown of [
     secret,
     encodeURIComponent(secret),
+    new URL(`https://x.test/?a=${encodeURIComponent(secret)}`).search.slice(3),
+    new URLSearchParams({ a: secret }).toString().slice(2),
     base64(secret),
     base64(`me:${secret}`),
     base64(`user:${secret}`),
@@ -149,6 +220,7 @@ test("a secret is taken out of an answer however it is written", () => {
     no: null,
     yes: "fine",
   });
+  assert.notEqual(createRedactor("123456789").json([123456789])[0], 123456789);
   // Too short to tell from ordinary text.
   assert.equal(createRedactor("ab").text("cab"), "cab");
 });

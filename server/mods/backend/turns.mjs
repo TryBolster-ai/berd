@@ -14,7 +14,9 @@ export function createTurns({
   atOnce = 4,
   perLane = 2,
   forDrafts = atOnce - 1,
-  mayWait = 10,
+  // A published mod's pages all ask at once when everyone's HQ loads a new version.
+  mayWait = 50,
+  draftsMayWait = 10,
 } = {}) {
   /** Lanes with someone waiting. The one that waited longest for a turn is first. */
   const waiting = new Map();
@@ -62,7 +64,7 @@ export function createTurns({
     const mine = waiting.get(lane) ?? { isDraft, line: [] };
     if (mine.line.length === 0 && fits(lane, isDraft))
       return enter(lane, isDraft);
-    if (mine.line.length >= mayWait)
+    if (mine.line.length >= (isDraft ? draftsMayWait : mayWait))
       throw new ModError("This mod is busy. Try again in a moment", 503);
     return new Promise((resolve) => {
       mine.line.push(resolve);

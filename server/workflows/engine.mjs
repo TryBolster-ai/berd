@@ -262,10 +262,14 @@ export function createEngine({ db, access, broadcast, getServices }) {
         .trim()
         .slice(0, 80);
       if (!title) throw new WorkflowError("Give the workflow a name");
-      const clean = await checkDefinition(
-        definition ?? existing?.definition,
-        getServices(),
-      );
+      // Turning one off always works, also when it would not be accepted any more.
+      const clean =
+        existing && !definition && enabled === false
+          ? existing.definition
+          : await checkDefinition(
+              definition ?? existing?.definition,
+              getServices(),
+            );
       const now = new Date().toISOString();
       const workflow = {
         id: existing?.id ?? `wf-${crypto.randomUUID()}`,

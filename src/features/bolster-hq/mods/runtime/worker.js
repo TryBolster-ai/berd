@@ -15,8 +15,8 @@
   const stops = [];
   let nextId = 1;
 
-  /* `about` says what the error keeps from being shown: a mount, or everything
-     when the mod could not start. Without it, HQ keeps showing the mod. */
+  /* `about` names the mount the error keeps from being shown. After any other error
+     HQ keeps showing the mod, unless it had not started yet. */
   const report = (err, about) =>
     post({ kind: "error", message: String(err?.message ?? err), ...about });
   const guard = (fn, about) => {
@@ -172,7 +172,7 @@
   };
   scope.addEventListener("message", ({ data }) => receive[data.kind]?.(data));
 
-  guard(() => run(h, hq, mod), { starting: true });
+  guard(() => run(h, hq, mod));
   post({ kind: "started" });
   // biome-ignore lint/correctness/noUnusedFunctionParameters: used by the mod's code
 })(self, (h, hq, mod) => {

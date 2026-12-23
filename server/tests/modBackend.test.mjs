@@ -572,3 +572,47 @@ test("mods that take over the same spot are named", async () => {
   assert.deepEqual(clashes, [{ spot: "sidebar.files", mod: "First" }]);
   assert.deepEqual(takes, ["sidebar.files"]);
 });
+
+test("a removed person's draft and keys go, and nobody gets their id", async () => {
+  const change = (body) =>
+    hq.call("POST", "/workspace/changes", {
+      as: "ana",
+      body: { change: { id: `mb-${process.pid}-${Math.random()}`, ...body } },
+    });
+  const add = (handle, email) =>
+    change({
+      collection: "people",
+      key: "zed",
+      op: "create",
+      value: { name: "Zed", handle, email },
+    });
+  assert.equal((await add("@zed", "zed@x.test")).status, 200);
+  const server = {
+    keys: [{ name: "sign", label: "Signing key" }],
+  };
+  const code = make("server.fn('f', () => 1);", server);
+  const mods = hq.server.mods;
+  const { modId: own } = await mods.saveDraft("zed", { manifest: code });
+  await mods.enterKey("zed", own, {
+    name: "sign",
+    value: "zeds-key",
+    isDraft: true,
+  });
+  const keys = async () =>
+    (await hq.db.queryAll("SELECT handle FROM vault_secrets")).length;
+  const before = await keys();
+  assert.equal(
+    (await change({ collection: "people", key: "zed", op: "delete" })).status,
+    200,
+  );
+  assert.equal(await keys(), before - 1);
+  assert.deepEqual(
+    await hq.db.queryAll(
+      "SELECT mod_id FROM hq_mod_drafts WHERE owner_id = ?",
+      ["zed"],
+    ),
+    [],
+  );
+  // What they published would otherwise be the next one's.
+  assert.equal((await add("@zed2", "zed2@x.test")).status, 409);
+});
