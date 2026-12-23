@@ -10,11 +10,13 @@ import { commentActions } from "./useComments";
 export function NewComment({ file }: { file: HqFile }) {
   const draft = useDraft(file.id);
   const commentOn = useOpenFile((s) => s.commentOn);
+  const asked = useOpenFile((s) => s.askedToComment);
   // What they had begun to write about, when they come back to this file later or
   // it did not arrive.
   const on = commentOn ?? draft?.on ?? null;
   const send = async (text: string, key: string) => {
-    openFileActions.startComment(null);
+    openFileActions.dropCommentOn();
+    openFileActions.showThread(null);
     const id = await commentActions.add(file.id, text, {
       anchor: on ? anchorFor(on) : undefined,
       key,
@@ -24,7 +26,7 @@ export function NewComment({ file }: { file: HqFile }) {
     if (fileId === file.id && !activeThread) openFileActions.showThread(id);
   };
   const aboutAll = () => {
-    openFileActions.startComment(null);
+    openFileActions.dropCommentOn();
     if (draft) keepDraft(file.id, { ...draft, on: null, sentAs: undefined });
   };
   return (
@@ -61,7 +63,7 @@ export function NewComment({ file }: { file: HqFile }) {
         send="Comment"
         draftKey={file.id}
         on={on}
-        focusFor={commentOn}
+        focusFor={asked}
         onSend={send}
         onLeave={() => useOpenFile.getState().editor.focus?.()}
       />

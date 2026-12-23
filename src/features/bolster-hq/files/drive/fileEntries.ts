@@ -1,5 +1,6 @@
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { newFrom, saveAsTemplate } from "../templates/actions";
+import { hasPdf, printFile, savePdf } from "../pdfCopy";
 import { canDo, type HqFile } from "../types";
 import { afterMenu, type MenuEntry } from "../ui/Menu";
 import { useFiles } from "../useFiles";
@@ -101,6 +102,7 @@ function allEntries(
   const isTemplate = one && isCompanyTemplate(all, first);
   const inTemplate = files.some((f) => templateOf(all, f));
   const isOpen = view === "file" && activeFileId === first.id;
+  const hasPages = one && isOpen && hasPdf(first);
   const starred = files.every((f) => f.starredAt);
   const hasBytes = !["page", "folder", "database"].includes(first.kind);
   return groups(
@@ -200,7 +202,10 @@ function allEntries(
         icon: "download",
         onSelect: () => void downloadFiles(files).catch(tellProblem),
       },
-      // The other editors that can print have a button for it.
+      // Of a page the browser makes a PDF, in its window for printing. Of a document, a
+      // spreadsheet and slides only the open editor can, so there are two entries, and
+      // only for the one on screen. These had the key for printing and nothing to see.
+      // The viewer for PDFs has a button of its own.
       one &&
         isOpen &&
         first.kind === "page" && {
@@ -208,6 +213,16 @@ function allEntries(
           icon: "print",
           onSelect: afterMenu(() => window.print()),
         },
+      hasPages && {
+        label: "Download as PDF",
+        icon: "file",
+        onSelect: () => void savePdf(first).catch(tellProblem),
+      },
+      hasPages && {
+        label: "Print",
+        icon: "print",
+        onSelect: afterMenu(() => void printFile(first).catch(tellProblem)),
+      },
       one &&
         hasBytes &&
         mayAll("editor") && {

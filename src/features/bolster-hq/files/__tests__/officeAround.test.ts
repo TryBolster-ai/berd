@@ -1,5 +1,7 @@
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { fileEntries } from "../drive/fileEntries";
 import { listenForKeys } from "../editors/office/keys";
 import { tooLarge } from "../editors/office/limits";
 import { followPhone } from "../editors/office/phone";
@@ -38,6 +40,22 @@ test("only a file that is on screen can become a PDF", async () => {
   opened(async () => PDF);
   expect(hasPdf(file)).toBe(true);
   expect(hasPdf({ ...file, id: "file-2" })).toBe(false);
+});
+
+test("the menu of a file on screen makes a PDF of it and prints it, for readers too", () => {
+  const labels = () =>
+    fileEntries([{ ...file, role: "viewer" }]).flatMap((e) =>
+      e === "line" ? [] : [e.label],
+    );
+  expect(labels()).not.toContain("Print");
+  useBolsterHqStore.setState({ view: "file", activeFileId: file.id });
+  opened(async () => PDF);
+  expect(labels()).toEqual(
+    expect.arrayContaining(["Download", "Download as PDF", "Print"]),
+  );
+  // In the list of files it is not on screen, whatever was open before.
+  useBolsterHqStore.setState({ activeFileId: null });
+  expect(labels()).not.toContain("Download as PDF");
 });
 
 test("a PDF has the name of the file", async () => {

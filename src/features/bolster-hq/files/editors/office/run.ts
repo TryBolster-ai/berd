@@ -94,14 +94,12 @@ export function createRun({
   };
 
   /** Starts a comment on what is selected, or on where the cursor is. In an empty file
-      there is nothing to name, so it is about the file. The keyboard has to leave the
-      frame then as well: what somebody meant to say about the file went into it. */
+      there is nothing to name, so it is about the file. */
   const comment = () => {
     if (!mayComment || !isShown()) return false;
     openFileActions.startComment(
       selected && { text: selected.about, anchor: selected.place },
     );
-    if (!selected) window.focus();
     return true;
   };
 

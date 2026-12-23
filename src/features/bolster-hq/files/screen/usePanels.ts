@@ -39,9 +39,12 @@ export function usePanels(file: HqFile): PanelButton[] {
       isOn,
       toggle: () => {
         if (!isOpenFile) peekActions.close();
-        // With something selected in the file, the button is for a comment on that.
         else if (button.id === "comments" && !isOn) {
+          // With something selected in the file, the button is for a comment on that.
           if (useOpenFile.getState().editor.comment?.()) return;
+          // On a phone the keyboard would cover the comments they may want to read.
+          if (matchMedia("(pointer: fine)").matches)
+            return openFileActions.writeComment();
         }
         openFileActions.setPanel(isOn ? null : button.id);
       },
