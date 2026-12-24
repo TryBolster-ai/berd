@@ -212,12 +212,7 @@ test("a search goes to a model that can search, also when the first one is gone"
   await addKey("anthropic");
   await addKey("openai");
   await hq.server.modelCatalog.sync();
-  const gateway = new ModelGatewayService(
-    hq.db,
-    null,
-    null,
-    hq.server.modelCatalog,
-  );
+  const gateway = new ModelGatewayService(hq.db, hq.server.modelCatalog);
   const request = {
     prompt: "What do they have?",
     picks: [await hq.server.modelCatalog.find("openai", "gpt-6-sol")],
@@ -237,7 +232,7 @@ test("a search is never sent to a model that cannot search", async () => {
   await addKey("openai");
   await hq.server.modelCatalog.sync();
   world.gone.add("claude-opus-5-6");
-  const gateway = new ModelGatewayService(hq.db, null, null, {
+  const gateway = new ModelGatewayService(hq.db, {
     ...hq.server.modelCatalog,
     // The account is taken away while HQ looks for another model.
     refresh: () => removeKey("anthropic"),

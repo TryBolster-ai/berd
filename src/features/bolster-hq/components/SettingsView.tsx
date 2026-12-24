@@ -18,15 +18,16 @@ import type {
   HarnessCategoryName,
   RetentionOption,
 } from "../types";
+import { PageNeeds } from "../apps/AppNeeds";
 import { useMay } from "../lib/permissions";
 import { MemberPermissions } from "./settings/MemberPermissions";
+import { VaultPanel } from "./settings/VaultPanel";
 import { FaIcon } from "./FaIcon";
 import {
   AiUsageLivePanel,
   BlobStoreLivePanel,
   IngestionLivePanel,
   RoutinesLivePanel,
-  VaultLivePanel,
 } from "./Milestone2Panels";
 import {
   ArtifactReposLivePanel,
@@ -1293,17 +1294,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           <>
             <h1 className="b-h text-2xl">Storage & S3</h1>
             <div className="b-card p-5 space-y-4 max-w-2xl">
-              <div className="text-xs space-y-1">
-                <div className="b-h text-sm">Object storage bucket</div>
-                <div
-                  style={{
-                    fontFamily: "var(--b-font-mono)",
-                    color: "var(--b-pitch-600)",
-                  }}
-                >
-                  s3://bolster-hq-media-prod/ (KMS per-tier isolation)
-                </div>
-              </div>
+              <div className="b-h text-sm">How long files are kept</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 <label className="space-y-1 block">
                   <span style={{ color: "var(--b-pitch-600)" }}>
@@ -1488,7 +1479,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 Raw keys and AWS tokens never enter prompts or logs.
               </p>
             </div>
-            <VaultLivePanel />
+            <VaultPanel />
           </>
         )}
 
@@ -1496,6 +1487,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
         {section === "routines" && (
           <>
             <h1 className="b-h text-2xl">Routines & cron</h1>
+            <PageNeeds page="routines" />
             <div
               className="b-card divide-y"
               style={{ borderColor: "var(--b-pitch-200)" }}

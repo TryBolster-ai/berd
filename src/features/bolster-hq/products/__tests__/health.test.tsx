@@ -347,6 +347,17 @@ describe("Usage", () => {
     expect(screen.queryByRole("button", { name: /Bolster/ })).toBeNull();
   });
 
+  it("says above numbers that stopped that Bolster is not connected", () => {
+    const usage = [week("2026-12-07")];
+    const list = () =>
+      screen.queryByRole("list", { name: "Connect these first" });
+    const { unmount } = show("usage", detailOf({}, { usage }));
+    expect(list()).toHaveTextContent("Connect Bolster");
+    act(() => setConnected({ bolster: [{}] }));
+    expect(list()).toBeNull();
+    unmount();
+  });
+
   it("gives the numbers of a week to the keyboard and of a change to a pointer", async () => {
     const user = userEvent.setup();
     show(

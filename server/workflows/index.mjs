@@ -11,10 +11,17 @@ const TICK_MS = 30_000;
 /**
  * Workflow automation for Bolster HQ. The server uses only what this returns.
  *
- * `askAgent({ agentId, prompt, userId })` and `broadcast(event, data, canSee)` are
- * passed in, so nothing in this folder depends on the rest of the server.
+ * `askAgent({ agentId, prompt, userId })`, `broadcast(event, data, canSee)` and
+ * `appsChanged()`, for a tool that stops or starts to work, are passed in, so nothing in
+ * this folder depends on the rest of the server.
  */
-export function createWorkflows({ db, vault, askAgent, broadcast }) {
+export function createWorkflows({
+  db,
+  vault,
+  askAgent,
+  broadcast,
+  appsChanged,
+}) {
   const access = createAccess(db);
   const services = {};
   const engine = createEngine({
@@ -31,7 +38,12 @@ export function createWorkflows({ db, vault, askAgent, broadcast }) {
     askAgent,
     broadcast,
   });
-  const connections = createConnections({ db, vault, registry });
+  const connections = createConnections({
+    db,
+    vault,
+    registry,
+    onChange: appsChanged,
+  });
   Object.assign(services, { registry, connections });
 
   const workflows = { engine, lists, connections, registry };

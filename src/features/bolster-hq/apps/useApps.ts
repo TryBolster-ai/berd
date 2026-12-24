@@ -12,13 +12,27 @@ const call = <T>(method: string, path = "", body?: unknown) =>
     useBolsterHqStore.getState().controlPlaneUrl,
   );
 
+/** A secret that HQ made itself. It is told once and never again. */
+export interface Connected {
+  id: string;
+  secret: string | null;
+  secretName: string;
+}
+
 interface AppsState {
-  /** False until the server has answered. Offline nobody can say what is missing, so
-      then no page asks for anything. */
+  /** False until the server has answered once. Until then nobody can say what is
+      missing, so no page asks for anything. */
   loaded: boolean;
+  /** The last reading did not work. While nothing was ever read, pages say so: they used
+      to stay empty without a word, as if nothing was missing. */
+  failed: boolean;
   apps: OutsideApp[];
   /** The app whose window is open, or several to choose one from. */
   opened: string[] | null;
+  /** What was connected just now, with a secret that has to be copied before the window
+      closes. Kept here and not in the window, because it can come after the window was
+      closed. */
+  made: (Connected & { appId: string })[];
   refresh: () => Promise<void>;
 }
 
@@ -27,19 +41,31 @@ interface AppsState {
    different answers of the server. */
 export const useApps = create<AppsState>((set) => ({
   loaded: false,
+  failed: false,
   apps: [],
   opened: null,
+  made: [],
   refresh: async () => {
-    const { apps } = await call<{ apps: OutsideApp[] }>("GET");
-    set({ loaded: true, apps });
+    try {
+      const { apps } = await call<{ apps: OutsideApp[] }>("GET");
+      set({ loaded: true, failed: false, apps });
+    } catch (err) {
+      set({ failed: true });
+      throw err;
+    }
   },
 }));
 
-const refresh = () => useApps.getState().refresh();
+/** Reads them again, and stays quiet when that does not work: `failed` says it. */
+export const refreshApps = () =>
+  useApps
+    .getState()
+    .refresh()
+    .catch(() => {});
 
 /** Keeps them current for as long as HQ is open. Quiet when signed out or offline. */
 export function connectApps() {
-  const again = () => void refresh().catch(() => {});
+  const again = () => void refreshApps();
   again();
   const stops = (
     [
@@ -59,7 +85,13 @@ export function connectApps() {
 /** Opens the window of one app, from wherever it is needed. With several, a person picks
     one first. */
 export const openApp = (...ids: string[]) => useApps.setState({ opened: ids });
-export const closeApp = () => useApps.setState({ opened: null });
+/** Closes it, and forgets the secrets it showed. One that was made for another app
+    meanwhile comes next, so that no window is taken away from a person to show it. */
+export const closeApp = () =>
+  useApps.setState(({ opened, made }) => {
+    const unseen = made.filter((m) => !opened?.includes(m.appId));
+    return { made: unseen, opened: unseen.length ? [unseen[0].appId] : null };
+  });
 
 const NONE: AppConnection[] = [];
 
@@ -67,37 +99,57 @@ const NONE: AppConnection[] = [];
 export const useConnections = (appId: string) =>
   useApps((s) => s.apps.find((a) => a.id === appId)?.connections ?? NONE);
 
+/** Whether a connection does its work. One that waits for its first use counts, because
+    there is nothing left to do here. One that is gone does not. */
+export const works = (connection: AppConnection | undefined) =>
+  connection !== undefined && connection.status !== "broken";
+
+/** The one to start with in such a form: the first that works. It used to be the oldest,
+    also after its app had stopped taking it, and what was made with it failed later. */
+export const bestOf = (connections: AppConnection[]) =>
+  connections.find(works) ?? connections[0];
+
 export interface SecretInput {
   secret?: string;
   webhookSecret?: string;
 }
 
-/** A secret that HQ made itself. It is told once and never again. */
-export interface Connected {
-  id: string;
-  secret: string | null;
-  secretName: string;
-}
-
 const connectionsOf = (appId: string, id = "") =>
   `/${appId}/connections${id && `/${id}`}`;
 
+/* Each shows how things are now when it is done. When only that reading fails, the thing
+   itself was done all the same: saying that it failed lost a secret that is told once, and
+   people connected a second time. The next reading catches up. */
 export const appsApi = {
+  /** Closing the window does not stop it, because the other side may have answered
+      already. So a secret that comes after that opens the window again: it was made, and
+      nobody would ever have seen it. */
   async connect(
     appId: string,
     input: SecretInput & { name: string; config: Record<string, string> },
   ) {
     const made = await call<Connected>("POST", connectionsOf(appId), input);
-    await refresh();
-    return made;
+    useApps.setState((s) =>
+      made.secret || s.opened?.includes(appId)
+        ? {
+            made: [...s.made, { ...made, appId }],
+            opened: s.opened ?? [appId],
+          }
+        : {},
+    );
+    await refreshApps();
   },
   /** Another secret for the same connection, so that what uses it goes on. */
   async change(appId: string, id: string, input: SecretInput) {
     await call("PATCH", connectionsOf(appId, id), input);
-    await refresh();
+    await refreshApps();
   },
   async disconnect(appId: string, id: string) {
     await call("DELETE", connectionsOf(appId, id));
-    await refresh();
+    // Its secret opens nothing any more, and the window has its form again.
+    useApps.setState((s) => ({
+      made: s.made.filter((m) => m.appId !== appId || m.id !== id),
+    }));
+    await refreshApps();
   },
 };

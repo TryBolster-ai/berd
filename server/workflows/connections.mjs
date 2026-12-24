@@ -1,9 +1,20 @@
 import crypto from "node:crypto";
+import { cleanKey } from "../apps/sendable.mjs";
 import { VAULT_OWNERS } from "../services/vaultService.mjs";
 import { WorkflowError } from "./errors.mjs";
 
 const secretHandle = (id) => `vault://${VAULT_OWNERS.workflows}${id}`;
 const webhookHandle = (id) => `${secretHandle(id)}/webhook`;
+/** How long a tool may take to say whether it accepts a secret. An admin waits for it,
+    and a proxy in between gives up after a minute. */
+const CHECK_MS = 15_000;
+
+/** Compared in constant time, so that how long a refusal takes says nothing. */
+const isSame = (given, expected) => {
+  const [a, b] = [Buffer.from(given), Buffer.from(expected)];
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+};
+
 /** "Access token" becomes "access token", and "API key" stays. */
 export const inSentence = (label) =>
   /^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
@@ -14,8 +25,16 @@ export const inSentence = (label) =>
  * agent ever sees one.
  *
  * Connections are shared by the whole workspace, like the vault itself.
+ *
+ * `onChange()` is called when a connection stops working or works again, which nobody
+ * presses a button for. Whoever connects or disconnects tells the others itself.
  */
-export function createConnections({ db, vault: wholeVault, registry }) {
+export function createConnections({
+  db,
+  vault: wholeVault,
+  registry,
+  onChange,
+}) {
   const vault = wholeVault.ownedBy(VAULT_OWNERS.workflows);
   const toConnection = (row) => ({
     id: row.id,
@@ -25,28 +44,37 @@ export function createConnections({ db, vault: wholeVault, registry }) {
     createdBy: row.created_by,
     createdAt: row.created_at,
   });
-  const get = async (id) => {
+  const find = async (id) => {
     const row = await db.queryOne("SELECT * FROM wf_connections WHERE id = ?", [
       String(id ?? ""),
     ]);
-    if (!row) throw new WorkflowError("That connection no longer exists", 404);
-    return toConnection(row);
+    return row ? toConnection(row) : null;
+  };
+  const gone = () => new WorkflowError("That connection no longer exists", 404);
+  const get = async (id) => {
+    const connection = await find(id);
+    if (!connection) throw gone();
+    return connection;
   };
   /** Those whose tool last said that it does not take the secret. Kept in memory: after
       a restart the first request says it again. */
   const refused = new Set();
-
-  /** What was typed for a secret, or nothing when this tool has none. */
-  const cleanSecret = (value, spec) => {
-    if (!spec) return "";
-    const secret = String(value ?? "").trim();
-    // It would break the request, and the tool would seem to be out of reach.
-    if (/[\r\n]/.test(secret))
-      throw new WorkflowError(
-        `Enter the ${inSentence(spec.label)} on one line`,
-      );
-    return secret;
+  /** Remembers what the tool made of the secret this time. Only a change is told:
+      pages used to go on showing "Connected" after a token had ended, and telling at
+      every request would have all of them load again and again. */
+  const noteAnswer = (id, status) => {
+    if (status === 401 && !refused.has(id)) {
+      refused.add(id);
+      onChange();
+    } else if (status >= 200 && status < 300 && refused.delete(id)) onChange();
   };
+
+  /** What was typed for the two secrets, or nothing for one that this tool does not
+      have. Only the first is ever sent. An HTTP header may need a space in it. */
+  const readSecrets = (spec, { secret, webhookSecret }) => ({
+    token: spec.secret ? cleanKey(secret, { spaces: true }) : "",
+    hookSecret: spec.webhookSecret ? String(webhookSecret ?? "").trim() : "",
+  });
   const saveSecret = (id, connector, { label, config, token, actorId }) =>
     vault.setSecret({
       ...connector.connection.vault(config),
@@ -64,6 +92,29 @@ export function createConnections({ db, vault: wholeVault, registry }) {
       secretValue,
       actorId,
     });
+  const webhookSecretOf = async (id) =>
+    (await vault.getDecryptedSecretInternal(webhookHandle(id)))?.secret ?? "";
+  const deleteSecrets = async (id, actorId) => {
+    await vault.deleteSecret(secretHandle(id), actorId);
+    await vault.deleteSecret(webhookHandle(id), actorId);
+  };
+
+  /** What a tool answered. A failure becomes an error that names it. */
+  const answerOf = (name, res) => {
+    if (res.ok) return res.body;
+    const reason =
+      res.body?.message ??
+      res.body?.error ??
+      (res.location ? `it sends you to ${res.location}` : "");
+    // `answered` tells "not there" from "not allowed" without reading words. The
+    // vault follows no redirect, so `location` is for a caller that may.
+    throw Object.assign(
+      new WorkflowError(
+        `${name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
+      ),
+      { answered: res.status, location: res.location },
+    );
+  };
 
   /** The request function a connector's action gets. Failures become errors. */
   const requester = (connection, actorId) => {
@@ -76,49 +127,41 @@ export function createConnections({ db, vault: wholeVault, registry }) {
         body,
         actorId,
       });
-      if (res.status === 401) refused.add(connection.id);
-      else if (res.ok) refused.delete(connection.id);
-      if (!res.ok) {
-        const reason =
-          res.body?.message ??
-          res.body?.error ??
-          (res.location ? `it sends you to ${res.location}` : "");
-        // `answered` tells "not there" from "not allowed" without reading words. The
-        // vault follows no redirect, so `location` is for a caller that may.
-        throw Object.assign(
-          new WorkflowError(
-            `${connection.name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
-          ),
-          { answered: res.status, location: res.location },
-        );
-      }
-      return res.body;
+      noteAnswer(connection.id, res.status);
+      return answerOf(connection.name, res);
     };
   };
 
   /**
-   * Asks the tool whether it takes a secret before anything is kept with it, under a
-   * name of its own because only the vault sends secrets. A wrong one used to show as
-   * connected until a workflow failed.
+   * Asks the tool whether it takes a secret before anything is kept. A wrong one used
+   * to show as connected until a workflow failed.
    *
-   * Only a clear no stops it. A tool that is down, or a token that may do little,
-   * says nothing about the secret.
+   * Nothing is stored for this. The token used to be in the vault meanwhile, under a
+   * name of its own, and stayed there for good when HQ was stopped at that moment.
+   *
+   * Only a clear no stops it. A tool that is down or takes too long, or a token that
+   * may do little, says nothing about the secret.
    */
-  const tryOut = async (connector, config, token, actorId) => {
+  const tryOut = async (id, connector, config, token, actorId) => {
     if (!connector.check) return;
-    const id = `try-${crypto.randomBytes(10).toString("hex")}`;
-    const label = `${connector.name}, being checked`;
-    await saveSecret(id, connector, { label, config, token, actorId });
+    const entry = {
+      ...connector.connection.vault(config),
+      handle: secretHandle(id),
+      secret: token,
+    };
+    const signal = AbortSignal.timeout(CHECK_MS);
+    const ask = async (request) =>
+      answerOf(
+        connector.name,
+        await vault.requestWith(entry, { ...request, actorId, signal }),
+      );
     try {
-      await connector.check(requester({ id, name: connector.name }, actorId));
+      await connector.check(ask);
     } catch (err) {
       if (err.answered === 401)
         throw new WorkflowError(
           `${connector.name} did not accept that ${inSentence(connector.connection.secret.label)}`,
         );
-    } finally {
-      refused.delete(id);
-      await vault.deleteSecret(secretHandle(id), actorId);
     }
   };
 
@@ -139,7 +182,7 @@ export function createConnections({ db, vault: wholeVault, registry }) {
      * A generated webhook secret is returned here once and never again, because
      * the vault does not give secrets back.
      */
-    async create(userId, { connectorId, name, config, secret, webhookSecret }) {
+    async create(userId, { connectorId, name, config, ...typed }) {
       const connector = registry.get(connectorId);
       if (!connector.connection)
         throw new WorkflowError(`${connector.name} needs no connection`);
@@ -150,15 +193,13 @@ export function createConnections({ db, vault: wholeVault, registry }) {
         ]),
       );
       connector.connection.validate?.(clean);
-      const token = cleanSecret(secret, connector.connection.secret);
+      const { token, hookSecret } = readSecrets(connector.connection, typed);
       if (connector.connection.secret?.required && !token)
         throw new WorkflowError(
           `${connector.connection.secret.label} is required`,
         );
-      if (token) await tryOut(connector, clean, token, userId);
-
-      // Long and random: for tools that cannot sign, the address is the secret.
       const id = `cn-${crypto.randomBytes(20).toString("hex")}`;
+      if (token) await tryOut(id, connector, clean, token, userId);
       const label =
         String(name ?? "")
           .trim()
@@ -173,10 +214,13 @@ export function createConnections({ db, vault: wholeVault, registry }) {
       const generated = connector.webhook?.generatesSecret
         ? crypto.randomBytes(32).toString("hex")
         : null;
-      const hookSecret =
-        generated ??
-        cleanSecret(webhookSecret, connector.connection.webhookSecret);
-      if (hookSecret) await saveWebhookSecret(id, label, hookSecret, userId);
+      // For a tool that cannot sign, the end of its address is the secret. The id used
+      // to be, but everybody in HQ sees that, in workflows and in Apps.
+      const inAddress = connector.webhook?.unsigned
+        ? crypto.randomBytes(20).toString("hex")
+        : null;
+      const kept = generated ?? inAddress ?? hookSecret;
+      if (kept) await saveWebhookSecret(id, label, kept, userId);
       await db.exec(
         "INSERT INTO wf_connections (id, connector_id, name, config_json, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         [
@@ -195,17 +239,19 @@ export function createConnections({ db, vault: wholeVault, registry }) {
      * Puts in other secrets, such as a token that ran out. The connection stays the
      * same one, so the products and workflows that use it go on. Before, the only way
      * was to remove it and set up each of them again. What is left empty stays.
+     *
+     * The address of a tool that cannot sign stays as well, because the tool has it. One
+     * that got out is replaced by connecting again.
      */
-    async changeSecrets(userId, id, { secret, webhookSecret }) {
+    async changeSecrets(userId, id, typed) {
       const { connectorId, config, name } = await get(id);
       const connector = registry.get(connectorId);
       const { connection: spec } = connector;
-      const token = cleanSecret(secret, spec.secret);
-      const hookSecret = cleanSecret(webhookSecret, spec.webhookSecret);
+      const { token, hookSecret } = readSecrets(spec, typed);
       if (!token && !hookSecret)
         throw new WorkflowError(`Enter the ${inSentence(spec.secret.label)}`);
       if (token) {
-        await tryOut(connector, config, token, userId);
+        await tryOut(id, connector, config, token, userId);
         await saveSecret(id, connector, {
           label: name,
           config,
@@ -215,32 +261,49 @@ export function createConnections({ db, vault: wholeVault, registry }) {
         refused.delete(id);
       }
       if (hookSecret) await saveWebhookSecret(id, name, hookSecret, userId);
+      // Somebody may have disconnected it during the check. The new token used to stay
+      // in the vault then, where no screen shows it. `remove` takes the connection away
+      // before its secrets, so one that is still here now has them taken along.
+      if (!(await find(id))) {
+        await deleteSecrets(id, userId);
+        throw gone();
+      }
     },
 
     async remove(userId, id) {
       const connection = await get(id);
       await db.exec("DELETE FROM wf_connections WHERE id = ?", [connection.id]);
-      await vault.deleteSecret(secretHandle(id), userId);
-      await vault.deleteSecret(webhookHandle(id), userId);
+      await deleteSecrets(id, userId);
       refused.delete(id);
     },
 
-    /** Events in one webhook call, or null when it is not genuine. */
-    async readWebhook(id, { method, url, headers, rawBody }) {
+    /** Where a tool sends its webhooks. Only for an admin: it is all that somebody needs
+        to start a workflow with a tool that cannot sign.
+
+        Null when it cannot be read any more, such as after a database was restored next
+        to another vault key. The other connections are still listed then. */
+    async webhookPath({ id, connectorId }) {
+      const path = `/api/v1/hooks/${id}`;
+      if (!registry.get(connectorId).webhook?.unsigned) return path;
+      const token = await webhookSecretOf(id).catch(() => null);
+      if (token === null) return null;
+      return token ? `${path}/${token}` : path;
+    },
+
+    /** Events in one webhook call, or null when it is not genuine. `token` is what came
+        after the id in the address.
+
+        A connection from before addresses had a token has none stored, and goes on
+        answering at the address its tool knows. Everybody in HQ can work that one out,
+        until an admin connects the tool again. */
+    async readWebhook(id, { token = "", method, url, headers, rawBody }) {
       const connection = await get(id);
       const { webhook } = registry.get(connection.connectorId);
       if (!webhook) return null;
-      const stored = await vault.getDecryptedSecretInternal(webhookHandle(id));
-      if (!webhook.unsigned && !stored) return null;
-      if (
-        !webhook.verify({
-          method,
-          url,
-          headers,
-          rawBody,
-          secret: stored?.secret ?? "",
-        })
-      )
+      const secret = await webhookSecretOf(id);
+      if (!webhook.unsigned && !secret) return null;
+      if (!isSame(token, webhook.unsigned ? secret : "")) return null;
+      if (!webhook.verify({ method, url, headers, rawBody, secret }))
         return null;
       let body;
       try {

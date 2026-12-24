@@ -369,6 +369,11 @@ export interface BlobRecord {
 export interface BlobStoreStatus {
   mode: "s3" | "local";
   s3Configured: boolean;
+  /** The bucket is set where HQ's server is started, which wins over what is saved here.
+      An older server does not say this, nor the next. */
+  fixed?: boolean;
+  /** A saved key cannot be read, so no file can be stored until both are put in again. */
+  keysUnreadable?: boolean;
   bucket: string;
   region: string;
   endpoint: string;
@@ -429,43 +434,6 @@ export async function fetchVaultSecrets(
   return res?.secrets ?? [];
 }
 
-export async function saveVaultSecret(
-  payload: {
-    handle: string;
-    label?: string;
-    provider: string;
-    scope?: string;
-    injectMode?: string;
-    headerName?: string;
-    allowedDomains?: string[];
-    secretValue: string;
-  },
-  configuredUrl?: string,
-): Promise<{ ok: boolean; secret?: VaultSecretMetadata; error?: string }> {
-  const res = await fetchControlPlane<{
-    ok: boolean;
-    secret?: VaultSecretMetadata;
-    error?: string;
-  }>(
-    "/api/v1/vault/secrets",
-    { method: "POST", body: JSON.stringify(payload) },
-    configuredUrl,
-  );
-  return res ?? { ok: false, error: "Backend server unreachable" };
-}
-
-export async function deleteVaultSecret(
-  handle: string,
-  configuredUrl?: string,
-): Promise<boolean> {
-  const res = await fetchControlPlane<{ ok: boolean }>(
-    `/api/v1/vault/secrets?handle=${encodeURIComponent(handle)}`,
-    { method: "DELETE" },
-    configuredUrl,
-  );
-  return Boolean(res?.ok);
-}
-
 export async function fetchVaultAudit(
   configuredUrl?: string,
 ): Promise<VaultAuditEntry[]> {
@@ -483,22 +451,6 @@ export async function fetchBlobStatus(
   return fetchControlPlane<BlobStoreStatus>(
     "/api/v1/blobs/status",
     { method: "GET" },
-    configuredUrl,
-  );
-}
-
-export async function updateS3Config(
-  payload: {
-    bucket: string;
-    region: string;
-    endpoint: string;
-    prefix: string;
-  },
-  configuredUrl?: string,
-): Promise<BlobStoreStatus | null> {
-  return fetchControlPlane<BlobStoreStatus>(
-    "/api/v1/blobs/config",
-    { method: "PUT", body: JSON.stringify(payload) },
     configuredUrl,
   );
 }

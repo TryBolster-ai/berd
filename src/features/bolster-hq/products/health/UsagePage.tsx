@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { PageNeeds } from "../../apps/AppNeeds";
 import { FaIcon } from "../../components/FaIcon";
 import { Muted, Section } from "../parts";
 import type { ProductDetail } from "../types";
@@ -29,6 +30,8 @@ export function UsagePage({
     );
   return (
     <>
+      {/* Without it the graph stopped in some week, and nothing said why. */}
+      <PageNeeds page="usage" />
       <div className={cn("grid gap-3", wide ? "grid-cols-4" : "grid-cols-2")}>
         <UsageTiles product={product} now={now} />
       </div>

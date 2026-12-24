@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useApps, useConnections } from "../../apps/useApps";
+import { useApps, useConnections, works } from "../../apps/useApps";
 import { listed } from "../../lib/words";
 import { Pill, plural, Section } from "../parts";
 import type { ProductDetail } from "../types";
@@ -13,11 +13,16 @@ export function SightCard({ detail }: { detail: ProductDetail }) {
   const bolsterSends = useConnections("bolster").some((c) => c.usedAt);
   if (!loaded) return null;
   const { usage, repos } = detail.product;
-  const github = repos.some((r) =>
-    accounts.some((c) => c.id === r.connectionId),
+  const unread = repos.filter(
+    (r) => !works(accounts.find((c) => c.id === r.connectionId)),
   );
+  const github = !repos.length
+    ? "Not connected"
+    : unread.length
+      ? "Needs attention"
+      : "On";
   const reports = [
-    ...(github ? ["GitHub issues"] : []),
+    ...(unread.length < repos.length ? ["GitHub issues"] : []),
     ...(bolsterSends ? ["Bolster"] : []),
     "people in HQ",
   ];
@@ -34,9 +39,11 @@ export function SightCard({ detail }: { detail: ProductDetail }) {
               ? "Bolster sends numbers, but none for this product yet."
               : "Bolster has not sent anything, so usage is not measured."}
         </Source>
-        <Source name="GitHub" state={github ? "On" : "Not connected"}>
-          {github
-            ? `The code, pull requests and checks of ${plural(repos.length, "repo")}.`
+        <Source name="GitHub" state={github}>
+          {repos.length > 0
+            ? unread.length > 0
+              ? `It cannot read ${listed(unread.map((r) => r.repo))}, because the GitHub connection does not work.`
+              : `The code, pull requests and checks of ${plural(repos.length, "repo")}.`
             : accounts.length > 0
               ? "Give it a repo to read."
               : "HQ cannot see any code yet."}
@@ -60,14 +67,24 @@ function Source({
   children,
 }: {
   name: string;
-  state: "On" | "Not connected";
+  state: "On" | "Needs attention" | "Not connected";
   children: ReactNode;
 }) {
   return (
     <Row
       title={name}
       help={children}
-      end={state === "On" ? <Pill icon="check">On</Pill> : <Pill>{state}</Pill>}
+      end={
+        state === "On" ? (
+          <Pill icon="check">On</Pill>
+        ) : state === "Needs attention" ? (
+          <Pill tone="warn" icon="warning">
+            {state}
+          </Pill>
+        ) : (
+          <Pill>{state}</Pill>
+        )
+      }
     />
   );
 }

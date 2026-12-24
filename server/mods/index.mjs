@@ -252,10 +252,17 @@ export function createMods({
           name: m.live.manifest.name,
           manifest: m.live.manifest,
         }));
+      const missingOf = await backend.keys.missing();
       return out.map((m) => {
         const manifest = m.draft ?? m.live?.manifest;
         const others = on.filter((o) => o.id !== m.id);
-        return { ...m, clashes: manifest ? clashes(manifest, others) : [] };
+        return {
+          ...m,
+          clashes: manifest ? clashes(manifest, others) : [],
+          // Names of keys that what runs for everyone still waits for. Every call that
+          // needs one fails, and such a mod used to look like one that works.
+          missingKeys: missingOf(m.id, m.live?.manifest.server?.keys ?? []),
+        };
       });
     },
 

@@ -1,4 +1,5 @@
 import { AppError } from "../apps/index.mjs";
+import { cleanKey } from "../apps/sendable.mjs";
 import { VAULT_OWNERS } from "../services/vaultService.mjs";
 import { KEY_REFUSED, PROVIDERS } from "./providers.mjs";
 
@@ -20,19 +21,16 @@ export function aiApps({ vault, catalog }) {
         if (secret.provider === id)
           await vault.deleteSecret(secret.handle, userId);
     };
-    const mayChange = async () => {
-      if ((await catalog.account(id))?.fixed)
+    const mayChange = () => {
+      if (catalog.isFixed(id))
         throw new AppError(
           `${label} is set where HQ's server is started, so it can only be changed there`,
         );
     };
     const save = async (userId, { secret }) => {
-      await mayChange();
-      const key = String(secret ?? "").trim();
+      mayChange();
+      const key = cleanKey(secret);
       if (!key) throw new AppError("API key is required");
-      // It would break the request, and the provider would seem to be out of reach.
-      if (/\s/.test(key))
-        throw new AppError("Enter the API key without spaces");
       // A provider that is down says nothing about the key, so only a clear no counts.
       await provider.list(key).catch((err) => {
         if (err.refusedKey)
@@ -74,7 +72,10 @@ export function aiApps({ vault, catalog }) {
             ...(error === KEY_REFUSED
               ? {
                   status: "broken",
-                  note: `${label} no longer accepts its API key. Put in a new one.`,
+                  // A `fixed` one has no button here that puts in another.
+                  note: fixed
+                    ? `${label} no longer accepts the API key that HQ's server is started with. Put in a new one there.`
+                    : `${label} no longer accepts its API key. Put in a new one.`,
                 }
               : {}),
           },
@@ -84,9 +85,11 @@ export function aiApps({ vault, catalog }) {
         await save(userId, input);
         return { id: "key", secret: null, secretName: "" };
       },
+      // There is one key, so which connection is meant does not matter. One that cannot
+      // be read shows under another id, see `list` in server/apps/index.mjs.
       change: (userId, _, input) => save(userId, input),
       async disconnect(userId) {
-        await mayChange();
+        mayChange();
         await own.deleteSecret(handle, userId);
         await forgetOlder(userId);
       },

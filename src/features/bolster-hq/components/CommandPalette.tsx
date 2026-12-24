@@ -304,6 +304,8 @@ export function CommandPalette() {
             }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
+                // Used up, or a dialog under the palette closes with it.
+                e.preventDefault();
                 setOpen(false);
               } else if (e.key === "ArrowDown") {
                 e.preventDefault();

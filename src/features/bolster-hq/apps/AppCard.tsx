@@ -5,7 +5,7 @@ import type { HqMod } from "../mods/types";
 import { useAddToSidebar } from "./AppDialog";
 import { AppLogo } from "./AppLogo";
 import { type MarketApp, stateOf } from "./market";
-import { openApp } from "./useApps";
+import { openApp, useApps } from "./useApps";
 
 /** One app in the marketplace. All cards are the same: pressing one opens its window, and
     on the right is how it stands with HQ, or the one thing to do about it. */
@@ -13,6 +13,9 @@ export function AppCard({ app }: { app: MarketApp }) {
   const mayConnect = useMay("admin");
   const mayEdit = useMay("sidebar");
   const add = useAddToSidebar();
+  // Without the list, GitHub looks like any website. Adding that put a link in the sidebar
+  // of somebody who thought that GitHub was connected.
+  const unread = useApps((s) => s.failed && !s.loaded);
   const state = stateOf(app);
   const { name, outside, site } = app;
   const open = () => openApp(app.id);
@@ -31,15 +34,23 @@ export function AppCard({ app }: { app: MarketApp }) {
         mayConnect && <CardButton label="Connect" of={name} onClick={open} />
       ) : (
         mayEdit &&
+        !unread &&
         site && <CardButton label="Add" of={name} onClick={() => add(site)} />
       )}
     </Card>
   );
 }
 
-/** A mod that somebody here published, among the apps because it adds to HQ as well. */
+/**
+ * A mod that somebody here published, among the apps because it adds to HQ as well.
+ *
+ * One that is on and still misses a key, or stopped by itself, needs somebody, like an
+ * app whose key is refused. It used to say "On" with a check. Pressing the card opens
+ * Mods in Settings, where both are put right.
+ */
 export function ModCard({ mod, onOpen }: { mod: HqMod; onOpen: () => void }) {
   const name = mod.live?.manifest.name ?? "Mod";
+  const isStuck = Boolean(mod.paused || mod.missingKeys?.length);
   return (
     <Card
       logo={<AppLogo name={name} />}
@@ -47,7 +58,15 @@ export function ModCard({ mod, onOpen }: { mod: HqMod; onOpen: () => void }) {
       detail={mod.live?.manifest.description ?? ""}
       onOpen={onOpen}
     >
-      {mod.enabled ? <Pill icon="check">On</Pill> : <Pill>Off</Pill>}
+      {!mod.enabled ? (
+        <Pill>Off</Pill>
+      ) : isStuck ? (
+        <Pill tone="warn" icon="warning">
+          Needs attention
+        </Pill>
+      ) : (
+        <Pill icon="check">On</Pill>
+      )}
     </Card>
   );
 }

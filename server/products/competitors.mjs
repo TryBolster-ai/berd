@@ -79,8 +79,10 @@ function putTogether(before, now, looked) {
  *
  * A search goes to other companies. The model that searches is told only the names and
  * the lines, and nothing about the product's plans, numbers or customers.
+ *
+ * `canSearch()` says whether an AI account that can search the web is connected.
  */
-export function createCompetitors({ store, asker }) {
+export function createCompetitors({ store, asker, canSearch }) {
   async function start(product, keeps) {
     const { names, rows } = product.competitors;
     const { text: answer } = await asker.ask(product.id, {
@@ -152,6 +154,13 @@ export function createCompetitors({ store, asker }) {
 
   return {
     async check(productId, onStep) {
+      // Before anything is asked. Any account can write the list of names, so without
+      // this each look paid for one and then failed at the first page.
+      if (!(await canSearch()))
+        throw new ProductError(
+          "Reading competitors' pages needs an AI account that can search the web. An admin can connect Anthropic in Apps",
+          409,
+        );
       const product = await store.get(productId);
       const keeps = (await store.keeps(productId)).filter((k) => !k.droppedAt);
       const { names, rows } = await start(product, keeps);

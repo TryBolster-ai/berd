@@ -8,7 +8,6 @@ const PROVIDER_DEFAULT_DOMAINS = {
   anthropic: ["api.anthropic.com"],
   openai: ["api.openai.com"],
   google: ["generativelanguage.googleapis.com", "www.googleapis.com"],
-  elevenlabs: ["api.elevenlabs.io"],
   seedance: ["api.seedance.ai", "ark.cn-beijing.volces.com"],
   github: ["api.github.com", "github.com"],
   gitlab: ["gitlab.com"],
@@ -132,6 +131,7 @@ export class VaultService {
       getDecryptedSecretInternal: (handle) =>
         this.getDecryptedSecretInternal(handle, owner),
       proxyRequest: (request) => this.proxyRequest(request, owner),
+      requestWith: (entry, request) => this.requestWith(entry, request),
     };
   }
 
@@ -276,6 +276,15 @@ export class VaultService {
     };
   }
 
+  /** What a secret is for, or null when there is none with that handle. */
+  async providerOf(handle) {
+    const row = await this.db.queryOne(
+      "SELECT provider FROM vault_secrets WHERE handle = ?",
+      [this.handleFor(handle, null)],
+    );
+    return row?.provider ?? null;
+  }
+
   async listSecrets(owner = null) {
     const rows = await this.db.queryAll(
       `SELECT handle, label, provider, scope, inject_mode, header_name, allowed_domains_json, rotated_at, created_by, created_at
@@ -350,14 +359,23 @@ export class VaultService {
     };
   }
 
+  async entryOf(handle, owner) {
+    const entry = await this.getDecryptedSecretInternal(handle, owner);
+    if (!entry) refuse(`Vault secret ${handle} is not configured`, 400);
+    return entry;
+  }
+
   /**
    * A secret, if it may be sent to that address. Everything that sends one asks
    * here first. Server-internal, like `getDecryptedSecretInternal`.
    */
   async secretFor(handle, url, actorId = "system", owner = null) {
-    const entry = await this.getDecryptedSecretInternal(handle, owner);
-    if (!entry) refuse(`Vault secret ${handle} is not configured`, 400);
+    const entry = await this.entryOf(handle, owner);
+    return { ...entry, target: await this.targetFor(entry, url, actorId) };
+  }
 
+  /** The address, if the secret of that entry may be sent there. */
+  async targetFor(entry, url, actorId) {
     let target;
     try {
       target = new URL(url);
@@ -371,7 +389,7 @@ export class VaultService {
       target.protocol === "http:" &&
       ["127.0.0.1", "localhost"].includes(target.hostname)
     )
-      return { ...entry, target };
+      return target;
     if (target.protocol !== "https:")
       refuse("Vault proxy only permits HTTPS target URLs", 400);
     if (
@@ -390,25 +408,39 @@ export class VaultService {
         403,
       );
     }
-    return { ...entry, target };
+    return target;
   }
 
   /**
    * Zero-Context HTTP Proxy: injects decrypted secret server-side into an allowlisted outbound API request.
+   */
+  async proxyRequest(
+    { handle, url, method, headers, body, actorId },
+    owner = null,
+  ) {
+    return this.requestWith(await this.entryOf(handle, owner), {
+      url,
+      method,
+      headers,
+      body,
+      actorId,
+    });
+  }
+
+  /**
+   * The same with a secret that is given and not looked up, so one that somebody just
+   * typed can be tried before the vault keeps it. `entry` is as
+   * `getDecryptedSecretInternal` gives it, and all rules about where a secret may go
+   * hold for it too. Its handle is the one it will have, for the log.
    *
    * A redirect to another host is not followed but reported, with its address in
    * `location`.
    */
-  async proxyRequest(
-    { handle, url, method = "GET", headers = {}, body, actorId = "system" },
-    owner = null,
+  async requestWith(
+    entry,
+    { url, method = "GET", headers = {}, body, actorId = "system", signal },
   ) {
-    const { target: parsedUrl, ...entry } = await this.secretFor(
-      handle,
-      url,
-      actorId,
-      owner,
-    );
+    const parsedUrl = await this.targetFor(entry, url, actorId);
 
     const outboundHeaders = { ...headers };
     if (entry.injectMode === "bearer") {
@@ -448,6 +480,7 @@ export class VaultService {
             : typeof body === "string"
               ? body
               : JSON.stringify(body),
+        signal,
       };
       res = await keyFetch(parsedUrl.hostname, parsedUrl, request, addKey);
       rawText = await res.text();

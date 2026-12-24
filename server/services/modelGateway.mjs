@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { costOf } from "../models/prices.mjs";
-import { PROVIDERS } from "../models/providers.mjs";
+import { isKeyRefused, PROVIDERS } from "../models/providers.mjs";
 import { keyFetch } from "./keyFetch.mjs";
 
 const NOT_CONNECTED = {
@@ -28,31 +28,40 @@ function whatItSays(detail) {
 }
 
 /** Agents repeat this in the conversation, for everyone in it. What a provider says of a
-    key it does not accept can have part of that key in it, so that is left out. */
-const whyRefused = ({ label }, status, detail) =>
-  status === 401 || status === 403
-    ? `${label} did not accept its key (${status}). An admin can put in a new one in Apps.`
-    : `${label} error (${status}): ${whatItSays(detail)}`;
+    key it does not accept can have part of that key in it, so that is left out. With 403
+    the key is accepted, but may not do this. */
+function whyRefused({ provider: { label }, fixed }, status, detail) {
+  const refused = isKeyRefused(status, detail);
+  if (!refused && status !== 403)
+    return `${label} error (${status}): ${whatItSays(detail)}`;
+  const what = refused
+    ? "did not accept its key"
+    : "does not let its key do this";
+  // A key the server was started with cannot be replaced in Apps.
+  const repair = fixed
+    ? "It is set where HQ's server is started, so an admin has to put in a new one there."
+    : "An admin can put in a new one in Apps.";
+  return `${label} ${what} (${status}). ${repair}`;
+}
 
-/** A model that did not answer. `busy` says that asking again later may help. */
+/** A model that did not answer. `busy` says that asking again later may help, `needsAi`
+    that it does not help until the AI account has another key. */
 export class ModelError extends Error {
-  constructor(message, { model, busy = false }) {
+  constructor(message, { model, busy = false, needsAi = false }) {
     super(message);
     this.model = model.name;
     this.busy = busy;
+    this.needsAi = needsAi;
   }
 }
 
 /**
- * Sends text requests to whichever model the catalog chooses, and turns text into
- * speech with ElevenLabs. Keys come from the server's settings or the Vault and
- * never reach a prompt.
+ * Sends text requests to whichever model the catalog chooses. Keys come from the
+ * server's settings or the Vault and never reach a prompt.
  */
 export class ModelGatewayService {
-  constructor(db, vault, blobStore, catalog) {
+  constructor(db, catalog) {
     this.db = db;
-    this.vault = vault;
-    this.blobStore = blobStore;
     this.catalog = catalog;
   }
 
@@ -202,9 +211,18 @@ export class ModelGatewayService {
     const { provider, model } = target;
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => "");
-      throw new ModelError(whyRefused(provider, res.status, detail), {
+      const needsAi = isKeyRefused(res.status, detail);
+      // Has the catalog find out as well, so that Apps and the pages that need an account
+      // ask for another key now. They used to say "Connected" until the daily check. The
+      // answer does not wait for it.
+      if (needsAi)
+        this.catalog
+          .recheck(provider.id)
+          .catch((err) => console.error("[models]", err.message));
+      throw new ModelError(whyRefused(target, res.status, detail), {
         model,
         busy: BUSY.includes(res.status),
+        needsAi,
       });
     }
 
@@ -266,64 +284,6 @@ export class ModelGatewayService {
       cacheWritten: counted.cacheWritten,
       costUsd,
     };
-  }
-
-  /**
-   * ElevenLabs voice synthesis -> stores MP3 directly in S3/local BlobStore (`brain-blob://<id>`).
-   */
-  async synthesizeSpeech({
-    text,
-    voiceId = "21m00Tcm4TlvDq8ikWAM",
-    uploadedBy = "system",
-    channelId = null,
-  }) {
-    const apiKey =
-      process.env.ELEVENLABS_API_KEY?.trim() ||
-      (await this.vault.findSecretByProviderInternal("elevenlabs"))?.secret;
-    if (!apiKey) {
-      throw new Error(
-        "ElevenLabs API key not configured in Vault (provider: elevenlabs) or ELEVENLABS_API_KEY",
-      );
-    }
-    const res = await keyFetch(
-      "ElevenLabs",
-      `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "xi-api-key": apiKey,
-          Accept: "audio/mpeg",
-        },
-        body: JSON.stringify({
-          text,
-          model_id: "eleven_multilingual_v2",
-        }),
-      },
-    );
-    if (!res.ok) {
-      const err = await res.text().catch(() => "");
-      throw new Error(`ElevenLabs error (${res.status}): ${err.slice(0, 200)}`);
-    }
-    const audioBuffer = Buffer.from(await res.arrayBuffer());
-    const blob = await this.blobStore.putBlob({
-      filename: `voiceover_${Date.now()}.mp3`,
-      contentBuffer: audioBuffer,
-      mimeType: "audio/mpeg",
-      category: "media",
-      retentionPolicy: "never",
-      channelId,
-      uploadedBy,
-      metadata: { provider: "elevenlabs", voiceId, textLength: text.length },
-    });
-    await this.logUsage({
-      provider: "elevenlabs",
-      model: "eleven_multilingual_v2",
-      userId: uploadedBy,
-      inputTokens: text.length,
-      outputTokens: audioBuffer.length,
-    });
-    return blob;
   }
 }
 

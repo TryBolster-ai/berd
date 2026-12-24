@@ -27,7 +27,7 @@ export const ROLES: {
   },
 ];
 
-/** The AI accounts somebody connected in Settings. Load them with `useLoadModels`. */
+/** The AI accounts somebody connected in Apps. Load them with `useLoadModels`. */
 const useAccounts = () => {
   const providers = useModels((s) => s.providers);
   return providers.filter((p) => p.connected);

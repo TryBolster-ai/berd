@@ -23,7 +23,8 @@ function reasonOf(err, agentId) {
  * The answer is a list of JSON values, one a line, while the agent works. `text` is the
  * next piece of what it writes, `again` says to forget it, `waiting` says nothing. The
  * last line is `{ done, answered }` with the message or reply that was posted, or
- * `{ error, needsAi }` with the reason in words.
+ * `{ error, needsAi }` with the reason in words. `needsAi` shows below it which AI account
+ * to connect or repair: there is none, or its key is refused.
  */
 export async function handleAgentRoute({
   req,
@@ -60,7 +61,7 @@ export async function handleAgentRoute({
       } catch (err) {
         write({
           error: reasonOf(err, agentId),
-          needsAi: err instanceof NotConnected,
+          needsAi: Boolean(err.needsAi),
         });
       } finally {
         clearInterval(waiting);

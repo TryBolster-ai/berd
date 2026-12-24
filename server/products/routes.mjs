@@ -42,6 +42,7 @@ export function createRoutes(products) {
     setup,
     pictureExists,
     wakeTalk,
+    appsChanged,
   } = products;
 
   /** The product, once it is clear that this person may decide about it. */
@@ -131,12 +132,15 @@ export function createRoutes(products) {
       },
     ],
 
+    /* Bolster is connected in Apps now. These two are for the app from before that. Apps
+       is told, because it shows the same keys, and used to go on showing the old ones. */
     [
       "POST",
       "/keys",
       async (ask) => {
         await admin(ask);
         const { key } = await intake.createKey(ask.userId, ask.body.name);
+        appsChanged();
         return { key };
       },
     ],
@@ -146,6 +150,7 @@ export function createRoutes(products) {
       async (ask) => {
         await admin(ask);
         await intake.removeKey(ask.params.id);
+        appsChanged();
       },
     ],
 

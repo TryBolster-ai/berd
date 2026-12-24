@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useConnections } from "../../apps/useApps";
+import { ConnectionSelect } from "../../apps/ConnectionSelect";
+import { bestOf, useConnections } from "../../apps/useApps";
 import { FaIcon } from "../../components/FaIcon";
 import { HqDialog } from "../../components/HqDialog";
 import {
@@ -45,10 +46,11 @@ export function RepoDialog({
   onClose: () => void;
 }) {
   const github = useConnections("github");
-  // A connection that was removed since then is replaced by one that works.
+  // A connection that was removed since then is replaced by one that works. One that only
+  // needs attention stays, because repairing it repairs the repo.
   const [connectionId, setConnectionId] = useState(
     github.find((c) => c.id === repo?.connectionId)?.id ??
-      github[0]?.id ??
+      bestOf(github)?.id ??
       repo?.connectionId ??
       "",
   );
@@ -121,23 +123,16 @@ export function RepoDialog({
       }
     >
       <div className="space-y-4">
-        <Labelled label="GitHub connection">
-          <select
-            value={connectionId}
-            onChange={(e) => {
-              setConnectionId(e.target.value);
-              // The next one may not see the repo that was picked with this one.
-              if (!repo) setName("");
-            }}
-            className={INPUT_CLASS}
-          >
-            {github.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </Labelled>
+        <ConnectionSelect
+          appId="github"
+          label="GitHub connection"
+          value={connectionId}
+          onChange={(id) => {
+            setConnectionId(id);
+            // The next one may not see the repo that was picked with this one.
+            if (!repo) setName("");
+          }}
+        />
         {!repo && (
           <RepoPicker
             connectionId={connectionId}

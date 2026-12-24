@@ -55,22 +55,32 @@ const toIso = (value) => {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
 
+/** Why the models of an account could not be read when its key is no longer accepted. Apps
+    then shows the account as broken. */
+export const KEY_REFUSED = "The provider did not accept the key";
+/* A restricted key. It used to get the words above, so an account that answered every
+   question was shown as broken, and the pages that need one asked for another key. */
+const MAY_NOT_LIST = "The key may not list models";
+
+/**
+ * Whether a provider refused the key itself, by the status and the text of its answer.
+ * Google answers 400 for a wrong key and names the reason in the text. With 403 the key is
+ * a real one that may not do what was asked, so it can still be good for the rest.
+ */
+export const isKeyRefused = (status, text) =>
+  status === 401 || (status === 400 && text.includes("API_KEY_INVALID"));
+
 async function getJson(url, headers) {
   const res = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(LIST_TIMEOUT_MS),
   });
   if (res.ok) return res.json();
-  // Google answers 400 for a wrong key and names the reason in the body.
-  const refusedKey =
-    res.status === 401 ||
-    (await res.text().catch(() => "")).includes("API_KEY_INVALID");
-  // With 403 the key is a real one that may not list models. It can still answer.
-  const badKey = refusedKey || res.status === 403;
-  throw Object.assign(
-    new Error(badKey ? KEY_REFUSED : `The provider answered ${res.status}`),
-    { refusedKey },
-  );
+  const refusedKey = isKeyRefused(res.status, await res.text().catch(() => ""));
+  let reason = `The provider answered ${res.status}`;
+  if (res.status === 403) reason = MAY_NOT_LIST;
+  if (refusedKey) reason = KEY_REFUSED;
+  throw Object.assign(new Error(reason), { refusedKey });
 }
 
 /** Follows pages until there are none. `next` returns the next address or null. */
@@ -83,9 +93,6 @@ async function allPages(first, headers, next) {
   }
   return pages;
 }
-
-/** Why the models of an account could not be read when the key is to blame. */
-export const KEY_REFUSED = "The provider did not accept the key";
 
 /* Claude models that accept Anthropic's own stand-in when safety checks decline
    by mistake. The model list does not say, and others refuse the request. */

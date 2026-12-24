@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AppLogo } from "../../apps/AppLogo";
+import { PageNeeds } from "../../apps/AppNeeds";
 import { webAddress } from "../../apps/webAddress";
 import { FaIcon } from "../../components/FaIcon";
 import { openExternalUrl } from "../../platform/bridge";
@@ -38,6 +39,7 @@ export function SessionsPage({
     );
   return (
     <>
+      <PageNeeds page="usage" />
       <Section
         title={
           <>

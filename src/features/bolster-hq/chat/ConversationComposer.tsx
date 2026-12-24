@@ -1,6 +1,8 @@
 import { type Ref, useCallback, useEffect, useRef } from "react";
+import { PageNeeds } from "../apps/AppNeeds";
 import { VoiceMicButton } from "../components/VoiceMicButton";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
+import { agentOfThread } from "../lib/directMessages";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { Composer, type ComposerHandle } from "./Composer";
 import { readDraft, writeDraft, writeDraftBody } from "./drafts";
@@ -29,8 +31,14 @@ function useTypingSignal(threadKey: string) {
   return { signal, stop };
 }
 
-/** Writes to a channel or direct message. Its draft survives going elsewhere, but
-    not closing the page. */
+/**
+ * Writes to a channel or direct message. Its draft survives going elsewhere, but not
+ * closing the page.
+ *
+ * In a chat with an agent it says when there is no AI account, before somebody writes:
+ * nobody else is there to answer. It used to say so only once an answer had failed. In a
+ * channel it still does, because that is for people too.
+ */
 export function ConversationComposer({
   threadKey,
   channelId,
@@ -53,45 +61,52 @@ export function ConversationComposer({
   const listening = activeVoiceTarget === "chat";
 
   return (
-    <Composer
-      ref={ref}
-      threadKey={threadKey}
-      draftKey={threadKey}
-      autoFocus
-      onType={(text) => (text.trim() ? signal() : stop())}
-      onSubmit={(text) => {
-        stop();
-        if (listening) onToggleVoice("chat");
-        writeDraft(threadKey, "");
-        void useBolsterHqStore.getState().sendText(threadKey, text);
-      }}
-      onArrowUp={onEditLast}
-      placeholder={
-        listening ? "Listening… speak to transcribe" : `Message ${target}`
-      }
-      listening={listening}
-      tools={
-        <ToolButton
-          icon="checkSquare"
-          label="Create task from draft"
-          onClick={() => {
-            const title = plainText(splitFiles(readDraft(threadKey)).body);
-            if (!title) return;
-            const { addChannelTask, currentUserId } =
-              useBolsterHqStore.getState();
-            addChannelTask(channelId, title, currentUserId, "Today");
-            // A task holds no files, so they stay for the next message.
-            writeDraftBody(threadKey, "");
-          }}
-        />
-      }
-      voice={
-        <VoiceMicButton
-          target="chat"
-          activeTarget={activeVoiceTarget}
-          onToggle={onToggleVoice}
-        />
-      }
-    />
+    <>
+      {agentOfThread(threadKey) && (
+        <div className="mb-2 empty:hidden">
+          <PageNeeds page="agents" />
+        </div>
+      )}
+      <Composer
+        ref={ref}
+        threadKey={threadKey}
+        draftKey={threadKey}
+        autoFocus
+        onType={(text) => (text.trim() ? signal() : stop())}
+        onSubmit={(text) => {
+          stop();
+          if (listening) onToggleVoice("chat");
+          writeDraft(threadKey, "");
+          void useBolsterHqStore.getState().sendText(threadKey, text);
+        }}
+        onArrowUp={onEditLast}
+        placeholder={
+          listening ? "Listening… speak to transcribe" : `Message ${target}`
+        }
+        listening={listening}
+        tools={
+          <ToolButton
+            icon="checkSquare"
+            label="Create task from draft"
+            onClick={() => {
+              const title = plainText(splitFiles(readDraft(threadKey)).body);
+              if (!title) return;
+              const { addChannelTask, currentUserId } =
+                useBolsterHqStore.getState();
+              addChannelTask(channelId, title, currentUserId, "Today");
+              // A task holds no files, so they stay for the next message.
+              writeDraftBody(threadKey, "");
+            }}
+          />
+        }
+        voice={
+          <VoiceMicButton
+            target="chat"
+            activeTarget={activeVoiceTarget}
+            onToggle={onToggleVoice}
+          />
+        }
+      />
+    </>
   );
 }

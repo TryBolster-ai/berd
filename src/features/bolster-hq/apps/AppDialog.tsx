@@ -7,23 +7,32 @@ import { openExternalUrl } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { SettingsSectionId } from "../types";
 import { AppLogo } from "./AppLogo";
+import { AppsUnread } from "./AppNeeds";
 import { ConnectForm } from "./ConnectForm";
-import { ConnectionCard } from "./ConnectionCard";
+import { ConnectionCard, OnceOnly } from "./ConnectionCard";
 import { type MarketApp, useMarket } from "./market";
 import { neededBy } from "./needs";
 import { newLink } from "./newLink";
-import { closeApp, type Connected, openApp, useApps } from "./useApps";
+import { closeApp, openApp, useApps } from "./useApps";
 
 /** The window of the app that was opened, over whatever page asked for it, so that nobody
     loses their place to connect something. */
 export function AppWindow() {
   const opened = useApps((s) => s.opened);
+  const unread = useApps((s) => s.failed && !s.loaded);
   const market = useMarket();
   if (!opened) return null;
   const found = opened.flatMap((id) => market.find((a) => a.id === id) ?? []);
   if (found.length === 1)
     return <AppDialog key={found[0].id} app={found[0]} onClose={closeApp} />;
-  return found.length > 1 ? <Chooser apps={found} onClose={closeApp} /> : null;
+  if (found.length > 1) return <Chooser apps={found} onClose={closeApp} />;
+  // Pressing Connect used to do nothing then, and the window came up by itself later, over
+  // whatever a person was doing by that time.
+  return unread ? (
+    <HqDialog title="Connect an app" onClose={closeApp}>
+      <AppsUnread />
+    </HqDialog>
+  ) : null;
 }
 
 /** For a need that any of several apps can meet. */
@@ -74,10 +83,15 @@ function AppDialog({ app, onClose }: { app: MarketApp; onClose: () => void }) {
   const formId = useId();
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [made, setMade] = useState<Connected | null>(null);
+  const made = useApps((s) => s.made).filter((m) => m.appId === app.id);
   const connections = outside?.connections ?? [];
+  // Connected, but the list could not be read again since then. Its secret is shown all
+  // the same, and the form is not, or a person would connect it a second time.
+  const unlisted = made.filter((m) => !connections.some((c) => c.id === m.id));
   const form = mayConnect ? outside?.form : null;
-  const connecting = Boolean(form && (adding || !connections.length));
+  const connecting = Boolean(
+    form && (adding || !(connections.length || unlisted.length)),
+  );
 
   return (
     <HqDialog
@@ -127,7 +141,7 @@ function AppDialog({ app, onClose }: { app: MarketApp; onClose: () => void }) {
                   key={c.id}
                   app={outside}
                   connection={c}
-                  made={made?.id === c.id ? made : null}
+                  made={made.find((m) => m.id === c.id)}
                   mayChange={mayConnect && Boolean(outside.form)}
                 />
               ))}
@@ -143,6 +157,9 @@ function AppDialog({ app, onClose }: { app: MarketApp; onClose: () => void }) {
             )}
           </Part>
         )}
+        {unlisted.map((m) => (
+          <OnceOnly key={m.id} made={m} />
+        ))}
         {outside && form && connecting && (
           <Part title={`Connect ${app.name}`}>
             <ConnectForm
@@ -150,8 +167,7 @@ function AppDialog({ app, onClose }: { app: MarketApp; onClose: () => void }) {
               app={outside}
               form={form}
               onBusy={setBusy}
-              onConnected={(next) => {
-                setMade(next);
+              onConnected={() => {
                 setAdding(false);
                 toast.success(`${app.name} is connected`);
               }}
@@ -162,6 +178,8 @@ function AppDialog({ app, onClose }: { app: MarketApp; onClose: () => void }) {
           <p>Ask an admin to connect it.</p>
         )}
         {outside && <InSettings app={app} onLeave={onClose} />}
+        {/* It may be more than a website. Nobody knows until the list was read. */}
+        {!outside && <AppsUnread />}
         {app.site && !connecting && <Website app={app} site={app.site} />}
       </div>
     </HqDialog>
@@ -212,8 +230,10 @@ function InSettings({
   const isAdmin = useMay("admin");
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const connected = Boolean(outside?.connections.length);
+  // There is nothing to change on the page of one that is set outside HQ.
+  const isFixed = outside?.connections.some((c) => c.fixed);
   const [section, label]: [SettingsSectionId | null, string] =
-    outside?.settings && isAdmin
+    outside?.settings && isAdmin && !isFixed
       ? [outside.settings, connected ? "Open its settings" : "Set it up"]
       : category === "AI" && connected
         ? ["subscriptions", "Choose its model"]

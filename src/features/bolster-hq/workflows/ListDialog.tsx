@@ -10,11 +10,14 @@ export function AddDialog({
   title,
   onClose,
   onAdd,
+  ready = true,
   children,
 }: {
   title: string;
   onClose: () => void;
   onAdd: () => Promise<void>;
+  /** False while something has to be done first, which the form then asks for. */
+  ready?: boolean;
   children: React.ReactNode;
 }) {
   const [error, setError] = useState("");
@@ -34,7 +37,7 @@ export function AddDialog({
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !ready}
             onClick={() => {
               setBusy(true);
               onAdd().catch((err) => {

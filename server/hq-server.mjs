@@ -69,6 +69,7 @@ import { handleAppRoute } from "./apps/routes.mjs";
 import { aiApps } from "./models/apps.mjs";
 import { ownApps } from "./services/apps.mjs";
 import { createModelCatalog } from "./models/catalog.mjs";
+import { KEY_REFUSED, PROVIDERS, providerById } from "./models/providers.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
@@ -509,12 +510,7 @@ export function createHqServer(adapter = db, options = {}) {
     vault,
     broadcast: broadcastScopedEvent,
   });
-  const modelGateway = new ModelGatewayService(
-    adapter,
-    vault,
-    blobStore,
-    modelCatalog,
-  );
+  const modelGateway = new ModelGatewayService(adapter, modelCatalog);
 
   const files = createFiles({
     db: adapter,
@@ -736,6 +732,7 @@ export function createHqServer(adapter = db, options = {}) {
         userId,
         fullSnapshot: await adapter.loadWorkspaceSnapshot(),
       }),
+    appsChanged: () => apps.changed(),
   });
 
   /** Whether someone has a permission. Without sign-in HQ is one person's own. */
@@ -789,6 +786,12 @@ export function createHqServer(adapter = db, options = {}) {
     complete: (request) => modelGateway.complete(request),
     findModel: modelCatalog.find,
     aiConnected: async () => Boolean(await modelCatalog.choose({})),
+    canSearch: async () => {
+      const searcher = PROVIDERS.find((p) => p.searchesWeb);
+      const account = await modelCatalog.account(searcher.id);
+      return Boolean(account) && account.error !== KEY_REFUSED;
+    },
+    appsChanged: () => apps.changed(),
     connections: workflows.connections,
     // Everybody in HQ sees a product, so only pictures added to one can be in it. A
     // file from a private channel must not become readable by naming its id here.
@@ -1747,7 +1750,7 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "PUT" && pathname === "/api/v1/blobs/config") {
         await mustBeAdmin(auth.userId, "change where files are kept");
         const body = await readJsonBody(req);
-        const status = await blobStore.updateS3Config(body);
+        const status = await blobStore.updateS3Config(body, auth.userId);
         apps.changed();
         return sendJson(res, 200, status);
       }
@@ -1865,6 +1868,14 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "POST" && pathname === "/api/v1/vault/secrets") {
         await mustBeAdmin(auth.userId, "change keys");
         const body = await readJsonBody(req);
+        // Agents find an AI account by its provider, and one typed here before Apps can
+        // have any name. Saving another kind of key under that name used to disconnect
+        // the account, with a message that all was well.
+        const account = providerById(await vault.providerOf(body.handle));
+        if (account && account.id !== body.provider)
+          return sendJson(res, 409, {
+            error: `${account.label} is connected in Apps now. Put the new key in there.`,
+          });
         const saved = await vault.setSecret({
           ...body,
           actorId: auth.userId || "system",
@@ -1915,17 +1926,6 @@ export function createHqServer(adapter = db, options = {}) {
           userId: auth.userId || "system",
         });
         return sendJson(res, 200, result);
-      }
-
-      if (req.method === "POST" && pathname === "/api/v1/ai/speech") {
-        const body = await readJsonBody(req);
-        const blob = await modelGateway.synthesizeSpeech({
-          text: body.text,
-          voiceId: body.voiceId,
-          uploadedBy: auth.userId || "system",
-          channelId: body.channelId || null,
-        });
-        return sendJson(res, 200, { ok: true, blob });
       }
 
       const agentReply = await handleAgentRoute({

@@ -1,5 +1,5 @@
-import type { AppConnection, OutsideApp } from "./types";
-import { useApps } from "./useApps";
+import type { OutsideApp } from "./types";
+import { useApps, useConnections, works } from "./useApps";
 
 /** One thing that a page cannot do without. */
 export interface Need {
@@ -9,6 +9,11 @@ export interface Need {
   name?: string;
   /** What it is for, in this place. */
   why: string;
+  /** The connections that were chosen here already. Then only these count, because another
+      one of the same app that works does not help what names this one. `instead` says how
+      to choose another, for when one of them is gone: connecting the app again makes a
+      new connection and repairs nothing. */
+  uses?: { ids: string[]; instead: string };
 }
 
 const AI_ACCOUNTS = ["anthropic", "openai", "google"];
@@ -19,8 +24,16 @@ const ai = (why: string): Need => ({
 });
 
 /**
- * Which kind of page needs which apps. The page shows what is missing at its top, with
- * the button that connects it, and the window of an app lists the pages that need it.
+ * Which kind of page needs which apps. A page says what is missing with the button that
+ * connects it, and the window of an app lists the pages that need it.
+ *
+ * Products, their health, competitors, routines and Customize say it at their top as soon
+ * as it is missing, and so does a list whose workflows use an app. A private chat with an
+ * agent says it where a person is about to write to it.
+ *
+ * A channel and a file say it only after an agent could not answer there. They are for
+ * people too and go on without one, so asking above each of them would be in the way of
+ * everybody who never asks an agent anything.
  *
  * Only what a page cannot work without is a need. What makes it better, such as GitHub
  * for a workflow that posts messages, is not, or every page would begin with a list.
@@ -45,11 +58,30 @@ export const PAGES = {
       },
     ],
   },
+  // Not any AI account: the others answer without looking, so this used to pay one of
+  // them for a list of names and then fail. The table can be filled in by hand without it.
+  competitors: {
+    name: "Competitors",
+    needs: [
+      {
+        apps: ["anthropic"],
+        why: "It reads the pages of competitors on the web. Only Anthropic can.",
+      },
+    ],
+  },
   bugTracker: {
     name: "Bug trackers",
     needs: [{ apps: ["github"], why: "Each bug becomes an issue there." }],
   },
   agents: { name: "Agents", needs: [ai("Agents answer with it.")] },
+  writing: {
+    name: "Writing in Files",
+    needs: [ai("Agents write and answer in your files with it.")],
+  },
+  routines: {
+    name: "Routines",
+    needs: [ai("Agents do what a routine asks with it.")],
+  },
   customize: {
     name: "Customize",
     needs: [ai("Customize writes your changes to HQ with it.")],
@@ -58,12 +90,23 @@ export const PAGES = {
 
 export type PageKind = keyof typeof PAGES;
 
-/** Whether an app does its work. One that waits for its first use counts, because there is
-    nothing left to do here. */
-const works = (connections: AppConnection[]) =>
-  connections.some((c) => c.status !== "broken");
-const isMet = (need: Need, apps: OutsideApp[]) =>
-  apps.some((a) => need.apps.includes(a.id) && works(a.connections));
+const isMet = (need: Need, apps: OutsideApp[]) => {
+  const have = apps
+    .filter((a) => need.apps.includes(a.id))
+    .flatMap((a) => a.connections);
+  return need.uses
+    ? need.uses.ids.every((id) => works(have.find((c) => c.id === id)))
+    : have.some(works);
+};
+
+/** What is wrong with the one connection that something uses, or null while nobody knows
+    or nothing is. */
+export function useProblem(appId: string, connectionId: string) {
+  const loaded = useApps((s) => s.loaded);
+  const connection = useConnections(appId).find((c) => c.id === connectionId);
+  if (!loaded || works(connection)) return null;
+  return connection ? "broken" : "gone";
+}
 
 /** The needs that nothing meets yet. */
 export function useMissing(needs: Need[]): Need[] {

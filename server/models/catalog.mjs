@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import { chooseModel } from "./choose.mjs";
-import { PROVIDERS, providerById, unlistedModel } from "./providers.mjs";
+import {
+  KEY_REFUSED,
+  PROVIDERS,
+  providerById,
+  unlistedModel,
+} from "./providers.mjs";
 
 const CHECK_EVERY_MS = 3_600_000;
 const FRESH_FOR_MS = 24 * 3_600_000;
@@ -30,13 +35,21 @@ export function createModelCatalog({ db, vault, broadcast }) {
     return result;
   };
 
+  /** The key of a provider that the server was started with. */
+  const keyFromServer = ({ envKeys }) =>
+    envKeys.map((name) => process.env[name]?.trim()).find(Boolean);
+
   /** The account HQ uses with a provider. A key the server was started with is
       `fixed`, and comes before one that an admin typed. */
   const findAccount = async (provider) => {
-    for (const name of provider.envKeys) {
-      const key = process.env[name]?.trim();
-      if (key) return { key, fixed: true, createdAt: null, createdBy: null };
-    }
+    const fromServer = keyFromServer(provider);
+    if (fromServer)
+      return {
+        key: fromServer,
+        fixed: true,
+        createdAt: null,
+        createdBy: null,
+      };
     const found = await vault.findSecretByProviderInternal(provider.id);
     if (!found) return null;
     const { secret: key, createdAt, createdBy } = found;
@@ -172,10 +185,25 @@ export function createModelCatalog({ db, vault, broadcast }) {
       return { ...account, error: (await readList(providerId)).error };
     },
 
+    /** Whether a provider's key is one the server was started with, which cannot be
+        changed in HQ. It does not look at a saved key, so that one which cannot be read
+        any more can still be replaced or removed. */
+    isFixed: (providerId) => Boolean(keyFromServer(providerById(providerId))),
+
     /** Fetches every list again, for a person who does not want to wait. */
     refreshAll: () =>
       inTurn(() => Promise.all(PROVIDERS.map((p) => refreshOne(p)))),
     refresh: (providerId) => inTurn(() => refreshOne(providerById(providerId))),
+
+    /** For when a provider refused the key during an answer: looks whether it is no good.
+        Not again once that is known. Agents go on asking, and each of their answers used
+        to fetch the list and have every open HQ load again. Another key is looked at by
+        itself. */
+    recheck: (providerId) =>
+      inTurn(async () => {
+        const { error } = await readList(providerId);
+        if (error !== KEY_REFUSED) await refreshOne(providerById(providerId));
+      }),
 
     /** Fetches only lists that are a day old, failed, or from another key. */
     sync: () =>
@@ -206,18 +234,22 @@ export function createModelCatalog({ db, vault, broadcast }) {
      *
      * A choice for a provider without a key is passed over, so removing a key never
      * stops an agent.
+     *
+     * `fixed` says that the key is one the server was started with, for whoever has to
+     * say where another one is put in.
      */
     async choose({ provider: wanted, model: named, picks = [], agentId }) {
       const reach = async (provider, picked) => {
-        const apiKey = provider && (await findKey(provider));
-        if (!apiKey) return null;
+        const account = provider && (await findAccount(provider));
+        if (!account?.key) return null;
         const { models } = await readList(provider.id);
         const { model } = chooseModel({
           standard: provider.standard,
           models,
           picked,
         });
-        return { provider, apiKey, model, asked: false };
+        const { key: apiKey, fixed } = account;
+        return { provider, apiKey, fixed, model, asked: false };
       };
       const reachDefault = async (provider) =>
         reach(

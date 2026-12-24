@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { PageNeeds } from "../../../apps/AppNeeds";
 import { MessageText } from "../../../chat/MessageText";
 import { FaIcon, type FaIconName } from "../../../components/FaIcon";
 import { keyName } from "../../drive/keyNames";
@@ -36,6 +37,9 @@ export function Reply({
           />
           {m.failed ? m.text : "You stopped this. Nothing was changed."}
         </p>
+        {/* Only below the last one that failed, and never above the file: that works
+            without an AI account. */}
+        {m.failed && onAgain && <PageNeeds page="writing" />}
         {onAgain && (
           <button
             type="button"

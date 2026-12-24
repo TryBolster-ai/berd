@@ -5,29 +5,23 @@ import {
   type BlobRecord,
   type BlobStoreStatus,
   deleteBlob,
-  deleteVaultSecret,
   fetchAiUsage,
   fetchBlobStatus,
   fetchBlobs,
   fetchIngestionEvents,
   fetchRoutineRuns,
-  fetchVaultAudit,
-  fetchVaultSecrets,
   openBlob,
   type IngestionEventRecord,
   ingestEmailApi,
   ingestMeetingApi,
   type RoutineRunRecord,
-  saveVaultSecret,
   sweepExpiredBlobs,
   syncGitRepoApi,
-  updateS3Config,
   uploadBlob,
-  type VaultAuditEntry,
-  type VaultSecretMetadata,
 } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { FaIcon } from "./FaIcon";
+import { StorageSettings } from "./settings/StorageSettings";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -42,10 +36,6 @@ export function BlobStoreLivePanel() {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
   const [status, setStatus] = useState<BlobStoreStatus | null>(null);
   const [blobs, setBlobs] = useState<BlobRecord[]>([]);
-  const [bucket, setBucket] = useState("");
-  const [region, setRegion] = useState("us-east-1");
-  const [endpoint, setEndpoint] = useState("");
-  const [prefix, setPrefix] = useState("bolster-hq/");
   const [noteName, setNoteName] = useState("");
   const [noteBody, setNoteBody] = useState("");
   const [busy, setBusy] = useState(false);
@@ -55,38 +45,13 @@ export function BlobStoreLivePanel() {
       fetchBlobStatus(controlPlaneUrl),
       fetchBlobs(controlPlaneUrl),
     ]);
-    if (st) {
-      setStatus(st);
-      setBucket(st.bucket === "(local object store)" ? "" : st.bucket);
-      setRegion(st.region || "us-east-1");
-      setEndpoint(st.endpoint === "(AWS default)" ? "" : st.endpoint);
-      setPrefix(st.prefix || "bolster-hq/");
-    }
+    if (st) setStatus(st);
     setBlobs(list);
   }, [controlPlaneUrl]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  const handleSaveConfig = async () => {
-    setBusy(true);
-    const updated = await updateS3Config(
-      { bucket, region, endpoint, prefix },
-      controlPlaneUrl,
-    );
-    setBusy(false);
-    if (updated) {
-      setStatus(updated);
-      toast.success(
-        updated.s3Configured
-          ? `Connected S3 bucket ${updated.bucket}`
-          : "Saved S3 config (add vault://s3-access-key & vault://s3-secret-key in Vault to activate cloud S3)",
-      );
-    } else {
-      toast.error("Failed to save S3 configuration");
-    }
-  };
 
   const handleFileUpload = async (file: File) => {
     setBusy(true);
@@ -175,58 +140,7 @@ export function BlobStoreLivePanel() {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <input
-            type="text"
-            value={bucket}
-            onChange={(e) => setBucket(e.target.value)}
-            placeholder="S3 bucket (e.g., bolster-hq-media-prod)"
-            className="b-input px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="text"
-            value={region}
-            onChange={(e) => setRegion(e.target.value)}
-            placeholder="Region (e.g., us-east-1 or auto for R2)"
-            className="b-input px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="text"
-            value={endpoint}
-            onChange={(e) => setEndpoint(e.target.value)}
-            placeholder="Custom endpoint (optional: R2 / MinIO URL)"
-            className="b-input px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="text"
-            value={prefix}
-            onChange={(e) => setPrefix(e.target.value)}
-            placeholder="Key prefix (e.g., bolster-hq/)"
-            className="b-input px-2.5 py-1.5 text-xs"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span style={{ color: "var(--b-pitch-500)" }}>
-            Store keys in Vault as{" "}
-            <code style={{ fontFamily: "var(--b-font-mono)" }}>
-              vault://s3-access-key
-            </code>{" "}
-            &amp;{" "}
-            <code style={{ fontFamily: "var(--b-font-mono)" }}>
-              vault://s3-secret-key
-            </code>{" "}
-            (AWS SigV4).
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void handleSaveConfig()}
-            className="b-btn b-btn-bolster"
-          >
-            Save S3 config
-          </button>
-        </div>
+        <StorageSettings status={status} onSaved={setStatus} />
       </div>
 
       {/* Upload artifact blob */}
@@ -357,246 +271,7 @@ export function BlobStoreLivePanel() {
 }
 
 // =============================================================================
-// 2. ZERO-CONTEXT AES-256-GCM ENCRYPTED VAULT PANEL
-// =============================================================================
-/* The two keys of the file storage, which is set up on its own page. There used to be
-   ones for GitHub and the AI accounts as well. A GitHub token saved here looked
-   connected, and nothing used it. */
-const PRESETS = [
-  { handle: "vault://s3-access-key", label: "File storage: access key" },
-  { handle: "vault://s3-secret-key", label: "File storage: secret key" },
-];
-
-export function VaultLivePanel() {
-  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
-  const [secrets, setSecrets] = useState<VaultSecretMetadata[]>([]);
-  const [audit, setAudit] = useState<VaultAuditEntry[]>([]);
-  const [handle, setHandle] = useState("");
-  const [provider, setProvider] = useState("custom");
-  const [injectMode, setInjectMode] = useState("bearer");
-  const [headerName, setHeaderName] = useState("Authorization");
-  const [allowedDomains, setAllowedDomains] = useState("");
-  const [secretValue, setSecretValue] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const refresh = useCallback(async () => {
-    const [s, a] = await Promise.all([
-      fetchVaultSecrets(controlPlaneUrl),
-      fetchVaultAudit(controlPlaneUrl),
-    ]);
-    setSecrets(s);
-    setAudit(a);
-  }, [controlPlaneUrl]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  const applyPreset = ({ handle }: (typeof PRESETS)[number]) => {
-    setProvider("aws_s3");
-    setHandle(handle);
-    setInjectMode("header");
-    setHeaderName("X-S3-Secret");
-    setAllowedDomains("amazonaws.com, r2.cloudflarestorage.com");
-  };
-
-  const handleSave = async () => {
-    if (!handle.trim() || !secretValue.trim()) return;
-    setBusy(true);
-    const res = await saveVaultSecret(
-      {
-        handle: handle.trim(),
-        provider,
-        injectMode,
-        headerName,
-        allowedDomains: allowedDomains
-          .split(",")
-          .map((d) => d.trim())
-          .filter(Boolean),
-        secretValue: secretValue.trim(),
-      },
-      controlPlaneUrl,
-    );
-    setBusy(false);
-    if (res.ok) {
-      setSecretValue("");
-      toast.success(`Encrypted & stored ${res.secret?.handle} (AES-256-GCM)`);
-      await refresh();
-    } else {
-      toast.error(res.error || "Failed to encrypt secret");
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="b-card p-5 space-y-3 text-xs">
-        <div className="b-h text-sm">
-          Encrypt &amp; store real credential (AES-256-GCM)
-        </div>
-        <p style={{ color: "var(--b-pitch-500)" }}>
-          For secrets that belong to no app. GitHub, AI accounts and the others
-          are connected in Apps.
-        </p>
-        <div className="flex flex-wrap gap-1.5">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.handle}
-              type="button"
-              onClick={() => applyPreset(preset)}
-              className={`b-btn ${handle === preset.handle ? "b-btn-selected" : "b-btn-secondary"}`}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <input
-            type="text"
-            value={handle}
-            onChange={(e) => setHandle(e.target.value)}
-            placeholder="vault://handle-name"
-            className="b-input px-2.5 py-1.5 text-xs"
-            style={{ fontFamily: "var(--b-font-mono)" }}
-          />
-          <input
-            type="password"
-            value={secretValue}
-            onChange={(e) => setSecretValue(e.target.value)}
-            placeholder="Secret / API key (encrypted at rest, never echoed)"
-            className="b-input px-2.5 py-1.5 text-xs"
-          />
-          <input
-            type="text"
-            value={allowedDomains}
-            onChange={(e) => setAllowedDomains(e.target.value)}
-            placeholder="Allowlisted domains (comma-separated)"
-            className="b-input px-2.5 py-1.5 text-xs"
-          />
-          <div className="flex gap-2">
-            <select
-              value={injectMode}
-              onChange={(e) => setInjectMode(e.target.value)}
-              className="b-input px-2 py-1.5 text-xs"
-            >
-              <option value="bearer">Bearer token</option>
-              <option value="header">Custom header</option>
-              <option value="query">Query param</option>
-              <option value="basic">Basic auth</option>
-            </select>
-            <input
-              type="text"
-              value={headerName}
-              onChange={(e) => setHeaderName(e.target.value)}
-              placeholder="Header / param name"
-              className="b-input flex-1 px-2 py-1.5 text-xs"
-            />
-          </div>
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={busy || !handle.trim() || !secretValue.trim()}
-            onClick={() => void handleSave()}
-            className="b-btn b-btn-bolster"
-          >
-            Encrypt &amp; save to Vault
-          </button>
-        </div>
-      </div>
-
-      {/* Stored encrypted secrets (metadata only) */}
-      <div
-        className="b-card divide-y text-xs"
-        style={{ borderColor: "var(--b-pitch-200)" }}
-      >
-        <div className="px-4 py-2.5 flex items-center justify-between">
-          <span className="b-h text-sm">
-            Encrypted Vault handles ({secrets.length})
-          </span>
-          <span style={{ color: "var(--b-pitch-500)" }}>
-            Zero plaintext exposure
-          </span>
-        </div>
-        {secrets.length === 0 ? (
-          <div className="p-4" style={{ color: "var(--b-pitch-500)" }}>
-            No secrets are stored here yet.
-          </div>
-        ) : (
-          secrets.map((s) => (
-            <div
-              key={s.handle}
-              className="px-4 py-3 flex flex-wrap items-center justify-between gap-2"
-            >
-              <div>
-                <div
-                  className="font-medium"
-                  style={{
-                    fontFamily: "var(--b-font-mono)",
-                    color: "var(--b-pitch)",
-                  }}
-                >
-                  {s.handle}
-                </div>
-                <div style={{ color: "var(--b-pitch-500)" }}>
-                  {s.provider} · {s.injectMode} ({s.headerName}) · domains:{" "}
-                  {s.allowedDomains.join(", ") || "none"}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await deleteVaultSecret(s.handle, controlPlaneUrl);
-                  toast.success(`Removed ${s.handle}`);
-                  await refresh();
-                }}
-                className="b-btn b-btn-ghost"
-              >
-                Delete
-              </button>
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Vault Audit Log */}
-      {audit.length > 0 && (
-        <div
-          className="b-card divide-y text-xs"
-          style={{ borderColor: "var(--b-pitch-200)" }}
-        >
-          <div className="px-4 py-2.5 b-h text-sm">
-            Zero-context Vault audit log
-          </div>
-          {audit.slice(0, 8).map((entry) => (
-            <div
-              key={entry.id}
-              className="px-4 py-2 flex flex-wrap items-center justify-between gap-2"
-            >
-              <div>
-                <span
-                  className="font-medium"
-                  style={{ fontFamily: "var(--b-font-mono)" }}
-                >
-                  {entry.handle}
-                </span>{" "}
-                · {entry.action} — {entry.detail}
-              </div>
-              <span style={{ color: "var(--b-pitch-500)" }}>
-                {entry.actorId} ·{" "}
-                {new Date(entry.createdAt).toLocaleTimeString()}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// =============================================================================
-// 3. REAL CRON ROUTINE RUN HISTORY PANEL
+// 2. REAL CRON ROUTINE RUN HISTORY PANEL
 // =============================================================================
 export function RoutinesLivePanel({ refreshToken }: { refreshToken: number }) {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
@@ -653,7 +328,7 @@ export function RoutinesLivePanel({ refreshToken }: { refreshToken: number }) {
 }
 
 // =============================================================================
-// 4. FIRST-CLASS INGESTION & WEBHOOKS PANEL (Meetings, Email, Git)
+// 3. FIRST-CLASS INGESTION & WEBHOOKS PANEL (Meetings, Email, Git)
 // =============================================================================
 export function IngestionLivePanel() {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
@@ -807,8 +482,7 @@ export function IngestionLivePanel() {
           <div>
             <div className="b-h text-sm">Live Git workspace sync</div>
             <div style={{ color: "var(--b-pitch-500)" }}>
-              Inspect real branches and commits via backend Git service
-              (zero-context Vault PATs supported).
+              Inspect real branches and commits via backend Git service.
             </div>
           </div>
           <button
@@ -892,7 +566,7 @@ export function IngestionLivePanel() {
 }
 
 // =============================================================================
-// 5. LIVE AI GATEWAY USAGE PANEL
+// 4. LIVE AI GATEWAY USAGE PANEL
 // =============================================================================
 export function AiUsageLivePanel() {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);

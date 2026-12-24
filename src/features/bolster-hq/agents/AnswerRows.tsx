@@ -1,6 +1,7 @@
 import { PageNeeds } from "../apps/AppNeeds";
 import { Avatar } from "../chat/Avatar";
 import { MessageText } from "../chat/MessageText";
+import { agentOfThread } from "../lib/directMessages";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { type Answer, dismissAnswer, useAnswers } from "./answers";
 
@@ -39,6 +40,8 @@ export function AnswerRows({
       // Agents answer in turn.
       waits={here.slice(0, i).some((a) => !a.failed)}
       narrow={Boolean(threadOf)}
+      // A chat with an agent already asks for it above the message box.
+      asksForAi={Boolean(threadOf) || !agentOfThread(threadKey)}
     />
   ));
 }
@@ -47,10 +50,12 @@ function Row({
   answer: { id, handle, name, text, failed },
   waits,
   narrow,
+  asksForAi,
 }: {
   answer: Answer;
   waits: boolean;
   narrow: boolean;
+  asksForAi: boolean;
 }) {
   return (
     <div className={narrow ? "" : "px-5 py-2 flex items-start gap-3"}>
@@ -76,7 +81,11 @@ function Row({
           )}
         </div>
         {failed ? (
-          <Failed id={id} {...failed} />
+          <Failed
+            id={id}
+            reason={failed.reason}
+            needsAi={failed.needsAi && asksForAi}
+          />
         ) : text ? (
           <MessageText text={text} />
         ) : (
@@ -100,6 +109,7 @@ function Failed({
 }: {
   id: string;
   reason: string;
+  /** Whether to offer to connect an AI account here. */
   needsAi: boolean;
 }) {
   const again = useBolsterHqStore((s) => s.askAgentAgain);

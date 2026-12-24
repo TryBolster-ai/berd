@@ -213,7 +213,9 @@ describe("what a page needs", () => {
       openai: [{ id: "o" }],
       github: [{ id: "g" }],
     });
-    expect(pagesLost(both, "anthropic", "a")).toEqual([]);
+    // The others cannot look things up on the web.
+    expect(pagesLost(both, "anthropic", "a")).toEqual(["Competitors"]);
+    expect(pagesLost(both, "openai", "o")).toEqual([]);
     expect(pagesLost(both, "github", "g")).toEqual([
       "Products",
       "Bug trackers",
@@ -221,7 +223,10 @@ describe("what a page needs", () => {
     const one = withConnected({ anthropic: [{ id: "a" }] });
     expect(pagesLost(one, "anthropic", "a")).toEqual([
       "Products",
+      "Competitors",
       "Agents",
+      "Writing in Files",
+      "Routines",
       "Customize",
     ]);
     expect(neededBy("bolster").map((n) => n.page)).toEqual(["Product health"]);

@@ -31,7 +31,9 @@ const DAY = 86_400_000;
  * Everything it needs from the rest of HQ is passed in: `complete` asks a model,
  * `findModel(provider, model)` gives one that a person picks, `connections` are the
  * GitHub ones an admin made in Apps, which workflows use too, `may(userId, permission)` and
- * `readPicture(id)`, which gives nothing that not everybody may see.
+ * `readPicture(id)`, which gives nothing that not everybody may see. `aiConnected()` says
+ * whether any model answers and `canSearch()` whether one can look things up on the web.
+ * `appsChanged()` tells the Apps page when Bolster's connection is not as it was.
  */
 export function createProducts({
   db,
@@ -40,8 +42,10 @@ export function createProducts({
   complete,
   findModel,
   aiConnected,
+  canSearch,
   connections,
   readPicture,
+  appsChanged,
 }) {
   const store = createStore({ db, broadcast, may });
   const github = createGitHub({ connections });
@@ -115,7 +119,7 @@ export function createProducts({
         await setup.startsCounting(change.productId, change.plan.counts);
     },
   });
-  const competitors = createCompetitors({ store, asker });
+  const competitors = createCompetitors({ store, asker, canSearch });
   const view = createView({
     db,
     store,
@@ -141,7 +145,12 @@ export function createProducts({
     wake,
     think,
   });
-  const intake = createIntake({ db, store, bugs });
+  const intake = createIntake({
+    db,
+    store,
+    bugs,
+    onFirstUse: appsChanged,
+  });
 
   /** Its settings may let it start without a person, but never on something that began
       with a customer's words: somebody could have hidden instructions in them. And not
@@ -287,6 +296,7 @@ export function createProducts({
     setup,
     wake,
     wakeTalk,
+    appsChanged,
     /** Reads one pull request now. Somebody who comes back from GitHub has just merged
         it, more often than not, and should not still be asked to. */
     lookAt(changeId) {

@@ -21,7 +21,7 @@ export function ConnectionCard({
   app: OutsideApp;
   connection: AppConnection;
   /** Just connected, so what HQ made for it can still be shown. */
-  made: Connected | null;
+  made?: Connected;
   mayChange: boolean;
 }) {
   const nameOf = usePersonName();
@@ -50,15 +50,7 @@ export function ConnectionCard({
         <Pill {...look}>{text}</Pill>
       </div>
       {note && <p>{note}</p>}
-      {made?.secret && (
-        <div className="space-y-1.5">
-          <p className="font-medium" style={{ color: "var(--b-pitch)" }}>
-            {made.secretName}
-          </p>
-          <CopyField label={made.secretName} value={made.secret} />
-          <Small>Copy this now. It is not shown again.</Small>
-        </div>
-      )}
+      {made && <OnceOnly made={made} />}
       {addresses.length > 0 && (
         <details open={Boolean(made) || connection.status === "waiting"}>
           <summary
@@ -75,11 +67,32 @@ export function ConnectionCard({
         </details>
       )}
       {connection.fixed ? (
-        <Small>It is changed there too, not here.</Small>
+        <Small>
+          It is set where HQ's server is started, so it is changed there and not
+          here.
+        </Small>
       ) : (
         mayChange && <Actions app={app} connection={connection} />
       )}
     </li>
+  );
+}
+
+/** The secret that HQ made for a connection, if it made one. */
+export function OnceOnly({
+  made: { secret, secretName },
+}: {
+  made: Connected;
+}) {
+  if (!secret) return null;
+  return (
+    <div className="space-y-1.5">
+      <p className="font-medium" style={{ color: "var(--b-pitch)" }}>
+        {secretName}
+      </p>
+      <CopyField label={secretName} value={secret} />
+      <Small>Copy this now. It is not shown again.</Small>
+    </div>
   );
 }
 

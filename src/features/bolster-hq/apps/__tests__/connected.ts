@@ -98,6 +98,8 @@ export const setConnected = (
 ) =>
   useApps.setState({
     loaded: true,
+    failed: false,
     apps: withConnected(connected),
     opened: null,
+    made: [],
   });

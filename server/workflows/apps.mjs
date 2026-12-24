@@ -26,28 +26,31 @@ export function workflowApps({ registry, connections }) {
       },
       many: true,
 
-      connections: async () =>
-        (await connections.list())
-          .filter((c) => c.connectorId === connector.id)
-          .map(({ id, name, createdAt, createdBy }) => ({
-            id,
-            name,
-            createdAt,
-            createdBy,
-            ...(connections.isRefused(id)
-              ? {
-                  status: "broken",
-                  note: `${connector.name} no longer accepts its ${inSentence(secret.label)}. Put in a new one.`,
-                }
-              : {}),
-            addresses: [
-              {
-                name: "Webhook address",
-                path: `/api/v1/hooks/${id}`,
-                help: webhookHelp,
-              },
-            ],
-          })),
+      async connections() {
+        const all = await connections.list();
+        return Promise.all(
+          all
+            .filter((c) => c.connectorId === connector.id)
+            .map(async (connection) => {
+              const { id, name, createdAt, createdBy } = connection;
+              const path = await connections.webhookPath(connection);
+              const problem = connections.isRefused(id)
+                ? `${connector.name} no longer accepts its ${inSentence(secret.label)}. Put in a new one.`
+                : !path &&
+                  "HQ cannot read its webhook address any more. Connect it again for a new one.";
+              return {
+                id,
+                name,
+                createdAt,
+                createdBy,
+                ...(problem ? { status: "broken", note: problem } : {}),
+                addresses: path
+                  ? [{ name: "Webhook address", path, help: webhookHelp }]
+                  : [],
+              };
+            }),
+        );
+      },
 
       async connect(userId, input) {
         const made = await connections.create(userId, {

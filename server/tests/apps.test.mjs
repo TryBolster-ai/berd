@@ -124,8 +124,8 @@ test("every app is described, connected and disconnected the same way", async ()
 
 test("only an admin connects, and only an admin sees where to send things", async () => {
   const { id } = await ok("POST", "/http/connections", { name: "Door" });
-  const url = `${hq.base}/hooks/${id}`;
-  assert.equal((await app("http")).connections[0].addresses[0].url, url);
+  const { url } = (await app("http")).connections[0].addresses[0];
+  assert.ok(url.startsWith(`${hq.base}/hooks/${id}/`));
 
   const seen = (await app("http", "ben")).connections[0];
   assert.equal(seen.name, "Door");

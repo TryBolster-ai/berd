@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { PageNeeds } from "../apps/AppNeeds";
-import { useConnections } from "../apps/useApps";
+import { ConnectionSelect } from "../apps/ConnectionSelect";
+import { bestOf, useConnections } from "../apps/useApps";
 import { FaIcon } from "../components/FaIcon";
-import { HqDialog } from "../components/HqDialog";
 import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { describeWorkflow } from "./definition";
@@ -274,55 +274,49 @@ interface AddDialogProps {
   onAdded: (list: HqList) => void;
 }
 
+/** The one dialog stays open while GitHub is connected from it, and then goes on with its
+    fields. It used to be another dialog then, which came to lie over the window of GitHub:
+    it took the keyboard while the secret was showing, and Escape closed it. */
 function TrackerDialog({ channelId, onClose, onAdded }: AddDialogProps) {
   const connections = useConnections("github");
   const [picked, setPicked] = useState("");
-  // The first one as soon as there is one, because it can be connected from here.
-  const connectionId = picked || (connections[0]?.id ?? "");
+  const connectionId = picked || (bestOf(connections)?.id ?? "");
   const [repo, setRepo] = useState("");
-  if (connections.length === 0) {
-    return (
-      <HqDialog title="Add bug tracker" onClose={onClose}>
-        <PageNeeds page="bugTracker" />
-      </HqDialog>
-    );
-  }
   return (
     <AddDialog
       title="Add bug tracker"
       onClose={onClose}
+      ready={connections.length > 0}
       onAdd={async () =>
         onAdded(
           await workflowApi.addBugTracker({ channelId, connectionId, repo }),
         )
       }
     >
-      <p className="text-sm">
-        Adds a bug form, a tracker list and the workflows that keep GitHub
-        issues in step with it. You can edit all of it afterwards.
-      </p>
-      <Labelled label="GitHub connection">
-        <select
-          value={connectionId}
-          onChange={(e) => setPicked(e.target.value)}
-          className={INPUT_CLASS}
-        >
-          {connections.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </Labelled>
-      <Labelled label="Repository">
-        <input
-          type="text"
-          value={repo}
-          onChange={(e) => setRepo(e.target.value)}
-          placeholder="owner/name"
-          className={INPUT_CLASS}
-        />
-      </Labelled>
+      <PageNeeds page="bugTracker" />
+      {connections.length > 0 && (
+        <>
+          <p className="text-sm">
+            Adds a bug form, a tracker list and the workflows that keep GitHub
+            issues in step with it. You can edit all of it afterwards.
+          </p>
+          <ConnectionSelect
+            appId="github"
+            label="GitHub connection"
+            value={connectionId}
+            onChange={setPicked}
+          />
+          <Labelled label="Repository">
+            <input
+              type="text"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              placeholder="owner/name"
+              className={INPUT_CLASS}
+            />
+          </Labelled>
+        </>
+      )}
     </AddDialog>
   );
 }

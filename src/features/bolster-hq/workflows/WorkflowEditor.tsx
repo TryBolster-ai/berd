@@ -1,6 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import { AppNeeds } from "../apps/AppNeeds";
-import { useApps } from "../apps/useApps";
+import { ConnectionSelect } from "../apps/ConnectionSelect";
+import { bestOf, useApps } from "../apps/useApps";
 import { FaIcon } from "../components/FaIcon";
 import { HqDialog } from "../components/HqDialog";
 import { availableValues, blankDefinition, newStep } from "./definition";
@@ -343,7 +344,8 @@ function IconButton({
   );
 }
 
-/** Chooses a tool, what it does, and which connection to use. */
+/** Chooses a tool, what it does, and which connection to use. A connection that was chosen
+    stays in sight whatever became of it, with what to do about it underneath. */
 function ToolPicker({
   kind,
   connectorId,
@@ -364,8 +366,9 @@ function ToolPicker({
   const connectors = useWorkflows((s) => s.connectors);
   const apps = useApps((s) => s.apps);
   const connector = connectors.find((c) => c.id === connectorId);
-  const usable = (id: string) =>
+  const connectionsOf = (id: string) =>
     apps.find((a) => a.id === id)?.connections ?? [];
+  const connections = connectionsOf(connectorId);
   return (
     <div className="grid sm:grid-cols-2 gap-3">
       <Labelled label="Action">
@@ -379,7 +382,7 @@ function ToolPicker({
               connectionId:
                 nextConnector === connectorId
                   ? connectionId
-                  : (usable(nextConnector)[0]?.id ?? null),
+                  : (bestOf(connectionsOf(nextConnector))?.id ?? null),
             });
           }}
           className={INPUT_CLASS}
@@ -395,40 +398,37 @@ function ToolPicker({
           ))}
         </select>
       </Labelled>
-      {connector?.connection && !usable(connectorId).length ? (
-        <div className="sm:col-span-2">
-          <AppNeeds
-            needs={[
-              {
-                apps: [connectorId],
-                why: "This part of the workflow uses it.",
-              },
-            ]}
-          />
-        </div>
-      ) : (
-        connector?.connection && (
-          <Labelled label="Connection">
-            <select
+      {connector?.connection && (
+        <>
+          {(connections.length > 0 || connectionId) && (
+            <ConnectionSelect
+              appId={connectorId}
+              label="Connection"
               value={connectionId ?? ""}
-              onChange={(e) =>
-                onChange({
-                  connectorId,
-                  choice,
-                  connectionId: e.target.value || null,
-                })
+              onChange={(id) =>
+                onChange({ connectorId, choice, connectionId: id || null })
               }
-              className={INPUT_CLASS}
-            >
-              <option value="">Choose</option>
-              {usable(connectorId).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </Labelled>
-        )
+              mayBeNone
+            />
+          )}
+          <div className="sm:col-span-2 empty:hidden">
+            <AppNeeds
+              needs={[
+                {
+                  apps: [connectorId],
+                  why: "This part of the workflow uses it.",
+                  uses: connectionId
+                    ? {
+                        ids: [connectionId],
+                        instead:
+                          "This part of the workflow used it. Choose another connection.",
+                      }
+                    : undefined,
+                },
+              ]}
+            />
+          </div>
+        </>
       )}
     </div>
   );

@@ -51,7 +51,7 @@ export function bolsterApp({ store, intake }) {
     many: true,
 
     async connections() {
-      const [product] = await store.list();
+      const handles = (await store.list()).map((p) => p.handle);
       return (await intake.keys()).map((key) => ({
         id: key.id,
         name: key.name,
@@ -68,8 +68,10 @@ export function bolsterApp({ store, intake }) {
           {
             name: "Numbers, once a week",
             path: "/api/v1/product-data/usage",
-            help: "week is a Monday. Leave out what you do not count: HQ shows it as Not measured. persons is only for the list of who used it.",
-            example: usageExample(product?.handle ?? "schedule"),
+            // All of them, because the example can name only one. Numbers sent under the
+            // wrong name take the place of that product's own.
+            help: `${handles.length ? `product is one of: ${handles.join(", ")}. ` : ""}week is a Monday. Leave out what you do not count: HQ shows it as Not measured. persons is only for the list of who used it.`,
+            example: usageExample(handles[0] ?? "schedule"),
           },
           {
             name: "Bugs, as they are reported",

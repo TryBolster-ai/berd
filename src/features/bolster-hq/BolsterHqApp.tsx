@@ -732,10 +732,12 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           {view !== "settings" && <CustomizePanel />}
         </div>
 
-        {/* ⌘K Command Palette */}
-        <CommandPalette />
+        {/* What comes later is drawn on top. An app can be asked for from an open file, and
+            ⌘K works anywhere: under the window of an app it took the keyboard where nobody
+            could see it. */}
         <FilesLayer />
         <AppWindow />
+        <CommandPalette />
       </div>
     </ModHost>
   );

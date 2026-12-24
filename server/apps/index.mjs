@@ -26,6 +26,10 @@ const ORDINARY = {
  * apps here, and the Apps page, the page that needs one and Settings all show the same
  * thing and connect it the same way.
  *
+ * Mods are left out on purpose. A key of a mod goes to one web address only and belongs to
+ * its draft or its live version, so it is entered with the mod, in Settings. Their list
+ * says which keys are still missing.
+ *
  * An app is
  *   id, name, description
  *   form              what to fill in: { fields, secret, webhookSecret }. A `secret` of
@@ -62,6 +66,29 @@ export function createApps({ apps, may, broadcast }) {
     if (app.settings) throw new AppError(`${app.name} is set up in Settings`);
     return app;
   };
+  /**
+   * The connections of an app, also when it cannot say what they are. The reason is a
+   * saved key that cannot be read, such as after a database was restored next to another
+   * vault key, and putting the key in again repairs it.
+   *
+   * One such app used to take the whole list with it: Apps was empty for everybody, no
+   * page said what it was missing, and nothing said which key it was.
+   */
+  const connectionsOf = async (app) => {
+    try {
+      return await app.connections();
+    } catch (err) {
+      console.error(`[apps] ${app.id}:`, err.message);
+      return [
+        {
+          id: "unreadable",
+          name: app.name,
+          status: "broken",
+          note: "HQ cannot read its saved key. Put it in again.",
+        },
+      ];
+    }
+  };
   /** Pages that wait for the app go on without a reload. */
   const changed = () => broadcast("apps_changed", {});
 
@@ -81,7 +108,7 @@ export function createApps({ apps, may, broadcast }) {
           form: app.form ?? null,
           many: app.many ?? false,
           settings: app.settings ?? null,
-          connections: (await app.connections()).map((c) => ({
+          connections: (await connectionsOf(app)).map((c) => ({
             ...ORDINARY,
             ...c,
             // For a tool that cannot sign what it sends, the address is the secret.

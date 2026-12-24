@@ -256,6 +256,54 @@ test("a request with a key goes along on the same host only", async () => {
   );
 });
 
+test("a secret that is only tried goes by the same rules, and is not kept", async () => {
+  const entry = {
+    handle: "vault://tried",
+    secret: "TRIEDSECRET",
+    injectMode: "bearer",
+    allowedDomains: ["api.test"],
+  };
+  const before = await vault.listSecrets();
+  const realFetch = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url, { headers }) => {
+    asked.push([String(url), headers.Authorization]);
+    return Response.json({ you: "sent TRIEDSECRET" }, { status: 401 });
+  };
+  try {
+    for (const url of ["https://evil.test/", "http://api.test/"])
+      await assert.rejects(vault.requestWith(entry, { url }), /allow|HTTPS/);
+    const answer = await vault.requestWith(entry, { url: "https://api.test/" });
+    assert.equal(answer.status, 401);
+    assert.doesNotMatch(JSON.stringify(answer), /TRIEDSECRET/);
+    assert.deepEqual(asked, [["https://api.test/", "Bearer TRIEDSECRET"]]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  assert.deepEqual(await vault.listSecrets(), before);
+});
+
+test("another key under the name of an AI account does not disconnect it", async () => {
+  const save = (body) =>
+    post("/vault/secrets", { handle: "vault://anthropic-prod", ...body });
+  await save({ provider: "anthropic", secretValue: "first" });
+  // What the form in Settings sends for every key.
+  for (const body of [
+    { provider: "custom", secretValue: "second" },
+    { secretValue: "second", handle: " anthropic-prod" },
+  ]) {
+    const { status, body: answer } = await save(body);
+    assert.equal(status, 409);
+    assert.match(answer.error, /^Anthropic is connected in Apps now/);
+  }
+  assert.equal(await vault.providerOf("anthropic-prod"), "anthropic");
+  // The app from before Apps says which provider it is for.
+  const again = await save({ provider: "anthropic", secretValue: "third" });
+  assert.equal(again.status, 200);
+  await vault.deleteSecret("vault://anthropic-prod");
+  assert.equal(await vault.providerOf("anthropic-prod"), null);
+});
+
 test("a name that only looks like another part's is logged like any other", async () => {
   const handle = "vault://google_oauth_client_secret_ads";
   await vault.setSecret({ handle, secretValue: "ads-secret" });

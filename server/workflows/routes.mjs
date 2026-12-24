@@ -21,12 +21,15 @@ async function readRaw(req) {
  * address gives nothing away.
  */
 export async function handleWebhook({ req, pathname, origin, workflows }) {
-  const match = pathname.match(/^\/api\/v1\/hooks\/(cn-[a-f0-9]{40})$/);
+  const match = pathname.match(
+    /^\/api\/v1\/hooks\/(cn-[a-f0-9]{40})(?:\/([a-f0-9]{40}))?$/,
+  );
   if (!match || req.method !== "POST") return null;
   const rawBody = await readRaw(req);
   let events = null;
   try {
     events = await workflows.connections.readWebhook(match[1], {
+      token: match[2],
       method: req.method,
       url: `${origin}${pathname}`,
       headers: req.headers,
@@ -61,10 +64,10 @@ export async function handleWorkflowRoute({
   const route = `${req.method} ${path.map((p, i) => (i % 2 ? ":id" : p)).join("/")}`;
   const [, id] = path;
   const ok = (body) => ({ status: 200, body });
-  const withUrl = (c) => ({
-    ...c,
-    webhookUrl: `${origin}/api/v1/hooks/${c.id}`,
-  });
+  const withUrl = async (c) => {
+    const path = await connections.webhookPath(c);
+    return { ...c, webhookUrl: path ? `${origin}${path}` : "" };
+  };
   /** For a tool that cannot sign, the address is the secret, so only an admin gets it,
       as in Apps. Everybody who was signed in used to. */
   const withoutUrl = (c) => ({ ...c, webhookUrl: "" });
@@ -74,8 +77,10 @@ export async function handleWorkflowRoute({
       return ok({
         workflows: await engine.list(userId),
         lists: await lists.forUser(userId),
-        connections: (await connections.list()).map(
-          (await apps.mayConnect(userId)) ? withUrl : withoutUrl,
+        connections: await Promise.all(
+          (await connections.list()).map(
+            (await apps.mayConnect(userId)) ? withUrl : withoutUrl,
+          ),
         ),
         connectors: registry.describe(),
         templates: Object.entries(TEMPLATES).map(([key, v]) => ({
@@ -104,7 +109,7 @@ export async function handleWorkflowRoute({
       const input = await readBody();
       const made = await apps.connect(userId, input.connectorId, input);
       return ok({
-        connection: withUrl(await connections.get(made.id)),
+        connection: await withUrl(await connections.get(made.id)),
         webhookSecret: made.secret,
       });
     }

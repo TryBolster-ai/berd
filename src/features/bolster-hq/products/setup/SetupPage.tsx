@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { PageNeeds } from "../../apps/AppNeeds";
 import { usePageMissing } from "../../apps/needs";
 import { FaIcon } from "../../components/FaIcon";
 import { ErrorText } from "../../workflows/fields";
@@ -12,6 +11,7 @@ import {
   useAction,
   usePersonName,
 } from "../parts";
+import { ProductNeeds } from "../ProductNeeds";
 import { ProductTabs } from "../ProductTabs";
 import type { PmMessage, ProductDetail } from "../types";
 import { openAllProducts, openProduct, productApi } from "../useProducts";
@@ -26,7 +26,7 @@ export function SetupPage({ detail }: { detail: ProductDetail }) {
     <div className="h-full flex flex-col">
       <SetupHeader detail={detail} />
       <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5 space-y-4">
-        <PageNeeds page="product" />
+        <ProductNeeds product={detail.product} />
         {detail.product.stage === "off" ? (
           <BeforeSetup detail={detail} />
         ) : (

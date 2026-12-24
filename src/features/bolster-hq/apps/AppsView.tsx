@@ -6,8 +6,10 @@ import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { AppCard, ModCard } from "./AppCard";
 import { useAddToSidebar } from "./AppDialog";
+import { AppsUnread } from "./AppNeeds";
 import { APP_CATEGORIES, type AppCategory } from "./catalog";
 import { type MarketApp, useMarket } from "./market";
+import { useApps } from "./useApps";
 
 type Tab = "All apps" | "Featured" | "Mods" | AppCategory;
 const TABS: Tab[] = ["All apps", "Featured", ...APP_CATEGORIES, "Mods"];
@@ -27,6 +29,7 @@ export function AppsView() {
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const mods = useMods((s) => s.mods).filter((m) => m.live);
   const apps = useMarket();
+  const loaded = useApps((s) => s.loaded);
 
   const isIn = (app: MarketApp, t: Tab) =>
     t === "All apps" ||
@@ -52,6 +55,8 @@ export function AppsView() {
   const own = shown.filter((a) => !a.category);
   const connectable = shown.filter((a) => a.outside);
   const websites = shown.filter((a) => a.category && !a.outside);
+  // Until HQ knows what it can be connected to, nobody can say that there is nothing.
+  const unknown = place === "Featured" && !loaded;
 
   return (
     <div className="h-full overflow-y-auto b-scroll">
@@ -120,6 +125,7 @@ export function AppsView() {
           </aside>
 
           <div className="flex-1 min-w-0 space-y-6">
+            <AppsUnread />
             <Section title="Works with HQ" show={connectable.length > 0}>
               {connectable.map((a) => (
                 <AppCard key={a.id} app={a} />
@@ -149,7 +155,7 @@ export function AppsView() {
               ))}
             </Section>
 
-            {shown.length + modsShown.length === 0 && (
+            {shown.length + modsShown.length === 0 && !unknown && (
               <div className="b-card p-8 text-center space-y-3 text-sm">
                 <p style={{ color: "var(--b-pitch-500)" }}>
                   {wanted

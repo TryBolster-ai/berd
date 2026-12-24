@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { PageNeeds } from "../../../../../../apps/AppNeeds";
 import { isComposing } from "../../../../../../chat/composing";
 import { FaIcon } from "../../../../../../components/FaIcon";
 import { Floating, rectOfText } from "../../inline/common/Floating";
@@ -150,9 +151,11 @@ function Box({
     <Floating
       editor={editor}
       anchor={() => anchorOf(editor, asking)}
-      // A click beside it must not throw away an answer or what was typed.
+      // A click beside it must not throw away an answer or what was typed. Nor what was
+      // asked when that failed: "Try again" has to be there after connecting an account.
       onClose={() => {
-        if (!writing && !answer && !typed.trim()) closeAsking(editor);
+        if (!writing && !answer && !problem && !typed.trim())
+          closeAsking(editor);
       }}
       label="Ask an agent"
       className="b-ask"
@@ -167,6 +170,13 @@ function Box({
             <FaIcon name="warning" className="w-3.5 h-3.5 mt-[3px]" />
             {problem}
           </p>
+        )}
+        {/* Not before somebody asks, as a page works without an AI account. With an
+            answer there, the problem is another one. */}
+        {problem && !hasAnswer && (
+          <div className="px-2 pt-2 empty:hidden">
+            <PageNeeds page="writing" />
+          </div>
         )}
         <div className="b-ask-row">
           <FaIcon

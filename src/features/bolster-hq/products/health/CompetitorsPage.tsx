@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { PageNeeds } from "../../apps/AppNeeds";
+import { usePageMissing } from "../../apps/needs";
 import { FaIcon } from "../../components/FaIcon";
 import { ErrorText } from "../../workflows/fields";
 import { day, Empty, Muted, Pill, Section, useAction } from "../parts";
@@ -61,19 +63,24 @@ export function CompetitorsPage({
   );
   if (!rows.length)
     return (
-      <Section title={`${product.name} against the best`}>
-        <Empty
-          action={
-            <div className="flex flex-wrap justify-center gap-2">{actions}</div>
-          }
-        >
-          {readAt
-            ? "Its last look at competitors found nothing to compare."
-            : "Nobody has compared it with competitors yet."}{" "}
-          It reads their own pages and answers yes, no or not sure for each
-          thing customers expect. {routine?.lastNote}
-        </Empty>
-      </Section>
+      <div className="space-y-4">
+        <PageNeeds page="competitors" />
+        <Section title={`${product.name} against the best`}>
+          <Empty
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {actions}
+              </div>
+            }
+          >
+            {readAt
+              ? "Its last look at competitors found nothing to compare."
+              : "Nobody has compared it with competitors yet."}{" "}
+            It reads their own pages and answers yes, no or not sure for each
+            thing customers expect. {routine?.lastNote}
+          </Empty>
+        </Section>
+      </div>
     );
   return (
     <div
@@ -85,6 +92,7 @@ export function CompetitorsPage({
       )}
     >
       <div className="space-y-4 min-w-0">
+        <PageNeeds page="competitors" />
         <section className="b-card overflow-hidden">
           <div className="px-4 pt-4 pb-3 flex flex-wrap items-start gap-3">
             <div className="flex-1 min-w-56">
@@ -119,7 +127,9 @@ export function CompetitorsPage({
 }
 
 /** Starts a look now. It reads for some minutes on the server, so the answers come by
-    themselves later and not when this button is done. */
+    themselves later and not when this button is done. Without the account that can look
+    things up it waits: a look used to start all the same, and failed after it had been
+    paid for. Filling the table in by hand needs no account. */
 function CheckNow({
   productId,
   busy: working,
@@ -128,11 +138,12 @@ function CheckNow({
   busy: string | null;
 }) {
   const { busy, error, run } = useAction();
+  const missing = usePageMissing("competitors").length > 0;
   return (
     <div className="space-y-1">
       <button
         type="button"
-        disabled={busy || working !== null}
+        disabled={busy || missing || working !== null}
         onClick={() =>
           run(() => productApi.runRoutine(productId, "competitors"))
         }

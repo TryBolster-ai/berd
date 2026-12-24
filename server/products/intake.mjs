@@ -44,8 +44,11 @@ const wholeOrNull = (value, what) =>
  *
  * Numbers come once a week for each product, already counted. HQ never gets what a
  * customer did, only how often.
+ *
+ * `onFirstUse()` is called when a key is used for the first time. Until then Apps says
+ * that nothing has come in, and whoever set it up is watching for that to change.
  */
-export function createIntake({ db, store, bugs }) {
+export function createIntake({ db, store, bugs, onFirstUse }) {
   const recent = new Map();
 
   async function keyOf(req) {
@@ -53,9 +56,10 @@ export function createIntake({ db, store, bugs }) {
       /^Bearer (\S{20,200})$/.exec(req.headers.authorization ?? "") ?? [];
     const row =
       key &&
-      (await db.queryOne("SELECT id FROM pm_keys WHERE hash = ?", [
-        hashOf(key),
-      ]));
+      (await db.queryOne(
+        "SELECT id, last_used_at FROM pm_keys WHERE hash = ?",
+        [hashOf(key)],
+      ));
     if (!row) throw new ProductError("Not accepted", 401);
     const minute = Math.floor(Date.now() / 60_000);
     const used = recent.get(row.id);
@@ -67,6 +71,7 @@ export function createIntake({ db, store, bugs }) {
       nowIso(),
       row.id,
     ]);
+    if (!row.last_used_at) onFirstUse();
   }
 
   async function productNamed(name) {

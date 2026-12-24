@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { PageNeeds } from "../apps/AppNeeds";
 import { FaIcon } from "../components/FaIcon";
 import { AllProducts } from "./AllProducts";
 import { ChatTab } from "./chat/ChatTab";
@@ -7,6 +6,7 @@ import { DesignTab } from "./design/DesignTab";
 import { SystemsPage } from "./design/SystemsPage";
 import { HealthTab } from "./health/HealthTab";
 import { moment, useAction, usePersonName } from "./parts";
+import { ProductNeeds } from "./ProductNeeds";
 import { ProductTabs } from "./ProductTabs";
 import { SettingsPage } from "./setup/SettingsPage";
 import { SetupPage } from "./setup/SetupPage";
@@ -61,7 +61,7 @@ function ProductPage({ productId }: { productId: string }) {
       {/* On every page of it, because without these none of them does its work. The setup
           has it too, below its own header. */}
       <div className="shrink-0 px-5 pt-4 empty:hidden">
-        <PageNeeds page="product" />
+        <ProductNeeds product={detail.product} />
       </div>
       {place.settings ? (
         <SettingsPage detail={detail} />

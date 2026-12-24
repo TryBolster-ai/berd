@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { cleanKey } from "../apps/sendable.mjs";
 
 function hmacSha256(key, data) {
   return crypto.createHmac("sha256", key).update(data).digest();
@@ -167,6 +168,18 @@ async function bodyOf(res, size) {
    back. */
 const NOBODYS_CHAT = "dm:files";
 
+/* Where the two keys of the bucket are in the vault. They have had these names since they
+   were typed into the vault by hand, so those go on working. */
+const ACCESS_KEY = "vault://s3-access-key";
+const SECRET_KEY = "vault://s3-secret-key";
+
+/** What the server was started with, which comes before what an admin saved. */
+const fromServer = (name) => (process.env[name] || "").trim();
+
+function refuse(message) {
+  throw Object.assign(new Error(message), { statusCode: 400 });
+}
+
 /**
  * S3-Compatible + Local Disk Blob Storage Service (`brain-blob://<id>`).
  *
@@ -181,7 +194,12 @@ export class BlobStoreService {
     fs.mkdirSync(this.localDir, { recursive: true });
   }
 
-  async getS3Config() {
+  /**
+   * The bucket and where it is, without the keys. All four come from the server's own
+   * settings when the bucket does. A region or an endpoint that was set there without a
+   * bucket used to win over what an admin saved, which was then accepted and did nothing.
+   */
+  async #place() {
     const metaRow = await this.db.queryOne(
       "SELECT value FROM workspace_meta WHERE key = ?",
       ["s3_config"],
@@ -195,65 +213,120 @@ export class BlobStoreService {
       }
     }
 
-    const bucket = (process.env.S3_BUCKET || saved.bucket || "").trim();
-    const region = (
-      process.env.S3_REGION ||
-      saved.region ||
-      "us-east-1"
-    ).trim();
-    const endpoint = (process.env.S3_ENDPOINT || saved.endpoint || "").trim();
-    const prefix = (
-      process.env.S3_PREFIX ||
-      saved.prefix ||
-      "bolster-hq/"
-    ).trim();
+    const fixed = Boolean(fromServer("S3_BUCKET"));
+    const read = (name, key, otherwise) =>
+      (fixed && fromServer(name)) || (saved[key] || otherwise).trim();
+    return {
+      fixed,
+      bucket: read("S3_BUCKET", "bucket", ""),
+      region: read("S3_REGION", "region", "us-east-1"),
+      endpoint: read("S3_ENDPOINT", "endpoint", ""),
+      prefix: read("S3_PREFIX", "prefix", "bolster-hq/"),
+    };
+  }
 
-    let accessKeyId = (process.env.S3_ACCESS_KEY_ID || "").trim();
-    let secretAccessKey = (process.env.S3_SECRET_ACCESS_KEY || "").trim();
+  async #keys() {
+    let accessKeyId = fromServer("S3_ACCESS_KEY_ID");
+    let secretAccessKey = fromServer("S3_SECRET_ACCESS_KEY");
 
     if ((!accessKeyId || !secretAccessKey) && this.vault) {
-      const ak = await this.vault.getDecryptedSecretInternal(
-        "vault://s3-access-key",
-      );
-      const sk = await this.vault.getDecryptedSecretInternal(
-        "vault://s3-secret-key",
-      );
+      const ak = await this.vault.getDecryptedSecretInternal(ACCESS_KEY);
+      const sk = await this.vault.getDecryptedSecretInternal(SECRET_KEY);
       if (ak?.secret) accessKeyId = ak.secret;
       if (sk?.secret) secretAccessKey = sk.secret;
     }
 
-    const s3Configured = Boolean(bucket && accessKeyId && secretAccessKey);
+    return { accessKeyId, secretAccessKey };
+  }
+
+  /** Everything needed to store a file. It fails when there is a saved key that cannot be
+      read: on this server's disk, which a new version of HQ starts without, that file
+      would be lost. */
+  async getS3Config() {
+    const place = await this.#place();
+    const keys = await this.#keys();
+    const s3Configured = Boolean(
+      place.bucket && keys.accessKeyId && keys.secretAccessKey,
+    );
     return {
       mode: s3Configured ? "s3" : "local",
-      bucket,
-      region,
-      endpoint,
-      prefix,
       s3Configured,
-      accessKeyId,
-      secretAccessKey,
+      ...place,
+      ...keys,
     };
   }
 
+  /**
+   * Where files are kept, without the keys. `fixed` says that the bucket is set where the
+   * server is started, so it cannot be changed in HQ, and `keysMissing` that there is a
+   * bucket but nothing to open it with. Files stay on this server's disk then.
+   *
+   * `keysUnreadable` says that a saved key cannot be read, such as after a database was
+   * restored next to another vault key. Then no file can be stored until both are put in
+   * again. This used to fail as well, and with it the only page that takes new ones.
+   */
   async getPublicS3Status() {
-    const cfg = await this.getS3Config();
+    const place = await this.#place();
+    const cfg = await this.getS3Config().catch((err) => {
+      console.error("[blobs] the keys of the bucket:", err.message);
+      return { mode: "s3", s3Configured: false, keysUnreadable: true };
+    });
     const stats = await this.db.queryOne(
       "SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes FROM blob_objects",
     );
     return {
       mode: cfg.mode,
       s3Configured: cfg.s3Configured,
-      bucket: cfg.bucket || "(local object store)",
-      region: cfg.region,
-      endpoint: cfg.endpoint || "(AWS default)",
-      prefix: cfg.prefix,
+      fixed: place.fixed,
+      keysMissing: Boolean(place.bucket) && !cfg.s3Configured,
+      keysUnreadable: cfg.keysUnreadable ?? false,
+      bucket: place.bucket || "(local object store)",
+      region: place.region,
+      endpoint: place.endpoint || "(AWS default)",
+      prefix: place.prefix,
       localDir: this.localDir,
       blobCount: Number(stats?.count ?? 0),
       totalBytes: Number(stats?.bytes ?? 0),
     };
   }
 
-  async updateS3Config({ bucket, region, endpoint, prefix }) {
+  /**
+   * Saves the bucket together with its two keys. They used to be entered on another page
+   * of Settings, under names that had to be typed exactly, so a bucket was often saved
+   * and did nothing. A key that is left out or empty stays as it is.
+   *
+   * What the server was started with comes first, so saving over it is refused. It used
+   * to be accepted, and changed nothing.
+   */
+  async updateS3Config(
+    { bucket, region, endpoint, prefix, accessKeyId, secretAccessKey },
+    actorId,
+  ) {
+    if (fromServer("S3_BUCKET"))
+      refuse(
+        "File storage is set where HQ's server is started, so it can only be changed there",
+      );
+    // Both read before either is saved, so that a bad one changes nothing.
+    const keys = [
+      [ACCESS_KEY, "File storage: access key", cleanKey(accessKeyId)],
+      [SECRET_KEY, "File storage: secret key", cleanKey(secretAccessKey)],
+    ].filter(([, , key]) => key);
+    if (
+      keys.length &&
+      fromServer("S3_ACCESS_KEY_ID") &&
+      fromServer("S3_SECRET_ACCESS_KEY")
+    )
+      refuse(
+        "The keys are set where HQ's server is started, so they can only be changed there",
+      );
+    for (const [handle, label, secretValue] of keys)
+      await this.vault.setSecret({
+        handle,
+        label,
+        provider: "aws_s3",
+        secretValue,
+        actorId,
+      });
     const now = new Date().toISOString();
     const payload = JSON.stringify({
       bucket: String(bucket || "").trim(),

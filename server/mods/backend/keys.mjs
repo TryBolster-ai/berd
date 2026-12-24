@@ -63,6 +63,16 @@ export function createKeys({ vault: wholeVault }) {
         })),
       ),
 
+    /** Gives a function that says which keys nobody entered yet, by name. It looks into
+        the vault once, because the list of mods asks about every mod. */
+    async missing() {
+      const there = new Set((await vault.listSecrets()).map((s) => s.handle));
+      return (space, specs) =>
+        specs
+          .filter((spec) => !there.has(handleOf(space, spec)))
+          .map((spec) => spec.name);
+    },
+
     async enter(space, specs, { name, value }, actorId) {
       const spec = specs.find((s) => s.name === name);
       if (!spec) throw new ModError("The mod does not use that key");

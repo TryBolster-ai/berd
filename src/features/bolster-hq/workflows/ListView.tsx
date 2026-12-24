@@ -3,6 +3,7 @@ import { FaIcon } from "../components/FaIcon";
 import { HqDialog } from "../components/HqDialog";
 import { ErrorText, errorMessage, FieldInput } from "./fields";
 import { defaultGroupKey, groupItems, searchItems } from "./groupItems";
+import { ListNeeds } from "./ListNeeds";
 import type { HqList, ListField, ListItem } from "./types";
 import { useWorkflows, workflowApi } from "./useWorkflows";
 
@@ -61,6 +62,7 @@ export function ListView({ list }: { list: HqList }) {
           Add item
         </button>
       </div>
+      <ListNeeds list={list} />
       <ErrorText>{error}</ErrorText>
       {items && groups.length === 0 && (
         <div

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { useProblem } from "../../apps/needs";
 import { useConnections } from "../../apps/useApps";
 import { FaIcon } from "../../components/FaIcon";
 import { Muted, Pill } from "../parts";
@@ -32,6 +33,13 @@ export function RepoList({
   );
 }
 
+/* A repo keeps the connection it was picked with. When GitHub is disconnected and connected
+   again, that is a new one, so the repo has to say itself that its own is gone. */
+const PROBLEMS = {
+  gone: "Its GitHub connection is gone. Choose another one.",
+  broken: "Its GitHub connection needs attention.",
+};
+
 function RepoRow({
   product,
   repo,
@@ -42,6 +50,7 @@ function RepoRow({
   wide: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const problem = useProblem("github", repo.connectionId);
   // Without the owner, which is the same for every repo of a company.
   const name = repo.repo.split("/").pop() ?? repo.repo;
   return (
@@ -71,6 +80,14 @@ function RepoRow({
             {name}
           </span>
           <Muted className="block min-w-0">{repo.note || repo.repo}</Muted>
+          {problem && (
+            <span
+              className="block text-xs"
+              style={{ color: "var(--b-danger-ink)" }}
+            >
+              {PROBLEMS[problem]}
+            </span>
+          )}
         </div>
         <Pill tone={repo.access === "change" ? "info" : "plain"}>
           {repo.access === "change" ? "Reads and changes" : "Reads only"}

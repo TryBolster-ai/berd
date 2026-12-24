@@ -6,7 +6,7 @@ import {
   Labelled,
 } from "../workflows/fields";
 import type { AppForm, OutsideApp } from "./types";
-import { appsApi, type Connected, type SecretInput } from "./useApps";
+import { appsApi, type SecretInput } from "./useApps";
 
 /** What connects an app. The button that sends it is in the footer of the window, and
     belongs to it by `id`. */
@@ -21,9 +21,12 @@ export function ConnectForm({
   app: OutsideApp;
   form: AppForm;
   onBusy: (busy: boolean) => void;
-  onConnected: (made: Connected) => void;
+  onConnected: () => void;
 }) {
-  const [name, setName] = useState(app.name);
+  // The next one has to be named by a person. It used to get the name of the app again,
+  // and then nobody could tell the two apart in a list.
+  const another = app.connections.length > 0;
+  const [name, setName] = useState(another ? "" : app.name);
   const [config, setConfig] = useState<Record<string, string>>({});
   const [secrets, setSecrets] = useState<SecretInput>({});
   const [error, setError] = useState("");
@@ -32,7 +35,8 @@ export function ConnectForm({
     onBusy(true);
     setError("");
     try {
-      onConnected(await appsApi.connect(app.id, { name, config, ...secrets }));
+      await appsApi.connect(app.id, { name, config, ...secrets });
+      onConnected();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -58,6 +62,7 @@ export function ConnectForm({
             type="text"
             value={name}
             maxLength={60}
+            required={another}
             onChange={(e) => setName(e.target.value)}
             className={INPUT_CLASS}
           />

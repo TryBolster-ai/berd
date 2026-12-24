@@ -92,6 +92,9 @@ export interface HqMod {
   clashes: { spot: string; mod: string }[];
   /** Why its server code stopped by itself. */
   paused: string | null;
+  /** The keys that its live version cannot work without and nobody has entered. An older
+      server does not say. */
+  missingKeys?: string[];
 }
 
 export interface ModReview {
