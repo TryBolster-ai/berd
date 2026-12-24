@@ -213,6 +213,10 @@ test("when the AI company refuses, whoever asked reads its reason", async () => 
     failing(529, "Overloaded");
     const busy = (await ask("coo", { threadKey: "bugs", messageId })).at(-1);
     assert.match(busy.error, /too busy right now/);
+    failing(401, "Incorrect API key provided: sk-ab***yz");
+    const noKey = (await ask("coo", { threadKey: "bugs", messageId })).at(-1);
+    assert.match(noKey.error, /did not accept its key/);
+    assert.doesNotMatch(noKey.error, /sk-ab/);
   } finally {
     globalThis.fetch = realFetch;
   }

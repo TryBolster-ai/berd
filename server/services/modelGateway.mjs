@@ -27,6 +27,13 @@ function whatItSays(detail) {
   return String(words).slice(0, 200);
 }
 
+/** Agents repeat this in the conversation, for everyone in it. What a provider says of a
+    key it does not accept can have part of that key in it, so that is left out. */
+const whyRefused = ({ label }, status, detail) =>
+  status === 401 || status === 403
+    ? `${label} did not accept its key (${status}). An admin can replace it in Settings, Vault & credentials.`
+    : `${label} error (${status}): ${whatItSays(detail)}`;
+
 /** A model that did not answer. `busy` says that asking again later may help. */
 export class ModelError extends Error {
   constructor(message, { model, busy = false }) {
@@ -195,10 +202,10 @@ export class ModelGatewayService {
     const { provider, model } = target;
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => "");
-      throw new ModelError(
-        `${provider.label} error (${res.status}): ${whatItSays(detail)}`,
-        { model, busy: BUSY.includes(res.status) },
-      );
+      throw new ModelError(whyRefused(provider, res.status, detail), {
+        model,
+        busy: BUSY.includes(res.status),
+      });
     }
 
     let text = "";
