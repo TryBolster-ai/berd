@@ -15,7 +15,6 @@ import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { MiniPersonAvatar } from "./components/DollArtwork";
 import { DualSidePanel } from "./components/DualSidePanel";
 import { FaIcon, type FaIconName } from "./components/FaIcon";
-import { FilesView } from "./files/later";
 import { FilesLayer } from "./files/drive/FilesLayer";
 import { connectPreviews } from "./files/previews/connect";
 import { connectFiles } from "./files/useFiles";
@@ -47,6 +46,7 @@ import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { ModSlot } from "./mods/ModSlot";
 import { connectMods, useMods } from "./mods/useMods";
 import { connectProducts } from "./products/useProducts";
+import { FilesWithStuff } from "./stuff/FilesWithStuff";
 import { connectStuff } from "./stuff/useStuff";
 import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
@@ -714,7 +714,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                   onToggleVoice={(t) => void voice.toggle(t)}
                 />
               )}
-              {view === "file" && <FilesView />}
+              {view === "file" && <FilesWithStuff />}
               {view === "product" && (
                 <OpensLater>
                   <ProductsView />

@@ -1,21 +1,29 @@
 import { create } from "zustand";
 import { canMoveTo } from "../files/drive/moves";
 import type { HqFile } from "../files/types";
-import { useFiles } from "../files/useFiles";
 import type { Point } from "../lib/pointerDrag";
 import {
+  containersOf,
   FILES,
+  filesFolder,
+  fileOf,
   holds,
+  isFileId,
+  isFolder,
   isHome,
+  isSection,
   isWithin,
   type StuffTree,
   type Thing,
 } from "./tree";
 
-/* Where something dragged over "Stuff" would land. Files are dragged by Files itself,
-   see files/drive/drag.ts, which asks here first: on the edge of a line of Stuff they
-   get a place in Stuff, and on a folder of Files and everywhere in Files they really
-   move there.
+/* Where something dragged over "Stuff" would land. Everything goes in every folder,
+   those of Files too, which once took only files.
+
+   Files are dragged by Files itself, see files/drive/drag.ts, which asks here first: on
+   the edge of a line of Stuff they get a place in Stuff, and on a folder of Files and
+   everywhere in Files they really move there. For that, other lines that are in a folder
+   of Files say with data-drop-into which one, see `filesFolderAt`.
 
    Each line says what it is with data-stuff, what is around it with data-stuff-in, and
    with data-stuff-order that something can go before and after it. */
@@ -56,22 +64,27 @@ export function spotAt(
   const id = line?.dataset.stuff;
   if (!line || !id) return null;
   const around = line.dataset.stuffIn || null;
-  // In Files they are where they really are, which only Files can change.
-  if (files && (id === FILES || around === FILES)) return null;
+  const isInFiles = around !== null && (around === FILES || isFileId(around));
+  const isOurs = isFolder(id) || isSection(id);
+  // In Files they are where they really are, which only Files can change. A folder that
+  // was made here takes them wherever it is itself.
+  if (files && (id === FILES || (isInFiles && !isOurs))) return null;
   const fits = (container: string | null) =>
     ids.every((i) => !isWithin(tree, container, i));
 
   // A folder of Files under the pointer, that these files can really move to.
-  const fileId = id.startsWith("file:") ? id.slice("file:".length) : null;
+  const file = fileOf(tree.files, id);
   const isForFiles =
     files !== null &&
-    fileId !== null &&
-    canMoveTo(useFiles.getState().files, files, fileId);
-  const isHolder = holds(id);
+    file !== undefined &&
+    canMoveTo(tree.files, files, file.id);
+  // Files that cannot move there go beside it.
+  const isHolder = holds(tree, id) && !(files && file);
 
   if (
     (line.dataset.stuffOrder !== undefined || isInOwnOrder(ids, id)) &&
     !ids.includes(id) &&
+    !(files && isInFiles) &&
     fits(around)
   ) {
     const { top, height } = line.getBoundingClientRect();
@@ -83,12 +96,30 @@ export function spotAt(
     if (part > 1 - edge && !isOpen) return { kind: "after", id };
   }
   if (isForFiles) return null;
-  const container = isHolder ? id : around;
+  const container = isHolder ? id : holderOf(tree, around);
   if (!container || !fits(container)) return null;
+  if (files && isFileId(container)) return null;
   const isThere = (i: string) =>
     tree.parentOf.get(i) === container &&
     (isHome(tree, i, container) ? !tree.places.has(i) : true);
   return ids.every(isThere) ? null : { kind: "into", id: container };
+}
+
+/** The first thing around that others can be put in: a page in a page is in a folder. */
+const holderOf = (tree: StuffTree, id: string | null) =>
+  id && [id, ...containersOf(tree, id)].find((up) => holds(tree, up));
+
+/** Where files go that are let go on something else than a file, as data-drop-into has
+    it: the folder of Files that it is in, empty for their top. Undefined where that is
+    not in Files, and for what files are put in here. */
+export function filesFolderAt(
+  tree: StuffTree,
+  id: string,
+  around: string | null,
+) {
+  if (id === FILES) return "";
+  if (isFolder(id) || isSection(id)) return undefined;
+  return around === FILES ? "" : filesFolder(tree.files, around)?.id;
 }
 
 /** Channels have an order of their own, the same with and without Stuff. */

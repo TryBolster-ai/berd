@@ -7,11 +7,13 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSidebar } from "../components/sidebar/WorkspaceSidebar";
 import { byId, fileWith } from "../files/__tests__/driveFiles";
 import { forgetUndo, undoLast } from "../files/drive/undo";
 import { fileActions, useFiles } from "../files/useFiles";
+import { FilesWithStuff } from "../stuff/FilesWithStuff";
 import { arrangeSidebar } from "../lib/sidebarLayout";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { emitRealtime } from "../platform/realtime";
@@ -28,6 +30,12 @@ vi.mock("../files/drive/useOuterRows", () => ({
   }),
 }));
 
+// The screen of a folder needs a browser that can scroll. What it is given shows alone.
+vi.mock("../files/later", async (original) => ({
+  ...(await original<typeof import("../files/later")>()),
+  FilesView: ({ also }: { also?: ReactNode }) => also,
+}));
+
 /** What the server keeps, and everything it was asked to do. */
 let kept: Place[] = [];
 let asked: { method: string; path: string; body: unknown }[] = [];
@@ -39,7 +47,13 @@ vi.mock("../platform/bridge", async (original) => ({
   callHqServer: async (method: string, path: string, body?: unknown) => {
     if (!path.startsWith("/api/v1/stuff")) throw new Error("no server");
     if (away) throw new Error("HQ could not be reached");
-    if (method === "GET") return { places: kept };
+    // As the server does it, for an app that does not say that it knows these.
+    if (method === "GET")
+      return {
+        places: path.endsWith("?in=files")
+          ? kept
+          : kept.filter((p) => !p.parentId?.startsWith("file:")),
+      };
     asked.push({ method, path: path.slice("/api/v1/stuff".length), body });
     if (refuse) throw new Error("Only people who may change the sidebar can");
     const { moves, title, parentId, position } = (body ?? {}) as {
@@ -541,6 +555,301 @@ describe("dragging files in Stuff", () => {
     show();
     await drag(line("B"), line("Spec"), 0.9);
     expect(moved).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("folders of Files in Stuff", () => {
+  const COMPANY = fileWith({ id: "co", title: "company", kind: "folder" });
+  const FINANCE = fileWith({
+    id: "fin",
+    title: "finance",
+    kind: "folder",
+    parentId: "co",
+  });
+  const RUNWAY = fileWith({ id: "run", title: "Runway", parentId: "fin" });
+  let moved: [string, unknown][] = [];
+  beforeEach(() => {
+    moved = [];
+    vi.spyOn(fileActions, "update").mockImplementation(async (id, change) => {
+      moved.push([id, change]);
+      useFiles.setState((s) => ({
+        files: { ...s.files, [id]: { ...s.files[id], ...change } },
+      }));
+    });
+    useFiles.setState({
+      files: byId(COMPANY, FINANCE, RUNWAY, fileWith({ id: "plan" })),
+    });
+    for (const id of ["file:co", "file:fin"]) setOpen(id, true);
+    // Only with a server are there files to make.
+    act(() =>
+      useBolsterHqStore.setState({ controlPlaneUrl: "http://hq.test" }),
+    );
+    turnOn();
+  });
+  const inFinance = () =>
+    kept.filter((p) => p.parentId === "file:fin").map((p) => p.id);
+
+  it("take a channel that is dragged there, and show it before the files", async () => {
+    show();
+    await drag(line("bugs"), line("finance"));
+    await waitFor(() => expect(inFinance()).toEqual(["channel:bugs"]));
+    expect(lines()).toEqual([
+      "Channels",
+      "general",
+      "Files",
+      "company",
+      "finance",
+      "bugs",
+      "Runway",
+      "plan",
+    ]);
+    // On what is in the folder it goes there as well, and next to what was put there.
+    await drag(line("general"), line("Runway"), 0.1);
+    await waitFor(() =>
+      expect(inFinance()).toEqual(["channel:bugs", "channel:general"]),
+    );
+    await drag(line("general"), line("bugs"), 0.1);
+    await waitFor(() => expect(lines()[4]).toBe("general"));
+  });
+
+  it("take folders of Stuff, and not the section that they are in themselves", async () => {
+    startWith(MARKETING);
+    show();
+    await drag(line("Files"), line("finance"));
+    expect(asked).toEqual([]);
+    await drag(line("Marketing"), line("finance"));
+    await waitFor(() => expect(inFinance()).toEqual(["folder:mk"]));
+  });
+
+  it("get files for real that are let go on a channel in them", async () => {
+    startWith(place("channel:bugs", "file:fin"));
+    show();
+    await drag(line("plan"), line("bugs"));
+    expect(moved).toEqual([["plan", { parentId: "fin" }]]);
+    expect(asked).toEqual([]);
+  });
+
+  it("have a menu with everything that can go in them", async () => {
+    const create = vi
+      .spyOn(fileActions, "create")
+      .mockImplementation(async (input) => {
+        const made = fileWith({ ...input, id: "q4" } as { id: string });
+        useFiles.setState((s) => ({ files: { ...s.files, q4: made } }));
+        return made;
+      });
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add to finance" }));
+    for (const name of ["Channel", "File", "List", "Website"])
+      expect(screen.getByRole("menuitem", { name })).toBeVisible();
+    // A folder in it is one of Files too.
+    await user.click(screen.getByRole("menuitem", { name: "Folder" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: /^Name/ }),
+      "Q4{Enter}",
+    );
+    await waitFor(() => expect(lines()).toContain("Q4"));
+    expect(create).toHaveBeenCalledWith({
+      kind: "folder",
+      title: "Q4",
+      parentId: "fin",
+    });
+    expect(asked).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Add to finance" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Something already in HQ" }),
+    );
+    await user.type(await screen.findByLabelText("Search"), "optim");
+    await user.click(screen.getByRole("button", { name: /Ad optimizer/ }));
+    await waitFor(() => expect(inFinance()).toEqual(["dashboard:ads"]));
+    // A file goes there in Files, and is not in two places.
+    await user.clear(screen.getByLabelText("Search"));
+    await user.type(screen.getByLabelText("Search"), "plan");
+    await choose(user, "plan File");
+    await waitFor(() => expect(moved).toEqual([["plan", { parentId: "fin" }]]));
+    expect(inFinance()).toEqual(["dashboard:ads"]);
+  });
+
+  it("are offered for a channel, found by name", async () => {
+    const user = userEvent.setup();
+    show();
+    await openMenu(user, "bugs");
+    await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
+    await user.type(await screen.findByLabelText("Search folders"), "fin");
+    await choose(user, "finance Files › company");
+    await waitFor(() => expect(inFinance()).toEqual(["channel:bugs"]));
+  });
+
+  it("say what is new in them while they are closed", () => {
+    act(() =>
+      useBolsterHqStore.setState((s) => ({
+        channels: s.channels.map((c) => ({ ...c, unread: 3 })),
+      })),
+    );
+    startWith(place("channel:bugs", "file:fin"));
+    setOpen("file:co", false);
+    show();
+    expect(line("company3")).toBeVisible();
+  });
+
+  it("open for a channel in them that someone goes to", async () => {
+    startWith(place("channel:bugs", "file:fin"));
+    for (const id of ["file:co", "file:fin", "section:files"])
+      setOpen(id, false);
+    show();
+    act(() => hq().openChannel("bugs", "tasks"));
+    act(() => setOpen("section:files", true));
+    await waitFor(() => expect(lines()).toContain("bugs"));
+  });
+
+  it("show what else is in them on their own screen", async () => {
+    const user = userEvent.setup();
+    startWith(place("channel:bugs", "file:fin"));
+    act(() =>
+      useBolsterHqStore.setState({ view: "file", activeFileId: "fin" }),
+    );
+    render(
+      <div className="bolster-hq-root">
+        <FilesWithStuff />
+      </div>,
+    );
+    const also = await screen.findByRole("list", {
+      name: "Also in this folder",
+    });
+    await user.click(within(also).getByRole("button", { name: "bugs" }));
+    expect(hq()).toMatchObject({ view: "channel", activeChannelId: "bugs" });
+  });
+});
+
+describe("a folder that was made in a private folder of Files", () => {
+  const PAY = fileWith({
+    id: "pay",
+    title: "Pay",
+    kind: "folder",
+    access: "private",
+    everyone: null,
+  });
+  const ROUNDS = {
+    id: "folder:r",
+    title: "Rounds",
+    parentId: "file:pay",
+    position: 1,
+  };
+  beforeEach(() => {
+    act(() => {
+      useBolsterHqStore.setState({ controlPlaneUrl: "http://hq.test" });
+      useFiles.setState({
+        files: byId(
+          PAY,
+          fileWith({ id: "offer", title: "Offer", parentId: "pay" }),
+          fileWith({ id: "plan", title: "Plan" }),
+        ),
+      });
+    });
+    turnOn();
+    startWith(ROUNDS, place("file:plan", "folder:r"));
+    for (const id of ["file:pay", "folder:r"]) setOpen(id, true);
+  });
+
+  it("gets new files that only the same people can open", async () => {
+    const create = vi
+      .spyOn(fileActions, "create")
+      .mockImplementation(async (input) => {
+        const made = fileWith({ ...input, id: "new" } as { id: string });
+        useFiles.setState((s) => ({ files: { ...s.files, new: made } }));
+        return made;
+      });
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add to Rounds" }));
+    await user.click(screen.getByRole("menuitem", { name: "File" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Page/ }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0]).toMatchObject({ parentId: "pay" });
+    await waitFor(() =>
+      expect(kept).toContainEqual(
+        expect.objectContaining({ id: "file:new", parentId: "folder:r" }),
+      ),
+    );
+  });
+
+  it("says who sees the name of a folder in it", async () => {
+    const user = userEvent.setup();
+    show();
+    await openMenu(user, "Rounds");
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    expect(
+      await screen.findByText("Whoever can open “Pay” sees it."),
+    ).toBeVisible();
+  });
+
+  it("says where files go when it is deleted", async () => {
+    const user = userEvent.setup();
+    show();
+    await openMenu(user, "Rounds");
+    await user.click(screen.getByRole("menuitem", { name: "Delete folder" }));
+    expect(
+      await screen.findByText(/Files go back to where they are in Files\./),
+    ).toBeVisible();
+    // It is asked outside of what is drawn here, so it would stay for the next test.
+    await choose(user, "Cancel");
+    expect(asked).toEqual([]);
+  });
+
+  it("does not offer what it is in itself", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add to Rounds" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Something already in HQ" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /Offer/ })).toBeVisible();
+    expect(within(dialog).queryByRole("button", { name: /^Pay/ })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: /^Files/ })).toBeNull();
+  });
+
+  it("is said to be there on the screen of the private one, with its files", async () => {
+    const user = userEvent.setup();
+    act(() =>
+      useBolsterHqStore.setState({ view: "file", activeFileId: "pay" }),
+    );
+    render(
+      <div className="bolster-hq-root">
+        <FilesWithStuff />
+      </div>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Plan" }));
+    expect(hq()).toMatchObject({ view: "file", activeFileId: "plan" });
+  });
+});
+
+describe("a new folder on Files itself", () => {
+  it("is one of Files", async () => {
+    const create = vi
+      .spyOn(fileActions, "create")
+      .mockResolvedValue(fileWith({ id: "q4", kind: "folder" }));
+    act(() =>
+      useBolsterHqStore.setState({ controlPlaneUrl: "http://hq.test" }),
+    );
+    turnOn();
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add to Files" }));
+    await user.click(screen.getByRole("menuitem", { name: "Folder" }));
+    await user.type(
+      await screen.findByRole("textbox", { name: /^Name/ }),
+      "Q4{Enter}",
+    );
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith({
+        kind: "folder",
+        title: "Q4",
+        parentId: null,
+      }),
+    );
     expect(asked).toEqual([]);
   });
 });

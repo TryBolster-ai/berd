@@ -11,9 +11,12 @@ import { wordsIn } from "./bodies.mjs";
 import { FileError } from "./errors.mjs";
 import { logEvents } from "./events.mjs";
 import { NEW_KINDS } from "./kinds.mjs";
+import { forgetPlaces } from "../stuff/forget.mjs";
 
 const MAX_TITLE = 300;
 const MAX_PROPS = 200_000;
+/** Held by a change that moves files. Any number does that nothing else in HQ holds. */
+const MOVE_LOCK = 4153;
 
 /** Tables with rows for a file, emptied when it is deleted forever. */
 const OF_FILE = [
@@ -31,6 +34,8 @@ const OF_FILE = [
   "hq_brain_waiting",
   "hq_file_notices",
 ];
+
+const inItself = () => new FileError("A folder cannot go inside itself");
 
 const cleanTitle = (title) =>
   String(title ?? "")
@@ -145,6 +150,15 @@ export function createTree({
        ON CONFLICT(file_id, user_id) DO UPDATE SET role = excluded.role`,
       [fileId, personId, role],
     );
+
+  /** Within a move to a folder: waits for the one before it, and asks once more whether
+      the file would be in itself. Two people who moved two folders into each other at the
+      same moment were both told that it was done, and then neither folder was anywhere. */
+  const moveAlone = async (tx, id, parentId) => {
+    if (tx.rowLock) await tx.exec(`SELECT pg_advisory_xact_lock(${MOVE_LOCK})`);
+    const parents = await lookup.withParents(parentId, tx);
+    if (parents.some((p) => p.id === id)) throw inItself();
+  };
 
   const nextPosition = async (tx, parentId) => {
     const row = await tx.queryOne(
@@ -294,6 +308,7 @@ export function createTree({
       const dressed = "props" in change;
       if (Object.keys(set).length === 0 && !dressed) return;
       await db.transaction(async (tx) => {
+        if (set.parent_id) await moveAlone(tx, file.id, set.parent_id);
         const step = await steps.begin(tx, userId, [
           file.parent_id,
           set.parent_id,
@@ -344,8 +359,7 @@ export function createTree({
       const target = parentId
         ? await lookup.open(userId, parentId, "editor")
         : null;
-      if (target?.parents.some((p) => p.id === file.id))
-        throw new FileError("A folder cannot go inside itself");
+      if (target?.parents.some((p) => p.id === file.id)) throw inItself();
       const moved = { ...file, parent_id: parentId || null };
       const after = await lookup.accessTo([moved, ...(target?.parents ?? [])]);
       if (atLeast(access.roleOf(userId, file.id), "owner"))
@@ -558,6 +572,10 @@ export function createTree({
         await steps.lose(tx, userId, file, ids, people);
         for (const table of OF_FILE)
           await tx.exec(`DELETE FROM ${table} WHERE file_id IN (${list})`, ids);
+        await forgetPlaces(
+          tx,
+          ids.map((goneId) => `file:${goneId}`),
+        );
         await tx.exec(`DELETE FROM hq_files WHERE id IN (${list})`, ids);
         for (const f of kept)
           await tx.exec("UPDATE hq_files SET parent_id = NULL WHERE id = ?", [

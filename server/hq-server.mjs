@@ -847,6 +847,7 @@ export function createHqServer(adapter = db, options = {}) {
         return (page) => isMod(page.split("/")[0]);
       },
     },
+    filePlace: files.lookup.placeOf,
   });
 
   const mcpCatalog = new BolsterMcpCatalog({
@@ -1325,6 +1326,7 @@ export function createHqServer(adapter = db, options = {}) {
       const stuffReply = await handleStuffRoute({
         req,
         pathname,
+        query: url.searchParams,
         userId: auth.userId,
         readBody: () => readJsonBody(req),
         stuff,

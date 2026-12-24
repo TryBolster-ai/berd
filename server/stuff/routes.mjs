@@ -4,6 +4,7 @@ const PREFIX = "/api/v1/stuff";
 export async function handleStuffRoute({
   req,
   pathname,
+  query,
   userId,
   readBody,
   stuff,
@@ -15,7 +16,11 @@ export async function handleStuffRoute({
   const ok = (body = { ok: true }) => ({ status: 200, body });
   switch (`${req.method} ${part}${id ? "/:id" : ""}`) {
     case "GET ":
-      return ok({ places: await stuff.list(userId) });
+      return ok({
+        places: await stuff.list(userId, {
+          inFiles: query.get("in") === "files",
+        }),
+      });
     case "POST places":
       await stuff.place(userId, (await readBody()).moves);
       return ok();

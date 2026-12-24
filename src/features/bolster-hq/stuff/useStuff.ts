@@ -4,7 +4,7 @@ import { setFoldersOpen } from "../files/drive/openFolders";
 import { callHqServer } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
-import { isFolder, type Place } from "./tree";
+import { isFileId, isFolder, type Move, type Place } from "./tree";
 
 const call = <T>(method: string, path: string, body?: unknown) =>
   callHqServer<T>(
@@ -36,11 +36,15 @@ let asked = 0;
 /** What the server last said, with the changes it took since. */
 let known: Place[] = [];
 
+/** Says that this app shows what is in folders of Files. One from before does not, and
+    gets that where it comes from. */
+const IN_FILES = "?in=files";
+
 async function refresh() {
   if (changing) return;
   const mine = ++asked;
   try {
-    const { places } = await call<{ places: Place[] }>("GET", "");
+    const { places } = await call<{ places: Place[] }>("GET", IN_FILES);
     // A change since then asks again when it is done.
     if (mine !== asked || changing) return;
     known = places;
@@ -71,8 +75,6 @@ async function change<T>(
   }
 }
 
-type Move = Omit<Place, "title">;
-
 export const stuffActions = {
   /** @param ready waits for it before telling the server, which has to know a thing
       before it can have a place */
@@ -81,7 +83,7 @@ export const stuffActions = {
     await change(
       (places) => {
         const next = new Map(places.map((p) => [p.id, p]));
-        for (const m of moves)
+        for (const { makesRoom: _, ...m } of moves)
           next.set(m.id, { title: "", ...next.get(m.id), ...m });
         return [...next.values()];
       },
@@ -93,16 +95,18 @@ export const stuffActions = {
   },
 
   /** Puts something back where it comes from. A folder is deleted, and what is in it
-      takes its place. */
+      takes its place. Not the files, when that is in a folder of Files: which files are in
+      there is up to Files, where they still are. */
   async remove(id: string) {
     await change(
       (places) => {
         const gone = places.find((p) => p.id === id);
         return places.flatMap((p) => {
           if (p.id === id) return [];
-          return p.parentId === id && gone && isFolder(id)
-            ? [{ ...p, parentId: gone.parentId, position: gone.position }]
-            : [p];
+          if (p.parentId !== id || !gone || !isFolder(id)) return [p];
+          const { parentId, position } = gone;
+          if (parentId && isFileId(parentId) && isFileId(p.id)) return [];
+          return [{ ...p, parentId, position }];
         });
       },
       () => call("DELETE", `/places/${encodeURIComponent(id)}`),
@@ -181,15 +185,16 @@ export function connectStuff() {
   };
 }
 
-/* Which folders are open is each person's own, and kept with those of Files. Products
-   and Channels start open, as they do without Stuff, so of them it is kept that someone
-   closed them. */
+/* Which folders are open is each person's own, and kept with those of Files, by the id
+   that a file has there. Products and Channels start open, as they do without Stuff, so
+   of them it is kept that someone closed them. */
 const OPEN_AT_FIRST = ["section:products", "section:channels"];
+const keptAs = (id: string) => (isFileId(id) ? id.slice("file:".length) : id);
 
 export const isOpenIn = (kept: ReadonlySet<string>) => (id: string) =>
-  OPEN_AT_FIRST.includes(id) ? !kept.has(`closed:${id}`) : kept.has(id);
+  OPEN_AT_FIRST.includes(id) ? !kept.has(`closed:${id}`) : kept.has(keptAs(id));
 
 export const setOpen = (id: string, open: boolean) =>
   OPEN_AT_FIRST.includes(id)
     ? setFoldersOpen([`closed:${id}`], !open)
-    : setFoldersOpen([id], open);
+    : setFoldersOpen([keptAs(id)], open);

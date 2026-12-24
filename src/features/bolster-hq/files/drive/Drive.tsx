@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { Notice } from "../ui/Notice";
@@ -33,8 +33,16 @@ const OPENS_AFTER_MS = 900;
  * The company's files, to look through and tidy up.
  *
  * @param folderId the open folder, or null for the lists at the top
+ * @param also what the open folder holds besides files, such as channels. Left out when
+ *   there is none
  */
-export function Drive({ folderId }: { folderId: string | null }) {
+export function Drive({
+  folderId,
+  also,
+}: {
+  folderId: string | null;
+  also?: ReactNode;
+}) {
   const files = useFiles((s) => s.files);
   const loaded = useFiles((s) => s.loaded);
   const problem = useFiles((s) => s.problem);
@@ -106,11 +114,13 @@ export function Drive({ folderId }: { folderId: string | null }) {
   ) : folder ? (
     <EmptyState
       icon={folder.trashed ? "trash" : "folderOpen"}
-      title="This folder is empty"
+      title={also ? "No files in this folder" : "This folder is empty"}
       text={
         to
           ? "Drop files or folders here, or make something new."
-          : "There is nothing in it."
+          : also
+            ? "Nobody has put one here."
+            : "There is nothing in it."
       }
       to={to}
     />
@@ -147,6 +157,7 @@ export function Drive({ folderId }: { folderId: string | null }) {
         <DriveHeader folder={folder} place={place} to={to} />
         <PlaceTabs place={place} />
         <DriveNotes place={place} folder={folder} files={all} />
+        {folder && also}
         {/* As high with either, so that the list does not jump. */}
         <div className="h-10 flex items-center gap-2">
           <div className="flex-1 min-w-0">

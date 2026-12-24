@@ -16,26 +16,34 @@ import {
 } from "../files/drive/SidebarFile";
 import { useOpenOnHover, useShowActive } from "../files/drive/SidebarTree";
 import { useHeldMenu } from "../files/drive/touch";
-import { parentsOf } from "../files/drive/tree";
 import { useOuterRows } from "../files/drive/useOuterRows";
 import { holdsFiles } from "../files/kinds";
 import { canDo, type HqFile } from "../files/types";
 import { RightClickMenu } from "../files/ui/Menu";
-import { useFiles } from "../files/useFiles";
 import { useTreeKeys } from "../lib/useTreeKeys";
-import { type StuffSpot, useStuffDrag } from "./drag";
-import { deleteFolder, placeEntries, type StuffMenu } from "./menus";
+import { filesFolderAt, type StuffSpot, useStuffDrag } from "./drag";
+import {
+  addEntries,
+  deleteFolder,
+  placeEntries,
+  type StuffMenu,
+} from "./menus";
 import { StuffRow } from "./StuffRow";
 import {
   canGoBack,
   containersOf,
+  countIn,
   FILES,
   fileThingId,
+  holds,
   isFolder,
+  isSection,
   movesBy,
+  showsInFiles,
   type StuffRow as Row,
   stuffRows,
   type StuffTree as Tree,
+  titleIn,
 } from "./tree";
 import { useArranging } from "./useArranging";
 import { isOpenIn, setOpen, stuffActions } from "./useStuff";
@@ -45,10 +53,10 @@ import { type ShownThing, useOpenThings } from "./useThings";
     files in the sidebar, which are lines of it too. */
 export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
   const { tree, title, mayArrange, openDialog } = menu;
-  const files = useFiles((s) => s.files);
   const kept = useOpenFolders();
   const isOpen = useMemo(() => isOpenIn(kept), [kept]);
-  const rows = stuffRows(tree, files, isOpen);
+  const rows = stuffRows(tree, isOpen);
+  const unread = countIn(tree, (t) => t.unread ?? 0);
   const list = useRef<HTMLDivElement>(null);
   const { height, lines, show } = useOuterRows(list, rows.length, ROW_PX);
   const { drag, land, reorderChannel } = useArranging(tree, mayArrange);
@@ -67,8 +75,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
   );
   useOpenOnHover();
 
-  const toggle = ({ id, file }: Row, open: boolean) =>
-    setOpen(file ? file.id : id, open);
+  const toggle = ({ id }: Row, open: boolean) => setOpen(id, open);
   const openRow = (row: Row<ShownThing>) => {
     if (row.file) return openFromSidebar(row.file);
     // One that only holds other things has nothing else to show.
@@ -83,11 +90,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
     reorder: (row, by) => {
       // In Files the order is that of Files.
       if (row.file && row.position === null)
-        return void moveFileBy(
-          row.file,
-          by,
-          (f) => row.nested || !tree.places.has(fileThingId(f)),
-        );
+        return void moveFileBy(row.file, by, (f) => showsInFiles(tree, f));
       if (!mayArrange) return;
       const moves = movesBy(tree, row.id, by);
       if (moves) void stuffActions.put(moves);
@@ -121,6 +124,8 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
   const chosen = rows.find((r) => r.key === menuFor);
   const more = (file: HqFile) =>
     placeEntries({ id: fileThingId(file), title: file.title }, menu);
+  const addTo = (id: string) =>
+    mayArrange && holds(tree, id) ? addEntries(id, menu) : undefined;
 
   return (
     <RightClickMenu
@@ -156,25 +161,30 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
         >
           {lines.map(({ index, top }) => {
             const row = rows[index];
-            const isFiles = row.id === FILES;
+            const isIn = over?.kind === "into" && over.id === row.id;
             const at =
-              isFiles && overFiles
+              isIn || (row.id === FILES && overFiles)
                 ? "into"
-                : over?.id === row.id && !row.nested
+                : // Of one that is here twice, only the line that has an order here.
+                  over?.id === row.id && !row.nested
                   ? over.kind
                   : null;
             const shared = {
               id: keys.lineId(index),
               current: index === keys.at,
+              unread: row.open === false ? (unread.get(row.id) ?? 0) : 0,
+              add: addTo(row.id),
             };
             return (
               <div
                 key={row.key}
                 data-line={row.key}
-                data-stuff={row.nested ? undefined : row.id}
+                data-stuff={row.id}
                 data-stuff-in={row.inside ?? ""}
                 data-stuff-order={row.position === null ? undefined : ""}
-                data-drop-into={isFiles ? "" : undefined}
+                data-drop-into={
+                  row.file ? undefined : filesFolderAt(tree, row.id, row.inside)
+                }
                 className="absolute inset-x-0 top-0"
                 style={{ transform: `translateY(${top}px)` }}
               >
@@ -184,6 +194,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
                     file={row.file}
                     depth={row.depth}
                     open={row.open}
+                    into={isIn}
                     inTree
                     // Beside one that was put here is not beside it in Files.
                     inOrder={row.position === null}
@@ -201,7 +212,6 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
                     active={row.id === activeId}
                     dragged={held?.id === row.id}
                     over={at}
-                    unread={row.open === false ? unreadIn(tree, row.id) : 0}
                     entries={placeEntries(row, menu)}
                     onToggle={() => toggle(row, !row.open)}
                     onOpen={() => openRow(row)}
@@ -221,26 +231,13 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
   );
 }
 
-/** New messages in a closed folder, which nobody would know of otherwise. */
-const unreadIn = (tree: Tree<ShownThing>, id: string): number =>
-  (tree.inside.get(id) ?? []).reduce(
-    (sum, e) => sum + (e.thing?.unread ?? 0) + unreadIn(tree, e.id),
-    0,
-  );
-
 /** Opens the folders around what someone went to, once each time. Not the sections,
     which stay closed for who closed them, as without Stuff. */
 function useShowThing(id: string | undefined, tree: Tree) {
-  const files = useFiles((s) => s.files);
-  const file = id?.startsWith("file:") ? files[id.slice(5)] : undefined;
-  // A file can be in a folder of Files that is in a folder here.
-  const shown = file
-    ? [file, ...parentsOf(files, file).reverse()]
-        .map(fileThingId)
-        .find((i) => tree.places.has(i))
-    : id;
-  const folders = shown
-    ? containersOf(tree, shown).filter(isFolder).join(" ")
+  const folders = id
+    ? containersOf(tree, id)
+        .filter((up) => !isSection(up))
+        .join(" ")
     : "";
   const done = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -264,10 +261,7 @@ function Badge({ tree, title }: { tree: Tree<ShownThing>; title: string }) {
         )
       }
       title={thing.title}
-      target={
-        into &&
-        (tree.places.get(into)?.title || tree.things.get(into)?.title || title)
-      }
+      target={into && (titleIn(tree, into) || title)}
     />,
     root,
   );

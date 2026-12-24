@@ -72,6 +72,15 @@ export function createLookup({ db, admins }) {
       return (id) => ids.has(id) && access.canSee(id)(userId);
     },
 
+    /** Its kind, the folder it is in and whether it is in the trash itself, for "Stuff",
+        which has files in one tree with everything else. Says nothing of who may know
+        that. Null when it is gone. */
+    placeOf: (id, tx = db) =>
+      tx.queryOne(
+        "SELECT kind, parent_id, trashed_at FROM hq_files WHERE id = ?",
+        [id],
+      ),
+
     /** The file first, then everything it is in. */
     async withParents(id, tx = db) {
       const rows = await tx.queryAll(UP, [String(id ?? "")]);

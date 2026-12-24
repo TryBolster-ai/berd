@@ -24,8 +24,10 @@ const KINDS = new Map([
   ["dashboard", null],
   ["link", null],
 ]);
-/** Those that things can be put in. HQ has the sections itself. */
-const SECTIONS = ["section:products", "section:channels", "section:files"];
+/** HQ has these itself. Things can be put in them, in the folders that are made here and
+    in the folders of Files. */
+const FILES = "section:files";
+const SECTIONS = ["section:products", "section:channels", FILES];
 const MAX_MOVES = 1_000;
 const MAX_TITLE = 60;
 /** What was in a folder that is deleted goes in its place, this far apart. */
@@ -34,7 +36,9 @@ const STEP = 0.001;
 const kindOf = (id) => id.slice(0, id.indexOf(":"));
 const refOf = (id) => id.slice(id.indexOf(":") + 1);
 const isFolder = (id) => kindOf(id) === "folder";
+const isFile = (id) => kindOf(id) === "file";
 const gone = () => new StuffError("That is no longer there", 404);
+const noFolder = () => new StuffError("That folder is no longer there", 404);
 
 const readId = (value) => {
   const id = String(value ?? "");
@@ -69,17 +73,25 @@ const toPlace = (row) => ({
  *
  * Only where something was put is kept here. What nobody moved is in the section it
  * comes from, so new things show up by themselves. A place opens nothing: who may see a
- * channel or file is decided where it always is, a file stays where it is in Files, and
- * turning Stuff off brings back the sidebar as it was.
+ * channel or file is decided where it always is, and turning Stuff off brings back the
+ * sidebar as it was.
+ *
+ * Every folder holds everything: the folders of Files too, not only those made here. They
+ * used to take nothing but files, and people who had their company in folders there could
+ * not put the finance channel in the folder "finance". Such a place is kept here and
+ * changes nothing in Files. Files themselves do not get a place in a folder of Files:
+ * Files moves them there for real.
  *
  * Places are handed out per person and not as one list of the workspace, because the id
- * of a private channel is its name.
+ * of a private channel is its name. Someone who may not open a folder of Files is not told
+ * what is in it: for them that is where it comes from, and folders made in it are nowhere.
  *
  * @param may `(userId, permission)`. Changing it needs "sidebar"
  * @param seenBy by kind, `(userId)` gives a function that says of an id whether this
  *   person may see that. Only asked when there are places of that kind
+ * @param filePlace `(id, tx)` gives the `kind` and `parent_id` of a file, null without one
  */
-export function createStuff({ db, may, broadcast, seenBy }) {
+export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
   const rowsOf = async (tx) =>
     (await tx.queryAll("SELECT * FROM stuff_places ORDER BY position, id")).map(
       toPlace,
@@ -121,92 +133,198 @@ export function createStuff({ db, may, broadcast, seenBy }) {
     return done;
   };
 
-  const readParent = (places, value) => {
+  /**
+   * The places that this person is told of: of what they may see, in folders that they
+   * are told of too.
+   *
+   * @param inFiles false leaves out what is in folders of Files, as if they could not open
+   *   any of those
+   */
+  const toldTo = async (userId, { inFiles = true } = {}) => {
+    const places = await rowsOf(db);
+    const byId = new Map(places.map((p) => [p.id, p]));
+    const mentioned = places.flatMap(({ id, parentId }) =>
+      parentId ? [id, parentId] : [id],
+    );
+    const maySee = new Set(await seen(userId, [...new Set(mentioned)]));
+    const told = new Map();
+    const isTold = (id) => {
+      if (told.has(id)) return told.get(id);
+      told.set(id, false);
+      const { parentId } = byId.get(id);
+      const isInSeen =
+        !parentId ||
+        (maySee.has(parentId) &&
+          (inFiles || !isFile(parentId)) &&
+          // A section is always there, also when its own place is not told.
+          (!isFolder(parentId) || (byId.has(parentId) && isTold(parentId))));
+      told.set(id, isInSeen && maySee.has(id));
+      return told.get(id);
+    };
+    return { told: places.filter((p) => isTold(p.id)), places };
+  };
+
+  /**
+   * Before a change of these: refuses those that this person does not see, with the same
+   * answer as for what is not there. A folder that was made in a private one is no more
+   * theirs than that is. They could know its id from before, and take it out for all to
+   * see.
+   *
+   * Asked before the change, like all that is asked about a person: within it, it would
+   * wait for a second connection.
+   *
+   * @returns the ids of the places that they are not told of
+   */
+  const mustSee = async (userId, ids, parentIds = []) => {
+    const { told, places } = await toldTo(userId);
+    const toldIds = new Set(told.map((p) => p.id));
+    const check = async (some, refusal) => {
+      const isSeen = new Set(await seen(userId, some));
+      if (
+        some.some((id) => !isSeen.has(id) || (isFolder(id) && !toldIds.has(id)))
+      )
+        throw refusal();
+    };
+    await check(ids, gone);
+    await check(parentIds.filter((id) => id != null).map(String), noFolder);
+    return new Set(places.map((p) => p.id).filter((id) => !toldIds.has(id)));
+  };
+
+  const readParent = async (tx, places, value) => {
     if (value == null) return null;
     const id = String(value);
-    if (!SECTIONS.includes(id) && !(isFolder(id) && places.has(id)))
-      throw new StuffError("That folder is no longer there", 404);
+    const isThere = isFile(id)
+      ? (await filePlace(refOf(id), tx))?.kind === "folder"
+      : SECTIONS.includes(id) || (isFolder(id) && places.has(id));
+    if (!isThere) throw noFolder();
     return id;
   };
 
-  return {
-    async list(userId) {
-      const places = await rowsOf(db);
-      const ids = new Set(
-        await seen(
-          userId,
-          places.map((p) => p.id),
-        ),
-      );
-      return places.filter((p) => ids.has(p.id));
-    },
+  /** What something is in. A file can be in two: in its folder in Files, and wherever
+      someone put it here. In the trash it is in nothing: what is in it counts as put back
+      where it comes from, until it is restored. */
+  const around = async (tx, places, id) => {
+    const place = places.get(id);
+    const here = place ? [place.parentId] : [];
+    if (!isFile(id)) return here;
+    const file = await filePlace(refOf(id), tx);
+    if (file?.trashed_at) return [];
+    if (file?.parent_id) return [...here, `file:${file.parent_id}`];
+    return place ? here : [FILES];
+  };
 
-    /** @param moves `{ id, parentId, position }` of everything that gets a new place,
-        all or nothing. Several when there was no room between two others */
+  /**
+   * Whether something would be in itself, by any way up that this person sees. A refusal
+   * for one that they do not see made no sense to them, and told them that there is one.
+   *
+   * So for others it can be in itself, and Files can make that so later as well, by moving
+   * a folder into one that is in it here. Nothing breaks then, see `stuffTree` in
+   * src/features/bolster-hq/stuff/tree.ts.
+   */
+  const isInItself = async (tx, places, id, unseen) => {
+    const seenOnes = new Set();
+    const up = [places.get(id).parentId];
+    while (up.length) {
+      const at = up.pop();
+      if (at === id) return true;
+      if (!at || seenOnes.has(at) || unseen.has(at)) continue;
+      seenOnes.add(at);
+      up.push(...(await around(tx, places, at)));
+    }
+    return false;
+  };
+
+  return {
+    /** @param inFiles whether the app that asks can show what is in a folder of Files. The
+        ones from before that lost all of it, a whole section too. Without saying so they
+        have it where it comes from. */
+    list: async (userId, { inFiles = false } = {}) =>
+      (await toldTo(userId, { inFiles })).told,
+
+    /** @param moves `{ id, parentId, position, makesRoom }` of everything that gets a new
+        place, all or nothing. Several when there was no room between two others. Those that
+        only make room do not leave the folder that they are in: to who does not see that
+        folder they are at the top, and they were taken out of it by whoever moved
+        something else there */
     async place(userId, moves) {
       if (!Array.isArray(moves) || !moves.length || moves.length > MAX_MOVES)
         throw new StuffError("Nothing to move");
       const ids = moves.map((m) => readId(m?.id));
-      // The same answer for what is private and what is not there.
-      if ((await seen(userId, ids)).length < ids.length) throw gone();
+      const parentIds = moves.map((m) => m.parentId);
+      const unseen = await mustSee(userId, ids, parentIds);
       await change(userId, async (tx, places) => {
         for (const [i, id] of ids.entries()) {
           if (isFolder(id) && !places.has(id)) throw gone();
+          const isElsewhere =
+            places.has(id) &&
+            places.get(id).parentId !== (parentIds[i] ?? null);
+          if (moves[i].makesRoom && isElsewhere) continue;
           const place = {
             title: "",
             ...places.get(id),
             id,
-            parentId: readParent(places, moves[i].parentId),
+            parentId: await readParent(tx, places, parentIds[i]),
             position: readPosition(moves[i].position),
           };
+          if (isFile(id) && place.parentId && isFile(place.parentId))
+            throw new StuffError("Move it to that folder in Files");
           places.set(id, place);
-          for (let up = place.parentId; up; up = places.get(up)?.parentId)
-            if (up === id)
-              throw new StuffError("A folder cannot go inside itself");
+          if (await isInItself(tx, places, id, unseen))
+            throw new StuffError("A folder cannot go inside itself");
           await put(tx, place);
         }
       });
     },
 
-    addFolder: (userId, { title, parentId, position }) =>
-      change(userId, async (tx, places) => {
+    async addFolder(userId, { title, parentId, position }) {
+      await mustSee(userId, [], [parentId]);
+      return change(userId, async (tx, places) => {
         const folder = {
           id: `folder:${crypto.randomUUID()}`,
           title: readTitle(title),
-          parentId: readParent(places, parentId),
+          parentId: await readParent(tx, places, parentId),
           position: readPosition(position),
         };
         await put(tx, folder);
         return folder;
-      }),
+      });
+    },
 
-    renameFolder: (userId, id, title) =>
-      change(userId, async (tx, places) => {
+    async renameFolder(userId, id, title) {
+      await mustSee(userId, [readId(id)]);
+      await change(userId, async (tx, places) => {
         if (!isFolder(id) || !places.has(id)) throw gone();
         await tx.exec("UPDATE stuff_places SET title = ? WHERE id = ?", [
           readTitle(title),
           id,
         ]);
-      }),
+      });
+    },
 
     /** Puts something back where it comes from, a section with all that people put in
         it. A folder is deleted, and what is in it takes its place: that can be something
         this person does not see. */
     async remove(userId, id) {
-      if ((await seen(userId, [readId(id)])).length === 0) throw gone();
+      await mustSee(userId, [readId(id)]);
       await change(userId, async (tx, places) => {
         const place = places.get(id);
         if (!place) return;
         const inside = isFolder(id)
           ? [...places.values()].filter((p) => p.parentId === id)
           : [];
+        const forget = (gone) =>
+          tx.exec("DELETE FROM stuff_places WHERE id = ?", [gone]);
+        const isInFiles = Boolean(place.parentId) && isFile(place.parentId);
+        // Files decides which files are in its folder. They are still where they are.
         for (const [i, child] of inside.entries())
-          await put(tx, {
-            ...child,
-            parentId: place.parentId,
-            position: place.position + i * STEP,
-          });
-        await tx.exec("DELETE FROM stuff_places WHERE id = ?", [id]);
+          if (isInFiles && isFile(child.id)) await forget(child.id);
+          else
+            await put(tx, {
+              ...child,
+              parentId: place.parentId,
+              position: place.position + i * STEP,
+            });
+        await forget(id);
       });
     },
   };

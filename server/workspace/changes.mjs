@@ -9,6 +9,7 @@ import {
   SETTINGS,
   updateItem,
 } from "./collections.mjs";
+import { forgetPlaces } from "../stuff/forget.mjs";
 import { isUnusedPersonId } from "./personIds.mjs";
 import {
   adminRefusal,
@@ -253,9 +254,7 @@ async function emptyChannel(tx, channel) {
   ])
     await tx.exec(`DELETE FROM ${table} WHERE ${where}`, [channel.id]);
   // Or the next channel of this name would start in the folder of this one.
-  await tx.exec("DELETE FROM stuff_places WHERE id = ?", [
-    `channel:${channel.id}`,
-  ]);
+  await forgetPlaces(tx, [`channel:${channel.id}`]);
   // Work from an open channel stays with whoever is to do it.
   await tx.exec(
     channel.private

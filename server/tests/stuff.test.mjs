@@ -13,7 +13,7 @@ after(() => hq.close());
 beforeEach(() => hq.db.exec("DELETE FROM stuff_places"));
 
 const places = async (as = "ana") =>
-  (await hq.call("GET", "/stuff", { as })).body.places;
+  (await hq.call("GET", "/stuff?in=files", { as })).body.places;
 const ids = async (as) => (await places(as)).map((p) => p.id);
 const place = (id, parentId = null, position = 1, as = "ana") =>
   hq.call("POST", "/stuff/places", {
@@ -29,6 +29,16 @@ const folder = async (title, parentId = null, position = 1) =>
       body: { title, parentId, position },
     })
   ).body.place.id;
+/** Ben may change the sidebar for as long as this takes. */
+const withBenArranging = async (work) => {
+  const may = (json) =>
+    hq.db.exec("UPDATE users SET permissions_json = ? WHERE id = 'ben'", [
+      json,
+    ]);
+  await may('["sidebar"]');
+  await work();
+  await may(null);
+};
 const makeFile = async (as, more = {}) =>
   (
     await hq.call("POST", "/files", {
@@ -116,6 +126,192 @@ test("a private file and a list in a private channel are not told either", async
     assert.equal((await place(id)).status, 200, id);
   assert.equal((await ids("ana")).length, 3);
   assert.deepEqual(await ids("ben"), [`file:${open}`]);
+});
+
+test("a folder of Files holds everything, as one that is made here does", async () => {
+  const finance = await makeFile("ana", { kind: "folder", title: "Finance" });
+  const q4 = await folder("Q4", `file:${finance}`, 2);
+  assert.equal((await place("channel:bugs", `file:${finance}`)).status, 200);
+  assert.equal((await place("page:systems", q4)).status, 200);
+  assert.deepEqual(
+    (await places("ben")).map((p) => [p.id, p.parentId]).sort(),
+    [
+      ["channel:bugs", `file:${finance}`],
+      ["page:systems", q4],
+      [q4, `file:${finance}`],
+    ].sort(),
+  );
+  // Files are moved there in Files, or they would be in it twice.
+  const plan = await makeFile("ana");
+  assert.equal((await place(`file:${plan}`, `file:${finance}`)).status, 400);
+  // Only folders, and only those that are there.
+  for (const parent of [`file:${plan}`, "file:nothing"])
+    assert.equal((await place("channel:bugs", parent)).status, 404, parent);
+});
+
+test("what is in a private folder of Files is not told to who may not open it", async () => {
+  const pay = await makeFile("ana", { kind: "folder", access: "private" });
+  const layoffs = await folder("Layoffs", `file:${pay}`);
+  await place("channel:bugs", `file:${pay}`);
+  await place("page:systems", layoffs);
+  await place("section:channels", layoffs);
+  const deep = await folder("Deep", "section:channels");
+  assert.equal((await ids("ana")).length, 5);
+  // Not the folders in it either. What everyone knows is where it comes from for him,
+  // and what is in a section stays with that.
+  assert.deepEqual(await ids("ben"), [deep]);
+  assert.doesNotMatch(JSON.stringify(await places("ben")), /Layoffs|file:/);
+
+  await withBenArranging(async () => {
+    const answers = [];
+    for (const parent of [`file:${pay}`, "file:nothing"])
+      answers.push(await place("channel:general", parent, 1, "ben"));
+    assert.deepEqual(answers[0].body, answers[1].body);
+    assert.deepEqual([answers[0].status, answers[1].status], [404, 404]);
+  });
+});
+
+test("a folder in a private folder of Files is not there for who may not open it", async () => {
+  const pay = await makeFile("ana", { kind: "folder", access: "private" });
+  const layoffs = await folder("Layoffs", `file:${pay}`);
+  const inIt = await folder("January", layoffs);
+  const before = await places();
+  await withBenArranging(async () => {
+    // He may know its id from before it was put there.
+    const tried = async (id) => {
+      const path = `/stuff/folders/${id}`;
+      const answers = [
+        await place(id, null, 1, "ben"),
+        await place("channel:bugs", id, 1, "ben"),
+        await remove(id, "ben"),
+        await hq.call("PATCH", path, { as: "ben", body: { title: "Mine" } }),
+        await hq.call("POST", "/stuff/folders", {
+          as: "ben",
+          body: { title: "Mine", parentId: id, position: 1 },
+        }),
+      ];
+      return answers.map((a) => [a.status, a.body]);
+    };
+    const nothing = await tried("folder:nothing");
+    assert.ok(nothing.every(([status]) => status === 404));
+    assert.deepEqual(await tried(layoffs), nothing);
+    assert.deepEqual(await tried(inIt), nothing);
+  });
+  assert.deepEqual(await places(), before);
+});
+
+test("what only makes room does not leave a folder", async () => {
+  const pay = await makeFile("ana", { kind: "folder", access: "private" });
+  await place("section:products", `file:${pay}`, 7);
+  await withBenArranging(async () => {
+    // For him Products is at the top, so it is among what gets a new order there.
+    const moves = ["channel:bugs", "section:products", "section:files"].map(
+      (id, i) => ({ id, parentId: null, position: i + 1, makesRoom: i > 0 }),
+    );
+    const body = { moves };
+    const { status } = await hq.call("POST", "/stuff/places", {
+      as: "ben",
+      body,
+    });
+    assert.equal(status, 200);
+  });
+  assert.deepEqual(
+    (await places()).map((p) => [p.id, p.parentId, p.position]).sort(),
+    [
+      ["channel:bugs", null, 1],
+      ["section:files", null, 3],
+      ["section:products", `file:${pay}`, 7],
+    ],
+  );
+});
+
+test("a way up that someone does not see is no reason to refuse", async () => {
+  const pay = await makeFile("ana", { kind: "folder", access: "private" });
+  await place("section:channels", `file:${pay}`);
+  await withBenArranging(async () => {
+    const put = await place("section:files", "section:channels", 1, "ben");
+    assert.equal(put.status, 200);
+  });
+  // Nor is a folder that is in the trash.
+  await hq.db.exec("DELETE FROM stuff_places");
+  await place("section:channels", `file:${pay}`);
+  assert.equal((await place("section:files", "section:channels")).status, 400);
+  await hq.call("POST", `/files/${pay}/trash`, { as: "ana", body: {} });
+  assert.equal((await place("section:files", "section:channels")).status, 200);
+});
+
+test("a folder of Files that is deleted for good leaves nothing behind", async () => {
+  const pay = await makeFile("ana", { kind: "folder", access: "private" });
+  const inner = await makeFile("ana", { kind: "folder", parentId: pay });
+  const layoffs = await folder("Layoffs", `file:${inner}`);
+  await folder("January", layoffs);
+  await place("section:channels", `file:${pay}`);
+  await place(`file:${pay}`, null);
+  const kept = await folder("Kept", "section:channels");
+  await hq.call("POST", `/files/${pay}/trash`, { as: "ana", body: {} });
+  const gone = await hq.call("DELETE", `/files/${pay}`, { as: "ana" });
+  assert.equal(gone.status, 200);
+  const left = await hq.db.queryAll("SELECT id FROM stuff_places");
+  assert.deepEqual(
+    left.map((p) => p.id),
+    [kept],
+  );
+});
+
+test("an app from before has what is in a folder of Files where it comes from", async () => {
+  const finance = await makeFile("ana", { kind: "folder" });
+  const marketing = await folder("Marketing");
+  await place("channel:bugs", `file:${finance}`);
+  await place("section:channels", `file:${finance}`);
+  await folder("Q4", `file:${finance}`);
+  const { body } = await hq.call("GET", "/stuff", { as: "ana" });
+  assert.deepEqual(
+    body.places.map((p) => p.id),
+    [marketing],
+  );
+});
+
+test("two folders of Files that are moved into each other at once stay somewhere", async () => {
+  for (let round = 0; round < 5; round += 1) {
+    const [a, b] = [
+      await makeFile("ana", { kind: "folder" }),
+      await makeFile("ana", { kind: "folder" }),
+    ];
+    const move = (id, parentId) =>
+      hq.call("PATCH", `/files/${id}`, { as: "ana", body: { parentId } });
+    const answers = await Promise.all([move(a, b), move(b, a)]);
+    assert.deepEqual(answers.map((r) => r.status).sort(), [200, 400]);
+  }
+});
+
+test("a folder cannot go inside itself through Files either", async () => {
+  const outer = await makeFile("ana", { kind: "folder", title: "Outer" });
+  const inner = await makeFile("ana", {
+    kind: "folder",
+    title: "Inner",
+    parentId: outer,
+  });
+  const mine = await folder("Mine", `file:${inner}`);
+  // By the folder in Files, and by the section that a file at the top is in.
+  for (const id of [`file:${outer}`, `file:${inner}`, "section:files"])
+    assert.equal((await place(id, mine)).status, 400, id);
+  // Once it is elsewhere here, the section can go in it.
+  assert.equal((await place(`file:${outer}`)).status, 200);
+  assert.equal((await place("section:files", mine)).status, 200);
+  assert.equal((await place(`file:${outer}`, "section:files")).status, 400);
+});
+
+test("deleting a folder in a folder of Files leaves the files to Files", async () => {
+  const finance = await makeFile("ana", { kind: "folder", title: "Finance" });
+  const plan = await makeFile("ana");
+  const q4 = await folder("Q4", `file:${finance}`);
+  await place("channel:bugs", q4);
+  await place(`file:${plan}`, q4);
+  assert.equal((await remove(q4)).status, 200);
+  assert.deepEqual(
+    (await places()).map((p) => [p.id, p.parentId]),
+    [["channel:bugs", `file:${finance}`]],
+  );
 });
 
 test("a folder cannot go inside itself, however it is tried", async () => {

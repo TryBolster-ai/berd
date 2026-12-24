@@ -1,11 +1,13 @@
 import { memo, useState } from "react";
 import { FaIcon } from "../../components/FaIcon";
+import { UnreadCount } from "../../components/sidebar/SidebarChannels";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { holdsFiles } from "../kinds";
 import { IconChoices } from "../later";
 import { canDo, type HqFile, titleOf } from "../types";
 import { type MenuEntry, Popup } from "../ui/Menu";
 import { makeNew } from "./actions";
+import { AddButton } from "./AddButton";
 import { isOver, startDrag, useDrag } from "./drag";
 import { FileMenuButton } from "./FileMenu";
 import { LineIcon } from "./LineIcon";
@@ -30,6 +32,9 @@ export const SidebarFile = memo(function SidebarFile({
   current = false,
   inTree = false,
   inOrder = inTree,
+  into = false,
+  unread = 0,
+  add,
   more,
   leave,
 }: {
@@ -43,6 +48,13 @@ export const SidebarFile = memo(function SidebarFile({
   inTree?: boolean;
   /** Whether files can go before and after it, in the folder it is in. */
   inOrder?: boolean;
+  /** Something else than a file is held over it, to go in it. */
+  into?: boolean;
+  /** New messages in channels that are in it, where it can hold those. */
+  unread?: number;
+  /** All that can go in it, where that is more than files. Otherwise the "+" makes a
+      page. */
+  add?: MenuEntry[];
   /** What else its menu has here. */
   more?: (file: HqFile) => MenuEntry[];
   /** See `startDrag`. */
@@ -53,7 +65,7 @@ export const SidebarFile = memo(function SidebarFile({
   );
   const over = useDrag((s) => (inTree ? s.over : null));
   const dragged = useDrag((s) => s.files.some((f) => f.id === file.id));
-  const into = isOver(over, file.id);
+  const lit = into || isOver(over, file.id);
   const mayAdd = canDo(file, "editor") && holdsFiles(file);
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a treeitem in the tree has them, and elsewhere they are left out
@@ -75,11 +87,11 @@ export const SidebarFile = memo(function SidebarFile({
         paddingLeft: 4 + depth * INDENT_PX,
         background: active
           ? "var(--b-nav-active-bg)"
-          : into
+          : lit
             ? "var(--b-selected-bg)"
             : undefined,
         color: active ? "var(--b-nav-active-fg)" : "var(--b-pitch)",
-        boxShadow: into
+        boxShadow: lit
           ? "inset 0 0 0 1.5px var(--b-focus)"
           : current
             ? "inset 0 0 0 2px var(--b-focus)"
@@ -121,6 +133,11 @@ export const SidebarFile = memo(function SidebarFile({
             style={{ color: "var(--b-pitch-500)" }}
           />
         )}
+        {unread > 0 && (
+          <span className="ml-auto pr-1.5 flex">
+            <UnreadCount count={unread} />
+          </span>
+        )}
       </button>
       <span
         data-no-drag
@@ -132,7 +149,8 @@ export const SidebarFile = memo(function SidebarFile({
           addInside={holdsFiles(file)}
           more={more?.(file)}
         />
-        {mayAdd && inTree && (
+        {add && <AddButton title={titleOf(file)} entries={add} />}
+        {!add && mayAdd && inTree && (
           <button
             type="button"
             tabIndex={-1}

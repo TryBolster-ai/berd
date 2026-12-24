@@ -4,7 +4,8 @@ import { ROW_PX } from "../files/drive/SidebarFile";
 import { DropMenu, type MenuEntry } from "../files/ui/Menu";
 import { isTauriRuntime } from "../platform/bridge";
 import type { StuffSpot } from "./drag";
-import { isFolder, holds, type StuffRow as Row } from "./tree";
+import { AddButton } from "../files/drive/AddButton";
+import { isFolder, isSection, type StuffRow as Row } from "./tree";
 import type { ShownThing } from "./useThings";
 
 const INDENT_PX = 14;
@@ -19,6 +20,7 @@ export function StuffRow({
   over,
   unread,
   entries,
+  add,
   onToggle,
   onOpen,
   onPointerDown,
@@ -34,6 +36,8 @@ export function StuffRow({
   unread: number;
   /** What the menu on the right offers. Without any there is none. */
   entries: MenuEntry[];
+  /** What can be made or put in it, for one that holds other things. */
+  add?: MenuEntry[];
   onToggle: () => void;
   onOpen: () => void;
   onPointerDown: (e: React.PointerEvent) => void;
@@ -50,7 +54,9 @@ export function StuffRow({
           thing?.icon
         )}
       </span>
-      <span className={`truncate ${holds(row.id) ? "font-medium" : ""}`}>
+      <span
+        className={`truncate ${isFolder(row.id) || isSection(row.id) ? "font-medium" : ""}`}
+      >
         {title}
       </span>
       {(thing?.end || count > 0) && (
@@ -149,6 +155,7 @@ export function StuffRow({
               <FaIcon name="ellipsis" className="w-3.5 h-3.5" />
             </button>
           </DropMenu>
+          {add && <AddButton title={title} entries={add} />}
         </span>
       )}
     </div>
