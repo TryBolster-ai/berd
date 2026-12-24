@@ -120,7 +120,7 @@ function RemoveButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="p-2 rounded-(--b-radius) b-hover-btn shrink-0"
+      className="b-icon-btn b-hover-btn"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon name="x" className="w-3.5 h-3.5" />

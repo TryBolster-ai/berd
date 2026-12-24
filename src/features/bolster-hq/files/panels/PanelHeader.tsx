@@ -20,7 +20,7 @@ export function PanelHeader({
         onClick={() => openFileActions.setPanel(null)}
         aria-label={`Close ${title.toLowerCase()}`}
         title="Close"
-        className="p-1.5 rounded-(--b-radius) b-hover-btn"
+        className="b-icon-btn b-hover-btn"
         style={{ color: "var(--b-pitch-600)" }}
       >
         <FaIcon name="x" className="w-4 h-4" />

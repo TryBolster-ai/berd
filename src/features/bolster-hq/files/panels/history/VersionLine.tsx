@@ -125,7 +125,7 @@ export function VersionLine({
             aria-label={`Each version of ${timesOf(row)}`}
             disabled={holdsSelected}
             onClick={() => setOpened(!opened)}
-            className="p-2 mt-1 mr-1 rounded-(--b-radius) b-hover-btn"
+            className="b-icon-btn b-hover-btn mt-1 mr-1"
             style={{ color: "var(--b-pitch-500)" }}
           >
             <FaIcon

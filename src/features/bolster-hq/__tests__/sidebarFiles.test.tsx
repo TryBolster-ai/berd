@@ -7,7 +7,7 @@ import { byId, fileWith } from "../files/__tests__/driveFiles";
 import { setFoldersOpen } from "../files/drive/openFolders";
 import { FilesInbox } from "../files/panels/inbox/FilesInbox";
 import type { FileNotice } from "../files/types";
-import { useFiles } from "../files/useFiles";
+import { fileActions, useFiles } from "../files/useFiles";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
 /* Nothing has a size here, so a list that draws only what is on the screen would
@@ -66,6 +66,7 @@ describe("files in the sidebar", () => {
         fileWith({ id: "handbook", title: "Handbook" }),
         fileWith({ id: "holidays", title: "Holidays", parentId: "handbook" }),
         fileWith({ id: "photo", title: "Photo", kind: "image" }),
+        fileWith({ id: "scan", title: "Scan", kind: "pdf" }),
         fileWith({ id: "plan", title: "Plan", starredAt: "2026-12-01" }),
         fileWith({ id: "salaries", title: "Salaries", onlyAsAdmin: true }),
       ),
@@ -81,11 +82,41 @@ describe("files in the sidebar", () => {
     return { user, tree, ...shown };
   };
 
-  it("has pages and folders, without other files and those only an admin sees", async () => {
+  it("has what is written in HQ, without uploads and what only an admin sees", async () => {
     const { tree } = await open();
     expect(tree()).toEqual(["Handbook", "Plan"]);
     const favourites = screen.getByRole("region", { name: "Favourites" });
     expect(within(favourites).getByText("Plan")).toBeInTheDocument();
+  });
+
+  it("shows a new spreadsheet at once, and offers to add nothing inside it", async () => {
+    const { tree } = await open();
+    for (const [id, kind] of [
+      ["budget", "sheet"],
+      ["letter", "document"],
+      ["pitch", "slides"],
+    ] as const)
+      act(() => fileActions.put(fileWith({ id, title: id, kind })));
+    expect(tree()).toEqual(["budget", "Handbook", "letter", "pitch", "Plan"]);
+    expect(
+      screen.getByRole("button", { name: "Add a page in Plan" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Add a page in budget" }),
+    ).toBeNull();
+  });
+
+  it("changes an icon from the sidebar without opening the file", async () => {
+    const { user } = await open();
+    const change = vi.spyOn(fileActions, "update").mockResolvedValue();
+    await user.click(
+      screen.getByRole("button", { name: "Change icon of Handbook" }),
+    );
+    await user.type(await screen.findByLabelText("Search emoji"), "rocket");
+    await user.click(await screen.findByRole("button", { name: "rocket" }));
+    expect(change).toHaveBeenCalledWith("handbook", { icon: "🚀" });
+    expect(useBolsterHqStore.getState().activeFileId).toBeNull();
+    change.mockRestore();
   });
 
   it("says that something waits in the inbox, and only then", async () => {

@@ -86,6 +86,17 @@ export const RenameDialog = later(
   null,
   NoDialog,
 );
+export const IconDialog = later(
+  async () => (await import("./drive/IconDialog")).IconDialog,
+  null,
+  NoDialog,
+);
+/** In the sidebar, beside the icon that was clicked. */
+export const IconChoices = later(
+  async () => (await import("./ui/IconChoices")).IconChoices,
+  <Loading />,
+  () => <p className="p-3 text-sm">{TEXT}</p>,
+);
 export const TemplatesDialog = later(
   async () => (await import("./templates/TemplatesDialog")).TemplatesDialog,
   null,

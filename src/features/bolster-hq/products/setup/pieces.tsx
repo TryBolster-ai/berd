@@ -50,7 +50,7 @@ export function EditButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="p-1.5 rounded-(--b-radius-control) b-hover-btn shrink-0"
+      className="b-icon-btn b-hover-btn"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon name="pencil" className="w-3.5 h-3.5" />

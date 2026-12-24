@@ -268,7 +268,7 @@ function Chip({
         type="button"
         aria-label={label}
         title={label}
-        className="p-1 rounded-(--b-radius-control) b-hover-btn"
+        className="b-icon-btn b-icon-btn-sm b-hover-btn"
         onClick={onRemove}
       >
         <FaIcon name="x" className="w-2.5 h-2.5" />

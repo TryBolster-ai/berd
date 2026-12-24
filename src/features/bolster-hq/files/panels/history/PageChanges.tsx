@@ -229,7 +229,7 @@ function Arrow({
       type="button"
       title={label}
       aria-label={label}
-      className="p-2 rounded-(--b-radius) b-hover-btn disabled:opacity-40"
+      className="b-icon-btn b-hover-btn disabled:opacity-40"
       {...props}
     >
       <FaIcon name={icon} className="w-3.5 h-3.5" />

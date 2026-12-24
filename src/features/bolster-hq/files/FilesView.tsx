@@ -1,8 +1,6 @@
-import { useEffect } from "react";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { Drive } from "./drive/Drive";
 import { hasFileServer } from "./api";
-import { warmOffice } from "./editors/office/warm";
 import { FileScreen } from "./screen/FileScreen";
 import { Notice } from "./ui/Notice";
 import { useFiles } from "./useFiles";
@@ -11,7 +9,6 @@ import { useFiles } from "./useFiles";
 export function FilesView() {
   const id = useBolsterHqStore((s) => s.activeFileId);
   const kind = useFiles((s) => (id ? s.files[id]?.kind : undefined));
-  useEffect(warmOffice, []);
   if (!hasFileServer())
     return (
       <Notice

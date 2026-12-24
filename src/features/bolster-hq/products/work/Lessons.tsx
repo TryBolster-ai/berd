@@ -44,7 +44,7 @@ export function Lessons({ detail }: { detail: ProductDetail }) {
                     }
                     aria-label={`Remove “${lesson.text}”`}
                     title="Remove"
-                    className="p-1 rounded-(--b-radius-control) b-hover-btn"
+                    className="b-icon-btn b-icon-btn-sm b-hover-btn"
                     style={{ color: "var(--b-pitch-600)" }}
                   >
                     <FaIcon name="x" className="w-3 h-3" />

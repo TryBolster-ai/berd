@@ -1,4 +1,5 @@
 import type { HqAgent, HqPerson, HqThemeMode } from "../types";
+import { GloopieVideo } from "./GloopieVideo";
 
 export const HUMAN_GLOOPIE_OPTIONS = [
   { id: "gloopies-sam", label: "Sam" },
@@ -64,9 +65,6 @@ function AnimatedGloopie({
   size: number;
   shadowDark?: boolean;
 }) {
-  const videoSrc = `/assets/gloopies/${gloopieId}.webm`;
-  const posterSrc = `/assets/gloopies/${gloopieId}.png`;
-
   return (
     <div
       className="relative flex items-center justify-center select-none pointer-events-none"
@@ -81,15 +79,9 @@ function AnimatedGloopie({
           filter: "blur(4px)",
         }}
       />
-      <video
-        key={gloopieId}
-        src={videoSrc}
-        poster={posterSrc}
-        autoPlay
-        loop
-        muted
-        playsInline
-        aria-label={alt}
+      <GloopieVideo
+        gloopieId={gloopieId}
+        label={alt}
         className="relative w-full h-full object-contain pointer-events-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.38)]"
       />
     </div>

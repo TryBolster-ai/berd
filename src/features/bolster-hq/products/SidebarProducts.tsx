@@ -41,7 +41,7 @@ export function SidebarProducts({ title }: { title: string }) {
             onClick={() => setAdding(true)}
             aria-label="Add a product"
             title="Add a product"
-            className="p-1 rounded-(--b-radius) b-hover-btn"
+            className="b-icon-btn b-icon-btn-sm b-hover-btn"
             style={{ color: "var(--b-pitch-600)" }}
           >
             <FaIcon name="plus" className="w-3.5 h-3.5" />

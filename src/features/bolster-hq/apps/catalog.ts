@@ -1,4 +1,5 @@
-/* Every app the marketplace lists, by the tab it is listed under.
+/* Every app the marketplace lists, by the tab it is listed under. A new one needs a
+   logo too, see AppLogo.tsx.
 
    Adding one puts a link to its website in the sidebar. Nothing is synced and HQ
    never signs in to it: a tool HQ can really work with is a workflow connection,

@@ -206,7 +206,7 @@ function SmallButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="shrink-0 p-1 rounded-(--b-radius) b-hover-btn disabled:opacity-30"
+      className="b-icon-btn b-icon-btn-sm b-hover-btn disabled:opacity-30"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon name={icon} className="w-3 h-3" />

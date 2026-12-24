@@ -7,8 +7,9 @@ import { NewMenu } from "../../files/drive/NewMenu";
 import { SidebarFile } from "../../files/drive/SidebarFile";
 import { SidebarTree } from "../../files/drive/SidebarTree";
 import { useHeldMenu } from "../../files/drive/touch";
-import { inSidebar, isListed } from "../../files/drive/tree";
+import { isListed } from "../../files/drive/tree";
 import { driveActions } from "../../files/drive/useDrive";
+import { holdsFiles } from "../../files/kinds";
 import { SidebarInbox } from "../../files/later";
 import { useFiles } from "../../files/useFiles";
 import { RightClickMenu } from "../../files/ui/Menu";
@@ -20,8 +21,8 @@ import { SidebarSection } from "./SidebarSection";
 const TOP = { parentId: null };
 
 /* Files, one click away: this person's favourites, then the company's folders and
-   pages. Other files are in the Drive, because thousands of them would bury the
-   pages. Closed at first because it grows with the company. */
+   what is written in HQ. Uploads such as PDFs and pictures are in the Drive, see
+   `inSidebar`. Closed at first because it grows with the company. */
 export function SidebarFiles({ title }: { title: string }) {
   return (
     <>
@@ -38,7 +39,7 @@ export function SidebarFiles({ title }: { title: string }) {
               <NewMenu to={TOP} align="start">
                 <button
                   type="button"
-                  className="p-0.5 rounded-(--b-radius) b-hover-btn"
+                  className="b-icon-btn b-icon-btn-sm b-hover-btn"
                   style={{ color: "var(--b-pitch-600)" }}
                   title="New"
                   aria-label="New file"
@@ -80,7 +81,7 @@ function Contents() {
   return (
     <RightClickMenu
       entries={
-        chosen ? fileEntries([chosen], { addInside: inSidebar(chosen) }) : []
+        chosen ? fileEntries([chosen], { addInside: holdsFiles(chosen) }) : []
       }
       onOpen={held.onOpen}
     >
@@ -103,7 +104,7 @@ function Contents() {
           </section>
         )}
         {favourites.length > 0 && (
-          <h3 className="b-eyebrow px-2.5 pt-1 pb-1">Folders and pages</h3>
+          <h3 className="b-eyebrow px-2.5 pt-1 pb-1">Folders and documents</h3>
         )}
         <SidebarTree />
         {loaded && Object.keys(files).length === 0 && (
@@ -111,7 +112,7 @@ function Contents() {
             className="px-2.5 py-1.5 text-xs"
             style={{ color: "var(--b-pitch-500)" }}
           >
-            No pages yet
+            No files yet
           </p>
         )}
       </div>

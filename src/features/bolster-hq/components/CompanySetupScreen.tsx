@@ -9,6 +9,7 @@ import {
 import { signInFromDesktop } from "../platform/desktopSignIn";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { HUMAN_GLOOPIE_OPTIONS } from "./DollArtwork";
+import { GloopieVideo } from "./GloopieVideo";
 
 export function CompanySetupScreen() {
   const initializeRealCompanyWorkspace = useBolsterHqStore(
@@ -212,14 +213,8 @@ export function CompanySetupScreen() {
                   border: "1px solid var(--b-pitch-200)",
                 }}
               >
-                <video
-                  key={avatarId}
-                  src={`/assets/gloopies/${avatarId}.webm`}
-                  poster={`/assets/gloopies/${avatarId}.png`}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
+                <GloopieVideo
+                  gloopieId={avatarId}
                   className="w-32 h-32 object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]"
                 />
                 <div className="w-full space-y-1.5">

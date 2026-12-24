@@ -415,7 +415,7 @@ function LinkCard({
           onClick={onRemove}
           title="Remove from sidebar"
           aria-label={`Remove ${name} from sidebar`}
-          className="p-1.5 rounded-(--b-radius) b-hover-btn"
+          className="b-icon-btn b-hover-btn"
           style={{ color: "var(--b-pitch-600)" }}
         >
           <FaIcon name="x" className="w-3.5 h-3.5" />

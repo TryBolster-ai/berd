@@ -113,7 +113,7 @@ function Header({
           type="button"
           onClick={openAllProducts}
           aria-label="All products"
-          className="lg:hidden p-1.5 -ml-1.5 rounded-(--b-radius) b-hover-btn"
+          className="b-icon-btn b-hover-btn lg:hidden -ml-1.5"
         >
           <FaIcon name="arrowLeft" className="w-4 h-4" />
         </button>

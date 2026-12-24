@@ -133,9 +133,20 @@ export interface TreeRow {
   open: boolean | null;
 }
 
-/** Folders and pages, which are what the sidebar has. Other files would bury them. */
-export const inSidebar = (file: HqFile) =>
-  file.kind === "folder" || file.kind === "page" || file.kind === "database";
+const IN_SIDEBAR = new Set<HqFile["kind"]>([
+  "folder",
+  "page",
+  "database",
+  "document",
+  "sheet",
+  "slides",
+]);
+
+/** Folders and what people write in HQ. Documents, spreadsheets and slides used to be
+    left out, and somebody who had just made one from the sidebar looked for it there in
+    vain. PDFs, pictures and other uploads are only in the Drive: there can be thousands
+    of them, and they would bury the rest. */
+export const inSidebar = (file: HqFile) => IN_SIDEBAR.has(file.kind);
 
 /** The lines of the sidebar's tree: everything whose parents are all open. */
 export function treeRows(files: Files, open: ReadonlySet<string>): TreeRow[] {

@@ -1034,7 +1034,7 @@ export function SlackChatView({
                                     : { msgId: msg.id, kind: "react" },
                                 );
                               }}
-                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              className="b-icon-btn b-hover-btn"
                               title="Add reaction"
                               aria-label="Add reaction"
                             >
@@ -1049,7 +1049,7 @@ export function SlackChatView({
                                 e.stopPropagation();
                                 openMessageThread(threadKey, msg.id);
                               }}
-                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              className="b-icon-btn b-hover-btn"
                               title="Reply in thread"
                               aria-label="Reply in thread"
                             >
@@ -1066,7 +1066,7 @@ export function SlackChatView({
                                     : { msgId: msg.id, kind: "forward" },
                                 );
                               }}
-                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              className="b-icon-btn b-hover-btn"
                               title="Forward message"
                               aria-label="Forward message"
                             >
@@ -1078,7 +1078,7 @@ export function SlackChatView({
                                 e.stopPropagation();
                                 createTaskFromMessage(threadKey, msg.id, false);
                               }}
-                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              className="b-icon-btn b-hover-btn"
                               title="Create synced task"
                               aria-label="Create synced task"
                             >
@@ -1098,7 +1098,7 @@ export function SlackChatView({
                                     : { msgId: msg.id, kind: "agent" },
                                 );
                               }}
-                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              className="b-icon-btn b-hover-btn"
                               title="Ask agent"
                               aria-label="Ask agent"
                             >
@@ -1115,7 +1115,7 @@ export function SlackChatView({
                                     : { msgId: msg.id, kind: "more" },
                                 );
                               }}
-                              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                              className="b-icon-btn b-hover-btn"
                               title="More actions"
                               aria-label="More actions"
                             >

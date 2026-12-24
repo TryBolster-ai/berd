@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { fileApi } from "../api";
-import { addIcon, PageIcon } from "../editors/page/header/PageIcon";
+import { PageIcon } from "../editors/page/header/PageIcon";
+import { addIcon } from "../ui/IconChoices";
 import { Title } from "../editors/page/header/title/Title";
 import type { EditorProps } from "../editors/registry";
 import { Notice } from "../ui/Notice";

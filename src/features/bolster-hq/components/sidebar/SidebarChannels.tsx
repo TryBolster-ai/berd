@@ -31,7 +31,7 @@ export function SidebarChannels({ title }: { title: string }) {
         <button
           type="button"
           onClick={() => setCreating((v) => !v)}
-          className="p-0.5 rounded-(--b-radius) b-hover-btn"
+          className="b-icon-btn b-icon-btn-sm b-hover-btn"
           style={{ color: "var(--b-pitch-600)" }}
           title="Create channel"
           aria-label="Create channel"

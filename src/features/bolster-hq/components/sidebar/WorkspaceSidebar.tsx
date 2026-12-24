@@ -67,7 +67,7 @@ export function WorkspaceSidebar() {
           <button
             type="button"
             onClick={() => setEditing(true)}
-            className="shrink-0 p-2 rounded-(--b-radius) b-hover-btn"
+            className="b-icon-btn b-hover-btn"
             style={{ color: "var(--b-pitch-600)" }}
             title="Edit sidebar"
             aria-label="Edit sidebar"

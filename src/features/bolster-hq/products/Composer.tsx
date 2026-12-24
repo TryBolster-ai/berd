@@ -95,7 +95,7 @@ export function Composer({
           onClick={() => file.current?.click()}
           aria-label="Add a picture"
           title="Add a picture"
-          className="p-1.5 rounded-(--b-radius-control) b-hover-btn"
+          className="b-icon-btn b-hover-btn"
           style={{ color: "var(--b-pitch-600)" }}
         >
           <FaIcon name="image" className="w-4 h-4" />
