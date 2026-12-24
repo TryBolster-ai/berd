@@ -54,7 +54,7 @@ export function HqDialog({
     const first =
       panel.current?.querySelector<HTMLElement>("[data-start-here]") ??
       panel.current?.querySelector<HTMLElement>(
-        "[data-dialog-body] :is(input, textarea, select, button)",
+        "[data-dialog-body] :is(input, textarea, select, button):not(:disabled)",
       );
     (first ?? panel.current)?.focus();
     const onKey = (e: KeyboardEvent) => {

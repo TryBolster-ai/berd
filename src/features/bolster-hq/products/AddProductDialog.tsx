@@ -4,7 +4,13 @@ import { ErrorText, INPUT_CLASS, Labelled } from "../workflows/fields";
 import { useAction } from "./parts";
 import { openProduct, productApi } from "./useProducts";
 
-export function AddProductDialog({ onClose }: { onClose: () => void }) {
+export function AddProductDialog({
+  onClose,
+  onAdded,
+}: {
+  onClose: () => void;
+  onAdded?: (productId: string) => void;
+}) {
   const [name, setName] = useState("");
   const [covers, setCovers] = useState("");
   const { busy, error, run } = useAction();
@@ -12,6 +18,7 @@ export function AddProductDialog({ onClose }: { onClose: () => void }) {
     run(async () => {
       const { product } = await productApi.create({ name, covers });
       onClose();
+      onAdded?.(product.id);
       openProduct(product.id);
     });
   return (

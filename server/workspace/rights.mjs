@@ -30,7 +30,8 @@ export function sidebarProblem({ kind, url }) {
     : null;
 }
 
-const NOT_THE_SIDEBAR = "Only people who may change the sidebar can do this";
+export const NOT_THE_SIDEBAR =
+  "Only people who may change the sidebar can do this";
 
 /** Why this person may not make this change, or null when they may. */
 export function refusal({ collection, lists }, person) {

@@ -1,7 +1,7 @@
 import * as Context from "@radix-ui/react-context-menu";
 import * as Drop from "@radix-ui/react-dropdown-menu";
 import * as Pop from "@radix-ui/react-popover";
-import type { ReactNode } from "react";
+import type { ReactNode, SyntheticEvent } from "react";
 import { FaIcon, type FaIconName } from "../../components/FaIcon";
 import { keepFocus } from "./keepFocus";
 
@@ -103,6 +103,13 @@ function Entries({
   });
 }
 
+/** React passes what happens in an open menu on to what its button is in, such as a
+    line of a list, though the menu is not in there. A click on "Rename" would clear the
+    selection, and pressing on an entry would drag the line. */
+const stay = (e: SyntheticEvent) => {
+  if (!e.currentTarget.contains(e.target as Node)) e.stopPropagation();
+};
+
 /** A menu that opens from a button. `children` is that button. */
 export function DropMenu({
   entries,
@@ -114,20 +121,31 @@ export function DropMenu({
   align?: "start" | "end";
 }) {
   return (
-    <Drop.Root modal={false}>
-      <Drop.Trigger asChild>{children}</Drop.Trigger>
-      <Drop.Portal container={root()}>
-        <Drop.Content
-          align={align}
-          sideOffset={4}
-          collisionPadding={8}
-          className={PANEL}
-          style={PANEL_STYLE}
-        >
-          <Entries parts={Drop} entries={entries} />
-        </Drop.Content>
-      </Drop.Portal>
-    </Drop.Root>
+    // biome-ignore lint/a11y/noStaticElementInteractions: it only keeps events in
+    <span
+      className="contents"
+      onPointerDown={stay}
+      onClick={stay}
+      onDoubleClick={stay}
+      onContextMenu={stay}
+      onFocus={stay}
+      onKeyDown={stay}
+    >
+      <Drop.Root modal={false}>
+        <Drop.Trigger asChild>{children}</Drop.Trigger>
+        <Drop.Portal container={root()}>
+          <Drop.Content
+            align={align}
+            sideOffset={4}
+            collisionPadding={8}
+            className={PANEL}
+            style={PANEL_STYLE}
+          >
+            <Entries parts={Drop} entries={entries} />
+          </Drop.Content>
+        </Drop.Portal>
+      </Drop.Root>
+    </span>
   );
 }
 

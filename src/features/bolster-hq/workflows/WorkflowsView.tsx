@@ -5,8 +5,8 @@ import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { describeWorkflow } from "./definition";
 import { ErrorText, errorMessage, INPUT_CLASS, Labelled } from "./fields";
-import { FieldsEditor } from "./InputFields";
-import type { HqList, ListField, Workflow, WorkflowRun } from "./types";
+import { AddDialog, ListDialog } from "./ListDialog";
+import type { HqList, Workflow, WorkflowRun } from "./types";
 import { useWorkflows, workflowApi } from "./useWorkflows";
 import { WorkflowEditor } from "./WorkflowEditor";
 
@@ -272,57 +272,6 @@ interface AddDialogProps {
   onAdded: (list: HqList) => void;
 }
 
-function AddDialog({
-  title,
-  onClose,
-  onAdd,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  onAdd: () => Promise<void>;
-  children: React.ReactNode;
-}) {
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <HqDialog
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <button
-            type="button"
-            onClick={onClose}
-            className="b-btn b-btn-secondary"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              onAdd().catch((err) => {
-                setError(errorMessage(err));
-                setBusy(false);
-              });
-            }}
-            className="b-btn b-btn-bolster"
-          >
-            Add
-          </button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        {children}
-        <ErrorText>{error}</ErrorText>
-      </div>
-    </HqDialog>
-  );
-}
-
 function TrackerDialog({ channelId, onClose, onAdded }: AddDialogProps) {
   const connections = useWorkflows((s) => s.connections).filter(
     (c) => c.connectorId === "github",
@@ -382,38 +331,6 @@ function TrackerDialog({ channelId, onClose, onAdded }: AddDialogProps) {
           className={INPUT_CLASS}
         />
       </Labelled>
-    </AddDialog>
-  );
-}
-
-function ListDialog({ channelId, onClose, onAdded }: AddDialogProps) {
-  const [name, setName] = useState("");
-  const [fields, setFields] = useState<ListField[]>([
-    { key: "name", label: "Name", type: "text" },
-    {
-      key: "status",
-      label: "Status",
-      type: "select",
-      options: ["To do", "In progress", "Done"],
-    },
-  ]);
-  return (
-    <AddDialog
-      title="New list"
-      onClose={onClose}
-      onAdd={async () =>
-        onAdded(await workflowApi.createList({ name, channelId, fields }))
-      }
-    >
-      <Labelled label="Name">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          className={INPUT_CLASS}
-        />
-      </Labelled>
-      <FieldsEditor label="Columns" fields={fields} onChange={setFields} />
     </AddDialog>
   );
 }

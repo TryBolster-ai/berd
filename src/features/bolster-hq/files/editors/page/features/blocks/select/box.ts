@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { useEffect, useState } from "react";
-import { autoScroll } from "../../../../../drive/autoScroll";
+import { autoScroll } from "../../../../../../lib/autoScroll";
 import { ownRect } from "../handle/find";
 import { writeBelow } from "../keys/arrows";
 import { isOpenIn } from "../looks/openToggles";

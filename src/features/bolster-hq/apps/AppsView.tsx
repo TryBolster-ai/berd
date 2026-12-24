@@ -2,19 +2,17 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FaIcon } from "../components/FaIcon";
 import { useSidebarItems } from "../components/sidebar/WorkspaceSidebar";
-import { newId } from "../lib/ids";
 import { useMay } from "../lib/permissions";
-import { lastPlace } from "../lib/sidebarLayout";
 import type { HqMod } from "../mods/types";
 import { useMods } from "../mods/useMods";
 import { openExternalUrl } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
-import type { SidebarItem } from "../types";
 import { ConnectDialog } from "../workflows/ConnectionsPanel";
 import type { Connector } from "../workflows/types";
 import { useWorkflows } from "../workflows/useWorkflows";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { AppLogo } from "./AppLogo";
+import { newLink } from "./newLink";
 import { APP_CATEGORIES, type AppCategory, CATALOG } from "./catalog";
 
 type Tab = "All apps" | "Featured" | "Mods" | AppCategory;
@@ -94,14 +92,7 @@ export function AppsView() {
     !customShown.length;
 
   const add = (app: { title: string; url: string; appId?: string }) => {
-    const item: SidebarItem = {
-      ...app,
-      id: newId("link"),
-      kind: "link",
-      position: lastPlace(items),
-      hidden: false,
-    };
-    change([{ item, patch: {} }]);
+    change([{ item: newLink(app, items), patch: {} }]);
     toast.success(`${app.title} is in everyone's sidebar`);
   };
 

@@ -234,7 +234,13 @@ interface BolsterHqState extends PersistedHqData {
   joinPersonView: (personId: string) => void;
 
   // Channels & Messages (with offline outbox queueing)
-  createChannel: (name: string, isPrivate: boolean, desc?: string) => void;
+  /** Gives its id. Null when there is no name, or a channel already has it: then that
+      one opens. */
+  createChannel: (
+    name: string,
+    isPrivate: boolean,
+    desc?: string,
+  ) => string | null;
   toggleChannelPrivate: (channelId: string) => void;
   toggleChannelMember: (channelId: string, personId: string) => void;
   toggleChannelAgent: (channelId: string, agentId: string) => void;
@@ -504,6 +510,10 @@ function schedulePersist(getState: () => BolsterHqState) {
     else void saveLocalWorkspace(snap);
   }, 180);
 }
+
+/** Sends what was just changed now, and waits until the server has it or cannot be
+    reached. For what builds on it there. */
+export const sendChanges = () => sync.send();
 
 /** A saved copy as this version stores it. */
 function upgraded(snap: PersistedHqData): PersistedHqData {
@@ -1965,11 +1975,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       .toLowerCase()
       .replace(/[^a-z0-9-]+/g, "-")
       .replace(/^-+|-+$/g, "");
-    if (!id) return;
+    if (!id) return null;
     const s = get();
     if (s.channels.some((c) => c.id === id)) {
       get().openChannel(id, "chat");
-      return;
+      return null;
     }
     const newChannel: HqChannel = {
       id,
@@ -1990,6 +2000,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     schedulePersist(get);
     get().openChannel(id, "chat");
     toast.success(`Created ${isPrivate ? "private" : "public"} channel #${id}`);
+    return id;
   },
 
   toggleChannelPrivate: (channelId) => {

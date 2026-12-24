@@ -1,4 +1,6 @@
+import type { ReactNode } from "react";
 import { FaIcon } from "../../components/FaIcon";
+import type { Point } from "../../lib/pointerDrag";
 import { FileIcon } from "../FileIcon";
 import { titleOf } from "../types";
 import { useFiles } from "../useFiles";
@@ -18,6 +20,35 @@ export function DragBadge() {
         : "All files"
       : null;
   return (
+    <DragLabel
+      point={point}
+      icon={
+        dragged.length === 1 ? (
+          <FileIcon file={dragged[0]} />
+        ) : (
+          <FaIcon name="layers" className="w-4 h-4" />
+        )
+      }
+      title={dragged.length === 1 ? titleOf(dragged[0]) : nameThem(dragged)}
+      target={target}
+    />
+  );
+}
+
+/** What is dragged, beside the pointer. */
+export function DragLabel({
+  point,
+  icon,
+  title,
+  target,
+}: {
+  point: Point;
+  icon: ReactNode;
+  title: string;
+  /** What it would go into. */
+  target?: string | null;
+}) {
+  return (
     <div
       aria-hidden="true"
       className="fixed top-0 left-0 z-[60] pointer-events-none b-card px-3 py-2 text-sm max-w-64"
@@ -30,14 +61,8 @@ export function DragBadge() {
         className="flex items-center gap-2 font-medium"
         style={{ color: "var(--b-pitch)" }}
       >
-        {dragged.length === 1 ? (
-          <FileIcon file={dragged[0]} />
-        ) : (
-          <FaIcon name="layers" className="w-4 h-4" />
-        )}
-        <span className="truncate">
-          {dragged.length === 1 ? titleOf(dragged[0]) : nameThem(dragged)}
-        </span>
+        {icon}
+        <span className="truncate">{title}</span>
       </div>
       {target && (
         <div

@@ -176,6 +176,7 @@ export async function uploadTo(brought: Brought[], to: Destination) {
         parentId,
         access: accessAt({ ...to, parentId }),
       });
+      if (path.length === 1) to.onMade?.(file);
       return file.id;
     });
     folders.set(key, made);
@@ -192,11 +193,13 @@ export async function uploadTo(brought: Brought[], to: Destination) {
         ? saveOver(file, over)
         : async (signal, onProgress) => {
             const parentId = await folderAt(path);
-            return fileApi.upload(
+            const sent = await fileApi.upload(
               checked(file),
               { name, parentId, access: accessAt({ ...to, parentId }) },
               { signal, onProgress },
             );
+            if (path.length === 0) to.onMade?.(sent);
+            return sent;
           },
     })),
   );

@@ -83,6 +83,8 @@ import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
 import { splitAgentChats } from "./workspace/agentChats.mjs";
 import { splitSharedConversations } from "./workspace/directMessages.mjs";
 import { whoLostOrGained } from "./workspace/visibility.mjs";
+import { createStuff } from "./stuff/index.mjs";
+import { handleStuffRoute } from "./stuff/routes.mjs";
 import { createWorkflows } from "./workflows/index.mjs";
 import { handleWebhook, handleWorkflowRoute } from "./workflows/routes.mjs";
 
@@ -795,6 +797,31 @@ export function createHqServer(adapter = db, options = {}) {
     },
   });
 
+  /** Whether an id is among the things that `list` gives. */
+  const among = (list) => async (userId) => {
+    const ids = new Set((await list(userId)).map((it) => it.id));
+    return (id) => ids.has(id);
+  };
+  const stuff = createStuff({
+    db: adapter,
+    may: mayDo,
+    broadcast: broadcastScopedEvent,
+    seenBy: {
+      channels: among(async (userId) =>
+        (await loadCollection(adapter, COLLECTIONS.channels)).filter((c) =>
+          canUserAccessChannel(c, userId),
+        ),
+      ),
+      lists: among(workflows.lists.forUser),
+      files: files.lookup.seenBy,
+      // By page, "mod/page". A draft is only for whoever writes it.
+      mods: async (userId) => {
+        const isMod = await among(mods.list)(userId);
+        return (page) => isMod(page.split("/")[0]);
+      },
+    },
+  });
+
   const mcpCatalog = new BolsterMcpCatalog({
     extraTools: [
       ...workflows.agentTools,
@@ -1256,6 +1283,15 @@ export function createHqServer(adapter = db, options = {}) {
       });
       if (productReply)
         return sendJson(res, productReply.status, productReply.body);
+
+      const stuffReply = await handleStuffRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        readBody: () => readJsonBody(req),
+        stuff,
+      });
+      if (stuffReply) return sendJson(res, stuffReply.status, stuffReply.body);
 
       const modelReply = await handleModelRoute({
         req,

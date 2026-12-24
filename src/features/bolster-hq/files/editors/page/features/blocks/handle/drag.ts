@@ -1,5 +1,5 @@
 import type { Editor } from "@tiptap/core";
-import { autoScroll } from "../../../../../drive/autoScroll";
+import { autoScroll } from "../../../../../../lib/autoScroll";
 import { newUndoStep } from "../keys/step";
 import { isOpenIn } from "../looks/openToggles";
 import { type Unit, unitsById } from "../model/units";

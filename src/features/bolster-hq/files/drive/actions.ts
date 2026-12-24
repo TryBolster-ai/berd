@@ -16,6 +16,8 @@ export interface Destination {
   parentId: string | null;
   /** Only for the person themselves. For the top; a folder decides for itself. */
   onlyMine?: boolean;
+  /** Told of everything new right there, so that it can be put in "Stuff" too. */
+  onMade?: (file: HqFile) => void;
 }
 
 /** What to send for it. Nothing for a file that is as open as its folder. */
@@ -177,6 +179,7 @@ export async function makeNew(
       access: accessAt(to),
       props,
     });
+    to.onMade?.(file);
     if (kind !== "folder") useBolsterHqStore.getState().openFile(file.id);
     return file;
   } catch (err) {

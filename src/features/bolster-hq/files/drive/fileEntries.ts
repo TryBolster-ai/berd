@@ -34,6 +34,8 @@ export interface MenuPlace {
   addInside?: boolean;
   /** Names the keys that do the same. Only the list of files listens to them. */
   hasKeys?: boolean;
+  /** What only this place can do with them. Comes last. */
+  more?: MenuEntry[];
 }
 
 const LINE = "line" as const;
@@ -63,7 +65,7 @@ export function fileEntries(
   files: HqFile[],
   place: MenuPlace = {},
 ): MenuEntry[] {
-  const entries = allEntries(files, place);
+  const entries = groups(allEntries(files, place), place.more ?? []);
   return place.hasKeys && !isTouchScreen() ? entries : entries.map(withoutKeys);
 }
 

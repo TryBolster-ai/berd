@@ -14,7 +14,7 @@ import {
 import { inBatches } from "./batches";
 import { ask } from "./dialogs";
 import { nameThem } from "./names";
-import { type Files, isWithin, listedIn, topOnly } from "./tree";
+import { type Files, isWithin, listedIn, shownIn, topOnly } from "./tree";
 import { tellProblem } from "./tell";
 import { undoable } from "./undo";
 
@@ -145,16 +145,21 @@ export function placesBetween(
  *
  * @param before the file they go in front of. Null puts them last, and leaving it
  *   out lets the server choose.
+ * @param along what else changes with it, once they are there, also when they were
+ *   already. Not when nothing moved or someone chose not to. It gives what takes that
+ *   back, for the same undo.
  */
 export async function moveFiles(
   chosen: HqFile[],
   folderId: string | null,
   before?: string | null,
+  along?: () => () => void,
 ): Promise<void> {
   const files = filesNow();
   const list = topOnly(files, chosen).map((f) => files[f.id] ?? f);
   const ordered = before !== undefined;
   const moving = ordered ? list : list.filter((f) => f.parentId !== folderId);
+  if (list.length && !moving.length) along?.();
   if (!canMoveTo(files, moving, folderId)) return;
   const folder = folderId ? files[folderId] : null;
   try {
@@ -178,6 +183,7 @@ export async function moveFiles(
       },
     })),
   ];
+  let backAlong: (() => void) | undefined;
   const move = async () => {
     const results = await inBatches(
       changes,
@@ -187,18 +193,40 @@ export async function moveFiles(
     const refused = results.find((r) => r.status === "rejected");
     if (refused) tellProblem(refused.reason);
     const own = results.slice(changes.length - moving.length);
-    return moving.filter((_, i) => own[i]?.status === "fulfilled");
+    const moved = moving.filter((_, i) => own[i]?.status === "fulfilled");
+    if (moved.length) backAlong = along?.();
+    return moved;
   };
   const elsewhere = moving.some((f) => f.parentId !== folderId);
   await undoable(
     move(),
-    (done) => putBack(done, folderId),
+    async (done) => {
+      await putBack(done, folderId);
+      backAlong?.();
+    },
     // A new order is there to see.
     elsewhere
       ? (done) =>
           `Moved ${nameThem(done)} to ${folder ? `“${titleOf(folder)}”` : "All files"}`
       : undefined,
   );
+}
+
+/** One place up or down among those beside it.
+    @param isShown leaves out those that are not beside it on the screen */
+export async function moveFileBy(
+  file: HqFile,
+  by: 1 | -1,
+  isShown: (file: HqFile) => boolean = () => true,
+) {
+  if (!canDo(file, "editor")) return;
+  const files = filesNow();
+  const parentId = shownIn(files, file.id);
+  const beside = listedIn(files, parentId).filter(isShown);
+  const now = beside.findIndex((f) => f.id === file.id);
+  if (!beside[now + by]) return;
+  const before = by < 0 ? beside[now - 1].id : (beside[now + 2]?.id ?? null);
+  await moveFiles([file], parentId, before);
 }
 
 /** @param moved the files as they were before

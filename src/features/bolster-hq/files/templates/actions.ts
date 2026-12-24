@@ -53,6 +53,7 @@ export const newFrom = (template: string, to: Destination) =>
       today: todayHere(),
     });
     fileActions.put(file);
+    to.onMade?.(file);
     // What is in it was made with it. Unknown here, it would show as not shared.
     await useFiles.getState().refresh();
     open(file.id);

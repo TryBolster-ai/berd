@@ -3,10 +3,13 @@
 export type RealtimeEvent =
   /** Connected, also again: whatever happened during a break was missed. */
   | "connected"
+  /** This person may see more or less than before. */
+  | "workspace_refresh"
   | "list_changed"
   | "workflow_changed"
   | "mod_changed"
   | "product_changed"
+  | "stuff_changed"
   | "models_changed"
   | "file_changed"
   | "file_update"
@@ -18,10 +21,12 @@ export type RealtimeEvent =
 
 export const REALTIME_EVENTS: RealtimeEvent[] = [
   "connected",
+  "workspace_refresh",
   "list_changed",
   "workflow_changed",
   "mod_changed",
   "product_changed",
+  "stuff_changed",
   "models_changed",
   "file_changed",
   "file_update",

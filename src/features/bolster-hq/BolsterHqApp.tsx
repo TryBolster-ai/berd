@@ -45,6 +45,7 @@ import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { ModSlot } from "./mods/ModSlot";
 import { connectMods, useMods } from "./mods/useMods";
 import { connectProducts } from "./products/useProducts";
+import { connectStuff } from "./stuff/useStuff";
 import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
 
@@ -253,6 +254,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectModels = connectModels();
     const disconnectFiles = connectFiles();
     const disconnectProducts = connectProducts();
+    const disconnectStuff = connectStuff();
     const disconnectPreviews = connectPreviews();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
@@ -265,6 +267,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectModels();
       disconnectFiles();
       disconnectProducts();
+      disconnectStuff();
       disconnectPreviews();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);

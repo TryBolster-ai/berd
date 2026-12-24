@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { inOrder } from "../../lib/sidebarLayout";
 import {
   canUserSeeChannel,
@@ -12,7 +12,10 @@ import { SidebarSection } from "./SidebarSection";
 export function useMyChannels() {
   const channels = useBolsterHqStore((s) => s.channels);
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
-  return inOrder(channels.filter((c) => canUserSeeChannel(c, currentUserId)));
+  return useMemo(
+    () => inOrder(channels.filter((c) => canUserSeeChannel(c, currentUserId))),
+    [channels, currentUserId],
+  );
 }
 
 export function SidebarChannels({ title }: { title: string }) {
@@ -53,19 +56,22 @@ export function SidebarChannels({ title }: { title: string }) {
           label={ch.name}
           active={activeId === ch.id}
           onClick={() => openChannel(ch.id, "chat")}
-          end={
-            ch.unread > 0 && (
-              <span
-                className="px-1.5 py-0.2 rounded-full text-[10px] font-medium"
-                style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
-              >
-                {ch.unread}
-              </span>
-            )
-          }
+          end={<UnreadCount count={ch.unread} />}
         />
       ))}
     </SidebarSection>
+  );
+}
+
+export function UnreadCount({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className="px-1.5 py-0.2 rounded-full text-[10px] font-medium shrink-0"
+      style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
+    >
+      {count}
+    </span>
   );
 }
 

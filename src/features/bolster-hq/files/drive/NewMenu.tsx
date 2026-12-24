@@ -59,13 +59,18 @@ export function newEntries(to: Destination): MenuEntry[] {
       icon: "folderOpen",
       onSelect: () => void bring(to, true).catch(tellProblem),
     },
-    {
-      label: "Import from Notion or Drive",
-      icon: "import",
-      onSelect: afterMenu(() =>
-        openDialog({ kind: "import", parentId: to.parentId }),
-      ),
-    },
+    // Brings a whole workspace, and does not say what is new.
+    ...(to.onMade
+      ? []
+      : [
+          {
+            label: "Import from Notion or Drive",
+            icon: "import",
+            onSelect: afterMenu(() =>
+              openDialog({ kind: "import", parentId: to.parentId }),
+            ),
+          } satisfies MenuEntry,
+        ]),
   ];
 }
 

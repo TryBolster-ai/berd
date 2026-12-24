@@ -1,5 +1,5 @@
 import { type RefObject, useState } from "react";
-import { autoScroll } from "./autoScroll";
+import { autoScroll } from "../../lib/autoScroll";
 import { type Box, boxOf, hitsIn, type Layout } from "./layout";
 import { box as boxed, NOTHING } from "./selection";
 import { driveActions, useDrive } from "./useDrive";

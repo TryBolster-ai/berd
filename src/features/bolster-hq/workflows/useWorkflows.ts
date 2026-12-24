@@ -70,6 +70,8 @@ export function connectWorkflows() {
     // Also after signing in, before which there was nothing to load.
     onRealtime("connected", refresh),
     onRealtime("workflow_changed", refresh),
+    // Lists and workflows of a channel that someone was added to, or left.
+    onRealtime("workspace_refresh", refresh),
     onRealtime("list_changed", ({ listId, itemId }) => {
       if (!itemId) refresh();
       if (String(listId) in useWorkflows.getState().items)

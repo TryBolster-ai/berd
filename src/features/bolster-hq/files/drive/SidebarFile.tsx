@@ -3,6 +3,7 @@ import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { holdsFiles } from "../kinds";
 import { canDo, type HqFile, titleOf } from "../types";
+import type { MenuEntry } from "../ui/Menu";
 import { makeNew } from "./actions";
 import { isOver, startDrag, useDrag } from "./drag";
 import { FileMenuButton } from "./FileMenu";
@@ -27,6 +28,9 @@ export const SidebarFile = memo(function SidebarFile({
   open = null,
   current = false,
   inTree = false,
+  inOrder = inTree,
+  more,
+  leave,
 }: {
   id?: string;
   file: HqFile;
@@ -36,6 +40,12 @@ export const SidebarFile = memo(function SidebarFile({
   /** The keyboard is here. */
   current?: boolean;
   inTree?: boolean;
+  /** Whether files can go before and after it, in the folder it is in. */
+  inOrder?: boolean;
+  /** What else its menu has here. */
+  more?: (file: HqFile) => MenuEntry[];
+  /** See `startDrag`. */
+  leave?: () => () => void;
 }) {
   const active = useBolsterHqStore(
     (s) => s.view === "file" && s.activeFileId === file.id,
@@ -54,10 +64,10 @@ export const SidebarFile = memo(function SidebarFile({
       aria-selected={inTree ? active : undefined}
       data-file-id={file.id}
       data-drop-into={inTree ? file.id : undefined}
-      data-drop-order={inTree ? "" : undefined}
+      data-drop-order={inOrder ? "" : undefined}
       onPointerDown={(e) => {
         if (!(e.target as Element).closest("[data-no-drag]"))
-          startDrag(e, () => [file]);
+          startDrag(e, () => [file], leave);
       }}
       className={`group relative h-8 flex items-center rounded-(--b-radius) text-sm select-none ${active ? "" : "b-hover-btn"}`}
       style={{
@@ -115,7 +125,12 @@ export const SidebarFile = memo(function SidebarFile({
         data-no-drag
         className="hidden group-hover:flex focus-within:flex has-[[data-state=open]]:flex items-center pr-1"
       >
-        <FileMenuButton files={[file]} small addInside={holdsFiles(file)} />
+        <FileMenuButton
+          files={[file]}
+          small
+          addInside={holdsFiles(file)}
+          more={more?.(file)}
+        />
         {mayAdd && inTree && (
           <button
             type="button"

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { hasFileServer } from "../../files/api";
 import { isOver, useDrag } from "../../files/drive/drag";
 import { FilesLayer } from "../../files/drive/FilesLayer";
@@ -58,8 +58,33 @@ export function SidebarFiles({ title }: { title: string }) {
 }
 
 function Contents() {
+  const none = useFiles((s) => s.loaded && Object.keys(s.files).length === 0);
+  return (
+    <FileLinesMenu>
+      <AllFiles />
+      <FavouriteFiles title={<Heading>Favourites</Heading>}>
+        <Heading>Everything</Heading>
+      </FavouriteFiles>
+      <SidebarTree />
+      {none && (
+        <p
+          className="px-2.5 py-1.5 text-xs"
+          style={{ color: "var(--b-pitch-500)" }}
+        >
+          No files yet
+        </p>
+      )}
+    </FileLinesMenu>
+  );
+}
+
+const Heading = ({ children }: { children: ReactNode }) => (
+  <h3 className="b-eyebrow px-2.5 pt-2 pb-1">{children}</h3>
+);
+
+/** The menu of files on a right click, for whatever lines of files are in it. */
+function FileLinesMenu({ children }: { children: ReactNode }) {
   const files = useFiles((s) => s.files);
-  const loaded = useFiles((s) => s.loaded);
   /** The file that was right-clicked. */
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const held = useHeldMenu();
@@ -68,14 +93,6 @@ function Contents() {
     setMenuFor(line?.dataset.fileId ?? null);
     if (!line) e.preventDefault();
   };
-  const favourites = useMemo(
-    () =>
-      Object.values(files)
-        .filter((f) => f.starredAt && isListed(files, f))
-        // In the order they were starred, so none moves when another is added.
-        .sort((a, b) => (a.starredAt ?? "").localeCompare(b.starredAt ?? "")),
-    [files],
-  );
   const chosen = menuFor ? files[menuFor] : undefined;
   return (
     <RightClickMenu
@@ -93,29 +110,57 @@ function Contents() {
         }}
         onContextMenu={aim}
       >
-        <AllFiles />
-        {favourites.length > 0 && (
-          <section aria-label="Favourites" className="pb-1">
-            <h3 className="b-eyebrow px-2.5 pt-2 pb-1">Favourites</h3>
-            {favourites.map((f) => (
-              <SidebarFile key={f.id} file={f} />
-            ))}
-          </section>
-        )}
-        {favourites.length > 0 && (
-          <h3 className="b-eyebrow px-2.5 pt-1 pb-1">Everything</h3>
-        )}
-        <SidebarTree />
-        {loaded && Object.keys(files).length === 0 && (
-          <p
-            className="px-2.5 py-1.5 text-xs"
-            style={{ color: "var(--b-pitch-500)" }}
-          >
-            No files yet
-          </p>
-        )}
+        {children}
       </div>
     </RightClickMenu>
+  );
+}
+
+/** The files this person starred, if any. `children` follows only then. */
+function FavouriteFiles({
+  title,
+  children,
+}: {
+  title?: ReactNode;
+  children?: ReactNode;
+}) {
+  const favourites = useFavourites();
+  if (favourites.length === 0) return null;
+  return (
+    <>
+      <section aria-label="Favourites" className="pb-1">
+        {title}
+        {favourites.map((f) => (
+          <SidebarFile key={f.id} file={f} />
+        ))}
+      </section>
+      {children}
+    </>
+  );
+}
+
+function useFavourites() {
+  const files = useFiles((s) => s.files);
+  return useMemo(
+    () =>
+      Object.values(files)
+        .filter((f) => f.starredAt && isListed(files, f))
+        // In the order they were starred, so none moves when another is added.
+        .sort((a, b) => (a.starredAt ?? "").localeCompare(b.starredAt ?? "")),
+    [files],
+  );
+}
+
+/** With "Stuff" on, someone's stars are a section of their own, because that one is the
+    company's. */
+export function SidebarFavourites() {
+  if (useFavourites().length === 0) return null;
+  return (
+    <SidebarSection id="favourites" title="Favourites">
+      <FileLinesMenu>
+        <FavouriteFiles />
+      </FileLinesMenu>
+    </SidebarSection>
   );
 }
 

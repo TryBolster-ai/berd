@@ -1,20 +1,26 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AppLogo } from "../../apps/AppLogo";
 import { webAddress } from "../../apps/webAddress";
 import { useMay } from "../../lib/permissions";
-import { arrangeSidebar, modItemId } from "../../lib/sidebarLayout";
+import {
+  ABOVE_STUFF,
+  arrangeSidebar,
+  modItemId,
+  stuffItem,
+} from "../../lib/sidebarLayout";
 import { useModPages } from "../../mods/ModHost";
 import { ModSlot } from "../../mods/ModSlot";
 import { openExternalUrl, isTauriRuntime } from "../../platform/bridge";
 import { SidebarProducts } from "../../products/SidebarProducts";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { StuffSection } from "../../stuff/StuffSection";
 import type { SidebarItem } from "../../types";
 import { FaIcon } from "../FaIcon";
 import { DirectMessages } from "./DirectMessages";
 import { NavCount, NavRow } from "./NavRow";
 import { SidebarChannels } from "./SidebarChannels";
 import { SidebarEditor } from "./SidebarEditor";
-import { SidebarFiles } from "./SidebarFiles";
+import { SidebarFavourites, SidebarFiles } from "./SidebarFiles";
 
 /** The sidebar as the company has arranged it, hidden items included. */
 export function useSidebarItems() {
@@ -26,9 +32,16 @@ export function useSidebarItems() {
   );
 }
 
+/** "Stuff", which is on for the whole company when it is not hidden. */
+export function useStuffItem() {
+  const stored = useBolsterHqStore((s) => s.sidebarItems);
+  return useMemo(() => stuffItem(stored), [stored]);
+}
+
 /* Everything between the top bar and Settings. The order, names and added apps
    are the same for the whole company. Which sections are folded, and direct
-   messages, are each person's own. */
+   messages, are each person's own. With "Stuff" on, all but the first items are in
+   that one section instead. */
 export function WorkspaceSidebar() {
   const [editing, setEditing] = useState(false);
   const mayEdit = useMay("sidebar");
@@ -36,10 +49,20 @@ export function WorkspaceSidebar() {
   const view = useBolsterHqStore((s) => s.view);
   const switchView = useBolsterHqStore((s) => s.switchView);
 
-  if (editing && mayEdit)
-    return <SidebarEditor items={items} onDone={() => setEditing(false)} />;
+  const stuff = useStuffItem();
 
-  const shown = groups(items.filter((i) => !i.hidden));
+  if (editing && mayEdit)
+    return (
+      <SidebarEditor
+        items={items}
+        stuff={stuff}
+        onDone={() => setEditing(false)}
+      />
+    );
+
+  const isAbove = (i: SidebarItem) =>
+    stuff.hidden || ABOVE_STUFF.includes(i.id);
+  const shown = groups(items.filter((i) => !i.hidden && isAbove(i)));
   // Below the first single items, where mods have always added to the top.
   const top = shown[0] && !isSection(shown[0][0]) ? 1 : 0;
   const draw = (group: SidebarItem[]) => (
@@ -55,6 +78,19 @@ export function WorkspaceSidebar() {
       {shown.slice(0, top).map(draw)}
       <ModSlot name="sidebar.top" />
       {shown.slice(top).map(draw)}
+      {!stuff.hidden && (
+        <>
+          <StuffSection
+            title={stuff.title}
+            items={items.filter((i) => !isAbove(i))}
+          />
+          {/* What mods add to the sections that are in Stuff now. */}
+          <ModSlot name="sidebar.products" />
+          <ModSlot name="sidebar.channels" />
+          <ModSlot name="sidebar.files" />
+          <SidebarFavourites />
+        </>
+      )}
       {mayEdit && (
         <div className="flex items-center gap-1" data-mod-safe>
           <NavRow

@@ -65,6 +65,13 @@ export function createLookup({ db, admins }) {
       };
     },
 
+    /** Says of an id whether this person may open that file. */
+    async seenBy(userId) {
+      const { files, access } = await lookup.all();
+      const ids = new Set(files.map((f) => f.id));
+      return (id) => ids.has(id) && access.canSee(id)(userId);
+    },
+
     /** The file first, then everything it is in. */
     async withParents(id, tx = db) {
       const rows = await tx.queryAll(UP, [String(id ?? "")]);

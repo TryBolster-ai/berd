@@ -17,6 +17,18 @@ const BUILT_IN: SidebarItem[] = [
   { id: "files", title: "Files", position: 5 * GAP },
 ].map((i) => ({ ...i, kind: "builtin", hidden: false }));
 
+/** The one that can hold all of the above, see stuff/. */
+const STUFF: SidebarItem = {
+  id: "stuff",
+  kind: "builtin",
+  title: "Stuff",
+  position: 0,
+  // Off until someone turns it on, for everyone. HQ used to have only the sections.
+  hidden: true,
+};
+/** What stays above "Stuff" when it is on: where everyone starts their day. */
+export const ABOVE_STUFF = ["canvas", "myday"];
+
 const MOD_PAGES_AT = 3 * GAP;
 
 export interface ModPageEntry {
@@ -46,19 +58,8 @@ export function arrangeSidebar(
       hidden: false,
     })),
   ];
-  const changed = new Map(stored.map((i) => [i.id, i]));
   return [
-    ...own.map((item) => {
-      const now = changed.get(item.id);
-      return now
-        ? {
-            ...item,
-            title: now.title || item.title,
-            position: now.position ?? item.position,
-            hidden: now.hidden ?? item.hidden,
-          }
-        : item;
-    }),
+    ...own.map((item) => asStored(item, stored)),
     ...stored
       .filter((i) => i.kind === "link")
       .map((i) => ({
@@ -69,6 +70,24 @@ export function arrangeSidebar(
       })),
   ].sort(byPlace);
 }
+
+/** With what someone changed about it. */
+function asStored(item: SidebarItem, stored: SavedSidebarItem[]): SidebarItem {
+  const now = stored.find((i) => i.id === item.id);
+  return now
+    ? {
+        ...item,
+        title: now.title || item.title,
+        position: now.position ?? item.position,
+        hidden: now.hidden ?? item.hidden,
+      }
+    : item;
+}
+
+/** "Stuff" is on for the company while this is not hidden. It is no part of the order
+    of the others, because it takes their place. */
+export const stuffItem = (stored: SavedSidebarItem[]) =>
+  asStored(STUFF, stored);
 
 const byPlace = (a: Placed, b: Placed) =>
   (a.position ?? Number.POSITIVE_INFINITY) -
@@ -99,20 +118,37 @@ export function placesAfterMove(
 ): { id: string; position: number }[] {
   const moved = list.find((i) => i.id === id);
   if (!moved) return [];
-  const rest = list.filter((i) => i !== moved);
-  const next = [...rest.slice(0, to), moved, ...rest.slice(to)];
-  const before = rest[to - 1]?.position;
-  const after = rest[to]?.position;
-  const noRoom = before != null && after != null && after - before < MIN_GAP;
-  if (noRoom || list.some((i) => i.position == null))
-    return next.map((i, n) => ({ id: i.id, position: (n + 1) * GAP }));
-  const position =
-    before == null
-      ? (after ?? 2 * GAP) - GAP
-      : after == null
-        ? before + GAP
-        : (before + after) / 2;
-  return [{ id, position }];
+  return placesAt(
+    list.filter((i) => i !== moved),
+    [id],
+    to,
+    moved.position == null,
+  );
+}
+
+/**
+ * The places that put some items at `at` among others, in the order given.
+ *
+ * @param spread gives all of them a new place, also when there is room
+ */
+export function placesAt(
+  others: Placed[],
+  ids: string[],
+  at: number,
+  spread = false,
+): { id: string; position: number }[] {
+  const reach = GAP * (ids.length + 1);
+  const before = others[at - 1]?.position;
+  const after = others[at]?.position;
+  const from = before ?? (after == null ? 0 : after - reach);
+  const step = ((after ?? from + reach) - from) / (ids.length + 1);
+  if (spread || others.some((i) => i.position == null) || step < MIN_GAP / 2)
+    return [
+      ...others.slice(0, at).map((i) => i.id),
+      ...ids,
+      ...others.slice(at).map((i) => i.id),
+    ].map((id, n) => ({ id, position: (n + 1) * GAP }));
+  return ids.map((id, n) => ({ id, position: from + step * (n + 1) }));
 }
 
 /**

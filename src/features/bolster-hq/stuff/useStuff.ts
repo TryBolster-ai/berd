@@ -1,0 +1,184 @@
+import { create } from "zustand";
+import { tellProblem } from "../files/drive/tell";
+import { setFoldersOpen } from "../files/drive/openFolders";
+import { callHqServer } from "../platform/bridge";
+import { onRealtime } from "../platform/realtime";
+import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { isFolder, type Place } from "./tree";
+
+const call = <T>(method: string, path: string, body?: unknown) =>
+  callHqServer<T>(
+    method,
+    `/api/v1/stuff${path}`,
+    body,
+    useBolsterHqStore.getState().controlPlaneUrl,
+  );
+
+interface StuffState {
+  /** Only those of things this person may see. */
+  places: Place[];
+  /** False until the server has answered, or could not. Before that nothing shows, or
+      everything would be in one place for a moment and then jump to another. */
+  settled: boolean;
+}
+
+/* Where people put things in "Stuff", from the server. Not kept offline: without the
+   server everything is in the section it comes from, and can still be opened there. */
+export const useStuff = create<StuffState>(() => ({
+  places: [],
+  settled: false,
+}));
+
+/** Changes on their way. What the server said before they arrived is out of date. */
+let changing = 0;
+let asked = 0;
+/** What the server last said, with the changes it took since. */
+let known: Place[] = [];
+
+async function refresh() {
+  if (changing) return;
+  const mine = ++asked;
+  try {
+    const { places } = await call<{ places: Place[] }>("GET", "");
+    // A change since then asks again when it is done.
+    if (mine !== asked || changing) return;
+    known = places;
+  } catch {
+    // It can be a change that did not arrive either.
+    if (mine !== asked || changing) return;
+  }
+  useStuff.setState({ places: known, settled: true });
+}
+
+/** Shows a change at once and sends it. What is there comes back when it is refused. */
+async function change<T>(
+  show: (places: Place[]) => Place[],
+  send: () => Promise<T>,
+): Promise<T | null> {
+  changing++;
+  useStuff.setState((s) => ({ places: show(s.places) }));
+  try {
+    const done = await send();
+    known = show(known);
+    return done;
+  } catch (err) {
+    tellProblem(err);
+    return null;
+  } finally {
+    changing--;
+    await refresh();
+  }
+}
+
+type Move = Omit<Place, "title">;
+
+export const stuffActions = {
+  /** @param ready waits for it before telling the server, which has to know a thing
+      before it can have a place */
+  async put(moves: Move[], ready?: Promise<unknown>) {
+    if (moves.length === 0) return;
+    await change(
+      (places) => {
+        const next = new Map(places.map((p) => [p.id, p]));
+        for (const m of moves)
+          next.set(m.id, { title: "", ...next.get(m.id), ...m });
+        return [...next.values()];
+      },
+      async () => {
+        await ready;
+        await call("POST", "/places", { moves });
+      },
+    );
+  },
+
+  /** Puts something back where it comes from. A folder is deleted, and what is in it
+      takes its place. */
+  async remove(id: string) {
+    await change(
+      (places) => {
+        const gone = places.find((p) => p.id === id);
+        return places.flatMap((p) => {
+          if (p.id === id) return [];
+          return p.parentId === id && gone && isFolder(id)
+            ? [{ ...p, parentId: gone.parentId, position: gone.position }]
+            : [p];
+        });
+      },
+      () => call("DELETE", `/places/${encodeURIComponent(id)}`),
+    );
+  },
+
+  /** The same for something that goes to a folder of Files at the same time.
+      @returns puts it here again, for when that is undone */
+  takeOut(id: string) {
+    const place = useStuff.getState().places.find((p) => p.id === id);
+    void this.remove(id);
+    return () => {
+      if (place) void this.put([place]);
+    };
+  },
+
+  /** Gives its id, or null when it could not be made. */
+  async addFolder(title: string, { parentId, position }: Omit<Move, "id">) {
+    const made = await change(
+      (places) => places,
+      () =>
+        call<{ place: Place }>("POST", "/folders", {
+          title,
+          parentId,
+          position,
+        }),
+    );
+    if (made && parentId) setOpen(parentId, true);
+    return made?.place.id ?? null;
+  },
+
+  async rename(id: string, title: string) {
+    await change(
+      (places) => places.map((p) => (p.id === id ? { ...p, title } : p)),
+      () => call("PATCH", `/folders/${encodeURIComponent(id)}`, { title }),
+    );
+  },
+};
+
+/** Many files can come to someone at once, and one question is enough for all. */
+const GATHER_MS = 300;
+
+/** Loads the places and keeps them current. The server leaves out those of things that
+    someone may not see, so they are read again too when that may have changed. */
+export function connectStuff() {
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  const soon = () => {
+    waiting ??= setTimeout(() => {
+      waiting = undefined;
+      void refresh();
+    }, GATHER_MS);
+  };
+  void refresh();
+  const stops = [
+    onRealtime("connected", () => void refresh()),
+    onRealtime("stuff_changed", () => void refresh()),
+    onRealtime("workspace_refresh", soon),
+    onRealtime("mod_changed", soon),
+    onRealtime("file_changed", ({ tree }) => {
+      if (tree) soon();
+    }),
+  ];
+  return () => {
+    clearTimeout(waiting);
+    for (const stop of stops) stop();
+  };
+}
+
+/* Which folders are open is each person's own, and kept with those of Files. Products
+   and Channels start open, as they do without Stuff, so of them it is kept that someone
+   closed them. */
+const OPEN_AT_FIRST = ["section:products", "section:channels"];
+
+export const isOpenIn = (kept: ReadonlySet<string>) => (id: string) =>
+  OPEN_AT_FIRST.includes(id) ? !kept.has(`closed:${id}`) : kept.has(id);
+
+export const setOpen = (id: string, open: boolean) =>
+  OPEN_AT_FIRST.includes(id)
+    ? setFoldersOpen([`closed:${id}`], !open)
+    : setFoldersOpen([id], open);
