@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { cn } from "@/shared/lib/cn";
 import { FaIcon } from "../../components/FaIcon";
-import { useMay } from "../../lib/permissions";
-import { Empty, Muted, Section } from "../parts";
+import { Muted, Section } from "../parts";
 import type { ProductDetail } from "../types";
+import { BolsterEmpty } from "./BolsterEmpty";
 import { NorthStarCard } from "./NorthStarCard";
 import { OpenBugsCard } from "./OpenBugsCard";
 import { ReleaseList } from "./ReleaseList";
-import { SendNumbersButton } from "./SendNumbersDialog";
 import { UsageChart } from "./UsageChart";
 import { UsageTiles } from "./UsageTiles";
 import { chartWeeks, splitReleases } from "./weeks";
@@ -24,7 +23,7 @@ export function UsagePage({
   if (!product.usage.length)
     return (
       <>
-        <NotMeasuredYet handle={product.handle} />
+        <NotMeasuredYet />
         <OpenBugsCard detail={detail} />
       </>
     );
@@ -43,10 +42,9 @@ export function UsagePage({
 }
 
 /** Bugs are not usage, so they still show under this. */
-function NotMeasuredYet({ handle }: { handle: string }) {
-  const mayConnect = useMay("admin");
+function NotMeasuredYet() {
   return (
-    <Empty action={mayConnect && <SendNumbersButton handle={handle} />}>
+    <BolsterEmpty>
       <span
         className="block font-medium mb-1"
         style={{ color: "var(--b-pitch)" }}
@@ -55,8 +53,7 @@ function NotMeasuredYet({ handle }: { handle: string }) {
       </span>
       Usage starts to show once the first pull request, the count, is with
       customers and Bolster's server sends the numbers here.
-      {!mayConnect && " An admin connects the server."}
-    </Empty>
+    </BolsterEmpty>
   );
 }
 

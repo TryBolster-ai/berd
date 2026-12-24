@@ -48,6 +48,7 @@ export async function handleWorkflowRoute({
   origin,
   readBody,
   workflows,
+  apps,
 }) {
   const { engine, lists, connections, registry } = workflows;
   const prefix = "/api/v1/workflows";
@@ -64,13 +65,18 @@ export async function handleWorkflowRoute({
     ...c,
     webhookUrl: `${origin}/api/v1/hooks/${c.id}`,
   });
+  /** For a tool that cannot sign, the address is the secret, so only an admin gets it,
+      as in Apps. Everybody who was signed in used to. */
+  const withoutUrl = (c) => ({ ...c, webhookUrl: "" });
 
   switch (route) {
     case "GET ":
       return ok({
         workflows: await engine.list(userId),
         lists: await lists.forUser(userId),
-        connections: (await connections.list()).map(withUrl),
+        connections: (await connections.list()).map(
+          (await apps.mayConnect(userId)) ? withUrl : withoutUrl,
+        ),
         connectors: registry.describe(),
         templates: Object.entries(TEMPLATES).map(([key, v]) => ({
           id: key,
@@ -92,13 +98,21 @@ export async function handleWorkflowRoute({
       });
     case "POST runs/:id":
       return ok({ run: await engine.resume(userId, id) });
+    /* Tools are connected in Apps now. These two are for the desktop app from before
+       that, and follow the same rules because Apps does the work. */
     case "POST connections": {
-      const made = await connections.create(userId, await readBody());
-      return ok({ ...made, connection: withUrl(made.connection) });
+      const input = await readBody();
+      const made = await apps.connect(userId, input.connectorId, input);
+      return ok({
+        connection: withUrl(await connections.get(made.id)),
+        webhookSecret: made.secret,
+      });
     }
-    case "DELETE connections/:id":
-      await connections.remove(userId, id);
+    case "DELETE connections/:id": {
+      const { connectorId } = await connections.get(id);
+      await apps.disconnect(userId, connectorId, id);
       return ok({ ok: true });
+    }
     case "POST templates/:id": {
       const template = Object.hasOwn(TEMPLATES, id) ? TEMPLATES[id] : null;
       if (!template) throw new WorkflowError("There is no such template", 404);

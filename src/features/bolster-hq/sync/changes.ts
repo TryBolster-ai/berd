@@ -39,13 +39,8 @@ export type NewChange = Omit<WorkspaceChange, "id">;
 const SETTINGS = [
   "companyName",
   "defaultMeetingProvider",
-  "autoRecordMeetings",
   "meetingRetention",
   "emailRetention",
-  "emailIngressToS3",
-  "emailMonitorAutoTask",
-  "syncEmail",
-  "syncCalendar",
   "autoMatchMeetings",
 ] as const;
 
@@ -68,7 +63,9 @@ interface Collection {
 const members = { memberIds: "end" } as const;
 
 /* In this order, because an item can need one before it: a notepad needs its
-   person. The server keeps the matching list in workspace/collections.mjs. */
+   person. The server keeps the matching list in workspace/collections.mjs. It has a few
+   more, such as `integrations`: "Connect" buttons that connected nothing, which only
+   apps from before the Apps page still show. */
 const COLLECTIONS = {
   people: {
     key: "id",
@@ -92,10 +89,6 @@ const COLLECTIONS = {
   canvasWidgets: { key: "id" },
   tasks: { key: "id", place: "start" },
   brainDocs: { key: "path" },
-  vcsConnections: { key: "id" },
-  integrations: { key: "id" },
-  subscriptions: { key: "id" },
-  vaultHandles: { key: "id" },
   routines: { key: "id" },
   dashboards: { key: "id", place: "start" },
   adTests: { key: "id" },

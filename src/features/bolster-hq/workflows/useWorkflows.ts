@@ -3,7 +3,6 @@ import { callHqServer } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type {
-  Connection,
   Connector,
   HqList,
   ListField,
@@ -25,7 +24,6 @@ interface WorkflowState {
   loaded: boolean;
   workflows: Workflow[];
   lists: HqList[];
-  connections: Connection[];
   connectors: Connector[];
   /** Items by list, only for lists someone has opened. */
   items: Record<string, ListItem[]>;
@@ -39,7 +37,6 @@ export const useWorkflows = create<WorkflowState>((set) => ({
   loaded: false,
   workflows: [],
   lists: [],
-  connections: [],
   connectors: [],
   items: {},
   refresh: async () => {
@@ -48,7 +45,6 @@ export const useWorkflows = create<WorkflowState>((set) => ({
       loaded: true,
       workflows: data.workflows,
       lists: data.lists,
-      connections: data.connections,
       connectors: data.connectors,
     });
   },
@@ -105,25 +101,6 @@ export const workflowApi = {
   resume: (runId: string) => call("POST", `/runs/${runId}`),
   submitForm: (id: string, values: Record<string, string>) =>
     call("POST", `/item/${id}/submit`, { values }),
-
-  async createConnection(input: {
-    connectorId: string;
-    name: string;
-    config: Record<string, string>;
-    secret: string;
-    webhookSecret: string;
-  }) {
-    const made = await call<{
-      connection: Connection;
-      webhookSecret: string | null;
-    }>("POST", "/connections", input);
-    await refresh();
-    return made;
-  },
-  async removeConnection(id: string) {
-    await call("DELETE", `/connections/${id}`);
-    await refresh();
-  },
 
   async addBugTracker(input: {
     channelId: string;

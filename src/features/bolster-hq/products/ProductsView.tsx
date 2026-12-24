@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { PageNeeds } from "../apps/AppNeeds";
 import { FaIcon } from "../components/FaIcon";
 import { AllProducts } from "./AllProducts";
 import { ChatTab } from "./chat/ChatTab";
@@ -57,6 +58,11 @@ function ProductPage({ productId }: { productId: string }) {
   return (
     <div className="h-full flex flex-col">
       <Header detail={detail} tab={tab} settings={Boolean(place.settings)} />
+      {/* On every page of it, because without these none of them does its work. The setup
+          has it too, below its own header. */}
+      <div className="shrink-0 px-5 pt-4 empty:hidden">
+        <PageNeeds page="product" />
+      </div>
       {place.settings ? (
         <SettingsPage detail={detail} />
       ) : change ? (

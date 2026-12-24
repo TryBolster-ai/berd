@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PageNeeds } from "../apps/AppNeeds";
 import { HqDialog } from "../components/HqDialog";
 import { ErrorText, INPUT_CLASS, Labelled } from "../workflows/fields";
 import { useAction } from "./parts";
@@ -42,9 +43,12 @@ export function AddProductDialog({
       }
     >
       <div className="space-y-4">
+        {/* The product can be added all the same, and connected later. */}
+        <PageNeeds page="product" />
         <Labelled label="Name">
           <input
             value={name}
+            data-start-here
             onChange={(e) => setName(e.target.value)}
             maxLength={60}
             className={INPUT_CLASS}

@@ -1,6 +1,8 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setConnected } from "../../apps/__tests__/connected";
+import { useApps } from "../../apps/useApps";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { daysToFix } from "../health/bugs";
 import { chartPlan, linePath, rowsFor, scaleOf } from "../health/chart";
@@ -169,6 +171,7 @@ beforeEach(() => {
   server.mockReset().mockResolvedValue({});
   openExternalUrl.mockReset();
   useBolsterHqStore.setState({ serverAuthenticated: false });
+  setConnected({});
   useProducts.setState({
     home: {
       products: [product, { ...product, id: "p2", name: "Orders" }],
@@ -176,10 +179,6 @@ beforeEach(() => {
       systems: [],
       needsYou: [],
       allPaused: false,
-      github: [],
-      aiConnected: true,
-      bolsterSends: false,
-      dataKeys: [],
     },
     details: {},
     place: {
@@ -324,16 +323,28 @@ describe("Usage", () => {
     expect(screen.queryByText("People used it last week")).toBeNull();
     expect(screen.getByText("Dates jump")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Send numbers from Bolster" }),
+      screen.getByRole("button", { name: "Connect Bolster" }),
     ).toBeInTheDocument();
   });
 
-  it("offers the key to nobody but admins", () => {
-    useBolsterHqStore.setState({ serverAuthenticated: true });
+  it("tells an admin what to send once Bolster is connected", async () => {
+    const user = userEvent.setup();
+    setConnected({ bolster: [{ status: "waiting" }] });
     show("usage", detailOf());
     expect(
-      screen.queryByRole("button", { name: "Send numbers from Bolster" }),
+      screen.queryByRole("button", { name: "Connect Bolster" }),
     ).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "What Bolster has to send" }),
+    );
+    expect(useApps.getState().opened).toEqual(["bolster"]);
+  });
+
+  it("offers it to nobody but admins", () => {
+    useBolsterHqStore.setState({ serverAuthenticated: true });
+    show("usage", detailOf());
+    expect(screen.getByText("Ask an admin to connect it")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Bolster/ })).toBeNull();
   });
 
   it("gives the numbers of a week to the keyboard and of a change to a pointer", async () => {
@@ -526,25 +537,5 @@ describe("Competitors", () => {
     show("competitors", detailOf({ competitors }, { mayDecide: false }));
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Check now" })).toBeNull();
-  });
-});
-
-describe("Send numbers from Bolster", () => {
-  it("shows a new key once", async () => {
-    const user = userEvent.setup();
-    server.mockImplementation(async (method: string) =>
-      method === "POST" ? { key: "made-up-key" } : useProducts.getState().home,
-    );
-    show("usage", detailOf());
-    const open = () =>
-      user.click(
-        screen.getByRole("button", { name: "Send numbers from Bolster" }),
-      );
-    await open();
-    await user.click(screen.getByRole("button", { name: "Make a key" }));
-    expect(await screen.findByText("made-up-key")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Done" }));
-    await open();
-    expect(screen.queryByText("made-up-key")).toBeNull();
   });
 });

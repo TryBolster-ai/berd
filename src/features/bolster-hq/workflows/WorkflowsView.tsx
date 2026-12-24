@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { PageNeeds } from "../apps/AppNeeds";
+import { useConnections } from "../apps/useApps";
 import { FaIcon } from "../components/FaIcon";
 import { HqDialog } from "../components/HqDialog";
 import { onRealtime } from "../platform/realtime";
@@ -273,25 +275,15 @@ interface AddDialogProps {
 }
 
 function TrackerDialog({ channelId, onClose, onAdded }: AddDialogProps) {
-  const connections = useWorkflows((s) => s.connections).filter(
-    (c) => c.connectorId === "github",
-  );
-  const openSettings = useBolsterHqStore((s) => s.openSettings);
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? "");
+  const connections = useConnections("github");
+  const [picked, setPicked] = useState("");
+  // The first one as soon as there is one, because it can be connected from here.
+  const connectionId = picked || (connections[0]?.id ?? "");
   const [repo, setRepo] = useState("");
   if (connections.length === 0) {
     return (
       <HqDialog title="Add bug tracker" onClose={onClose}>
-        <p className="text-sm mb-4">
-          Connect GitHub first, so bugs can become issues.
-        </p>
-        <button
-          type="button"
-          onClick={() => openSettings("integrations")}
-          className="b-btn b-btn-bolster"
-        >
-          Open integrations
-        </button>
+        <PageNeeds page="bugTracker" />
       </HqDialog>
     );
   }
@@ -312,7 +304,7 @@ function TrackerDialog({ channelId, onClose, onAdded }: AddDialogProps) {
       <Labelled label="GitHub connection">
         <select
           value={connectionId}
-          onChange={(e) => setConnectionId(e.target.value)}
+          onChange={(e) => setPicked(e.target.value)}
           className={INPUT_CLASS}
         >
           {connections.map((c) => (

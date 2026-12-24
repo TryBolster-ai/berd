@@ -33,9 +33,15 @@ function keepFocusIn(panel: HTMLElement, e: ReactKeyboardEvent) {
   to?.focus();
 }
 
+/** The dialogs that are open. The last one is on top. */
+const stack: symbol[] = [];
+
 /* HQ's modal. It renders in place, not in a portal, because HQ's colours come
    from the app root and a portal would fall outside it. Clicking the backdrop
-   does not close it, so a half-written form is not lost to a stray click. */
+   does not close it, so a half-written form is not lost to a stray click.
+
+   One can open over another, such as an app that a form needs. Escape closes only the
+   one on top. It used to close all of them, and the form underneath was lost. */
 export function HqDialog({
   title,
   onClose,
@@ -57,13 +63,20 @@ export function HqDialog({
         "[data-dialog-body] :is(input, textarea, select, button):not(:disabled)",
       );
     (first ?? panel.current)?.focus();
+    const me = Symbol("dialog");
+    stack.push(me);
     const onKey = (e: KeyboardEvent) => {
-      // One that closed a menu in the dialog is used up.
-      if (e.key === "Escape" && !e.defaultPrevented) close.current();
+      // One that closed a menu in the dialog is used up, and so is one that closed the
+      // dialog over this one.
+      if (e.key !== "Escape" || e.defaultPrevented || stack.at(-1) !== me)
+        return;
+      e.preventDefault();
+      close.current();
     };
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
+      stack.splice(stack.indexOf(me), 1);
       before?.focus?.();
     };
   }, []);

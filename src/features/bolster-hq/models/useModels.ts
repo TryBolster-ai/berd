@@ -37,7 +37,7 @@ export function connectModels() {
   return onRealtime("models_changed", ({ replaced }) => {
     if (replaced)
       toast.warning(
-        "An AI model HQ used is no longer available, so another took over. See AI subscriptions and Agents in Settings.",
+        "An AI model HQ used is no longer available, so another took over. See AI models and Agents in Settings.",
       );
     // Only a screen that has loaded them needs them kept current.
     if (useModels.getState().providers.length > 0)

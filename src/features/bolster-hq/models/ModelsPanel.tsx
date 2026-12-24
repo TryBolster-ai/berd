@@ -1,6 +1,7 @@
 import { useState } from "react";
+import { openApp } from "../apps/useApps";
 import { FaIcon } from "../components/FaIcon";
-import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { useMay } from "../lib/permissions";
 import { ErrorText, errorMessage } from "../workflows/fields";
 import {
   AgentModelPicker,
@@ -72,7 +73,7 @@ export function ModelsPanel() {
 }
 
 function ProviderModel({ provider }: { provider: ModelProvider }) {
-  const openSettings = useBolsterHqStore((s) => s.openSettings);
+  const mayConnect = useMay("admin");
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-medium" style={{ color: "var(--b-pitch)" }}>
@@ -92,13 +93,17 @@ function ProviderModel({ provider }: { provider: ModelProvider }) {
           )}
         </>
       ) : (
-        <button
-          type="button"
-          onClick={() => openSettings("vault")}
-          className="b-btn b-btn-secondary"
-        >
-          Add a key
-        </button>
+        // Everyone sees which are connected, and an admin connects them.
+        mayConnect && (
+          <button
+            type="button"
+            onClick={() => openApp(provider.id)}
+            aria-label={`Connect ${provider.label}`}
+            className="b-btn b-btn-secondary"
+          >
+            Connect
+          </button>
+        )
       )}
     </div>
   );

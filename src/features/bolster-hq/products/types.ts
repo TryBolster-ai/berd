@@ -383,18 +383,6 @@ export interface ProductsHome {
   systems: DesignSystem[];
   needsYou: NeedsYou[];
   allPaused: boolean;
-  /** GitHub connections it can use, and whether an AI provider has a key. */
-  github: { id: string; name: string }[];
-  aiConnected: boolean;
-  /** Whether Bolster's server has sent anything yet. */
-  bolsterSends: boolean;
-  /** What it sends with. Empty for everyone but admins. */
-  dataKeys: {
-    id: string;
-    name: string;
-    createdAt: string;
-    lastUsedAt: string | null;
-  }[];
 }
 
 export interface NeedsYou {

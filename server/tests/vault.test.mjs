@@ -30,7 +30,9 @@ before(async () => {
 });
 after(() => hq.close());
 
-const post = (route, body) => hq.call("POST", route, { as: "ben", body });
+/* As an admin, because nobody else may change keys. These are out of an admin's reach
+   as well, other than in their own place. */
+const post = (route, body) => hq.call("POST", route, { as: "ana", body });
 
 test("a secret of one part of HQ is out of reach of everything else", async () => {
   const { secrets } = (await hq.call("GET", "/vault/secrets", { as: "ana" }))
@@ -50,7 +52,7 @@ test("a secret of one part of HQ is out of reach of everything else", async () =
         await hq.call(
           "DELETE",
           `/vault/secrets?handle=${encodeURIComponent(as)}`,
-          { as: "ben" },
+          { as: "ana" },
         ),
       ])
         assert.equal(status, 403, as);

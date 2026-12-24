@@ -9,7 +9,7 @@ const NOT_CONNECTED = {
   model: "unconfigured",
   text: null,
   reason:
-    "No AI account is connected. Add an Anthropic, OpenAI or Gemini key in Settings, Vault & credentials.",
+    "No AI account is connected. An admin can connect Anthropic, OpenAI or Google Gemini in Apps.",
 };
 
 /** Too much was asked of a provider at once, or it is down for a moment. */
@@ -31,7 +31,7 @@ function whatItSays(detail) {
     key it does not accept can have part of that key in it, so that is left out. */
 const whyRefused = ({ label }, status, detail) =>
   status === 401 || status === 403
-    ? `${label} did not accept its key (${status}). An admin can replace it in Settings, Vault & credentials.`
+    ? `${label} did not accept its key (${status}). An admin can put in a new one in Apps.`
     : `${label} error (${status}): ${whatItSays(detail)}`;
 
 /** A model that did not answer. `busy` says that asking again later may help. */
@@ -168,7 +168,7 @@ export class ModelGatewayService {
     if (!fits(target))
       return {
         ...NOT_CONNECTED,
-        reason: `Looking things up on the web needs an ${searcher.label} key in Settings, Vault & credentials.`,
+        reason: `Looking things up on the web needs ${searcher.label}. An admin can connect it in Apps.`,
       };
     const send = ({ provider, apiKey, model }) => {
       const { url, headers, body } = provider.request({

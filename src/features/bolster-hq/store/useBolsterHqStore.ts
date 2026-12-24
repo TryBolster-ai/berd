@@ -327,30 +327,13 @@ interface BolsterHqState extends PersistedHqData {
   }) => Promise<void>;
   toggleRepoPrivate: (repoId: string) => void;
   toggleRepoMember: (repoId: string, personId: string) => void;
-  addVcsConnection: (
-    provider: "GitHub" | "GitLab" | "Bitbucket",
-    org: string,
-  ) => void;
-  toggleIntegration: (id: string) => void;
-  toggleSubscription: (id: string) => void;
-  addSubscription: (
-    provider: string,
-    plan: string,
-    tier: string,
-    cap: number,
-  ) => void;
   toggleRoutine: (id: string) => void;
   runRoutineNow: (id: string) => void;
   setSettingFlag: <
     K extends
       | "defaultMeetingProvider"
-      | "autoRecordMeetings"
       | "meetingRetention"
       | "emailRetention"
-      | "emailIngressToS3"
-      | "emailMonitorAutoTask"
-      | "syncEmail"
-      | "syncCalendar"
       | "autoMatchMeetings",
   >(
     key: K,
@@ -399,23 +382,14 @@ function extractPersistedData(s: BolsterHqState): PersistedHqData {
     tasks: s.tasks,
     dailyNotepads: s.dailyNotepads,
     brainDocs: s.brainDocs,
-    vcsConnections: s.vcsConnections,
     connectedRepos: s.connectedRepos,
-    integrations: s.integrations,
-    subscriptions: s.subscriptions,
-    vaultHandles: s.vaultHandles,
     routines: s.routines,
     dashboards: s.dashboards,
     adTests: s.adTests,
     optimizerPlays: s.optimizerPlays,
     defaultMeetingProvider: s.defaultMeetingProvider,
-    autoRecordMeetings: s.autoRecordMeetings,
     meetingRetention: s.meetingRetention,
     emailRetention: s.emailRetention,
-    emailIngressToS3: s.emailIngressToS3,
-    emailMonitorAutoTask: s.emailMonitorAutoTask,
-    syncEmail: s.syncEmail,
-    syncCalendar: s.syncCalendar,
     autoMatchMeetings: s.autoMatchMeetings,
   };
 }
@@ -2780,66 +2754,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       }),
     }));
     schedulePersist(get);
-  },
-
-  addVcsConnection: (provider, org) => {
-    const cleanOrg = org.trim();
-    if (!cleanOrg) return;
-    set((s) => ({
-      vcsConnections: [
-        ...s.vcsConnections,
-        {
-          id: newId("vcs"),
-          provider,
-          org: cleanOrg,
-          label: `${provider} · ${cleanOrg}`,
-          auth: provider === "GitHub" ? "GitHub App" : "OAuth token",
-          reposCount: 0,
-          isBrainHost: false,
-          connected: true,
-        },
-      ],
-    }));
-    schedulePersist(get);
-    toast.success(`Connected ${provider} · ${cleanOrg}`);
-  },
-
-  toggleIntegration: (id) => {
-    set((s) => ({
-      integrations: s.integrations.map((i) =>
-        i.id === id ? { ...i, connected: !i.connected } : i,
-      ),
-    }));
-    schedulePersist(get);
-  },
-
-  toggleSubscription: (id) => {
-    set((s) => ({
-      subscriptions: s.subscriptions.map((sub) =>
-        sub.id === id ? { ...sub, enabled: !sub.enabled } : sub,
-      ),
-    }));
-    schedulePersist(get);
-  },
-
-  addSubscription: (provider, plan, tier, cap) => {
-    if (!provider.trim()) return;
-    set((s) => ({
-      subscriptions: [
-        ...s.subscriptions,
-        {
-          id: newId("sub"),
-          provider: provider.trim(),
-          plan: plan.trim() || "API subscription",
-          tier: tier.trim() || "General",
-          monthlySpend: 0,
-          monthlyCap: Math.max(50, cap || 500),
-          enabled: true,
-        },
-      ],
-    }));
-    schedulePersist(get);
-    toast.success(`Added ${provider.trim()} subscription`);
   },
 
   toggleRoutine: (id) => {

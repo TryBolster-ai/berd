@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnswerRows } from "../agents/AnswerRows";
 import { useAnswers } from "../agents/answers";
 import { whoAnswers } from "../agents/whoAnswers";
+import { setConnected } from "../apps/__tests__/connected";
 import { createSeedWorkspace } from "../seedData";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
@@ -170,13 +171,16 @@ describe("an answer in the chat", () => {
         end();
       },
     ];
+    setConnected({});
     render(<AnswerRows threadKey={KEY} />);
     await act(() => hq().sendText(KEY, "@coder hello"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "No answer. No AI account is connected.",
     );
     expect(texts()).toEqual(["@coder hello"]);
-    expect(screen.getByRole("button", { name: "Open Settings" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Connect an AI account" }),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Try again" }));
     await vi.waitFor(() => expect(texts()).toEqual(["@coder hello", "Hi!"]));
     expect(screen.queryByRole("alert")).toBeNull();

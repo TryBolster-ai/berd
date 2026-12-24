@@ -64,6 +64,10 @@ import { ModelGatewayService } from "./services/modelGateway.mjs";
 import { OiKitRuntimeService } from "./services/oiKitRuntime.mjs";
 import { RoutineEngine } from "./services/routineEngine.mjs";
 import { VaultService } from "./services/vaultService.mjs";
+import { createApps } from "./apps/index.mjs";
+import { handleAppRoute } from "./apps/routes.mjs";
+import { aiApps } from "./models/apps.mjs";
+import { ownApps } from "./services/apps.mjs";
 import { createModelCatalog } from "./models/catalog.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
@@ -797,6 +801,26 @@ export function createHqServer(adapter = db, options = {}) {
     },
   });
 
+  const apps = createApps({
+    apps: [
+      ...workflows.apps,
+      ...aiApps({ vault, catalog: modelCatalog }),
+      ...products.apps,
+      ...ownApps({ googleSso, blobStore }),
+    ],
+    may: mayDo,
+    broadcast: broadcastScopedEvent,
+  });
+  /** What HQ is connected to works for the whole company, so an admin decides. The
+      vault and the file storage are the same decision in another place: any signed-in
+      person could put in an AI key there, or have files sent to a server of their own. */
+  const mustBeAdmin = async (userId, what) => {
+    if (await mayDo(userId, "admin")) return;
+    const refusal = new Error(`Only an admin can ${what}`);
+    refusal.statusCode = 403;
+    throw refusal;
+  };
+
   /** Whether an id is among the things that `list` gives. */
   const among = (list) => async (userId) => {
     const ids = new Set((await list(userId)).map((it) => it.id));
@@ -1260,9 +1284,20 @@ export function createHqServer(adapter = db, options = {}) {
         origin: requestOrigin,
         readBody: () => readJsonBody(req),
         workflows,
+        apps,
       });
       if (workflowReply)
         return sendJson(res, workflowReply.status, workflowReply.body);
+
+      const appReply = await handleAppRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        origin: requestOrigin,
+        readBody: () => readJsonBody(req),
+        apps,
+      });
+      if (appReply) return sendJson(res, appReply.status, appReply.body);
 
       const modReply = await handleModRoute({
         req,
@@ -1710,8 +1745,10 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       if (req.method === "PUT" && pathname === "/api/v1/blobs/config") {
+        await mustBeAdmin(auth.userId, "change where files are kept");
         const body = await readJsonBody(req);
         const status = await blobStore.updateS3Config(body);
+        apps.changed();
         return sendJson(res, 200, status);
       }
 
@@ -1826,17 +1863,21 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       if (req.method === "POST" && pathname === "/api/v1/vault/secrets") {
+        await mustBeAdmin(auth.userId, "change keys");
         const body = await readJsonBody(req);
         const saved = await vault.setSecret({
           ...body,
           actorId: auth.userId || "system",
         });
+        apps.changed();
         return sendJson(res, 200, { ok: true, secret: saved });
       }
 
       if (req.method === "DELETE" && pathname === "/api/v1/vault/secrets") {
+        await mustBeAdmin(auth.userId, "change keys");
         const handle = url.searchParams.get("handle") || "";
         await vault.deleteSecret(handle, auth.userId || "system");
+        apps.changed();
         return sendJson(res, 200, { ok: true, handle });
       }
 
@@ -2347,6 +2388,7 @@ export function createHqServer(adapter = db, options = {}) {
           auth.userId || "system",
           requestOrigin,
         );
+        apps.changed();
         return sendJson(res, 200, { ok: true, config: cfg });
       }
 

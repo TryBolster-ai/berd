@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { lazy } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setConnected } from "../../apps/__tests__/connected";
 import { OpensLater } from "../../components/OpensLater";
 import { callHqServer } from "../../platform/bridge";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
@@ -61,9 +62,7 @@ function open(own: Partial<Product>, home: Partial<ProductsHome> = {}) {
     home: {
       products: [product],
       systems: [],
-      github: [],
       allPaused: false,
-      aiConnected: true,
       ...home,
     } as unknown as ProductsHome,
     details: { p1: detail },
@@ -76,6 +75,7 @@ function open(own: Partial<Product>, home: Partial<ProductsHome> = {}) {
 beforeEach(() => {
   server.mockReset();
   useDrafts.setState({}, true);
+  setConnected({ github: [{}], anthropic: [{}] });
   useBolsterHqStore.setState({ serverAuthenticated: false, people: [] });
 });
 
@@ -94,6 +94,16 @@ describe("the pages of a product", () => {
     noButton("Set up");
     expect(button("Chat")).toHaveAttribute("aria-current", "page");
     expect(screen.getByText(/Next check/)).toBeInTheDocument();
+  });
+
+  it("say at the top of each what is not connected yet", async () => {
+    const user = userEvent.setup();
+    setConnected({ anthropic: [{}] });
+    open({});
+    expect(button("Connect GitHub")).toBeInTheDocument();
+    noButton("Connect an AI account");
+    await user.click(button("Design"));
+    expect(button("Connect GitHub")).toBeInTheDocument();
   });
 
   it("promise no check while everything is paused", () => {
@@ -135,12 +145,12 @@ describe("a draft", () => {
 describe("what somebody does on the server", () => {
   it("counts as done when only the reading after it fails", async () => {
     server.mockImplementation(async (method) => {
-      if (method === "POST") return { key: "made-up-key" };
+      if (method === "POST") return { product: { id: "p9" } };
       throw new Error("The server is restarting");
     });
-    await expect(productApi.createDataKey("Server")).resolves.toEqual({
-      key: "made-up-key",
-    });
+    await expect(
+      productApi.create({ name: "Orders", covers: "" }),
+    ).resolves.toEqual({ product: { id: "p9" } });
   });
 });
 

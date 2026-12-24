@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CopyField } from "../components/CopyField";
 import { FaIcon } from "../components/FaIcon";
 import { ErrorText, errorMessage, INPUT_CLASS } from "../workflows/fields";
 import type { ModBackendState } from "./types";
@@ -165,31 +166,13 @@ function KeyForm({
 }
 
 function HookAddress({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-1.5">
       <p>
         Other tools can send to this address. Anyone who has it can, so share it
         only with the tool.
       </p>
-      <div className="flex gap-2">
-        <input
-          readOnly
-          value={url}
-          aria-label="Web address for other tools"
-          onFocus={(e) => e.target.select()}
-          className={INPUT_CLASS}
-        />
-        <button
-          type="button"
-          onClick={() =>
-            void navigator.clipboard.writeText(url).then(() => setCopied(true))
-          }
-          className="b-btn b-btn-secondary"
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
+      <CopyField label="Web address for other tools" value={url} />
     </div>
   );
 }

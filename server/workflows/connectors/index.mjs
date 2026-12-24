@@ -34,6 +34,8 @@ export function createConnectorRegistry(services) {
     get,
     trigger: (connectorId, id) => part("triggers", connectorId, id),
     action: (connectorId, id) => part("actions", connectorId, id),
+    /** Those that need a connection, which are apps. HQ itself is not one. */
+    outside: () => [...connectors.values()].filter((c) => c.connection),
     /** What the editor and agents see: descriptions only, no functions. */
     describe: () =>
       [...connectors.values()].map((c) => ({

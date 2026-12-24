@@ -36,6 +36,8 @@ export const hubspot = {
     webhookHelp:
       "Set this as the target URL in the private app's webhooks tab.",
   },
+  /** Needs no scope, so it says only whether the token is a real one. */
+  check: (request) => call(request, "GET", "/account-info/v3/details"),
   triggers: [
     {
       id: "object.changed",

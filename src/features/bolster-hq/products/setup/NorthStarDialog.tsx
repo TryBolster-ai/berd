@@ -1,16 +1,17 @@
 import { useState } from "react";
+import { usePageMissing } from "../../apps/needs";
 import { HqDialog } from "../../components/HqDialog";
 import { ErrorText, INPUT_CLASS, Labelled } from "../../workflows/fields";
 import { useAction } from "../parts";
 import type { ProductDetail } from "../types";
-import { productApi, useProducts } from "../useProducts";
+import { productApi } from "../useProducts";
 import { Button } from "./pieces";
 
-/** Whether it can start reading the code: it needs an AI provider, and it does one
+/** Whether it can start reading the code: it needs an AI account, and it does one
     thing at a time. */
 export function useCanRead(detail: ProductDetail) {
-  const connected = useProducts((s) => s.home?.aiConnected ?? true);
-  return connected && detail.busy === null;
+  const missing = usePageMissing("agents");
+  return !missing.length && detail.busy === null;
 }
 
 /** Types a north star, or hands the choice to the product manager when there is one to

@@ -118,7 +118,9 @@ test("the bug tracker files, tracks and closes a bug with GitHub", async () => {
   });
   await settle();
 
-  const [create] = outside.calls;
+  // GitHub was asked about the token first, when it was connected.
+  const [check, create] = outside.calls;
+  assert.equal(check.url, "https://api.github.com/user");
   assert.equal(create.url, "https://api.github.com/repos/acme/app/issues");
   assert.equal(create.headers.Authorization, "Bearer test-token-123");
   assert.equal(create.body.title, "[Live Bug] Save fails");

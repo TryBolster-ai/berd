@@ -2,12 +2,11 @@ import { useState } from "react";
 import { AppLogo } from "../../apps/AppLogo";
 import { webAddress } from "../../apps/webAddress";
 import { FaIcon } from "../../components/FaIcon";
-import { useMay } from "../../lib/permissions";
 import { openExternalUrl } from "../../platform/bridge";
 import { day, Empty, Muted, Pill, Section } from "../parts";
 import type { PersonUsage, ProductDetail } from "../types";
+import { BolsterEmpty } from "./BolsterEmpty";
 import { alone, linePath } from "./chart";
-import { SendNumbersButton } from "./SendNumbersDialog";
 import { addWeeks, mondayOf } from "./weeks";
 import { count } from "./words";
 
@@ -16,11 +15,10 @@ const SHOWN = 30;
 /* Who used the product, and the way to a recording of them doing it. It does not pick
    the recordings worth watching and cannot play one: HQ only has their addresses. */
 export function SessionsPage({
-  detail: { product, people },
+  detail: { people },
 }: {
   detail: ProductDetail;
 }) {
-  const mayConnect = useMay("admin");
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
   const wanted = search.trim().toLowerCase();
@@ -31,13 +29,11 @@ export function SessionsPage({
   if (!people.length)
     return (
       <Section title="Usage by person">
-        <Empty
-          action={mayConnect && <SendNumbersButton handle={product.handle} />}
-        >
+        <BolsterEmpty>
           Nobody to show yet. It fills when Bolster's server sends a list of
           persons with the weekly numbers: who used it, how often, and the link
           to their recording.
-        </Empty>
+        </BolsterEmpty>
       </Section>
     );
   return (

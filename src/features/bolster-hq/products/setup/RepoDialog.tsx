@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useConnections } from "../../apps/useApps";
 import { FaIcon } from "../../components/FaIcon";
 import { HqDialog } from "../../components/HqDialog";
 import {
@@ -9,7 +10,7 @@ import {
 } from "../../workflows/fields";
 import { Muted, useAction } from "../parts";
 import type { Product, ProductRepo } from "../types";
-import { productApi, useProducts } from "../useProducts";
+import { productApi } from "../useProducts";
 import { Button, Choices } from "./pieces";
 
 interface GithubRepo {
@@ -43,7 +44,7 @@ export function RepoDialog({
   repo?: ProductRepo;
   onClose: () => void;
 }) {
-  const github = useProducts((s) => s.home?.github) ?? [];
+  const github = useConnections("github");
   // A connection that was removed since then is replaced by one that works.
   const [connectionId, setConnectionId] = useState(
     github.find((c) => c.id === repo?.connectionId)?.id ??
@@ -120,10 +121,7 @@ export function RepoDialog({
       }
     >
       <div className="space-y-4">
-        <Labelled
-          label="GitHub connection"
-          help="It needs to read and write Contents and Pull requests, and read Issues, Actions and Commit statuses."
-        >
+        <Labelled label="GitHub connection">
           <select
             value={connectionId}
             onChange={(e) => {

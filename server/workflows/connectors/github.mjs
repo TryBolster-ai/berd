@@ -86,6 +86,8 @@ export const github = {
     webhookHelp:
       "In the repository's webhook settings, choose content type application/json and send Issues, Issue comments and Pull requests.",
   },
+  /** Something every token may ask, whatever else it may do. */
+  check: (request) => call(request, "GET", "/user"),
   triggers: [
     issueTrigger("issue.opened", "Issue opened"),
     issueTrigger("issue.closed", "Issue closed"),

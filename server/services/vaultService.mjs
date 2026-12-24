@@ -78,6 +78,7 @@ function hostMatchesDomain(hostname, allowed) {
 export const VAULT_OWNERS = {
   mods: "mods/",
   workflows: "workflows/",
+  accounts: "accounts/",
   googleSignIn: "google_oauth_client_secret",
 };
 const ownerOf = (handle) => {
@@ -343,6 +344,8 @@ export class VaultService {
       injectMode: row.inject_mode,
       headerName: row.header_name,
       allowedDomains: JSON.parse(row.allowed_domains_json || "[]"),
+      createdBy: row.created_by,
+      createdAt: row.created_at,
       secret: this.decrypt(row),
     };
   }
@@ -453,12 +456,6 @@ export class VaultService {
       throw err;
     }
     await audit(res.status, res.status);
-
-    // Update matching workspace vault_handle last_used timestamp if present
-    await this.db.exec(
-      "UPDATE vault_handles SET last_used = ? WHERE handle = ?",
-      ["just now", entry.handle],
-    );
 
     let parsedBody;
     try {

@@ -86,7 +86,7 @@ export function listAgentPlugins(repoRoot) {
       available: true,
       binaryPath: null,
       description:
-        "Goes straight to the AI account that is connected in Vault & credentials, with nothing to install.",
+        "Goes straight to the AI account that is connected in Apps, with nothing to install.",
       capabilities: { mcpNative: false },
     },
   ];

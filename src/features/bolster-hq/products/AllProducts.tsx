@@ -1,4 +1,5 @@
 import { lazy, useState } from "react";
+import { PageNeeds } from "../apps/AppNeeds";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { OpensLater } from "../components/OpensLater";
 import { useMay } from "../lib/permissions";
@@ -57,7 +58,7 @@ export function AllProducts() {
 }
 
 function Head({ home }: { home: ProductsHome }) {
-  const { products, allPaused, aiConnected } = home;
+  const { products, allPaused } = home;
   const mayPause = useMay("admin");
   const { busy, error, run } = useAction();
   const [reporting, setReporting] = useState(false);
@@ -98,12 +99,7 @@ function Head({ home }: { home: ProductsHome }) {
         </div>
       </div>
       <ErrorText>{error}</ErrorText>
-      {!aiConnected && (
-        <Muted className="block">
-          Product managers cannot think until an admin adds an AI key in
-          Settings
-        </Muted>
-      )}
+      <PageNeeds page="product" />
       {reporting && (
         <OpensLater>
           <ReportBugDialog

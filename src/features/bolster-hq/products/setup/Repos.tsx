@@ -1,11 +1,9 @@
 import { useState } from "react";
 import { cn } from "@/shared/lib/cn";
+import { useConnections } from "../../apps/useApps";
 import { FaIcon } from "../../components/FaIcon";
-import { useMay } from "../../lib/permissions";
-import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { Muted, Pill } from "../parts";
 import type { Product, ProductRepo } from "../types";
-import { useProducts } from "../useProducts";
 import { Button, EditButton } from "./pieces";
 import { RepoDialog } from "./RepoDialog";
 
@@ -18,22 +16,17 @@ export function RepoList({
   product: Product;
   wide?: boolean;
 }) {
-  const connected = useProducts((s) => s.home?.github.length !== 0);
   return (
     <div>
       {product.repos.map((repo) => (
         <RepoRow key={repo.id} product={product} repo={repo} wide={wide} />
       ))}
-      {!connected ? (
-        <NoGithub />
-      ) : (
-        product.repos.length === 0 && (
-          <p className="text-sm">
-            {product.mayDecide
-              ? "No repos yet. Add the one its code is in."
-              : "No repos yet."}
-          </p>
-        )
+      {product.repos.length === 0 && (
+        <p className="text-sm">
+          {product.mayDecide
+            ? "No repos yet. Add the one its code is in."
+            : "No repos yet."}
+        </p>
       )}
     </div>
   );
@@ -97,8 +90,8 @@ function RepoRow({
   );
 }
 
-/** Nothing without a GitHub connection, because there would be no repo to pick. The list
-    of repos then says who can connect one. */
+/** Nothing without a GitHub connection, because there would be no repo to pick. The top of
+    the page then asks for one. */
 export function AddRepo({
   product,
   main = false,
@@ -106,7 +99,7 @@ export function AddRepo({
   product: Product;
   main?: boolean;
 }) {
-  const connected = useProducts((s) => Boolean(s.home?.github.length));
+  const connected = useConnections("github").length > 0;
   const [open, setOpen] = useState(false);
   if (!connected || !product.mayDecide) return null;
   return (
@@ -120,27 +113,5 @@ export function AddRepo({
       </Button>
       {open && <RepoDialog product={product} onClose={() => setOpen(false)} />}
     </>
-  );
-}
-
-function NoGithub() {
-  const mayConnect = useMay("admin");
-  const openSettings = useBolsterHqStore((s) => s.openSettings);
-  return (
-    <div className="space-y-3 pt-1 text-sm">
-      <p>
-        HQ is not connected to GitHub. An admin connects it in Settings, under
-        Integrations.
-      </p>
-      <Muted className="block">
-        Its token needs to read and write Contents and Pull requests, and read
-        Issues, Actions and Commit statuses.
-      </Muted>
-      {mayConnect && (
-        <Button onClick={() => openSettings("integrations")}>
-          Open integrations
-        </Button>
-      )}
-    </div>
   );
 }

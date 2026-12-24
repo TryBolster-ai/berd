@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { callHqServer, openExternalUrl } from "../../platform/bridge";
 import type { ModelProvider } from "../../models/types";
 import { useModels } from "../../models/useModels";
+import { setConnected } from "../../apps/__tests__/connected";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { HqPerson } from "../../types";
 import { AllProducts } from "../AllProducts";
@@ -221,10 +222,6 @@ const home = (over: Partial<ProductsHome> = {}): ProductsHome => ({
   systems: [],
   needsYou: [],
   allPaused: false,
-  github: [],
-  aiConnected: true,
-  bolsterSends: false,
-  dataKeys: [],
   ...over,
 });
 
@@ -402,9 +399,10 @@ describe("all products", () => {
 
   it("lets only admins pause everything, and says why nobody answers", async () => {
     const user = userEvent.setup();
-    useProducts.setState({ home: home({ aiConnected: false }) });
+    setConnected({ github: [{}] });
+    useProducts.setState({ home: home() });
     const { unmount } = render(<AllProducts />);
-    expect(screen.getByText(/until an admin adds an AI key/)).toBeVisible();
+    expect(button("Connect an AI account")).toBeVisible();
     await user.click(button("Pause everything"));
     expect(sent()).toEqual([["POST", "/pause", { paused: true }]]);
     unmount();

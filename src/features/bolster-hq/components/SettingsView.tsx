@@ -8,7 +8,7 @@ import { ModsSettings } from "../mods/ModsSettings";
 import { useState } from "react";
 import { toast } from "sonner";
 import { detectRuntimePlatform, triggerRoutineRun } from "../platform/bridge";
-import { HARNESS_DIRECTORY, INTEGRATION_CLASSES } from "../seedData";
+import { HARNESS_DIRECTORY } from "../seedData";
 import {
   getAuthorizedBrainRepoIds,
   useBolsterHqStore,
@@ -18,8 +18,6 @@ import type {
   HarnessCategoryName,
   RetentionOption,
 } from "../types";
-import { ConnectionsPanel } from "../workflows/ConnectionsPanel";
-import { AppsLink } from "../apps/AppsLink";
 import { useMay } from "../lib/permissions";
 import { MemberPermissions } from "./settings/MemberPermissions";
 import { FaIcon } from "./FaIcon";
@@ -66,11 +64,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const brainDocs = useBolsterHqStore((s) => s.brainDocs);
   const brainSelected = useBolsterHqStore((s) => s.brainSelected);
   const brainShowHistory = useBolsterHqStore((s) => s.brainShowHistory);
-  const vcsConnections = useBolsterHqStore((s) => s.vcsConnections);
   const connectedRepos = useBolsterHqStore((s) => s.connectedRepos);
-  const integrations = useBolsterHqStore((s) => s.integrations);
-  const subscriptions = useBolsterHqStore((s) => s.subscriptions);
-  const vaultHandles = useBolsterHqStore((s) => s.vaultHandles);
   const routines = useBolsterHqStore((s) => s.routines);
   const dashboards = useBolsterHqStore((s) => s.dashboards);
   const activeDashboardId = useBolsterHqStore((s) => s.activeDashboardId);
@@ -84,11 +78,6 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
   const meetingRetention = useBolsterHqStore((s) => s.meetingRetention);
   const emailRetention = useBolsterHqStore((s) => s.emailRetention);
-  const emailIngressToS3 = useBolsterHqStore((s) => s.emailIngressToS3);
-  const emailMonitorAutoTask = useBolsterHqStore((s) => s.emailMonitorAutoTask);
-  const syncEmail = useBolsterHqStore((s) => s.syncEmail);
-  const syncCalendar = useBolsterHqStore((s) => s.syncCalendar);
-  const autoRecordMeetings = useBolsterHqStore((s) => s.autoRecordMeetings);
 
   const switchCurrentUser = useBolsterHqStore((s) => s.switchCurrentUser);
   const loginAsUser = useBolsterHqStore((s) => s.loginAsUser);
@@ -101,10 +90,6 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const rememberToBrain = useBolsterHqStore((s) => s.rememberToBrain);
   const toggleRepoPrivate = useBolsterHqStore((s) => s.toggleRepoPrivate);
   const toggleRepoMember = useBolsterHqStore((s) => s.toggleRepoMember);
-  const addVcsConnection = useBolsterHqStore((s) => s.addVcsConnection);
-  const toggleIntegration = useBolsterHqStore((s) => s.toggleIntegration);
-  const toggleSubscription = useBolsterHqStore((s) => s.toggleSubscription);
-  const addSubscription = useBolsterHqStore((s) => s.addSubscription);
   const toggleRoutine = useBolsterHqStore((s) => s.toggleRoutine);
   const runRoutineNow = useBolsterHqStore((s) => s.runRoutineNow);
   const hydrate = useBolsterHqStore((s) => s.hydrate);
@@ -141,12 +126,6 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const [newBrainTitle, setNewBrainTitle] = useState("");
   const [newBrainRepo, setNewBrainRepo] = useState("repo-brain-pub");
   const [newBrainBody, setNewBrainBody] = useState("");
-  const [newVcsProvider, setNewVcsProvider] = useState<
-    "GitHub" | "GitLab" | "Bitbucket"
-  >("GitHub");
-  const [newVcsOrg, setNewVcsOrg] = useState("");
-  const [newSubProvider, setNewSubProvider] = useState("");
-  const [newSubCap, setNewSubCap] = useState("500");
   const [newDashName, setNewDashName] = useState("");
   const [setupCompanyName, setSetupCompanyName] = useState("Bolster");
   const [setupFounderName, setSetupFounderName] = useState("");
@@ -403,7 +382,6 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               </div>
             </div>
-            <BlobStoreLivePanel />
           </>
         )}
 
@@ -923,6 +901,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               )}
             </div>
+            <IngestionLivePanel />
           </>
         )}
 
@@ -1379,64 +1358,6 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           <>
             <h1 className="b-h text-2xl">Repositories</h1>
             <GitWorktreesLivePanel />
-            <div className="b-card p-5 space-y-3">
-              <div className="b-h text-sm">Connected Git accounts & orgs</div>
-              <div className="flex flex-wrap gap-2">
-                {vcsConnections.map((v) => (
-                  <div
-                    key={v.id}
-                    className="px-3 py-2 rounded-(--b-radius) text-xs"
-                    style={{
-                      background: "var(--b-page)",
-                      border: "1px solid var(--b-pitch-200)",
-                    }}
-                  >
-                    <div
-                      className="font-medium"
-                      style={{ color: "var(--b-pitch)" }}
-                    >
-                      {v.label}
-                    </div>
-                    <div style={{ color: "var(--b-pitch-500)" }}>
-                      {v.auth} · {v.reposCount} repos
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <select
-                  value={newVcsProvider}
-                  onChange={(e) =>
-                    setNewVcsProvider(
-                      e.target.value as "GitHub" | "GitLab" | "Bitbucket",
-                    )
-                  }
-                  className="b-input px-2 py-1.5 text-xs"
-                >
-                  <option value="GitHub">GitHub</option>
-                  <option value="GitLab">GitLab</option>
-                  <option value="Bitbucket">Bitbucket</option>
-                </select>
-                <input
-                  type="text"
-                  value={newVcsOrg}
-                  onChange={(e) => setNewVcsOrg(e.target.value)}
-                  placeholder="Organization or account…"
-                  className="b-input px-2.5 py-1.5 text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    addVcsConnection(newVcsProvider, newVcsOrg);
-                    setNewVcsOrg("");
-                  }}
-                  className="b-btn b-btn-bolster"
-                >
-                  Add Git account
-                </button>
-              </div>
-            </div>
-
             <div className="space-y-2.5">
               <div className="b-h text-sm">
                 Federated Company Brain repos (isolated server-side by
@@ -1542,72 +1463,15 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                   ))}
               </div>
             </div>
-            <BlobStoreLivePanel />
           </>
         )}
 
-        {/* 8. AI SUBSCRIPTIONS */}
+        {/* 8. AI MODELS */}
         {section === "subscriptions" && (
           <>
-            <h1 className="b-h text-2xl">AI subscriptions</h1>
+            <h1 className="b-h text-2xl">AI models</h1>
             <ModelsPanel />
             <AiUsageLivePanel />
-            <div className="b-card p-4 flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={newSubProvider}
-                onChange={(e) => setNewSubProvider(e.target.value)}
-                placeholder="Add model provider (e.g., Runway, DeepSeek)…"
-                className="b-input flex-1 min-w-[200px] px-2.5 py-1.5 text-xs"
-              />
-              <input
-                type="number"
-                value={newSubCap}
-                onChange={(e) => setNewSubCap(e.target.value)}
-                placeholder="Monthly cap ($)"
-                className="b-input w-28 px-2.5 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  addSubscription(
-                    newSubProvider,
-                    "Connected subscription",
-                    "Multi-agent pool",
-                    Number(newSubCap),
-                  );
-                  setNewSubProvider("");
-                }}
-                className="b-btn b-btn-bolster"
-              >
-                Add subscription
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {subscriptions.map((sub) => (
-                <div key={sub.id} className="b-card p-5 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="b-h text-sm">{sub.provider}</div>
-                    <button
-                      type="button"
-                      onClick={() => toggleSubscription(sub.id)}
-                      className={`b-btn ${sub.enabled ? "b-btn-selected" : "b-btn-secondary"}`}
-                    >
-                      {sub.enabled ? "Active" : "Paused"}
-                    </button>
-                  </div>
-                  <div style={{ color: "var(--b-pitch-500)" }}>
-                    {sub.plan} · {sub.tier}
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span>Monthly spend</span>
-                    <strong style={{ color: "var(--b-pitch)" }}>
-                      ${sub.monthlySpend} / ${sub.monthlyCap}
-                    </strong>
-                  </div>
-                </div>
-              ))}
-            </div>
           </>
         )}
 
@@ -1625,43 +1489,6 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
               </p>
             </div>
             <VaultLivePanel />
-            <div
-              className="b-card divide-y"
-              style={{ borderColor: "var(--b-pitch-200)" }}
-            >
-              {vaultHandles.map((v) => (
-                <div
-                  key={v.id}
-                  className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-                >
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <FaIcon
-                        name="shield"
-                        className="w-3.5 h-3.5"
-                        style={{ color: "var(--b-blueprint)" }}
-                      />
-                      <span
-                        className="font-medium"
-                        style={{
-                          fontFamily: "var(--b-font-mono)",
-                          color: "var(--b-pitch)",
-                        }}
-                      >
-                        {v.handle}
-                      </span>
-                    </div>
-                    <div style={{ color: "var(--b-pitch-500)" }}>{v.scope}</div>
-                  </div>
-                  <div className="text-right">
-                    <div style={{ color: "var(--b-pitch)" }}>{v.authType}</div>
-                    <div style={{ color: "var(--b-pitch-500)" }}>
-                      {v.allowedAgents} · {v.lastUsed}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
           </>
         )}
 
@@ -1726,118 +1553,8 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           </>
         )}
 
-        {/* 11. INTEGRATIONS */}
+        {/* 11. MODS */}
         {section === "mods" && <ModsSettings />}
-
-        {section === "integrations" && (
-          <>
-            <h1 className="b-h text-2xl">Integrations</h1>
-            <ConnectionsPanel />
-            <AppsLink />
-            <IngestionLivePanel />
-
-            {/* First-Class Email Ingress & AI Monitor Controls */}
-            <div className="b-card p-5 space-y-3 text-xs">
-              <div className="b-h text-sm">
-                Meeting & email ingress automation
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSettingFlag("autoRecordMeetings", !autoRecordMeetings)
-                  }
-                  className={`b-btn ${autoRecordMeetings ? "b-btn-selected" : "b-btn-secondary"}`}
-                >
-                  Auto-archive meetings to S3:{" "}
-                  {autoRecordMeetings ? "On" : "Off"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSettingFlag("emailIngressToS3", !emailIngressToS3)
-                  }
-                  className={`b-btn ${emailIngressToS3 ? "b-btn-selected" : "b-btn-secondary"}`}
-                >
-                  Email ingress → S3 & Brain: {emailIngressToS3 ? "On" : "Off"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSettingFlag(
-                      "emailMonitorAutoTask",
-                      !emailMonitorAutoTask,
-                    )
-                  }
-                  className={`b-btn ${emailMonitorAutoTask ? "b-btn-selected" : "b-btn-secondary"}`}
-                >
-                  AI email monitor (auto-create tasks):{" "}
-                  {emailMonitorAutoTask ? "On" : "Off"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettingFlag("syncEmail", !syncEmail)}
-                  className={`b-btn ${syncEmail ? "b-btn-selected" : "b-btn-secondary"}`}
-                >
-                  Email sync: {syncEmail ? "On" : "Off"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettingFlag("syncCalendar", !syncCalendar)}
-                  className={`b-btn ${syncCalendar ? "b-btn-selected" : "b-btn-secondary"}`}
-                >
-                  Calendar sync: {syncCalendar ? "On" : "Off"}
-                </button>
-              </div>
-            </div>
-
-            {INTEGRATION_CLASSES.map((cls) => (
-              <div key={cls.id} className="space-y-2.5">
-                <div>
-                  <div className="b-h text-sm">{cls.name}</div>
-                  <p
-                    className="text-xs"
-                    style={{ color: "var(--b-pitch-500)" }}
-                  >
-                    {cls.desc}
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  {integrations
-                    .filter((i) => i.cls === cls.id)
-                    .map((item) => (
-                      <div
-                        key={item.id}
-                        className="b-card p-4 flex flex-col justify-between gap-3 text-xs"
-                      >
-                        <div>
-                          <div
-                            className="font-medium"
-                            style={{ color: "var(--b-pitch)" }}
-                          >
-                            {item.name}
-                          </div>
-                          <p
-                            className="mt-1 leading-snug"
-                            style={{ color: "var(--b-pitch-500)" }}
-                          >
-                            {item.desc}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => toggleIntegration(item.id)}
-                          className={`b-btn self-start ${item.connected ? "b-btn-selected" : "b-btn-secondary"}`}
-                        >
-                          {item.connected ? "Connected" : "Connect"}
-                        </button>
-                      </div>
-                    ))}
-                </div>
-              </div>
-            ))}
-          </>
-        )}
       </div>
     </div>
   );

@@ -1,18 +1,20 @@
 import type { ReactNode } from "react";
+import { useApps, useConnections } from "../../apps/useApps";
+import { listed } from "../../lib/words";
 import { Pill, plural, Section } from "../parts";
 import type { ProductDetail } from "../types";
-import { useProducts } from "../useProducts";
 import { Row } from "./pieces";
 
 /** Where its numbers and its bugs come from. Each line follows from what has really
     arrived, not from what somebody turned on, so "On" means that it works. */
 export function SightCard({ detail }: { detail: ProductDetail }) {
-  const home = useProducts((s) => s.home);
-  if (!home) return null;
-  const { bolsterSends } = home;
+  const loaded = useApps((s) => s.loaded);
+  const accounts = useConnections("github");
+  const bolsterSends = useConnections("bolster").some((c) => c.usedAt);
+  if (!loaded) return null;
   const { usage, repos } = detail.product;
   const github = repos.some((r) =>
-    home.github.some((c) => c.id === r.connectionId),
+    accounts.some((c) => c.id === r.connectionId),
   );
   const reports = [
     ...(github ? ["GitHub issues"] : []),
@@ -35,9 +37,9 @@ export function SightCard({ detail }: { detail: ProductDetail }) {
         <Source name="GitHub" state={github ? "On" : "Not connected"}>
           {github
             ? `The code, pull requests and checks of ${plural(repos.length, "repo")}.`
-            : home.github.length > 0
+            : accounts.length > 0
               ? "Give it a repo to read."
-              : "An admin connects it in Settings, under Integrations."}
+              : "HQ cannot see any code yet."}
         </Source>
         {detail.people.some((p) => p.recordingUrl) && (
           <Source name="Recordings" state="On">
@@ -51,11 +53,6 @@ export function SightCard({ detail }: { detail: ProductDetail }) {
     </Section>
   );
 }
-
-const listed = (names: string[]) =>
-  names.length < 2
-    ? names.join("")
-    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 
 function Source({
   name,

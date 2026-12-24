@@ -21,7 +21,7 @@ export function AgentsCard({ product }: { product: Product }) {
   const error = useLoadModels();
   const who = useWhoDecides(product);
   const pick = product.mayDecide
-    ? "Pick from every AI account that is connected in Settings, under AI subscriptions. One change can have its own, under Options on its plan."
+    ? "Pick from every AI account that is connected in Apps. One change can have its own, under Options on its plan."
     : `To change one, ask ${who}.`;
   const none = useModels(
     (s) => s.providers.length > 0 && !s.providers.some((p) => p.connected),
@@ -29,9 +29,7 @@ export function AgentsCard({ product }: { product: Product }) {
   return (
     <Section title="Agents">
       <Muted className="block">
-        {none
-          ? "No AI account is connected. An admin can add one in Settings, under AI subscriptions."
-          : pick}
+        {none ? "No AI account is connected yet." : pick}
       </Muted>
       <div>
         {ROLES.map((role) => (

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
+import { PageNeeds } from "../../apps/AppNeeds";
+import { usePageMissing } from "../../apps/needs";
 import { FaIcon } from "../../components/FaIcon";
-import { useMay } from "../../lib/permissions";
-import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { ErrorText } from "../../workflows/fields";
 import {
   day,
@@ -14,12 +14,7 @@ import {
 } from "../parts";
 import { ProductTabs } from "../ProductTabs";
 import type { PmMessage, ProductDetail } from "../types";
-import {
-  openAllProducts,
-  openProduct,
-  productApi,
-  useProducts,
-} from "../useProducts";
+import { openAllProducts, openProduct, productApi } from "../useProducts";
 import { BaselineStep } from "./BaselineStep";
 import { BusyLine, Button, useWhoDecides } from "./pieces";
 import { CountStep, NorthStarStep, ReposStep } from "./SetupSteps";
@@ -31,7 +26,7 @@ export function SetupPage({ detail }: { detail: ProductDetail }) {
     <div className="h-full flex flex-col">
       <SetupHeader detail={detail} />
       <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5 space-y-4">
-        <NeedsAi />
+        <PageNeeds page="product" />
         {detail.product.stage === "off" ? (
           <BeforeSetup detail={detail} />
         ) : (
@@ -134,34 +129,12 @@ const dayName = (iso: string) =>
     ? "today"
     : day(iso);
 
-function NeedsAi() {
-  const missing = useProducts((s) => s.home?.aiConnected === false);
-  const mayAdd = useMay("admin");
-  const openSettings = useBolsterHqStore((s) => s.openSettings);
-  if (!missing) return null;
-  return (
-    <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 rounded-(--b-radius) text-sm"
-      style={{
-        background: "var(--b-orange-100)",
-        color: "var(--b-orange-900)",
-      }}
-    >
-      <p className="flex-1 min-w-60">
-        A product manager needs an AI provider. An admin adds its key in
-        Settings, under Vault & credentials.
-      </p>
-      {mayAdd && (
-        <Button onClick={() => openSettings("vault")}>Add a key</Button>
-      )}
-    </div>
-  );
-}
-
 function BeforeSetup({ detail }: { detail: ProductDetail }) {
   const { product } = detail;
   const { busy, error, run } = useAction();
   const who = useWhoDecides(product);
+  // Its first steps are to pick a repo and to read it.
+  const blocked = usePageMissing("product").length > 0;
   return (
     <Section title="What a product manager does" className="max-w-2xl">
       <ul className="space-y-1.5 text-sm">
@@ -175,12 +148,16 @@ function BeforeSetup({ detail }: { detail: ProductDetail }) {
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <Button
             kind="main"
-            disabled={busy}
+            disabled={busy || blocked}
             onClick={() => run(() => productApi.startSetup(product.id))}
           >
             Set up
           </Button>
-          <Muted>Four steps. You can stop and go on another day.</Muted>
+          <Muted>
+            {blocked
+              ? "Connect what is missing above first."
+              : "Four steps. You can stop and go on another day."}
+          </Muted>
         </div>
       ) : (
         <Muted className="block">Ask {who} to set it up.</Muted>

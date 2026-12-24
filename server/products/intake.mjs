@@ -183,24 +183,33 @@ export function createIntake({ db, store, bugs }) {
       return { status: 202, body: { ok: true, known: !id } };
     },
 
+    /** Who may send. Never the keys themselves. */
+    async keys() {
+      const rows = await db.queryAll(
+        "SELECT id, name, created_by, created_at, last_used_at FROM pm_keys ORDER BY created_at ASC",
+      );
+      return rows.map((k) => ({
+        id: k.id,
+        name: k.name,
+        createdBy: k.created_by,
+        createdAt: k.created_at,
+        lastUsedAt: k.last_used_at,
+      }));
+    },
     /** The key itself is given back once and never again. */
     async createKey(userId, name) {
+      const id = newId("key");
       const key = `hqdata_${crypto.randomBytes(24).toString("hex")}`;
       await db.exec(
         "INSERT INTO pm_keys (id, hash, name, created_by, created_at) VALUES (?, ?, ?, ?, ?)",
-        [
-          newId("key"),
-          hashOf(key),
-          needed(name, "A name", 60),
-          userId,
-          nowIso(),
-        ],
+        [id, hashOf(key), needed(name, "A name", 60), userId, nowIso()],
       );
       store.announce();
-      return key;
+      return { id, key };
     },
     async removeKey(id) {
       await db.exec("DELETE FROM pm_keys WHERE id = ?", [id]);
+      recent.delete(id);
       store.announce();
     },
   };

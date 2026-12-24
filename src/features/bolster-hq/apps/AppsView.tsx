@@ -1,100 +1,57 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { toast } from "sonner";
+import { type ReactNode, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
-import { useSidebarItems } from "../components/sidebar/WorkspaceSidebar";
 import { useMay } from "../lib/permissions";
-import type { HqMod } from "../mods/types";
 import { useMods } from "../mods/useMods";
-import { openExternalUrl } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
-import { ConnectDialog } from "../workflows/ConnectionsPanel";
-import type { Connector } from "../workflows/types";
-import { useWorkflows } from "../workflows/useWorkflows";
 import { AddLinkDialog } from "./AddLinkDialog";
-import { AppLogo } from "./AppLogo";
-import { newLink } from "./newLink";
-import { APP_CATEGORIES, type AppCategory, CATALOG } from "./catalog";
+import { AppCard, ModCard } from "./AppCard";
+import { useAddToSidebar } from "./AppDialog";
+import { APP_CATEGORIES, type AppCategory } from "./catalog";
+import { type MarketApp, useMarket } from "./market";
 
 type Tab = "All apps" | "Featured" | "Mods" | AppCategory;
 const TABS: Tab[] = ["All apps", "Featured", ...APP_CATEGORIES, "Mods"];
 
-/** The tab a tool HQ really works with is also listed under. */
-const tabOf = (connector: Connector): AppCategory =>
-  CATALOG.find((a) => a.id === connector.id)?.category ?? "Automation";
-
 /* The marketplace, laid out like Bolster's: tabs on the left, apps on the right.
 
-   Three kinds of thing sit side by side. Tools HQ really works with are connected
-   for workflows. Apps are links to a website, put in everyone's sidebar. Mods are
-   changes to HQ that people here have published. Each says which it is, so nobody
-   adds a link expecting its data to arrive. */
+   It is the one place for everything outside HQ. Apps that HQ can be connected to come
+   first, because pages depend on them. The others are websites for everyone's sidebar.
+   Mods are changes to HQ that people here have published. Connections used to be under
+   Integrations in Settings, next to buttons that connected nothing. */
 export function AppsView() {
   const [tab, setTab] = useState<Tab>("All apps");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
-  const [connecting, setConnecting] = useState<Connector | null>(null);
-
-  const items = useSidebarItems();
   const mayEdit = useMay("sidebar");
-  const change = useBolsterHqStore((s) => s.changeSidebar);
-  const remove = useBolsterHqStore((s) => s.removeSidebarItem);
+  const add = useAddToSidebar();
   const openSettings = useBolsterHqStore((s) => s.openSettings);
-  const allMods = useMods((s) => s.mods);
-  const { connectors, connections, refresh } = useWorkflows();
-  useEffect(() => {
-    // Offline, the apps are still there to add.
-    refresh().catch(() => {});
-  }, [refresh]);
+  const mods = useMods((s) => s.mods).filter((m) => m.live);
+  const apps = useMarket();
 
-  const links = items.filter((i) => i.kind === "link");
-  const wanted = query.trim().toLowerCase();
-  const matches = (...texts: (string | undefined)[]) =>
-    texts.join(" ").toLowerCase().includes(wanted);
-
-  const lists = useMemo(() => {
-    const mods = allMods.filter((m) => m.live);
-    const native = connectors.filter((c) => c.connection);
-    const inTab = (t: Tab) => ({
-      native: native.filter(
-        (c) => t === "All apps" || t === "Featured" || tabOf(c) === t,
-      ),
-      apps:
-        t === "Featured" || t === "Mods"
-          ? []
-          : CATALOG.filter((a) => t === "All apps" || a.category === t),
-      mods: t === "All apps" || t === "Mods" ? mods : [],
-    });
-    return new Map(TABS.map((t) => [t, inTab(t)]));
-  }, [connectors, allMods]);
-  const count = (t: Tab) => {
-    const l = lists.get(t);
-    return l ? l.native.length + l.apps.length + l.mods.length : 0;
-  };
+  const isIn = (app: MarketApp, t: Tab) =>
+    t === "All apps" ||
+    (t === "Featured" ? app.outside !== null : app.category === t);
+  const count = (t: Tab) =>
+    apps.filter((a) => isIn(a, t)).length +
+    (t === "All apps" || t === "Mods" ? mods.length : 0);
 
   // A search looks everywhere, or people would take "not in this tab" for "not here".
-  const shown = lists.get(wanted ? "All apps" : tab);
-  const nativeShown =
-    shown?.native.filter((c) => matches(c.name, c.description)) ?? [];
-  const appsShown =
-    shown?.apps.filter((a) => matches(a.name, a.tagline, a.category)) ?? [];
+  const wanted = query.trim().toLowerCase();
+  const place = wanted ? "All apps" : tab;
+  const matches = (...texts: (string | null | undefined)[]) =>
+    texts.join(" ").toLowerCase().includes(wanted);
+  const shown = apps.filter(
+    (a) => isIn(a, place) && matches(a.name, a.detail, a.also, a.category),
+  );
   const modsShown =
-    shown?.mods.filter((m) =>
-      matches(m.live?.manifest.name, m.live?.manifest.description),
-    ) ?? [];
-  const customShown =
-    wanted || tab === "All apps"
-      ? links.filter((l) => !l.appId && matches(l.title, l.url))
+    place === "All apps" || place === "Mods"
+      ? mods.filter((m) =>
+          matches(m.live?.manifest.name, m.live?.manifest.description),
+        )
       : [];
-  const nothing =
-    !nativeShown.length &&
-    !appsShown.length &&
-    !modsShown.length &&
-    !customShown.length;
-
-  const add = (app: { title: string; url: string; appId?: string }) => {
-    change([{ item: newLink(app, items), patch: {} }]);
-    toast.success(`${app.title} is in everyone's sidebar`);
-  };
+  const own = shown.filter((a) => !a.category);
+  const connectable = shown.filter((a) => a.outside);
+  const websites = shown.filter((a) => a.category && !a.outside);
 
   return (
     <div className="h-full overflow-y-auto b-scroll">
@@ -103,9 +60,8 @@ export function AppsView() {
           <div className="mr-auto">
             <h1 className="b-h text-2xl">Apps</h1>
             <p className="text-sm" style={{ color: "var(--b-pitch-500)" }}>
-              {mayEdit
-                ? "Added apps show in everyone's sidebar and open in a new window. Their data doesn't sync."
-                : "Ask an admin to add an app to everyone's sidebar."}
+              Everything HQ is connected to, and the websites in everyone's
+              sidebar.
             </p>
           </div>
           {mayEdit && (
@@ -164,49 +120,16 @@ export function AppsView() {
           </aside>
 
           <div className="flex-1 min-w-0 space-y-6">
-            <Section title="Added by your team" show={customShown.length > 0}>
-              {customShown.map((l) => (
-                <LinkCard
-                  key={l.id}
-                  name={l.title}
-                  detail={(l.url ?? "").replace(/^https?:\/\/|\/$/g, "")}
-                  url={l.url ?? ""}
-                  added
-                  mayEdit={mayEdit}
-                  onRemove={() => remove(l.id)}
-                />
+            <Section title="Works with HQ" show={connectable.length > 0}>
+              {connectable.map((a) => (
+                <AppCard key={a.id} app={a} />
               ))}
             </Section>
-
-            <Section title="Works with HQ" show={nativeShown.length > 0}>
-              {nativeShown.map((c) => {
-                const connected = connections.some(
-                  (k) => k.connectorId === c.id,
-                );
-                return (
-                  <Card
-                    key={c.id}
-                    logo={<AppLogo appId={c.id} name={c.name} />}
-                    name={c.name}
-                    detail={c.description}
-                  >
-                    {connected && <Badge>Connected</Badge>}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        connected
-                          ? openSettings("integrations")
-                          : setConnecting(c)
-                      }
-                      className="b-btn b-btn-secondary"
-                    >
-                      {connected ? "Manage" : "Connect"}
-                    </button>
-                  </Card>
-                );
-              })}
+            <Section title="Added by your team" show={own.length > 0}>
+              {own.map((a) => (
+                <AppCard key={a.id} app={a} />
+              ))}
             </Section>
-
             <Section title="Mods" show={modsShown.length > 0}>
               {modsShown.map((m) => (
                 <ModCard
@@ -216,33 +139,17 @@ export function AppsView() {
                 />
               ))}
             </Section>
-
             <Section
-              title={wanted ? "Apps" : tab}
-              note={`${appsShown.length} ${appsShown.length === 1 ? "app" : "apps"}`}
-              show={appsShown.length > 0}
+              title={place === "All apps" ? "Websites" : place}
+              note={`${websites.length} ${websites.length === 1 ? "app" : "apps"}`}
+              show={websites.length > 0}
             >
-              {appsShown.map((a) => {
-                const item = links.find((l) => l.appId === a.id);
-                return (
-                  <LinkCard
-                    key={a.id}
-                    appId={a.id}
-                    name={a.name}
-                    detail={a.tagline}
-                    url={a.url}
-                    added={Boolean(item)}
-                    mayEdit={mayEdit}
-                    onAdd={() =>
-                      add({ title: a.name, url: a.url, appId: a.id })
-                    }
-                    onRemove={() => item && remove(item.id)}
-                  />
-                );
-              })}
+              {websites.map((a) => (
+                <AppCard key={a.id} app={a} />
+              ))}
             </Section>
 
-            {nothing && (
+            {shown.length + modsShown.length === 0 && (
               <div className="b-card p-8 text-center space-y-3 text-sm">
                 <p style={{ color: "var(--b-pitch-500)" }}>
                   {wanted
@@ -268,14 +175,8 @@ export function AppsView() {
       {adding && (
         <AddLinkDialog
           start={query.trim()}
-          onAdd={add}
+          onAdd={({ title, url }) => add({ name: title, url })}
           onClose={() => setAdding(false)}
-        />
-      )}
-      {connecting && (
-        <ConnectDialog
-          connector={connecting}
-          onClose={() => setConnecting(null)}
         />
       )}
     </div>
@@ -295,7 +196,7 @@ function Section({
 }) {
   if (!show) return null;
   return (
-    <section className="space-y-3">
+    <section aria-label={title} className="space-y-3">
       <div className="flex items-baseline justify-between">
         <h2 className="b-h text-base">{title}</h2>
         {note && (
@@ -304,130 +205,11 @@ function Section({
           </span>
         )}
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3">
+      {/* As many beside each other as there is room for, not by the width of the window:
+          with Customize open beside it, the names were cut off. */}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3">
         {children}
       </div>
     </section>
-  );
-}
-
-function Card({
-  logo,
-  name,
-  detail,
-  children,
-}: {
-  logo: ReactNode;
-  name: string;
-  detail: string;
-  children: ReactNode;
-}) {
-  return (
-    <article className="b-card h-[76px] px-4 flex items-center gap-3">
-      {logo}
-      <div className="flex-1 min-w-0">
-        <h3
-          className="text-sm font-medium truncate"
-          style={{ color: "var(--b-pitch)" }}
-        >
-          {name}
-        </h3>
-        <p
-          className="text-xs truncate"
-          title={detail}
-          style={{ color: "var(--b-pitch-500)" }}
-        >
-          {detail}
-        </p>
-      </div>
-      <div className="shrink-0 flex items-center gap-1.5">{children}</div>
-    </article>
-  );
-}
-
-function Badge({ children }: { children: ReactNode }) {
-  return (
-    <span
-      className="text-xs px-1.5 py-0.5 rounded-full"
-      style={{ background: "var(--b-cement-200)", color: "var(--b-pitch-600)" }}
-    >
-      {children}
-    </span>
-  );
-}
-
-function LinkCard({
-  appId,
-  name,
-  detail,
-  url,
-  added,
-  mayEdit,
-  onAdd,
-  onRemove,
-}: {
-  appId?: string;
-  name: string;
-  detail: string;
-  url: string;
-  added: boolean;
-  mayEdit: boolean;
-  onAdd?: () => void;
-  onRemove: () => void;
-}) {
-  return (
-    <Card
-      logo={<AppLogo appId={appId} name={name} />}
-      name={name}
-      detail={detail}
-    >
-      {added || !mayEdit ? (
-        <button
-          type="button"
-          aria-label={`Open ${name}`}
-          onClick={() => void openExternalUrl(url)}
-          className="b-btn b-btn-secondary"
-        >
-          Open
-        </button>
-      ) : (
-        <button
-          type="button"
-          aria-label={`Add ${name}`}
-          onClick={onAdd}
-          className="b-btn b-btn-secondary"
-        >
-          Add
-        </button>
-      )}
-      {added && mayEdit && (
-        <button
-          type="button"
-          onClick={onRemove}
-          title="Remove from sidebar"
-          aria-label={`Remove ${name} from sidebar`}
-          className="b-icon-btn b-hover-btn"
-          style={{ color: "var(--b-pitch-600)" }}
-        >
-          <FaIcon name="x" className="w-3.5 h-3.5" />
-        </button>
-      )}
-    </Card>
-  );
-}
-
-function ModCard({ mod, onOpen }: { mod: HqMod; onOpen: () => void }) {
-  const name = mod.live?.manifest.name ?? "Mod";
-  return (
-    <Card
-      logo={<AppLogo name={name} />}
-      name={name}
-      detail={mod.live?.manifest.description ?? ""}
-    >
-      <Badge>{mod.enabled ? "Mod · on" : "Mod · off"}</Badge>
-      <button type="button" onClick={onOpen} className="b-btn b-btn-secondary">
-        Manage
-      </button>
-    </Card>
   );
 }

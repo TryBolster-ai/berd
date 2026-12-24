@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PageNeeds } from "../apps/AppNeeds";
 import { FaIcon } from "../components/FaIcon";
 import { useMay } from "../lib/permissions";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
@@ -113,6 +114,7 @@ function Panel() {
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto b-scroll px-4 space-y-3 text-sm">
+        <PageNeeds page="customize" />
         {!mod && (
           <p style={{ color: "var(--b-pitch-500)" }}>
             Say what you want HQ to look like or do. You see the change first,

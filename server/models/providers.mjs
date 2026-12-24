@@ -3,6 +3,8 @@
  * how to list models, how to ask, and how to read the answer. The catalog and the
  * gateway treat them all the same, so adding one means adding an entry.
  *
+ * `about` and `keyHelp` are what Apps shows where an admin connects the account.
+ *
  * A model is described as:
  *   id, name    what to send, and what to show
  *   family      the same for each version of a model, such as "opus"
@@ -60,14 +62,14 @@ async function getJson(url, headers) {
   });
   if (res.ok) return res.json();
   // Google answers 400 for a wrong key and names the reason in the body.
-  const badKey =
+  const refusedKey =
     res.status === 401 ||
-    res.status === 403 ||
     (await res.text().catch(() => "")).includes("API_KEY_INVALID");
-  throw new Error(
-    badKey
-      ? "The provider did not accept the key"
-      : `The provider answered ${res.status}`,
+  // With 403 the key is a real one that may not list models. It can still answer.
+  const badKey = refusedKey || res.status === 403;
+  throw Object.assign(
+    new Error(badKey ? KEY_REFUSED : `The provider answered ${res.status}`),
+    { refusedKey },
   );
 }
 
@@ -81,6 +83,9 @@ async function allPages(first, headers, next) {
   }
   return pages;
 }
+
+/** Why the models of an account could not be read when the key is to blame. */
+export const KEY_REFUSED = "The provider did not accept the key";
 
 /* Claude models that accept Anthropic's own stand-in when safety checks decline
    by mistake. The model list does not say, and others refuse the request. */
@@ -98,6 +103,10 @@ const CLAUDE_FALLBACKS = new Set([
 const anthropic = {
   id: "anthropic",
   label: "Anthropic",
+  about:
+    "Claude models for agents, product managers and Customize. The only one that can also search the web.",
+  keyHelp:
+    "Make one in the Claude Console, under API keys. Anthropic bills what HQ uses to that account.",
   envKeys: ["ANTHROPIC_API_KEY"],
   /* What HQ uses until told otherwise. The first default,
      claude-sonnet-4-20250514, was retired on June 15, 2026, and every Claude call
@@ -246,6 +255,9 @@ const OPENAI_OLDER_LIMITS = {
 const openai = {
   id: "openai",
   label: "OpenAI",
+  about: "GPT models for agents, product managers and Customize.",
+  keyHelp:
+    "Make one on the OpenAI Platform, under API keys. OpenAI bills what HQ uses to that account.",
   envKeys: ["OPENAI_API_KEY"],
   // OpenAI's own replacement for gpt-4o-mini, which it shuts down in January 2027.
   standard: describe("gpt-6-luna", {
@@ -355,6 +367,9 @@ const GEMINI_OTHER =
 const google = {
   id: "google",
   label: "Google Gemini",
+  about: "Gemini models for agents, product managers and Customize.",
+  keyHelp:
+    "Make one in Google AI Studio. Google bills what HQ uses to that account.",
   envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
   // Google's own replacement for gemini-2.5-flash, shut down December 1, 2026.
   standard: describe("gemini-3.5-flash-lite", {

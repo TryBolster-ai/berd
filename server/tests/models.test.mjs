@@ -244,7 +244,7 @@ test("a search is never sent to a model that cannot search", async () => {
   });
   const request = { prompt: "What do they have?", searches: 3 };
   await assert.rejects(gateway.complete(request), /404/);
-  assert.match((await gateway.complete(request)).reason, /needs an Anthropic/);
+  assert.match((await gateway.complete(request)).reason, /needs Anthropic/);
   assert.equal(world.sent.length, 1);
 });
 

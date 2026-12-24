@@ -56,7 +56,7 @@ function aroundErrors(log) {
 }
 
 /**
- * GitHub for product managers, through the connections people made for workflows. The
+ * GitHub for product managers, through the connections an admin made in Apps. The
  * token stays in the vault: neither this code nor any model sees it.
  *
  * Nothing here can merge, and that is on purpose. Only a person merges.

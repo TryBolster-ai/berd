@@ -95,13 +95,6 @@ export interface WorkflowRun {
   startedAt: string;
 }
 
-export interface Connection {
-  id: string;
-  connectorId: string;
-  name: string;
-  webhookUrl: string;
-}
-
 export interface ConnectorTrigger {
   id: string;
   name: string;
@@ -116,22 +109,12 @@ export interface ConnectorAction {
   outputs: string[];
 }
 
-interface SecretSpec {
-  label: string;
-  help: string;
-  required?: boolean;
-}
-
 export interface Connector {
   id: string;
   name: string;
   description: string;
-  connection: {
-    fields: InputSpec[];
-    secret: SecretSpec | null;
-    webhookSecret: SecretSpec | null;
-    webhookHelp: string;
-  } | null;
+  /** null for what is part of HQ itself. The others are connected in Apps. */
+  connection: object | null;
   triggers: ConnectorTrigger[];
   actions: ConnectorAction[];
 }

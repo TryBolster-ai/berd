@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { setConnected } from "../../apps/__tests__/connected";
 import type { ModelProvider } from "../../models/types";
 import { useModels } from "../../models/useModels";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
@@ -90,10 +91,6 @@ const HOME: ProductsHome = {
   systems: [],
   needsYou: [],
   allPaused: false,
-  github: [{ id: "g1", name: "Our GitHub" }],
-  aiConnected: true,
-  bolsterSends: false,
-  dataKeys: [],
 };
 const keepOf = (id: string, more: Partial<MustKeep> = {}): MustKeep => ({
   id,
@@ -157,6 +154,7 @@ beforeEach(() => {
     people: [{ id: "ada", name: "Ada Cole" } as HqPerson],
   });
   useProducts.setState({ home: HOME, details: {}, place: { page: "all" } });
+  setConnected({ github: [{ id: "g1", name: "Our GitHub" }], anthropic: [{}] });
 });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const noButton = (name: string | RegExp) =>
@@ -280,14 +278,18 @@ describe("setting up a product manager", () => {
   });
 
   it("says what is missing, and offers no button that would be refused", () => {
-    useProducts.setState({
-      home: { ...HOME, aiConnected: false, github: [] },
-    });
+    setConnected({});
     const { rerender } = render(
-      <SetupPage detail={setupOf({ repos: true })} />,
+      <SetupPage detail={setupOf({}, { stage: "off" })} />,
     );
-    expect(screen.getByText(/needs an AI provider/)).toBeInTheDocument();
-    expect(screen.getByText(/not connected to GitHub/)).toBeInTheDocument();
+    // The tab above it has the same name.
+    expect(
+      screen.getByRole("button", { name: "Set up", current: false }),
+    ).toBeDisabled();
+
+    rerender(<SetupPage detail={setupOf({ repos: true })} />);
+    expect(button("Connect GitHub")).toBeInTheDocument();
+    expect(button("Connect an AI account")).toBeInTheDocument();
     noButton("Add a repo");
     expect(button("Let it pick")).toBeDisabled();
     expect(button("Type one")).toBeEnabled();
@@ -426,9 +428,9 @@ describe("the settings", () => {
     expect(screen.queryByText("Recordings")).not.toBeInTheDocument();
 
     act(() =>
-      useProducts.setState({
-        // Only admins are told the keys, and everyone sees this.
-        home: { ...HOME, bolsterSends: true },
+      setConnected({
+        github: [{ id: "g1" }],
+        bolster: [{ usedAt: "2026-02-03T09:00:00.000Z" }],
       }),
     );
     expect(screen.getByText(/none for this product yet/)).toBeInTheDocument();

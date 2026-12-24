@@ -4,7 +4,7 @@ import { Composer, type Outgoing } from "../Composer";
 import { draftKey } from "../drafts";
 import { day, Muted, useAction } from "../parts";
 import type { Product, ProductDetail } from "../types";
-import { productApi, useProducts } from "../useProducts";
+import { productApi } from "../useProducts";
 import { followNewest } from "./followNewest";
 import { BusyLine, Message } from "./Message";
 
@@ -18,7 +18,6 @@ const QUESTIONS = [
     so a plan and who agreed to it are never in somebody's private messages. */
 export function ChatTab({ detail }: { detail: ProductDetail }) {
   const { product, messages, busy } = detail;
-  const cannotThink = useProducts((s) => s.home?.aiConnected === false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => followNewest(box.current), []);
   // Later ones win, so this ends as the newest message about each change.
@@ -60,11 +59,6 @@ export function ChatTab({ detail }: { detail: ProductDetail }) {
         </div>
       </div>
       <div className="shrink-0 px-5 pb-5 space-y-2">
-        {cannotThink && (
-          <Muted className="block">
-            It cannot answer until an admin adds an AI key in Settings
-          </Muted>
-        )}
         {product.stage !== "on" && (
           <Muted className="block">
             It answers here already, and builds nothing you ask for until its

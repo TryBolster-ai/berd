@@ -4,7 +4,6 @@ import {
   type AiUsageSummary,
   type BlobRecord,
   type BlobStoreStatus,
-  copyToClipboard,
   deleteBlob,
   deleteVaultSecret,
   fetchAiUsage,
@@ -18,7 +17,6 @@ import {
   type IngestionEventRecord,
   ingestEmailApi,
   ingestMeetingApi,
-  resolveControlPlaneBaseUrl,
   type RoutineRunRecord,
   saveVaultSecret,
   sweepExpiredBlobs,
@@ -361,15 +359,23 @@ export function BlobStoreLivePanel() {
 // =============================================================================
 // 2. ZERO-CONTEXT AES-256-GCM ENCRYPTED VAULT PANEL
 // =============================================================================
+/* The two keys of the file storage, which is set up on its own page. There used to be
+   ones for GitHub and the AI accounts as well. A GitHub token saved here looked
+   connected, and nothing used it. */
+const PRESETS = [
+  { handle: "vault://s3-access-key", label: "File storage: access key" },
+  { handle: "vault://s3-secret-key", label: "File storage: secret key" },
+];
+
 export function VaultLivePanel() {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
   const [secrets, setSecrets] = useState<VaultSecretMetadata[]>([]);
   const [audit, setAudit] = useState<VaultAuditEntry[]>([]);
-  const [handle, setHandle] = useState("vault://anthropic-prod");
-  const [provider, setProvider] = useState("anthropic");
-  const [injectMode, setInjectMode] = useState("header");
-  const [headerName, setHeaderName] = useState("x-api-key");
-  const [allowedDomains, setAllowedDomains] = useState("api.anthropic.com");
+  const [handle, setHandle] = useState("");
+  const [provider, setProvider] = useState("custom");
+  const [injectMode, setInjectMode] = useState("bearer");
+  const [headerName, setHeaderName] = useState("Authorization");
+  const [allowedDomains, setAllowedDomains] = useState("");
   const [secretValue, setSecretValue] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -386,39 +392,12 @@ export function VaultLivePanel() {
     void refresh();
   }, [refresh]);
 
-  const applyPreset = (p: string) => {
-    setProvider(p);
-    if (p === "anthropic") {
-      setHandle("vault://anthropic-prod");
-      setInjectMode("header");
-      setHeaderName("x-api-key");
-      setAllowedDomains("api.anthropic.com");
-    } else if (p === "openai") {
-      setHandle("vault://openai-prod");
-      setInjectMode("bearer");
-      setHeaderName("Authorization");
-      setAllowedDomains("api.openai.com");
-    } else if (p === "google") {
-      setHandle("vault://gemini-prod");
-      setInjectMode("query");
-      setHeaderName("key");
-      setAllowedDomains("generativelanguage.googleapis.com");
-    } else if (p === "elevenlabs") {
-      setHandle("vault://elevenlabs-prod");
-      setInjectMode("header");
-      setHeaderName("xi-api-key");
-      setAllowedDomains("api.elevenlabs.io");
-    } else if (p === "aws_s3") {
-      setHandle("vault://s3-secret-key");
-      setInjectMode("header");
-      setHeaderName("X-S3-Secret");
-      setAllowedDomains("amazonaws.com, r2.cloudflarestorage.com");
-    } else if (p === "github") {
-      setHandle("vault://github-org");
-      setInjectMode("bearer");
-      setHeaderName("Authorization");
-      setAllowedDomains("api.github.com, github.com");
-    }
+  const applyPreset = ({ handle }: (typeof PRESETS)[number]) => {
+    setProvider("aws_s3");
+    setHandle(handle);
+    setInjectMode("header");
+    setHeaderName("X-S3-Secret");
+    setAllowedDomains("amazonaws.com, r2.cloudflarestorage.com");
   };
 
   const handleSave = async () => {
@@ -454,22 +433,19 @@ export function VaultLivePanel() {
         <div className="b-h text-sm">
           Encrypt &amp; store real credential (AES-256-GCM)
         </div>
+        <p style={{ color: "var(--b-pitch-500)" }}>
+          For secrets that belong to no app. GitHub, AI accounts and the others
+          are connected in Apps.
+        </p>
         <div className="flex flex-wrap gap-1.5">
-          {[
-            ["anthropic", "Claude / Anthropic"],
-            ["openai", "OpenAI / Codex"],
-            ["google", "Gemini"],
-            ["elevenlabs", "ElevenLabs"],
-            ["github", "GitHub PAT"],
-            ["aws_s3", "S3 / R2"],
-          ].map(([id, label]) => (
+          {PRESETS.map((preset) => (
             <button
-              key={id}
+              key={preset.handle}
               type="button"
-              onClick={() => applyPreset(id)}
-              className={`b-btn ${provider === id ? "b-btn-selected" : "b-btn-secondary"}`}
+              onClick={() => applyPreset(preset)}
+              className={`b-btn ${handle === preset.handle ? "b-btn-selected" : "b-btn-secondary"}`}
             >
-              {label}
+              {preset.label}
             </button>
           ))}
         </div>
@@ -545,8 +521,7 @@ export function VaultLivePanel() {
         </div>
         {secrets.length === 0 ? (
           <div className="p-4" style={{ color: "var(--b-pitch-500)" }}>
-            No encrypted keys stored yet. Add an Anthropic, OpenAI, or Gemini
-            key above to enable live cloud agent completions.
+            No secrets are stored here yet.
           </div>
         ) : (
           secrets.map((s) => (
@@ -706,8 +681,6 @@ export function IngestionLivePanel() {
   } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const baseUrl = resolveControlPlaneBaseUrl(controlPlaneUrl);
-
   const refresh = useCallback(async () => {
     setEvents(await fetchIngestionEvents(controlPlaneUrl));
   }, [controlPlaneUrl]);
@@ -718,55 +691,6 @@ export function IngestionLivePanel() {
 
   return (
     <div className="space-y-4 text-xs">
-      {/* Live Webhook Endpoints */}
-      <div className="b-card p-5 space-y-3">
-        <div className="b-h text-sm">Live ingestion webhook endpoints</div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-          {[
-            [
-              "Zoom / Meet / Teams webhook",
-              `${baseUrl}/api/v1/webhooks/meetings/zoom`,
-            ],
-            [
-              "Email ingress webhook",
-              `${baseUrl}/api/v1/webhooks/email/google`,
-            ],
-          ].map(([label, url]) => (
-            <div
-              key={label}
-              className="p-2.5 rounded-(--b-radius) flex items-center justify-between gap-2"
-              style={{
-                background: "var(--b-cement-100)",
-                border: "1px solid var(--b-pitch-200)",
-              }}
-            >
-              <div className="min-w-0">
-                <div style={{ color: "var(--b-pitch-500)" }}>{label}</div>
-                <div
-                  className="truncate"
-                  style={{
-                    fontFamily: "var(--b-font-mono)",
-                    color: "var(--b-pitch)",
-                  }}
-                >
-                  {url}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  await copyToClipboard(url);
-                  toast.success("Copied webhook URL");
-                }}
-                className="b-btn b-btn-secondary shrink-0"
-              >
-                Copy
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
       {/* Live Pipeline Triggers */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
         {/* Meeting Ingest */}
@@ -972,7 +896,6 @@ export function IngestionLivePanel() {
 // =============================================================================
 export function AiUsageLivePanel() {
   const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
-  const openSettings = useBolsterHqStore((s) => s.openSettings);
   const [usage, setUsage] = useState<AiUsageSummary | null>(null);
 
   useEffect(() => {
@@ -989,13 +912,6 @@ export function AiUsageLivePanel() {
             : "Loading gateway telemetry…"}
         </div>
       </div>
-      <button
-        type="button"
-        onClick={() => openSettings("vault")}
-        className="b-btn b-btn-secondary"
-      >
-        Manage API keys in Vault
-      </button>
     </div>
   );
 }

@@ -404,9 +404,4 @@ export const productApi = {
   ) => change(null, "PATCH", `/systems/${systemId}`, patch),
   removeSystem: (systemId: string) =>
     change(null, "DELETE", `/systems/${systemId}`),
-
-  /** A key for Bolster's own server to send usage and bugs with. Shown once. */
-  createDataKey: (name: string) =>
-    change<{ key: string }>(null, "POST", "/keys", { name }),
-  removeDataKey: (keyId: string) => change(null, "DELETE", `/keys/${keyId}`),
 };

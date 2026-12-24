@@ -1,12 +1,10 @@
 import { useRef } from "react";
-import { useMay } from "../../lib/permissions";
 import { Muted } from "../parts";
 import type { HealthTab as HealthTabId, ProductDetail } from "../types";
 import { openProduct } from "../useProducts";
 import { BugsPage } from "./BugsPage";
 import { CompetitorsPage } from "./CompetitorsPage";
 import { ReportBugButton } from "./ReportBugDialog";
-import { SendNumbersButton } from "./SendNumbersDialog";
 import { SessionsPage } from "./SessionsPage";
 import { UsagePage } from "./UsagePage";
 import { useWidth } from "./useWidth";
@@ -81,7 +79,6 @@ export function HealthTab({
 
 /** What goes with the page that is open, across from its name. */
 function Beside({ detail, tab }: { detail: ProductDetail; tab: HealthTabId }) {
-  const mayConnect = useMay("admin");
   const { product, routines } = detail;
   if (tab === "bugs") return <ReportBugButton productId={product.id} />;
   if (tab === "competitors") {
@@ -92,10 +89,5 @@ function Beside({ detail, tab }: { detail: ProductDetail; tab: HealthTabId }) {
       </Muted>
     ) : null;
   }
-  // Without numbers the page itself offers it, in the middle.
-  const connected =
-    tab === "usage" ? product.usage.length > 0 : detail.people.length > 0;
-  return mayConnect && connected ? (
-    <SendNumbersButton handle={product.handle} />
-  ) : null;
+  return null;
 }

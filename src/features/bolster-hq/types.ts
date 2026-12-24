@@ -31,7 +31,6 @@ export type SettingsSectionId =
   | "subscriptions"
   | "vault"
   | "routines"
-  | "integrations"
   | "mods";
 
 export type SidePanelTabKind = "design" | "brand" | "browser";
@@ -237,17 +236,6 @@ export interface BrainDoc {
   gitCommit: string;
 }
 
-export interface VcsConnection {
-  id: string;
-  provider: "GitHub" | "GitLab" | "Bitbucket";
-  org: string;
-  label: string;
-  auth: string;
-  reposCount: number;
-  isBrainHost: boolean;
-  connected: boolean;
-}
-
 export interface ConnectedRepo {
   id: string;
   name: string;
@@ -260,33 +248,6 @@ export interface ConnectedRepo {
   private: boolean;
   s3Prefix?: string;
   memberIds: string[];
-}
-
-export interface IntegrationItem {
-  id: string;
-  cls: "meetings" | "calendar" | "code" | "ads" | "testing" | "finance";
-  name: string;
-  desc: string;
-  connected: boolean;
-}
-
-export interface AiSubscription {
-  id: string;
-  provider: string;
-  plan: string;
-  tier: string;
-  monthlySpend: number;
-  monthlyCap: number;
-  enabled: boolean;
-}
-
-export interface VaultHandle {
-  id: string;
-  handle: string;
-  scope: string;
-  allowedAgents: string;
-  authType: string;
-  lastUsed: string;
 }
 
 export interface RoutineItem {
@@ -406,22 +367,13 @@ export interface PersistedHqData {
   tasks: HqTask[];
   dailyNotepads: Record<string, NotepadBlock[]>;
   brainDocs: Record<string, BrainDoc>;
-  vcsConnections: VcsConnection[];
   connectedRepos: ConnectedRepo[];
-  integrations: IntegrationItem[];
-  subscriptions: AiSubscription[];
-  vaultHandles: VaultHandle[];
   routines: RoutineItem[];
   dashboards: CustomDashboard[];
   adTests: AdTestItem[];
   optimizerPlays: OptimizerPlay[];
   defaultMeetingProvider: MeetingProviderId;
-  autoRecordMeetings: boolean;
   meetingRetention: RetentionOption;
   emailRetention: RetentionOption;
-  emailIngressToS3: boolean;
-  emailMonitorAutoTask: boolean;
-  syncEmail: boolean;
-  syncCalendar: boolean;
   autoMatchMeetings: boolean;
 }

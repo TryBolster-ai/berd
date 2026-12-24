@@ -136,7 +136,8 @@ export function createRoutes(products) {
       "/keys",
       async (ask) => {
         await admin(ask);
-        return { key: await intake.createKey(ask.userId, ask.body.name) };
+        const { key } = await intake.createKey(ask.userId, ask.body.name);
+        return { key };
       },
     ],
     [

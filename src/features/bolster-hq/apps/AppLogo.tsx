@@ -1,4 +1,5 @@
 import { FaIcon, type FaIconName } from "../components/FaIcon";
+import { HqMark } from "../components/HqMark";
 
 /* The logo of every app in catalog.ts, as `logos/<id>.webp`: 96 by 96, and opaque to the
    edge, so that a dark logo can be seen in the dark too. The company's colours are kept.
@@ -19,7 +20,12 @@ const LOGOS = new Map(
 );
 
 /** What HQ works with that is no company's. */
-const ICONS = new Map<string, FaIconName>([["http", "globe"]]);
+const ICONS = new Map<string, FaIconName>([
+  ["http", "globe"],
+  ["s3", "database"],
+]);
+/** Has no website in the catalog, so it goes by the logo of the place it is set up in. */
+const BORROWED = new Map([["google-sign-in", "google-admin"]]);
 
 export const hasLogo = (appId: string) => LOGOS.has(appId);
 
@@ -44,8 +50,17 @@ export function AppLogo({
   name: string;
   size?: number;
 }) {
-  const logo = LOGOS.get(appId ?? "");
+  const logo = LOGOS.get(BORROWED.get(appId ?? "") ?? appId ?? "");
   const icon = ICONS.get(appId ?? "");
+  if (appId === "bolster")
+    return (
+      <span
+        className="shrink-0 inline-flex items-center justify-center rounded-(--b-radius)"
+        style={{ width: size, height: size, background: "var(--b-yellow)" }}
+      >
+        <HqMark size={size * 0.6} />
+      </span>
+    );
   if (logo)
     return (
       <img

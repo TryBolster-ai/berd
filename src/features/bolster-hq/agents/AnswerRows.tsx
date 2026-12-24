@@ -1,3 +1,4 @@
+import { PageNeeds } from "../apps/AppNeeds";
 import { Avatar } from "../chat/Avatar";
 import { MessageText } from "../chat/MessageText";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
@@ -102,7 +103,6 @@ function Failed({
   needsAi: boolean;
 }) {
   const again = useBolsterHqStore((s) => s.askAgentAgain);
-  const openSettings = useBolsterHqStore((s) => s.openSettings);
   return (
     <div
       role="alert"
@@ -115,16 +115,8 @@ function Failed({
       <p className="text-xs" style={{ color: "var(--b-pitch)" }}>
         No answer. {reason}
       </p>
+      {needsAi && <PageNeeds page="agents" />}
       <div className="flex flex-wrap items-center gap-2">
-        {needsAi && (
-          <button
-            type="button"
-            onClick={() => openSettings("vault")}
-            className="b-btn b-btn-primary"
-          >
-            Open Settings
-          </button>
-        )}
         <button
           type="button"
           onClick={() => again(id)}

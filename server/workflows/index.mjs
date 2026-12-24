@@ -1,5 +1,6 @@
 import { createAccess } from "./access.mjs";
 import { workflowAgentTools } from "./agentTools.mjs";
+import { workflowApps } from "./apps.mjs";
 import { createConnections } from "./connections.mjs";
 import { createConnectorRegistry } from "./connectors/index.mjs";
 import { createEngine } from "./engine.mjs";
@@ -38,6 +39,7 @@ export function createWorkflows({ db, vault, askAgent, broadcast }) {
   return {
     ...workflows,
     agentTools: workflowAgentTools(workflows),
+    apps: workflowApps({ registry, connections }),
     /** Only what people post starts a workflow; a workflow's own posts do not. */
     messagePosted(channelId, message) {
       engine.emit({

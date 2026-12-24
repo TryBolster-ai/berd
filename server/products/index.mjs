@@ -1,3 +1,4 @@
+import { bolsterApp } from "./apps.mjs";
 import { createJobs } from "../mods/backend/jobs.mjs";
 import { createAsker } from "./asker.mjs";
 import { inChat, sentence } from "./blocks.mjs";
@@ -29,7 +30,7 @@ const DAY = 86_400_000;
  *
  * Everything it needs from the rest of HQ is passed in: `complete` asks a model,
  * `findModel(provider, model)` gives one that a person picks, `connections` are the
- * GitHub connections people made for workflows, `may(userId, permission)` and
+ * GitHub ones an admin made in Apps, which workflows use too, `may(userId, permission)` and
  * `readPicture(id)`, which gives nothing that not everybody may see.
  */
 export function createProducts({
@@ -296,6 +297,7 @@ export function createProducts({
   };
 
   return {
+    apps: [bolsterApp({ store, intake })],
     handleRoute: createRoutes(products),
     handleData: intake.handle,
     tick,

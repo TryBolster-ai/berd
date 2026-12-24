@@ -30,13 +30,19 @@ export function createModelCatalog({ db, vault, broadcast }) {
     return result;
   };
 
-  const findKey = async (provider) => {
+  /** The account HQ uses with a provider. A key the server was started with is
+      `fixed`, and comes before one that an admin typed. */
+  const findAccount = async (provider) => {
     for (const name of provider.envKeys) {
-      const value = process.env[name]?.trim();
-      if (value) return value;
+      const key = process.env[name]?.trim();
+      if (key) return { key, fixed: true, createdAt: null, createdBy: null };
     }
-    return (await vault.findSecretByProviderInternal(provider.id))?.secret;
+    const found = await vault.findSecretByProviderInternal(provider.id);
+    if (!found) return null;
+    const { secret: key, createdAt, createdBy } = found;
+    return { key, fixed: false, createdAt, createdBy };
   };
+  const findKey = async (provider) => (await findAccount(provider))?.key;
 
   const readList = async (providerId) => {
     const row = await db.queryOne(
@@ -157,6 +163,15 @@ export function createModelCatalog({ db, vault, broadcast }) {
   };
 
   const catalog = {
+    /** Who connected a provider's account and what is wrong with it, or null when there
+        is none. Without the key, so it may be shown. */
+    async account(providerId) {
+      const found = await findAccount(providerById(providerId));
+      if (!found) return null;
+      const { key: _, ...account } = found;
+      return { ...account, error: (await readList(providerId)).error };
+    },
+
     /** Fetches every list again, for a person who does not want to wait. */
     refreshAll: () =>
       inTurn(() => Promise.all(PROVIDERS.map((p) => refreshOne(p)))),

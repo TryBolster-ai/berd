@@ -7,7 +7,9 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { AppWindow } from "./apps/AppDialog";
 import { AppsView } from "./apps/AppsView";
+import { connectApps } from "./apps/useApps";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { MiniPersonAvatar } from "./components/DollArtwork";
@@ -112,7 +114,9 @@ class BolsterHqErrorBoundary extends Component<
 const SETTINGS_NAV: Array<{
   title: string;
   items: Array<{
-    id: SettingsSectionId;
+    /** "apps" is a page of the workspace. It is listed here too, because connections used
+        to be in Settings, and for people without Apps in their sidebar. */
+    id: SettingsSectionId | "apps";
     label: string;
     icon: FaIconName;
   }>;
@@ -138,10 +142,10 @@ const SETTINGS_NAV: Array<{
   {
     title: "Models & security",
     items: [
-      { id: "subscriptions", label: "AI subscriptions", icon: "cpu" },
+      { id: "subscriptions", label: "AI models", icon: "cpu" },
       { id: "vault", label: "Vault & credentials", icon: "shield" },
       { id: "routines", label: "Routines & cron", icon: "clock" },
-      { id: "integrations", label: "Integrations", icon: "plug" },
+      { id: "apps", label: "Apps & integrations", icon: "plug" },
     ],
   },
 ];
@@ -249,6 +253,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     }
     void hydrate();
     const disconnectSse = connectRealtimeEvents();
+    const disconnectApps = connectApps();
     const disconnectWorkflows = connectWorkflows();
     const disconnectMods = connectMods();
     const disconnectModels = connectModels();
@@ -262,6 +267,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     window.addEventListener("offline", onOffline);
     return () => {
       disconnectSse();
+      disconnectApps();
       disconnectWorkflows();
       disconnectMods();
       disconnectModels();
@@ -579,7 +585,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                             <button
                               key={item.id}
                               type="button"
-                              onClick={() => openSettings(item.id)}
+                              onClick={() =>
+                                item.id === "apps"
+                                  ? switchView("apps")
+                                  : openSettings(item.id)
+                              }
                               className="w-full flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"
                               style={
                                 active
@@ -725,6 +735,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
         {/* ⌘K Command Palette */}
         <CommandPalette />
         <FilesLayer />
+        <AppWindow />
       </div>
     </ModHost>
   );
