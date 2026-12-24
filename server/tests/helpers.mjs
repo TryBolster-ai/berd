@@ -118,6 +118,12 @@ export async function startServer(options = {}) {
     return {
       /** Whether the server ended it. */
       hasEnded: () => ended,
+      /** Waits for what the server sends in its own time, for five seconds at most. */
+      async until(what) {
+        const end = Date.now() + 5000;
+        while (!what.test(text) && Date.now() < end)
+          await new Promise((r) => setTimeout(r, 10));
+      },
       async stop() {
         await new Promise((r) => setTimeout(r, 30));
         abort.abort();

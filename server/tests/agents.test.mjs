@@ -103,6 +103,8 @@ test("an agent answers in the channel, for everyone, knowing what was said", asy
 
   const last = (await messagesIn("bugs")).at(-1);
   assert.deepEqual([last.author, last.text], ["@coo", "It is Thursday."]);
+  // The answer does not wait until the others are told that it stopped writing.
+  await ben.until(/"userName":"@coo","isTyping":false/);
   const events = await ben.stop();
   assert.match(events, /message_created[\s\S]*It is Thursday\./);
   // Others see that it is writing, and that it stopped.
