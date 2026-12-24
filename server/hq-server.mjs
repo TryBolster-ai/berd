@@ -15,6 +15,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createAgents } from "./agents/index.mjs";
+import { listAgentPlugins } from "./agents/plugins.mjs";
+import { handleAgentRoute, handleOldAgentRoute } from "./agents/routes.mjs";
 import {
   canUserAccessAgent,
   canUserAccessThread,
@@ -41,7 +44,6 @@ import {
   reactionsSeenBy,
 } from "./messages.mjs";
 import { serveStatic } from "./staticFiles.mjs";
-import { AgentPluginRegistry } from "./services/agentPluginRegistry.mjs";
 import { ArtifactService } from "./services/artifactService.mjs";
 import {
   BlobStoreService,
@@ -76,7 +78,6 @@ import { createReceiving } from "./receiving.mjs";
 import { sendPieces } from "./sending.mjs";
 import { isDatabaseTrouble } from "./db/errors.mjs";
 import { may } from "./auth/permissions.mjs";
-import { brainIdsForAnswer } from "./shared/brains/forAnswer.mjs";
 import { COLLECTIONS, loadCollection } from "./workspace/collections.mjs";
 import { applyChange, forgetOldChanges } from "./workspace/changes.mjs";
 import { splitAgentChats } from "./workspace/agentChats.mjs";
@@ -161,15 +162,20 @@ function sendJson(res, status, data) {
   res.end(text);
 }
 
-/** An answer that arrives bit by bit, one JSON value on each line. The last line
-    says whether it is complete. */
-async function streamLines(res, work) {
+/** Begins an answer that arrives bit by bit, one JSON value on each line. Returns what
+    writes the next one. */
+function startLines(res) {
   setCors(res);
   res.writeHead(200, {
     "Content-Type": "application/x-ndjson; charset=utf-8",
     "Cache-Control": "no-store",
   });
-  const write = (value) => res.write(`${JSON.stringify(value)}\n`);
+  return (value) => res.write(`${JSON.stringify(value)}\n`);
+}
+
+/** Text that arrives bit by bit. The last line says whether it is complete. */
+async function streamLines(res, work) {
+  const write = startLines(res);
   try {
     await work((text) => write({ text }));
     write({ done: true });
@@ -182,6 +188,18 @@ async function streamLines(res, work) {
     });
   }
   res.end();
+}
+
+/** Begins an answer of named events, as browsers read them by themselves. */
+function startEvents(res) {
+  setCors(res);
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache",
+    Connection: "keep-alive",
+  });
+  return (event, data) =>
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
 /* No other site may show it inside its own page and have someone press a button
@@ -361,7 +379,8 @@ function walkMarkdown(baseDir, currentDir, out) {
   }
 }
 
-function searchBrain({ query, allowedRepoIds, limit = 15 }) {
+/** @param letters how much of each document comes back */
+function searchBrain({ query, allowedRepoIds, limit = 15, letters = 180 }) {
   const terms = String(query || "")
     .toLowerCase()
     .split(/\s+/)
@@ -393,7 +412,7 @@ function searchBrain({ query, allowedRepoIds, limit = 15 }) {
           .replace(/^---[\s\S]*?---\s*/, "")
           .replace(/\s+/g, " ")
           .trim()
-          .slice(0, 180);
+          .slice(0, letters);
         hits.push({ repoId, relPath, title: heading, snippet, score });
       }
     }
@@ -549,6 +568,23 @@ export function createHqServer(adapter = db, options = {}) {
     return saved;
   };
 
+  /** Puts something in a conversation that no person wrote, and shows it to everyone
+      who can read it there. `reply` goes in the thread of the message `msgId`. */
+  const postIn = async (threadKey, { message, msgId, reply }) => {
+    if (reply) await adapter.addReply(msgId, reply);
+    else await adapter.insertMessage(threadKey, message);
+    const workspace = await adapter.loadWorkspaceSnapshot();
+    const mayRead = (uid) => canUserAccessThread(workspace, threadKey, uid);
+    if (reply)
+      broadcastScopedEvent(
+        "reply_created",
+        { threadKey, msgId, reply },
+        mayRead,
+      );
+    else
+      broadcastScopedEvent("message_created", { threadKey, message }, mayRead);
+  };
+
   const savedPages = createSavedPages({
     files,
     write: writeToBrain,
@@ -561,21 +597,46 @@ export function createHqServer(adapter = db, options = {}) {
     connected: async () => Boolean(await modelCatalog.choose({})),
     search: searchBrain,
     pages: savedPages,
+    post: (threadKey, words) =>
+      postIn(threadKey, {
+        message: {
+          time: new Date().toLocaleTimeString([], {
+            hour: "numeric",
+            minute: "2-digit",
+          }),
+          reactions: [],
+          replies: [],
+          deliveryStatus: "sent",
+          ...words,
+        },
+      }),
+  });
+
+  const agents = createAgents({
+    db: adapter,
+    complete: (request) => modelGateway.complete(request),
+    searchBrain,
+    remember: rememberToBrain,
+    files,
+    blobs: blobStore,
     async post(threadKey, words) {
-      const message = {
-        time: new Date().toLocaleTimeString([], {
-          hour: "numeric",
-          minute: "2-digit",
-        }),
-        reactions: [],
-        replies: [],
-        deliveryStatus: "sent",
-        ...words,
-      };
-      await adapter.insertMessage(threadKey, message);
+      await postIn(threadKey, words);
+      // What starts with a message starts with that of an agent too.
+      if (words.message) workflows.messagePosted(threadKey, words.message);
+    },
+    // Whoever asked sees the answer being written instead.
+    async typing({ threadKey, agent, userId, is }) {
       const workspace = await adapter.loadWorkspaceSnapshot();
-      broadcastScopedEvent("message_created", { threadKey, message }, (uid) =>
-        canUserAccessThread(workspace, threadKey, uid),
+      broadcastScopedEvent(
+        "typing_indicator",
+        {
+          threadKey,
+          userId: agent.id,
+          userName: agent.handle,
+          isTyping: is,
+        },
+        (uid) =>
+          uid !== userId && canUserAccessThread(workspace, threadKey, uid),
       );
     },
   });
@@ -663,7 +724,7 @@ export function createHqServer(adapter = db, options = {}) {
     // Without a place, so that the agent uses only what everyone may read. The steps
     // after it can send the answer to any channel, list or other service.
     askAgent: async ({ agentId, prompt, userId }) =>
-      invokeAgentWithTools({
+      agents.invoke({
         agentId,
         prompt,
         userId,
@@ -750,235 +811,6 @@ export function createHqServer(adapter = db, options = {}) {
     oiKitRuntime,
     broadcastEvent: announce,
   });
-
-  const agentPlugins = new AgentPluginRegistry({
-    db: adapter,
-    repoRoot: path.resolve(__dirname, ".."),
-    modelGateway,
-    mcpCatalog,
-    invokeAgentWithTools: (params) => invokeAgentWithTools(params),
-    broadcastEvent: announce,
-  });
-
-  /**
-   * Shared RBAC-enforced Agent Invocation & Peer `agent_call` Orchestrator
-   *
-   * @param threadKey the conversation the answer is posted in. It decides which company
-   *   brains the agent may use, see brainIdsForAnswer
-   */
-  async function invokeAgentWithTools({
-    agentId,
-    prompt,
-    userId,
-    threadKey = null,
-    fullSnapshot,
-    callerAgentId = null,
-    provider,
-    model,
-    maxTokens = 700,
-    depth = 0,
-    visitedAgents = new Set(),
-    onDelta = null,
-    onTool = null,
-  }) {
-    const cleanId = String(agentId || "")
-      .replace(/^@/, "")
-      .trim();
-    if (!cleanId) {
-      const err = new Error("targetAgentId is required");
-      err.statusCode = 400;
-      throw err;
-    }
-    if (depth > 2) {
-      const err = new Error("Maximum agent_call delegation depth (2) exceeded");
-      err.statusCode = 400;
-      throw err;
-    }
-    if (visitedAgents.has(cleanId)) {
-      const err = new Error(`Circular agent_call detected for @${cleanId}`);
-      err.statusCode = 400;
-      throw err;
-    }
-
-    const agent = fullSnapshot?.agents?.find(
-      (a) => a.id === cleanId || a.handle === `@${cleanId}`,
-    );
-
-    // Hard server-side RBAC check: requesting human user MUST have access to target agent!
-    // (Prevents privilege escalation where a non-admin asks @coder to call private @finance)
-    if (agent && fullSnapshot && userId && !canUserAccessAgent(agent, userId)) {
-      const err = new Error(
-        `Forbidden: no access to agent ${agent.handle}${callerAgentId ? ` (delegated from @${callerAgentId})` : ""}`,
-      );
-      err.statusCode = 403;
-      throw err;
-    }
-
-    const readableRepoIds =
-      fullSnapshot && userId
-        ? brainIdsForAnswer(fullSnapshot, userId, threadKey)
-        : ["repo-brain-pub"];
-    // What others may know of a private conversation is chosen after it, see
-    // brains/chatReview.mjs. The agent used to save it here, where all could read it.
-    const maySave =
-      !threadKey || !fullSnapshot || isOpenThread(fullSnapshot, threadKey);
-    // Where it may remember something is still up to the person alone.
-    const writableRepoIds =
-      fullSnapshot && userId
-        ? getAuthorizedBrainRepoIdsForUser(fullSnapshot, userId)
-        : ["repo-brain-pub"];
-
-    const brainHits = searchBrain({
-      query: prompt || "",
-      allowedRepoIds: readableRepoIds,
-      limit: 5,
-    });
-    const brainContext = brainHits.length
-      ? `\n\nAuthorized Company Brain context:\n${brainHits.map((h) => `- [${h.repoId}/${h.relPath}] ${h.title}: ${h.snippet}`).join("\n")}`
-      : "";
-
-    const related = await files.related(userId, prompt);
-    const fileContext = related.length
-      ? `\n\nFiles in HQ that may be about this, all of which this person may open:\n${related.map((f) => `- "${f.title}" (id ${f.fileId}): ${f.snippet}`).join("\n")}`
-      : "";
-
-    const systemPrompt = [
-      `You are ${agent ? `${agent.name} (${agent.handle})` : `@${cleanId}`} inside Bolster HQ.`,
-      callerAgentId
-        ? `You were invoked via agent_call by peer agent @${callerAgentId}.`
-        : "",
-      agent
-        ? `Assigned harness: ${agent.harness}. Current focus: ${agent.task}.`
-        : "",
-      "Be concise, concrete, and action-oriented. Never claim to have secrets you were not given.",
-      "Tool directives you may emit on their own line when needed:",
-      maySave
-        ? "- [[remember: folder/file.md | Short Title | Concise memory to save in Company Brain]]"
-        : "",
-      "- [[call: @peer_agent | Specific sub-request for peer agent]]",
-      maySave
-        ? ""
-        : "This conversation is private to the people in it. You cannot save anything from it yourself. When it is quiet, HQ reads what they wrote, saves what is useful to others in the Company Brain, and tells them here. Say so if they ask you to remember something.",
-      brainContext,
-      fileContext,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const result = await modelGateway.complete({
-      provider,
-      model,
-      systemPrompt,
-      prompt: prompt || "",
-      agentId: cleanId,
-      userId: userId || "system",
-      maxTokens,
-      onChunk: onDelta,
-    });
-
-    const brainCommits = [];
-    const delegatedCalls = [];
-    let cleanText = result.text || "";
-
-    // Execute any [[remember: ...]] tool directives emitted by the agent
-    if (cleanText) {
-      const rememberRegex =
-        /\[\[remember:\s*([^|\]]+)\|\s*([^|\]]+)\|\s*([^\]]+)\]\]/gi;
-      for (const match of maySave ? cleanText.matchAll(rememberRegex) : []) {
-        const relPath = match[1].trim();
-        const title = match[2].trim();
-        const summary = match[3].trim();
-        const targetRepo = writableRepoIds[0] || "repo-brain-pub";
-        try {
-          const committed = await rememberToBrain(
-            {
-              repoId: targetRepo,
-              relPath,
-              title,
-              content: summary,
-              author: agent?.handle || `@${cleanId}`,
-            },
-            userId,
-          );
-          brainCommits.push(committed);
-          if (onTool) {
-            onTool({
-              kind: "brain_commit",
-              relPath: committed.relPath,
-              commitHash: committed.commitHash,
-              title,
-            });
-          }
-        } catch {
-          // Not a path, or a document this person may not change.
-        }
-      }
-
-      // Execute any [[call: @peer | subprompt]] peer agent delegations (depth-limited + RBAC-checked)
-      const callRegex = /\[\[call:\s*@?([a-z0-9_-]+)\s*\|\s*([^\]]+)\]\]/gi;
-      const nextVisited = new Set(visitedAgents);
-      nextVisited.add(cleanId);
-      for (const match of cleanText.matchAll(callRegex)) {
-        const peerId = match[1].trim();
-        const peerPrompt = match[2].trim();
-        try {
-          const peerRes = await invokeAgentWithTools({
-            agentId: peerId,
-            prompt: peerPrompt,
-            userId,
-            // The caller puts what it hears in its own answer.
-            threadKey,
-            fullSnapshot,
-            callerAgentId: cleanId,
-            provider,
-            model,
-            maxTokens: 350,
-            depth: depth + 1,
-            visitedAgents: nextVisited,
-          });
-          const entry = {
-            targetAgentId: peerId,
-            prompt: peerPrompt,
-            live: peerRes.live,
-            text: peerRes.text,
-          };
-          delegatedCalls.push(entry);
-          if (onTool) {
-            onTool({ kind: "agent_call", ...entry });
-          }
-        } catch (err) {
-          const entry = {
-            targetAgentId: peerId,
-            prompt: peerPrompt,
-            blocked: true,
-            error: err instanceof Error ? err.message : "Delegation denied",
-          };
-          delegatedCalls.push(entry);
-          if (onTool) {
-            onTool({ kind: "agent_call", ...entry });
-          }
-        }
-      }
-
-      cleanText = cleanText
-        .replace(rememberRegex, "")
-        .replace(callRegex, "")
-        .trim();
-    }
-
-    return {
-      ...result,
-      text: cleanText || result.text,
-      agentId: cleanId,
-      callerAgentId,
-      brainHitsCount: brainHits.length,
-      enforcedRepoIds: readableRepoIds,
-      toolTrace: {
-        brainCommits,
-        delegatedCalls,
-      },
-    };
-  }
 
   if (!options.disableScheduler) {
     routineEngine.start();
@@ -2019,10 +1851,36 @@ export function createHqServer(adapter = db, options = {}) {
         return sendJson(res, 200, { ok: true, blob });
       }
 
+      const agentReply = await handleAgentRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        workspace: fullSnapshot,
+        readBody: () => readJsonBody(req),
+        agents,
+      });
+      if (agentReply?.stream) {
+        await agentReply.stream(startLines(res));
+        return res.end();
+      }
+      if (agentReply) return sendJson(res, agentReply.status, agentReply.body);
+      const oldAgentReply = await handleOldAgentRoute({
+        req,
+        pathname,
+        userId: auth.userId,
+        workspace: fullSnapshot,
+        readBody: () => readJsonBody(req),
+        agents,
+      });
+      if (oldAgentReply) {
+        await oldAgentReply.events(startEvents(res));
+        return res.end();
+      }
+
       if (req.method === "POST" && pathname === "/api/v1/agents/call") {
         const body = await readJsonBody(req);
         try {
-          const out = await invokeAgentWithTools({
+          const out = await agents.invoke({
             agentId: body.targetAgentId || body.target || body.agentId,
             callerAgentId: body.callerAgentId || body.caller || "coder",
             prompt: body.prompt || "",
@@ -2031,7 +1889,7 @@ export function createHqServer(adapter = db, options = {}) {
             fullSnapshot,
             provider: body.provider,
             model: body.model,
-            maxTokens: body.maxTokens || 500,
+            maxTokens: body.maxTokens,
           });
           return sendJson(res, 200, { ok: true, ...out });
         } catch (err) {
@@ -2067,21 +1925,13 @@ export function createHqServer(adapter = db, options = {}) {
           });
         }
 
-        setCors(res);
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache",
-          Connection: "keep-alive",
-        });
-        const emit = (event, data) => {
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-        };
+        const emit = startEvents(res);
         emit("start", {
           agentId: cleanId,
           harness: targetAgent?.harness || "default",
         });
         try {
-          const out = await invokeAgentWithTools({
+          const out = await agents.invoke({
             agentId: cleanId,
             prompt: body.prompt || "",
             userId: auth.userId,
@@ -2089,7 +1939,7 @@ export function createHqServer(adapter = db, options = {}) {
             fullSnapshot,
             provider: body.provider,
             model: body.model,
-            maxTokens: body.maxTokens || 700,
+            maxTokens: body.maxTokens,
             onDelta: (chunk) => emit("delta", { text: chunk }),
             onTool: (toolEvent) => emit("tool", toolEvent),
           });
@@ -2113,7 +1963,7 @@ export function createHqServer(adapter = db, options = {}) {
         );
         const body = await readJsonBody(req);
         try {
-          const out = await invokeAgentWithTools({
+          const out = await agents.invoke({
             agentId,
             prompt: body.prompt || "",
             userId: auth.userId,
@@ -2121,7 +1971,7 @@ export function createHqServer(adapter = db, options = {}) {
             fullSnapshot,
             provider: body.provider,
             model: body.model,
-            maxTokens: body.maxTokens || 700,
+            maxTokens: body.maxTokens,
           });
           return sendJson(res, 200, out);
         } catch (err) {
@@ -2557,7 +2407,7 @@ export function createHqServer(adapter = db, options = {}) {
 
       if (req.method === "GET" && pathname === "/api/v1/agent-plugins") {
         return sendJson(res, 200, {
-          plugins: agentPlugins.listPlugins(),
+          plugins: listAgentPlugins(path.resolve(__dirname, "..")),
           mcpEndpoint: `${requestOrigin}/api/v1/mcp`,
           totalMcpTools: mcpCatalog.listAllTools().length,
         });
@@ -2578,108 +2428,6 @@ export function createHqServer(adapter = db, options = {}) {
           tools,
           totalCatalogSize: mcpCatalog.listAllTools().length,
         });
-      }
-
-      if (
-        req.method === "GET" &&
-        pathname === "/api/v1/agent-plugins/sessions"
-      ) {
-        const tags = {};
-        for (const raw of url.searchParams.getAll("tag")) {
-          const idx = raw.indexOf(":");
-          if (idx > 0) {
-            tags[raw.slice(0, idx)] = raw.slice(idx + 1);
-          }
-        }
-        const threadKey = url.searchParams.get("threadKey");
-        const agentId = url.searchParams.get("agentId");
-        if (threadKey) tags.threadKey = threadKey;
-        if (agentId) tags.agentId = agentId;
-        const limit = Number(url.searchParams.get("limit") || 20);
-        const sessions = await agentPlugins.findSessionsByTags(
-          tags,
-          auth.userId || null,
-          limit,
-        );
-        return sendJson(res, 200, { sessions, tags });
-      }
-
-      if (
-        req.method === "POST" &&
-        pathname.startsWith("/api/v1/agent-plugins/sessions/") &&
-        pathname.endsWith("/steer")
-      ) {
-        const sessionId = decodeURIComponent(
-          pathname.slice(
-            "/api/v1/agent-plugins/sessions/".length,
-            -"/steer".length,
-          ),
-        );
-        const body = await readJsonBody(req);
-        try {
-          const steered = await agentPlugins.steerSession({
-            sessionId,
-            text: body.text || "",
-            actorId: auth.userId || "system",
-          });
-          return sendJson(res, 200, steered);
-        } catch (err) {
-          return sendJson(res, err?.statusCode || 400, {
-            error: err instanceof Error ? err.message : "Steering failed",
-          });
-        }
-      }
-
-      if (
-        req.method === "POST" &&
-        pathname === "/api/v1/agent-plugins/turn/stream"
-      ) {
-        const body = await readJsonBody(req);
-        const cleanId = String(body.agentId || "coder")
-          .replace(/^@/, "")
-          .trim();
-        const targetAgent = fullSnapshot?.agents?.find(
-          (a) => a.id === cleanId || a.handle === `@${cleanId}`,
-        );
-        if (
-          targetAgent &&
-          fullSnapshot &&
-          auth.userId &&
-          !canUserAccessAgent(targetAgent, auth.userId)
-        ) {
-          return sendJson(res, 403, {
-            error: `Forbidden: no access to agent ${targetAgent.handle}`,
-          });
-        }
-
-        setCors(res);
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream; charset=utf-8",
-          "Cache-Control": "no-cache",
-          Connection: "keep-alive",
-        });
-        const emit = (event, data) => {
-          res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-        };
-        try {
-          await agentPlugins.runStreamingTurn({
-            agentId: cleanId,
-            threadKey: body.threadKey || "",
-            prompt: body.prompt || "",
-            userId: auth.userId || "system",
-            pluginId: body.pluginId || "",
-            systemPromptOverride: body.systemPromptOverride || "",
-            tags: body.tags || {},
-            fullSnapshot,
-            emit,
-          });
-        } catch (err) {
-          emit("error", {
-            error: err instanceof Error ? err.message : "Plugin turn failed",
-          });
-        }
-        res.end();
-        return;
       }
 
       return sendJson(res, 404, { error: "Not found" });

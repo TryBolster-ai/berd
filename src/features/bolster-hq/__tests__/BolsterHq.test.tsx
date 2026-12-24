@@ -96,7 +96,7 @@ describe("Bolster HQ workspace", () => {
     expect(screen.getByText("Queued offline")).toBeInTheDocument();
     expect(useBolsterHqStore.getState().outbox).toHaveLength(1);
 
-    // Reconnect — outbox drains automatically and @coder responds
+    // Reconnect — outbox drains automatically and @coder is asked
     await act(async () => {
       useBolsterHqStore.getState().setNetworkOnline(true);
     });
@@ -105,7 +105,10 @@ describe("Bolster HQ workspace", () => {
       expect(useBolsterHqStore.getState().outbox).toHaveLength(0);
     });
     expect(screen.queryByText("Queued offline")).not.toBeInTheDocument();
-    expect(await screen.findByText(/On it via OpenCode/i)).toBeInTheDocument();
+    // Here is no HQ server, so nobody answers. It says so instead of making it up.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No answer. This needs a connection to the HQ server",
+    );
   });
 
   it("enforces Slack-style public/private isolation across channels, agents, and Federated Brain repos", async () => {

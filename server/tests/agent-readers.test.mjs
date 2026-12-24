@@ -135,13 +135,15 @@ test("an answer for an unknown place, or one closed to who asks, is for everyone
 });
 
 test("an agent that asks another one keeps to the same readers", async () => {
-  model.answers = ["[[call: @helper | Our severance words]]", "Done"];
+  // The one that asked gets what it was told, and answers with that.
+  model.answers = ["[[call: @helper | Our severance words]]", "Done", "Done"];
   const { body } = await hq.call("POST", "/agents/coder/invoke", {
     as: "ana",
     body: { prompt: "Our severance words", threadKey: "pair" },
   });
   assert.equal(body.toolTrace.delegatedCalls[0].text, "Done");
   assert.deepEqual(model.requests.map(brainsIn), [
+    ["brain-open", "brain-both"],
     ["brain-open", "brain-both"],
     ["brain-open", "brain-both"],
   ]);

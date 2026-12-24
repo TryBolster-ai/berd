@@ -12,6 +12,8 @@ import type {
   MeetingProviderId,
   TaskStatus,
 } from "../types";
+import { AnswerRows } from "../agents/AnswerRows";
+import { Avatar } from "../chat/Avatar";
 import { Composer, type ComposerHandle } from "../chat/Composer";
 import { ConversationComposer } from "../chat/ConversationComposer";
 import { DeliveryPill } from "../chat/DeliveryPill";
@@ -62,7 +64,6 @@ export function SlackChatView({
   const unreadFrom = useBolsterHqStore((s) => s.unreadFrom);
   const projectLayout = useBolsterHqStore((s) => s.projectLayout);
   const typingUsers = useBolsterHqStore((s) => s.typingUsers);
-  const activeAgentTurns = useBolsterHqStore((s) => s.activeAgentTurns);
 
   const setActiveChannelTab = useBolsterHqStore((s) => s.setActiveChannelTab);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
@@ -149,7 +150,7 @@ export function SlackChatView({
       : dmPerson
         ? `${dmPerson.role} · ${dmPerson.activity}`
         : dmAgent
-          ? `Harness: ${dmAgent.harness} · ${dmAgent.task}`
+          ? dmAgent.task
           : "";
   const placeholderTarget =
     mode === "channel" ? `#${headerTitle}` : headerTitle;
@@ -166,7 +167,6 @@ export function SlackChatView({
   const activeTypers = (typingUsers[threadKey] ?? []).filter(
     (u) => u.userId !== currentUserId,
   );
-  const activeTurn = activeAgentTurns[threadKey] ?? null;
 
   const activeThreadMessage =
     activeThread && activeThread.key === threadKey
@@ -823,27 +823,7 @@ export function SlackChatView({
                           data-menu-open={isMenuOpen}
                           className="slack-msg-row px-5 py-2 flex items-start gap-3"
                         >
-                          <div
-                            className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center text-xs font-medium shrink-0 mt-0.5"
-                            style={
-                              msg.isAgent
-                                ? {
-                                    background: "var(--b-ai-bg)",
-                                    color: "var(--b-ai-fg)",
-                                    border: "1px solid var(--b-ai-border)",
-                                  }
-                                : {
-                                    background: "var(--b-cement-200)",
-                                    color: "var(--b-pitch)",
-                                  }
-                            }
-                          >
-                            {msg.isAgent ? (
-                              <FaIcon name="sparkles" className="w-3.5 h-3.5" />
-                            ) : (
-                              msg.author.slice(0, 2).toUpperCase()
-                            )}
-                          </div>
+                          <Avatar author={msg.author} isAgent={msg.isAgent} />
 
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center flex-wrap gap-1.5">
@@ -1206,7 +1186,7 @@ export function SlackChatView({
                                     <span
                                       style={{ color: "var(--b-pitch-500)" }}
                                     >
-                                      {a.harness}
+                                      {a.name}
                                     </span>
                                   </button>
                                 ))}
@@ -1408,6 +1388,7 @@ export function SlackChatView({
                     );
                   })
                 )}
+                <AnswerRows threadKey={threadKey} />
               </ChannelSlot>
               <div ref={endRef} />
             </div>
@@ -1415,26 +1396,6 @@ export function SlackChatView({
             <div data-part="composer" className="px-5 pt-2 relative shrink-0">
               <ChannelSlot name="channel.composer" channelId={channel?.id}>
                 {channel && <WorkflowForms channelId={channel.id} />}
-                {activeTurn && (
-                  <div
-                    className="mb-1.5 px-2.5 py-1 rounded-full text-xs inline-flex items-center gap-2"
-                    style={{
-                      background: "var(--b-cement-100)",
-                      border: "1px solid var(--b-yellow)",
-                      color: "var(--b-pitch)",
-                    }}
-                  >
-                    <span
-                      className="inline-block w-1.5 h-1.5 rounded-full animate-pulse"
-                      style={{ background: "var(--b-yellow)" }}
-                    />
-                    <span>
-                      <strong>{activeTurn.agentHandle}</strong> running via{" "}
-                      <code>{activeTurn.pluginId}</code> — send a message to
-                      steer mid-turn
-                    </span>
-                  </div>
-                )}
                 {activeTypers.length > 0 && (
                   <div
                     className="mb-1.5 px-1 text-xs flex items-center gap-1.5"

@@ -1,11 +1,12 @@
-import { brainIdsForAnswer } from "@hq-shared/brains/forAnswer.mjs";
 import { toast } from "sonner";
 import { create } from "zustand";
 import { joinFiles, type MessageFile, splitFiles } from "../chat/files";
-import { mentionedAgent as findMentionedAgent } from "../chat/mentionPattern";
+import { createAnswering } from "../agents/answers";
+import { type Asked, whoAnswers } from "../agents/whoAnswers";
+import { mentionedAgents } from "../chat/mentionPattern";
 import { plainText } from "../chat/plainText";
 import { copyFiles } from "../chat/storedFiles";
-import { agentOfThread, currentThreadKey } from "../lib/directMessages";
+import { currentThreadKey } from "../lib/directMessages";
 import { withSidebarChanges } from "../lib/sidebarLayout";
 import { newId } from "../lib/ids";
 import {
@@ -26,13 +27,11 @@ import {
   sendTypingIndicatorApi,
   setBackendUserPassword,
   syncOutboxMutationApi,
-  steerPluginSessionApi,
 } from "../platform/bridge";
 import { emitRealtime, REALTIME_EVENTS } from "../platform/realtime";
 import { type NewChange, pickShared } from "../sync/changes";
 import { createWorkspaceSync } from "../sync/workspaceSync";
 import { createCleanCompanyWorkspace, createSeedWorkspace } from "../seedData";
-import { dispatchAgentPrompt } from "../services/agentBridge";
 import {
   clearIdbCache,
   loadCachedSnapshot,
@@ -92,15 +91,6 @@ interface BolsterHqState extends PersistedHqData {
   unsentChanges: number;
   typingUsers: Record<string, Array<{ userId: string; userName: string }>>;
   brandTokensVersion: number;
-  activeAgentTurns: Record<
-    string,
-    {
-      sessionId: string;
-      agentId: string;
-      agentHandle: string;
-      pluginId: string;
-    }
-  >;
 
   // UI Navigation & Panels
   view: HqViewId;
@@ -274,6 +264,8 @@ interface BolsterHqState extends PersistedHqData {
     msgId: string,
     addToNotepad: boolean,
   ) => void;
+  /** Asks again for an answer that did not come. */
+  askAgentAgain: (answerId: string) => void;
   runAgentOnMessage: (
     key: string,
     msgId: string,
@@ -570,6 +562,10 @@ export function canUserSeeAgent(agent: HqAgent, userId: string): boolean {
   return !agent.private || agent.memberIds.includes(userId);
 }
 
+/** Those that this person may ask. */
+const agentsFor = (s: Pick<BolsterHqState, "agents" | "currentUserId">) =>
+  s.agents.filter((a) => canUserSeeAgent(a, s.currentUserId));
+
 export function getAuthorizedBrainRepoIds(
   state: Pick<PersistedHqData, "connectedRepos" | "currentUserId">,
 ): string[] {
@@ -599,6 +595,18 @@ function withReply(
       ),
     },
   };
+}
+
+/** Adds a message that is not there yet. */
+function withMessage(
+  s: Pick<BolsterHqState, "messages">,
+  threadKey: string,
+  message: ChatMessage,
+): Partial<Pick<BolsterHqState, "messages">> {
+  const list = s.messages[threadKey] ?? [];
+  return list.some((m) => m.id === message.id)
+    ? {}
+    : { messages: { ...s.messages, [threadKey]: [...list, message] } };
 }
 
 /** Starts a workspace over. A server refuses when people already use it, and then
@@ -654,10 +662,49 @@ interface QueuedPost {
   text: string;
   /** Who wrote it. Only they may send it. */
   userId?: string;
-  /** The agent to ask once it is delivered. */
+  /** The agents to ask once it is delivered. */
+  asks?: Asked[];
+  /** Older versions kept a message with the agent to ask until that had answered.
+      `delivered` says that the server has the message, and only the answer is to come. */
   responderAgentId?: string;
-  /** The server has it, and only the agent's answer is still to come. */
   delivered?: boolean;
+}
+
+const answering = createAnswering({
+  serverUrl: () => useBolsterHqStore.getState().controlPlaneUrl,
+  show: (threadKey, posted) =>
+    useBolsterHqStore.setState((s) =>
+      "reply" in posted
+        ? withReply(s, threadKey, posted.msgId, posted.reply)
+        : withMessage(s, threadKey, posted.message),
+    ),
+});
+
+/** Has the agents answer that a message is for. Only once the server has it, because
+    that is where they read it. */
+function askFor(
+  s: BolsterHqState,
+  { threadKey, msgId, replyId, asks = [], responderAgentId }: QueuedPost,
+) {
+  const all = responderAgentId
+    ? [{ agentId: responderAgentId, addressed: true }]
+    : asks;
+  for (const asked of all) {
+    const agent = s.agents.find((a) => a.id === asked.agentId);
+    if (!agent) continue;
+    void answering.ask({
+      question: {
+        ...asked,
+        threadKey,
+        messageId: msgId,
+        replyId,
+        inThread: Boolean(replyId),
+      },
+      handle: agent.handle,
+      name: agent.name,
+      askedBy: s.currentUserId,
+    });
+  }
 }
 
 /** Sends a message or reply as it is now. An edit made meanwhile waits in the sync
@@ -739,7 +786,10 @@ async function deliver(
   const post = { ...given, userId: get().currentUserId };
   const result = await sendPost(get, post);
   if (result === "refused") giveBack(set, get, post);
-  if (result === "sent") void sync.send();
+  if (result === "sent") {
+    void sync.send();
+    askFor(get(), post);
+  }
   if (result !== "unreachable" || deleted.has(post.msgId)) return;
   // It may have been edited since.
   const message = get().messages[post.threadKey]?.find(
@@ -755,7 +805,8 @@ async function deliver(
 }
 
 /** Takes a post the server will never accept off the screen, where it would look
-    sent, and puts its words back in the box. An agent's answer is only removed. */
+    sent, and puts its words back in the box. An older version also queued what an agent
+    answered. That is only removed. */
 function giveBack(
   set: SetState,
   get: () => BolsterHqState,
@@ -805,27 +856,6 @@ const patchMessage = (
     set: patch,
   });
 
-/** Shows an agent's answer in a thread and sends it to everyone else. */
-function postAgentReply(
-  set: SetState,
-  get: () => BolsterHqState,
-  threadKey: string,
-  msgId: string,
-  handle: string,
-  text: string,
-) {
-  const reply: ThreadReply = {
-    id: `rep-ag-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-    author: handle,
-    isAgent: true,
-    time: nowTimeLabel(),
-    text,
-    deliveryStatus: "sent",
-  };
-  set((s) => withReply(s, threadKey, msgId, reply));
-  void deliver(set, get, { threadKey, msgId, replyId: reply.id, reply, text });
-}
-
 function nowTimeLabel(): string {
   return new Date().toLocaleTimeString([], {
     hour: "numeric",
@@ -866,7 +896,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
   unsentChanges: 0,
   typingUsers: {},
   brandTokensVersion: 0,
-  activeAgentTurns: {},
 
   view: "canvas",
   lastWorkspaceView: "canvas",
@@ -1015,7 +1044,8 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       on<T>(name, (data) => sync.afterLoad(() => handle(data)));
 
     on("connected", () => {
-      set({ realtimeConnected: true });
+      // Someone who stopped typing meanwhile would be shown typing for ever.
+      set({ realtimeConnected: true, typingUsers: {} });
       // Whatever happened while disconnected was missed.
       void sync.load().then(() => {
         // The server is back, which the browser's own online event cannot tell.
@@ -1066,18 +1096,17 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     );
     onShared<{ threadKey: string; message: ChatMessage }>(
       "message_created",
-      ({ threadKey, message }) =>
-        set((s) => {
-          const list = s.messages[threadKey] ?? [];
-          return list.some((m) => m.id === message.id)
-            ? {}
-            : { messages: { ...s.messages, [threadKey]: [...list, message] } };
-        }),
+      ({ threadKey, message }) => {
+        set((s) => withMessage(s, threadKey, message));
+        if (message.isAgent) answering.arrived(threadKey, message.author);
+      },
     );
     onShared<{ threadKey: string; msgId: string; reply: ThreadReply }>(
       "reply_created",
-      ({ threadKey, msgId, reply }) =>
-        set((s) => withReply(s, threadKey, msgId, reply)),
+      ({ threadKey, msgId, reply }) => {
+        set((s) => withReply(s, threadKey, msgId, reply));
+        if (reply.isAgent) answering.arrived(threadKey, reply.author);
+      },
     );
     onShared<{
       userId: string;
@@ -1292,83 +1321,11 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
           const { message, reply } = current;
           set((s) => {
             if (reply) return withReply(s, threadKey, msgId, reply);
-            if (!message || s.messages[threadKey]?.some((m) => m.id === msgId))
-              return {};
-            return {
-              messages: {
-                ...s.messages,
-                [threadKey]: [...(s.messages[threadKey] ?? []), message],
-              },
-            };
+            return message ? withMessage(s, threadKey, message) : {};
           });
           set((s) => withDelivery(s, post, "sent"));
 
-          const cur = get();
-          const agent = cur.agents.find((a) => a.id === post.responderAgentId);
-          if (agent) {
-            // An answer can take minutes. Until then it is no longer unsent, or
-            // deleting it would leave it on everyone else's screen. It stays in the
-            // queue so that a closed page still asks the agent later.
-            const answering: OutboxMutation = {
-              ...syncingItem,
-              payload: { ...current, delivered: true },
-            };
-            await putOutboxMutation(answering);
-            set((s) => ({
-              outbox: s.outbox.map((m) => (m.id === item.id ? answering : m)),
-            }));
-            void sync.send();
-            const user = cur.people.find((p) => p.id === cur.currentUserId);
-            const answer = await dispatchAgentPrompt({
-              agent,
-              prompt: post.text,
-              threadKey,
-              authorName: user?.name ?? "You",
-              allowedBrainRepoIds: brainIdsForAnswer(
-                cur,
-                cur.currentUserId,
-                threadKey,
-              ),
-              cachedBrainDocs: Object.values(cur.brainDocs),
-            });
-            // Deleted while the agent was answering.
-            if (deleted.has(msgId)) continue;
-            if (post.replyId) {
-              postAgentReply(
-                set,
-                get,
-                threadKey,
-                msgId,
-                agent.handle,
-                answer.text,
-              );
-            } else {
-              const agentMsg: ChatMessage = {
-                id: `msg-agent-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-                author: agent.handle,
-                badge: agent.name,
-                isAgent: true,
-                time: nowTimeLabel(),
-                text: answer.text,
-                card: answer.card,
-                reactions: [],
-                replies: [],
-                deliveryStatus: "sent",
-              };
-              set((s) => ({
-                messages: {
-                  ...s.messages,
-                  [threadKey]: [...(s.messages[threadKey] ?? []), agentMsg],
-                },
-              }));
-              void deliver(set, get, {
-                threadKey,
-                msgId: agentMsg.id,
-                message: agentMsg,
-                text: agentMsg.text,
-              });
-            }
-          }
+          askFor(get(), post);
         } else if (item.kind === "brain_remember") {
           const { repoId, path, title, summary, author } = item.payload as {
             repoId: string;
@@ -2100,15 +2057,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const online = isEffectivelyOnline(s);
     const msgId = `msg-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
 
-    const allowedAgents = s.agents.filter((a) =>
-      canUserSeeAgent(a, s.currentUserId),
-    );
-    const mentionedAgent = findMentionedAgent(text, allowedAgents);
-    const directAgent = allowedAgents.find(
-      (a) => a.id === agentOfThread(threadKey),
-    );
-    const responder = mentionedAgent ?? directAgent;
-
     const userMsg: ChatMessage = {
       id: msgId,
       author: currentUser?.name ?? "You",
@@ -2127,123 +2075,20 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
         [threadKey]: [...(cur.messages[threadKey] ?? []), userMsg],
       },
     }));
-    const post = { threadKey, msgId, message: userMsg, text };
+    const asks = whoAnswers({
+      text,
+      threadKey,
+      agents: agentsFor(s),
+      before: s.messages[threadKey] ?? [],
+      me: userMsg.author,
+    });
+    const post = { threadKey, msgId, message: userMsg, text, asks };
     if (online) void deliver(set, get, post);
     schedulePersist(get);
 
-    // Buzz 1.0 Mid-Turn Steering: if an agent is already streaming in this thread,
-    // steer its active session in-flight instead of starting a conflicting run!
-    const liveTurn = get().activeAgentTurns[threadKey];
-    if (
-      online &&
-      liveTurn &&
-      (!mentionedAgent || mentionedAgent.id === liveTurn.agentId)
-    ) {
-      const steered = await steerPluginSessionApi(
-        liveTurn.sessionId,
-        text,
-        get().controlPlaneUrl,
-      );
-      if (steered?.ok) {
-        toast.message(`Steered active ${liveTurn.agentHandle} turn mid-flight`);
-        return;
-      }
-    }
-
     if (!online) {
-      await queuePost(set, { ...post, responderAgentId: responder?.id });
+      await queuePost(set, post);
       toast.message("Queued offline — will send automatically on reconnect");
-      return;
-    }
-
-    if (responder) {
-      const latest = get();
-      const agentMsgId = `msg-agent-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
-      const streamingPlaceholder: ChatMessage = {
-        id: agentMsgId,
-        author: responder.handle,
-        badge: responder.name,
-        isAgent: true,
-        time: nowTimeLabel(),
-        text: "Thinking…",
-        reactions: [],
-        replies: [],
-        deliveryStatus: "syncing",
-      };
-      set((cur) => ({
-        messages: {
-          ...cur.messages,
-          [threadKey]: [
-            ...(cur.messages[threadKey] ?? []),
-            streamingPlaceholder,
-          ],
-        },
-      }));
-
-      try {
-        const reply = await dispatchAgentPrompt({
-          agent: responder,
-          prompt: text,
-          threadKey,
-          authorName: currentUser?.name ?? "You",
-          allowedBrainRepoIds: brainIdsForAnswer(
-            latest,
-            latest.currentUserId,
-            threadKey,
-          ),
-          cachedBrainDocs: Object.values(latest.brainDocs),
-          onStart: ({ sessionId, pluginId }) => {
-            set((cur) => ({
-              activeAgentTurns: {
-                ...cur.activeAgentTurns,
-                [threadKey]: {
-                  sessionId,
-                  agentId: responder.id,
-                  agentHandle: responder.handle,
-                  pluginId,
-                },
-              },
-            }));
-          },
-          onDelta: (partialText) => {
-            set((cur) => ({
-              messages: {
-                ...cur.messages,
-                [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
-                  m.id === agentMsgId ? { ...m, text: partialText } : m,
-                ),
-              },
-            }));
-          },
-        });
-        const agentMsg: ChatMessage = {
-          ...streamingPlaceholder,
-          text: reply.text,
-          card: reply.card,
-          deliveryStatus: "sent",
-        };
-        set((cur) => ({
-          messages: {
-            ...cur.messages,
-            [threadKey]: (cur.messages[threadKey] ?? []).map((m) =>
-              m.id === agentMsgId ? agentMsg : m,
-            ),
-          },
-        }));
-        void deliver(set, get, {
-          threadKey,
-          msgId: agentMsgId,
-          message: agentMsg,
-          text: reply.text,
-        });
-        schedulePersist(get);
-      } finally {
-        set((cur) => {
-          const next = { ...cur.activeAgentTurns };
-          delete next[threadKey];
-          return { activeAgentTurns: next };
-        });
-      }
     }
   },
 
@@ -2255,11 +2100,6 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     const currentUser = s.people.find((p) => p.id === s.currentUserId);
     const online = isEffectivelyOnline(s);
     const replyId = `rep-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
-    const allowedAgents = s.agents.filter((a) =>
-      canUserSeeAgent(a, s.currentUserId),
-    );
-    const responder = findMentionedAgent(text, allowedAgents);
-
     const userReply: ThreadReply = {
       id: replyId,
       author: currentUser?.name ?? "You",
@@ -2269,32 +2109,22 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       deliveryStatus: online ? "sent" : "queued",
     };
     set((cur) => withReply(cur, threadKey, msgId, userReply));
-    const post = { threadKey, msgId, replyId, reply: userReply, text };
+    const root = s.messages[threadKey]?.find((m) => m.id === msgId);
+    const asks = whoAnswers({
+      text,
+      threadKey,
+      inThread: true,
+      agents: agentsFor(s),
+      before: root ? [root, ...root.replies] : [],
+      me: userReply.author,
+    });
+    const post = { threadKey, msgId, replyId, reply: userReply, text, asks };
     if (online) void deliver(set, get, post);
     schedulePersist(get);
 
     if (!online) {
-      await queuePost(set, { ...post, responderAgentId: responder?.id });
+      await queuePost(set, post);
       toast.message("Thread reply queued offline");
-      return;
-    }
-
-    if (responder) {
-      const latest = get();
-      const reply = await dispatchAgentPrompt({
-        agent: responder,
-        prompt: text,
-        threadKey,
-        authorName: currentUser?.name ?? "You",
-        allowedBrainRepoIds: brainIdsForAnswer(
-          latest,
-          latest.currentUserId,
-          threadKey,
-        ),
-        cachedBrainDocs: Object.values(latest.brainDocs),
-      });
-      postAgentReply(set, get, threadKey, msgId, responder.handle, reply.text);
-      schedulePersist(get);
     }
   },
 
@@ -2522,7 +2352,7 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     if (!msg) return;
     const taskId = newId("Tsk");
     const isChannel = s.channels.some((c) => c.id === key);
-    const mentionedAgent = findMentionedAgent(msg.text, s.agents);
+    const [mentionedAgent] = mentionedAgents(msg.text, s.agents);
     const assigneeId = addToNotepad
       ? s.currentUserId
       : (mentionedAgent?.handle ?? s.currentUserId);
@@ -2560,26 +2390,26 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
     toast.success(`Created synced task ${taskId}`);
   },
 
+  askAgentAgain: (answerId) => answering.again(answerId),
+
   runAgentOnMessage: async (key, msgId, agentHandle) => {
     const s = get();
-    const msg = (s.messages[key] ?? []).find((m) => m.id === msgId);
-    const agent = s.agents.find((a) => a.handle === agentHandle);
-    const user = s.people.find((p) => p.id === s.currentUserId);
-    if (!msg || !agent) return;
-
-    const reply = await dispatchAgentPrompt({
-      agent,
-      prompt: `Follow up on this message from ${msg.author}: "${msg.text}"`,
-      threadKey: key,
-      authorName: user?.name ?? "You",
-      allowedBrainRepoIds: brainIdsForAnswer(s, s.currentUserId, key),
-      cachedBrainDocs: Object.values(s.brainDocs),
-    });
-
+    const agent = agentsFor(s).find((a) => a.handle === agentHandle);
+    if (!agent) return;
+    // Where the answer comes.
     set({ activeThread: { key, msgId } });
-    postAgentReply(set, get, key, msgId, agent.handle, reply.text);
-    schedulePersist(get);
-    toast.success(`${agent.handle} replied in thread`);
+    await answering.ask({
+      question: {
+        agentId: agent.id,
+        addressed: true,
+        threadKey: key,
+        messageId: msgId,
+        inThread: true,
+      },
+      handle: agent.handle,
+      name: agent.name,
+      askedBy: s.currentUserId,
+    });
   },
 
   copyMessageText: async (key, msgId) => {

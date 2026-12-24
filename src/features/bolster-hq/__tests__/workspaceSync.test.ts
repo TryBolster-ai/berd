@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import * as agents from "../services/agentBridge";
 import { currentThreadKey, dmThreadKey } from "../lib/directMessages";
 import { createSeedWorkspace } from "../seedData";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
@@ -98,6 +97,9 @@ describe("a shared workspace", () => {
   /** Messages the server got, and how it answers them. */
   let posts: { threadKey: string; message: { id: string; text: string } }[];
   let deletes: string[];
+  /** What agents were asked, and when the last one may answer. */
+  let asked: { path: string; threadKey: string; messageId: string }[];
+  let answers: Promise<void>;
   let postStatus: number;
   const hq = () => useBolsterHqStore.getState();
   const sentChannels = () => sent.filter((c) => c.collection === "channels");
@@ -112,6 +114,8 @@ describe("a shared workspace", () => {
     signedIn = true;
     posts = [];
     deletes = [];
+    asked = [];
+    answers = Promise.resolve();
     postStatus = 200;
     vi.stubGlobal(
       "fetch",
@@ -126,6 +130,11 @@ describe("a shared workspace", () => {
           posts.push(JSON.parse(String(init?.body)));
         }
         if (init?.method === "DELETE") deletes.push(path);
+        if (path.endsWith("/answer")) {
+          asked.push({ path, ...JSON.parse(String(init?.body)) });
+          await answers;
+          return Response.json({ done: true, answered: false });
+        }
         if (path === "/api/v1/workspace")
           return Response.json({ workspace: structuredClone(server) });
         if (path === "/api/v1/workspace/changes") {
@@ -270,31 +279,45 @@ describe("a shared workspace", () => {
   });
 
   it("deletes a message everywhere while its agent still answers", async () => {
-    const channel = hq().channels.find((c) => c.agentIds.includes("coder"));
-    const key = channel?.id ?? "";
+    const key = hq().channels[0].id;
     let answer = () => {};
-    const slow = new Promise<void>((r) => {
+    answers = new Promise<void>((r) => {
       answer = r;
     });
-    const dispatch = vi
-      .spyOn(agents, "dispatchAgentPrompt")
-      .mockImplementation(async () => {
-        await slow;
-        return { text: "Too late" } as Awaited<
-          ReturnType<typeof agents.dispatchAgentPrompt>
-        >;
-      });
     hq().setNetworkOnline(false);
     await hq().sendText(key, "@coder wrong channel");
     const id = hq().messages[key].at(-1)?.id ?? "";
+    expect(asked).toEqual([]);
     hq().setNetworkOnline(true);
-    await vi.waitFor(() => expect(dispatch).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(asked).toMatchObject([{ threadKey: key, messageId: id }]),
+    );
+    // Nothing else waits until it has answered.
+    await vi.waitFor(() => expect(hq().syncingOutbox).toBe(false));
+    expect(hq().outbox).toEqual([]);
     hq().deleteMessage(key, id);
     await vi.waitFor(() => expect(deletes).toEqual([`/api/v1/messages/${id}`]));
     answer();
-    await vi.waitFor(() => expect(hq().syncingOutbox).toBe(false));
-    expect(JSON.stringify(hq().messages[key])).not.toContain("Too late");
-    dispatch.mockRestore();
+  });
+
+  it("asks an agent that an older version left waiting, without sending again", async () => {
+    const key = hq().channels[0].id;
+    hq().setNetworkOnline(false);
+    await hq().sendText(key, "hello");
+    const { payload, ...item } = hq().outbox[0];
+    const { asks: _, ...old } = payload as { asks: unknown };
+    useBolsterHqStore.setState({
+      outbox: [
+        {
+          ...item,
+          payload: { ...old, delivered: true, responderAgentId: "coder" },
+        },
+      ],
+    });
+    hq().setNetworkOnline(true);
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0].path).toBe("/api/v1/agents/coder/answer");
+    expect(posts).toEqual([]);
   });
 
   it("takes a message away with the page it tells about, once that is gone", async () => {
@@ -309,42 +332,7 @@ describe("a shared workspace", () => {
     expect(isThere()).toBe(false);
   });
 
-  it("gives an agent only the brains that all readers of its answer may read", async () => {
-    const dispatch = vi
-      .spyOn(agents, "dispatchAgentPrompt")
-      .mockResolvedValue({ text: "Done", via: "local" });
-    const [repo] = hq().connectedRepos.filter((r) => r.isBrain);
-    const [channel] = hq().channels;
-    const only = { private: true, memberIds: [hq().currentUserId] };
-    useBolsterHqStore.setState({
-      connectedRepos: [
-        { ...repo, id: "open", private: false },
-        { ...repo, id: "own", ...only },
-      ],
-      channels: [
-        { ...channel, id: "all", private: false },
-        { ...channel, id: "alone", ...only },
-      ],
-    });
-    const given = () => dispatch.mock.lastCall?.[0].allowedBrainRepoIds;
-    await hq().sendText("alone", "@coder hello");
-    expect(given()).toEqual(["open", "own"]);
-    await hq().sendText("all", "@coder hello");
-    expect(given()).toEqual(["open"]);
-    const id = hq().messages.all[0].id;
-    dispatch.mockClear();
-    await hq().sendThreadReply("all", id, "@coder and here");
-    expect(given()).toEqual(["open"]);
-    dispatch.mockClear();
-    await hq().runAgentOnMessage("all", id, "@coder");
-    expect(given()).toEqual(["open"]);
-    dispatch.mockRestore();
-  });
-
   it("keeps a chat with an agent under the person who has it", async () => {
-    const dispatch = vi
-      .spyOn(agents, "dispatchAgentPrompt")
-      .mockResolvedValue({ text: "Done", via: "local" });
     const me = hq().currentUserId;
     const key = dmThreadKey("agent:coder", me);
     expect(key).not.toBe(dmThreadKey("agent:coder", "marcus"));
@@ -353,14 +341,12 @@ describe("a shared workspace", () => {
     expect(currentThreadKey(key, "marcus")).toBe(key);
     // The agent answers without being mentioned.
     await hq().sendText(key, "hello");
-    expect(dispatch.mock.lastCall?.[0]).toMatchObject({
-      threadKey: key,
-      agent: { id: "coder" },
-    });
     await vi.waitFor(() =>
-      expect(posts.map((p) => p.threadKey)).toEqual([key, key]),
+      expect(asked).toMatchObject([
+        { path: "/api/v1/agents/coder/answer", threadKey: key },
+      ]),
     );
-    dispatch.mockRestore();
+    expect(posts.map((p) => p.threadKey)).toEqual([key]);
   });
 
   it("adds a person as one change, and leaves nothing when refused", async () => {

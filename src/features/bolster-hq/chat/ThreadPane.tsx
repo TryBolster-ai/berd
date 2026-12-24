@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { AnswerRows } from "../agents/AnswerRows";
 import { FaIcon } from "../components/FaIcon";
 import { ResizeHandle } from "../components/ResizeHandle";
 import { VoiceMicButton } from "../components/VoiceMicButton";
@@ -97,6 +98,7 @@ export function ThreadPane({
             {message.replies.map((reply) => (
               <Entry key={reply.id} entry={reply} />
             ))}
+            <AnswerRows threadKey={threadKey} threadOf={message.id} />
             <div ref={end} />
           </div>
           <div className="px-3 pt-1 shrink-0">

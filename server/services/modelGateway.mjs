@@ -15,6 +15,18 @@ const NOT_CONNECTED = {
 /** Too much was asked of a provider at once, or it is down for a moment. */
 const BUSY = [429, 500, 502, 503, 504, 529];
 
+/** The words in an error of a provider, which come wrapped in JSON. People read them,
+    for example that the credit is used up. */
+function whatItSays(detail) {
+  let words = detail;
+  try {
+    words = JSON.parse(detail).error?.message ?? detail;
+  } catch {
+    // Some answer with a web page.
+  }
+  return String(words).slice(0, 200);
+}
+
 /** A model that did not answer. `busy` says that asking again later may help. */
 export class ModelError extends Error {
   constructor(message, { model, busy = false }) {
@@ -184,7 +196,7 @@ export class ModelGatewayService {
     if (!res.ok || !res.body) {
       const detail = await res.text().catch(() => "");
       throw new ModelError(
-        `${provider.label} error (${res.status}): ${detail.slice(0, 200)}`,
+        `${provider.label} error (${res.status}): ${whatItSays(detail)}`,
         { model, busy: BUSY.includes(res.status) },
       );
     }

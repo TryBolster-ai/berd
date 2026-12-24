@@ -1,5 +1,5 @@
 import { canUserAccessThread, isOpenThread } from "../auth/auth.mjs";
-import { brainIdsForAnswer } from "../shared/brains/forAnswer.mjs";
+import { brainIdsForAnswer } from "./forAnswer.mjs";
 import { COLLECTIONS, loadCollection } from "../workspace/collections.mjs";
 
 const PARTS = ["people", "channels", "agents", "connectedRepos"];

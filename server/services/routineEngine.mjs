@@ -86,26 +86,26 @@ export class RoutineEngine {
     ].join("\n");
 
     let summary = "";
+    let why = "The AI account gave no answer.";
     try {
       const llm = await this.modelGateway.complete({
         agentId,
         userId: actorId,
         systemPrompt: `You are ${agentHandle} running scheduled routine "${routine.name}" for Bolster HQ. Write a crisp, operational 2-3 sentence status brief based strictly on the provided workspace data.`,
         prompt: contextDigest,
-        maxTokens: 260,
+        maxTokens: 1_000,
       });
-      if (llm.live && llm.text) {
-        summary = llm.text;
-      }
-    } catch {
-      // Fallback cleanly to deterministic operational brief when external API is unreachable
+      if (llm.live && llm.text) summary = llm.text;
+      else if (llm.reason) why = llm.reason;
+    } catch (err) {
+      console.error("[routine]", routine.id, err.message);
     }
 
-    if (!summary) {
-      summary = `[${routine.name}] Completed by ${agentHandle}. Tracked ${openTasks.length} open task(s)${
-        openTasks[0] ? ` (top: ${openTasks[0].id} ${openTasks[0].title})` : ""
-      } and ${adTests.length} ad experiment(s). Logged to Company brain.`;
-    }
+    // Only what HQ counted itself. It used to say that the agent had done the routine.
+    if (!summary)
+      summary = `${routine.name}: ${openTasks.length} open tasks${
+        openTasks[0] ? `, first "${openTasks[0].title}"` : ""
+      }, and ${adTests.length} ad experiments. Nobody looked into them. ${why}`;
 
     let brainCommit = null;
     // The company brain is open to everyone, and a private channel is not.

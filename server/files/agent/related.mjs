@@ -4,6 +4,8 @@ const MIN_LETTERS = 4;
 const MAX_WORDS = 12;
 const SHOWN = 5;
 const AROUND = 200;
+/** Of a file that an agent opens. */
+const MAX_READ = 40_000;
 
 /* Say nothing about what a question is about. */
 const COMMON = new Set(
@@ -13,19 +15,52 @@ const COMMON = new Set(
 );
 
 /**
- * Files that a question may be about, for an agent to start from. Unlike search, not
- * every word has to be in them, as people write to agents in sentences.
+ * Files for an agent to answer from.
  *
- * Only files that everyone in HQ can open, also in a chat that only one person reads:
- * where the answer goes is not known here, and most are posted where others read them.
- * An agent of a workflow answers for whoever made the workflow, whoever wrote the
- * message. It used to get the private files of the person it answers for.
+ * Only files that everyone who reads the answer can open. `readers` are their ids, see
+ * readersOfAnswer in brains/forAnswer.mjs. Without them that is everyone in HQ:
+ * most answers are posted where others read them, and an agent of a workflow answers for
+ * whoever made the workflow, whoever wrote the message. It used to get the private files
+ * of the person it answers for.
+ *
+ * What someone sees only because they are an admin does not count as theirs.
  *
  * Company brain documents are left out, because agents get those already, and so are
  * templates, which say nothing yet.
  */
 export function createRelated({ db, lookup }) {
-  return async (userId, question) => {
+  /** The file, or null when one of the readers could not open it. */
+  const openFor = async (readers, userId, id) => {
+    const seen = await lookup.open(userId, id).catch(() => null);
+    if (!seen || seen.trashed || seen.file.brain_path) return null;
+    if (seen.parents.some(isTemplate)) return null;
+    const { access } = seen;
+    const isOpen =
+      access.audience(id).everyone ||
+      readers?.every((r) => access.canSee(id)(r) && !access.onlyAsAdmin(r, id));
+    return isOpen ? seen.file : null;
+  };
+
+  /** What a file says, up to a length, by an id that `find` gave. Null when it is not
+      for everyone who reads the answer. */
+  const read = async (userId, id, readers = null) => {
+    const file = await openFor(readers, userId, id);
+    if (!file) return null;
+    const row = await db.queryOne(
+      "SELECT body FROM hq_file_text WHERE file_id = ?",
+      [file.id],
+    );
+    const body = row?.body ?? "";
+    return {
+      title: file.title,
+      text: body.slice(0, MAX_READ),
+      cutOff: body.length > MAX_READ,
+    };
+  };
+
+  /** Those that a question may be about. Unlike search, not every word has to be in
+      them, as people write to agents in sentences. */
+  const find = async (userId, question, readers = null) => {
     const words = [
       ...new Set(
         String(question ?? "")
@@ -63,10 +98,7 @@ export function createRelated({ db, lookup }) {
     const out = [];
     for (const r of best) {
       if (out.length === SHOWN) break;
-      const seen = await lookup.open(userId, r.id).catch(() => null);
-      if (!seen || seen.trashed || !seen.access.audience(r.id).everyone)
-        continue;
-      if (seen.parents.some(isTemplate)) continue;
+      if (!(await openFor(readers, userId, r.id))) continue;
       const body = r.body ?? "";
       const at = Math.max(
         0,
@@ -87,4 +119,6 @@ export function createRelated({ db, lookup }) {
     }
     return out;
   };
+
+  return { find, read };
 }

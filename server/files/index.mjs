@@ -179,6 +179,7 @@ export function createFiles({
   });
 
   const playing = createPlaying({ lookup, versions, blobs });
+  const related = createRelated({ db, lookup });
 
   const timers = [];
   const failed = (err) => console.error("[files]", err.message);
@@ -187,7 +188,8 @@ export function createFiles({
   return {
     chats,
     changes,
-    related: createRelated({ db, lookup }),
+    related: related.find,
+    readForAnswer: related.read,
     agentTools: fileAgentTools({
       tree,
       pages,

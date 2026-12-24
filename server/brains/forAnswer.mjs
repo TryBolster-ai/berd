@@ -4,8 +4,7 @@
    used to be enough that the person asking could, so an agent in an open channel gave
    away words from a brain that only that person could open.
 
-   The server and the app both ask here. On a computer with an agent of its own, the
-   app looks things up itself. */
+   The same goes for everything else an agent looks up, see agents/lookups.mjs. */
 
 /** The people who can read a conversation, or null when it is open to everyone or
     not known. The same people as canUserAccessThread in server/auth/auth.mjs. */
@@ -17,6 +16,17 @@ function readersOf({ channels }, threadKey) {
   const channel = channels.find((c) => c.id === threadKey);
   return channel?.private ? channel.memberIds : null;
 }
+
+/** Everyone who can read an answer given in `threadKey`, or null when that is all of HQ
+    or not known. In a conversation that whoever asks cannot read, nobody is known. */
+export function readersOfAnswer(workspace, userId, threadKey) {
+  const readers = readersOf(workspace, String(threadKey ?? ""));
+  return readers?.includes(userId) ? readers : null;
+}
+
+/** Whether all of them may open something that is open to all, or only to its members. */
+export const mayAllOpen = (readers, { private: isPrivate, memberIds }) =>
+  !isPrivate || Boolean(readers?.every((id) => memberIds.includes(id)));
 
 /**
  * A private brain counts only when every reader is in it. What is open to everyone
@@ -32,13 +42,8 @@ function readersOf({ channels }, threadKey) {
  *   answer counts as one for everyone
  */
 export function brainIdsForAnswer(workspace, userId, threadKey) {
-  const readers = readersOf(workspace, String(threadKey ?? ""));
-  const known = readers?.includes(userId) ? readers : null;
+  const readers = readersOfAnswer(workspace, userId, threadKey);
   return workspace.connectedRepos
-    .filter(
-      (r) =>
-        r.isBrain &&
-        (!r.private || known?.every((id) => r.memberIds.includes(id))),
-    )
+    .filter((r) => r.isBrain && mayAllOpen(readers, r))
     .map((r) => r.id);
 }

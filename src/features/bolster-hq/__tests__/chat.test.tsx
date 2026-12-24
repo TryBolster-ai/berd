@@ -7,7 +7,7 @@ import { messageNodes } from "../chat/editor";
 import { joinFiles, splitFiles } from "../chat/files";
 import { toWebAddress } from "../chat/LinkDialog";
 import { MessageText } from "../chat/MessageText";
-import { mentionedAgent } from "../chat/mentionPattern";
+import { mentionedAgents } from "../chat/mentionPattern";
 import { plainText } from "../chat/plainText";
 import { readMarkdown, writeMarkdown } from "../chat/markdown";
 import { searchMentions } from "../chat/mentions";
@@ -277,11 +277,15 @@ it("gives the plain words of a message, or its files' names", () => {
   ).toBe("shot.png");
 });
 
-it("finds an agent only by its whole name", () => {
-  const agents = [{ handle: "@coder" }];
-  expect(mentionedAgent("hi @Coder!", agents)).toBe(agents[0]);
+it("finds agents only by their whole name, each once", () => {
+  const agents = [{ handle: "@coder" }, { handle: "@coo" }];
+  const [coder, coo] = agents;
+  expect(mentionedAgents("@coo, hi @Coder! And @coo", agents)).toEqual([
+    coo,
+    coder,
+  ]);
   for (const text of ["@coderabbit", "joe@coder.test"])
-    expect(mentionedAgent(text, agents)).toBeUndefined();
+    expect(mentionedAgents(text, agents)).toEqual([]);
 });
 
 describe("suggestions", () => {

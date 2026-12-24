@@ -3,7 +3,7 @@ import {
   canUserAccessAgent,
   getAuthorizedBrainRepoIdsForUser,
 } from "../auth/auth.mjs";
-import { brainIdsForAnswer } from "../shared/brains/forAnswer.mjs";
+import { brainIdsForAnswer } from "../brains/forAnswer.mjs";
 
 const SENSITIVE_TOOLS = new Set([
   "brain_remember",
@@ -632,11 +632,18 @@ export class OiKitRuntimeService {
         const finalSummary =
           completion.live && completion.text
             ? completion.text
-            : `@${row.root_agent_id} completed oi-kit workflow for "${row.goal}". Executed ${state.toolCallsExecuted.length} operation(s)${
-                state.subagentSessionIds.length > 0
-                  ? ` and ${state.subagentSessionIds.length} subagent session(s)`
-                  : ""
-              }.${toolContext ? `\n${toolContext}` : ""}`;
+            : // Only which steps ran. It used to say that the agent had done it.
+              [
+                `No summary was written for "${row.goal}". ${completion.reason ?? "The AI account gave no answer."}`,
+                `${state.toolCallsExecuted.length} step(s) ran${
+                  state.subagentSessionIds.length > 0
+                    ? `, and ${state.subagentSessionIds.length} other agent(s) were asked`
+                    : ""
+                }.`,
+                toolContext,
+              ]
+                .filter(Boolean)
+                .join("\n");
 
         state.inferenceCompleted = true;
         state.conversation.push({
@@ -650,7 +657,7 @@ export class OiKitRuntimeService {
           outcome: "applied",
           detail: completion.live
             ? `Synthesized via ${completion.provider}/${completion.model}`
-            : "Synthesized deterministic workflow summary (add LLM key in Vault for live cloud synthesis)",
+            : "No summary, because no AI account answered",
           at: now,
         });
 

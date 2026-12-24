@@ -654,9 +654,7 @@ export function AgentPluginsPanel() {
     <div className="b-card p-5 space-y-4 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="b-h text-sm">
-            Agent Plugin Architecture (Buzz 1.0 pattern)
-          </div>
+          <div className="b-h text-sm">Agent plugins</div>
           <p className="text-xs mt-0.5" style={{ color: "var(--b-pitch-500)" }}>
             Bundled lean <code>goose-acp</code> (oi-kit) default alongside
             Claude Code &amp; Codex plugins, all sharing Bolster HQ&apos;s
@@ -727,45 +725,12 @@ export function AgentPluginsPanel() {
                   Model-agnostic
                 </span>
               )}
-              {p.capabilities.midTurnSteering && (
-                <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px]"
-                  style={{
-                    background: "var(--b-cement-100)",
-                    color: "var(--b-pitch-600)",
-                  }}
-                >
-                  Mid-turn steering
-                </span>
-              )}
-              {p.capabilities.progressiveTools && (
-                <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px]"
-                  style={{
-                    background: "var(--b-cement-100)",
-                    color: "var(--b-pitch-600)",
-                  }}
-                >
-                  Progressive tools
-                </span>
-              )}
-              {p.capabilities.tagLookup && (
-                <span
-                  className="px-1.5 py-0.5 rounded-full text-[10px]"
-                  style={{
-                    background: "var(--b-cement-100)",
-                    color: "var(--b-pitch-600)",
-                  }}
-                >
-                  Tag lookup
-                </span>
-              )}
             </div>
           </div>
         ))}
       </div>
 
-      {/* Progressive MCP Tool Discovery Explorer */}
+      {/* The tools that these programs get from HQ */}
       <div
         className="p-3 rounded-(--b-radius) space-y-2"
         style={{
@@ -775,8 +740,7 @@ export function AgentPluginsPanel() {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-medium">
-            Progressive MCP tool discovery ({tools.length}/{totalMcpTools}{" "}
-            shown)
+            MCP tools of HQ ({tools.length} of {totalMcpTools})
           </span>
           <input
             type="text"
