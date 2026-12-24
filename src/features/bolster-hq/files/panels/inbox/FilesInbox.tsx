@@ -35,7 +35,7 @@ export function FilesInbox({ inSidebar = false }: { inSidebar?: boolean }) {
           aria-label={`${inSidebar ? "Files inbox" : "Inbox"}${unread ? `, ${unread} new` : ""}`}
           className={
             inSidebar
-              ? "relative p-0.5 rounded-(--b-radius) b-hover-btn shrink-0"
+              ? "relative b-icon-btn b-icon-btn-sm b-hover-btn"
               : "relative b-btn b-btn-secondary shrink-0 px-2.5"
           }
           style={inSidebar ? { color: "var(--b-pitch-600)" } : undefined}

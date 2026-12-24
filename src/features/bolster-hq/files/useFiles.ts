@@ -130,6 +130,11 @@ export function connectFiles() {
     // The next one brings them, and nobody waits for these.
     void refreshNotices().catch(() => {});
     if (hasFileServer()) void findOffice().catch(() => {});
+    // Loaded apart, because the sidebar needs nothing of the editors.
+    void import("./editors/office/warm")
+      .then((w) => w.warmOffice(() => useFiles.getState().files))
+      // It only saves time.
+      .catch(() => {});
     // Loaded only when there is something, as it brings the page editor's parts.
     if (unsentPages.list().length > 0)
       void import("./editors/page/sync/leftovers").then((l) =>

@@ -146,7 +146,7 @@ function Up({
       type="button"
       aria-label={`Back to ${to ? titleOf(to) : root.name}`}
       onClick={() => (to ? openFile(to.id) : root.open())}
-      className="sm:hidden p-2 -ml-1 rounded-(--b-radius) b-hover-btn shrink-0"
+      className="b-icon-btn b-hover-btn sm:hidden -ml-1"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon name="arrowLeft" className="w-4 h-4" />
@@ -320,7 +320,7 @@ export function IconButton({
       title={label}
       aria-label={label}
       aria-pressed={on}
-      className="p-2 rounded-(--b-radius) b-hover-btn shrink-0"
+      className="b-icon-btn b-hover-btn"
       style={
         on
           ? {

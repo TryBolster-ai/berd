@@ -629,7 +629,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 <button
                   type="button"
                   onClick={toggleTheme}
-                  className="p-1.5 rounded-(--b-radius) b-hover-btn transition"
+                  className="b-icon-btn b-hover-btn transition"
                   style={{ color: "var(--b-pitch-600)" }}
                   title={
                     theme === "dark"

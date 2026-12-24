@@ -26,6 +26,7 @@ const MIME = {
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".webm": "video/webm",
+  ".mov": "video/quicktime",
   ".woff2": "font/woff2",
   ".woff": "font/woff",
   ".ico": "image/x-icon",
@@ -80,7 +81,7 @@ function packed(filePath, header) {
    name: a new version has a new name. Bolster's fonts and pictures are in folders of
    their own and have no hash, so a new one may take a day to show. */
 const BUILT = "assets";
-const LOOKS = /\.(woff2?|ttf|png|jpe?g|webp|webm|svg|ico)$/i;
+const LOOKS = /\.(woff2?|ttf|png|jpe?g|webp|webm|mov|svg|ico)$/i;
 const cachingOf = (filePath, dir) => {
   if (path.dirname(filePath) === path.join(dir, BUILT))
     return "public, max-age=31536000, immutable";

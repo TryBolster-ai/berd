@@ -228,7 +228,7 @@ export function DualSidePanel() {
                     <button
                       type="button"
                       onClick={() => closeSideTab(t.id)}
-                      className="p-0.5 rounded-(--b-radius) opacity-70 hover:opacity-100 b-hover-btn"
+                      className="b-icon-btn b-icon-btn-sm b-hover-btn opacity-70 hover:opacity-100"
                       aria-label={`Close ${t.title}`}
                     >
                       <FaIcon name="x" className="w-3 h-3" />
@@ -260,7 +260,7 @@ export function DualSidePanel() {
             <button
               type="button"
               onClick={() => toggleSidePanel(false)}
-              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+              className="b-icon-btn b-hover-btn"
               style={{ color: "var(--b-pitch-600)" }}
               aria-label="Close side panel"
             >
@@ -592,7 +592,7 @@ export function DualSidePanel() {
                               palette: prev.palette.filter((_, i) => i !== idx),
                             }))
                           }
-                          className="p-1 rounded-full b-hover-btn"
+                          className="b-icon-btn b-icon-btn-sm b-hover-btn"
                           style={{ color: "var(--b-pitch-500)" }}
                           aria-label={`Remove ${token.name}`}
                         >

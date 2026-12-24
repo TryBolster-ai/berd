@@ -45,7 +45,7 @@ export function AgentPanel({ file }: { file: HqFile }) {
               type="button"
               aria-label="More"
               title="More"
-              className="p-1.5 rounded-(--b-radius) b-hover-btn"
+              className="b-icon-btn b-hover-btn"
               style={{ color: "var(--b-pitch-600)" }}
             >
               <FaIcon name="ellipsis" className="w-4 h-4" />

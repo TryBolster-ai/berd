@@ -90,7 +90,7 @@ function Panel() {
           type="button"
           onClick={closePanel}
           aria-label="Close"
-          className="p-1.5 rounded-(--b-radius) b-hover-btn"
+          className="b-icon-btn b-hover-btn"
         >
           <FaIcon name="x" className="w-4 h-4" />
         </button>

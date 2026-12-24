@@ -77,7 +77,7 @@ export function StuffSection({
             <DropMenu entries={addEntries(null, menu)} align="start">
               <button
                 type="button"
-                className="p-0.5 rounded-(--b-radius) b-hover-btn"
+                className="b-icon-btn b-icon-btn-sm b-hover-btn"
                 style={{ color: "var(--b-pitch-600)" }}
                 title="Add"
                 aria-label={`Add to ${title}`}

@@ -159,11 +159,6 @@ button.b-page-icon:hover {
 .b-page-icon-picture:not([src]) {
   visibility: hidden;
 }
-.b-icon-choices .b-card {
-  border: 0;
-  box-shadow: none;
-}
-
 .b-page-top-buttons {
   display: flex;
   flex-wrap: wrap;

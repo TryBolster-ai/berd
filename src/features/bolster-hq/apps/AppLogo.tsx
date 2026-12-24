@@ -1,94 +1,27 @@
-import type { IconDefinition } from "@fortawesome/fontawesome-svg-core";
-import {
-  faAppStoreIos,
-  faAtlassian,
-  faAws,
-  faBitbucket,
-  faClaude,
-  faCloudflare,
-  faConfluence,
-  faDigitalOcean,
-  faDiscord,
-  faDocker,
-  faDropbox,
-  faFigma,
-  faGithub,
-  faGitlab,
-  faGoogle,
-  faGoogleDrive,
-  faGooglePlay,
-  faHouzz,
-  faHubspot,
-  faIntercom,
-  faJira,
-  faMailchimp,
-  faMeta,
-  faMicrosoft,
-  faNotion,
-  faNpm,
-  faOpenai,
-  faSalesforce,
-  faSketch,
-  faSlack,
-  faStackOverflow,
-  faStripe,
-  faTrello,
-  faWebflow,
-  faWhatsapp,
-  faYelp,
-} from "@fortawesome/free-brands-svg-icons";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { FaIcon, type FaIconName } from "../components/FaIcon";
 
-const LOGOS: Record<string, IconDefinition> = {
-  "app-store-connect": faAppStoreIos,
-  aws: faAws,
-  azure: faMicrosoft,
-  "azure-devops": faMicrosoft,
-  bitbucket: faBitbucket,
-  chatgpt: faOpenai,
-  claude: faClaude,
-  "claude-console": faClaude,
-  cloudflare: faCloudflare,
-  confluence: faConfluence,
-  digitalocean: faDigitalOcean,
-  discord: faDiscord,
-  "docker-hub": faDocker,
-  dropbox: faDropbox,
-  figma: faFigma,
-  github: faGithub,
-  "github-copilot": faGithub,
-  gitlab: faGitlab,
-  "google-admin": faGoogle,
-  "google-ads": faGoogle,
-  "google-analytics": faGoogle,
-  "google-business": faGoogle,
-  "google-cloud": faGoogle,
-  "google-drive": faGoogleDrive,
-  "google-play-console": faGooglePlay,
-  "houzz-pro": faHouzz,
-  hubspot: faHubspot,
-  intercom: faIntercom,
-  jira: faJira,
-  mailchimp: faMailchimp,
-  "meta-business": faMeta,
-  "microsoft-teams": faMicrosoft,
-  muse: faMeta,
-  notion: faNotion,
-  npm: faNpm,
-  "openai-platform": faOpenai,
-  "outlook-calendar": faMicrosoft,
-  "outlook-mail": faMicrosoft,
-  salesforce: faSalesforce,
-  sketch: faSketch,
-  slack: faSlack,
-  "stack-overflow": faStackOverflow,
-  statuspage: faAtlassian,
-  stripe: faStripe,
-  trello: faTrello,
-  webflow: faWebflow,
-  whatsapp: faWhatsapp,
-  "yelp-biz": faYelp,
-};
+/* The logo of every app in catalog.ts, as `logos/<id>.webp`: 96 by 96, and opaque to the
+   edge, so that a dark logo can be seen in the dark too. The company's colours are kept.
+
+   They come with HQ and are never fetched from a logo service or from the app, because
+   that would tell it which tools the company uses. An app that is added to the catalog
+   needs one here, which a test keeps. Almost all of them used to show as two letters,
+   because only the few in Font Awesome had a logo. */
+const LOGOS = new Map(
+  Object.entries(
+    // Files of their own: inside the code they would make HQ slower to start.
+    import.meta.glob<string>("./logos/*.webp", {
+      eager: true,
+      query: "?url&no-inline",
+      import: "default",
+    }),
+  ).map(([path, url]) => [path.slice("./logos/".length, -".webp".length), url]),
+);
+
+/** What HQ works with that is no company's. */
+const ICONS = new Map<string, FaIconName>([["http", "globe"]]);
+
+export const hasLogo = (appId: string) => LOGOS.has(appId);
 
 function lettersOf(name: string) {
   const words = name
@@ -100,9 +33,8 @@ function lettersOf(name: string) {
   ).toUpperCase();
 }
 
-/* An app's logo, or its initials when HQ has no logo for it. Logos are never
-   fetched, because asking a logo service would tell it which tools the company
-   uses. */
+/** An app's logo, or its initials when HQ has none for it, as for a website that somebody
+    added. */
 export function AppLogo({
   appId,
   name,
@@ -112,7 +44,19 @@ export function AppLogo({
   name: string;
   size?: number;
 }) {
-  const logo = appId ? LOGOS[appId] : undefined;
+  const logo = LOGOS.get(appId ?? "");
+  const icon = ICONS.get(appId ?? "");
+  if (logo)
+    return (
+      <img
+        src={logo}
+        alt=""
+        // Hundreds of them are in one list.
+        loading="lazy"
+        className="shrink-0 rounded-(--b-radius)"
+        style={{ width: size, height: size }}
+      />
+    );
   return (
     <span
       aria-hidden="true"
@@ -120,16 +64,12 @@ export function AppLogo({
       style={{
         width: size,
         height: size,
-        fontSize: size * 0.36,
+        fontSize: size * (icon ? 0.5 : 0.36),
         background: "var(--b-cement-200)",
         color: "var(--b-pitch)",
       }}
     >
-      {logo ? (
-        <FontAwesomeIcon icon={logo} style={{ fontSize: size * 0.55 }} />
-      ) : (
-        lettersOf(name)
-      )}
+      {icon ? <FaIcon name={icon} className="" /> : lettersOf(name)}
     </span>
   );
 }

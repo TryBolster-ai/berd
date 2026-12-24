@@ -1,9 +1,10 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { holdsFiles } from "../kinds";
+import { IconChoices } from "../later";
 import { canDo, type HqFile, titleOf } from "../types";
-import type { MenuEntry } from "../ui/Menu";
+import { type MenuEntry, Popup } from "../ui/Menu";
 import { makeNew } from "./actions";
 import { isOver, startDrag, useDrag } from "./drag";
 import { FileMenuButton } from "./FileMenu";
@@ -104,14 +105,14 @@ export const SidebarFile = memo(function SidebarFile({
           />
         </button>
       )}
+      <RowIcon file={file} />
       <button
         type="button"
         tabIndex={inTree ? -1 : 0}
         aria-current={active ? "page" : undefined}
         onClick={() => openFromSidebar(file)}
-        className="flex-1 min-w-0 h-full flex items-center gap-2 text-left"
+        className="flex-1 min-w-0 h-full flex items-center gap-2 pl-1.5 text-left"
       >
-        <LineIcon file={file} />
         <span className="truncate">{titleOf(file)}</span>
         {file.everyone === null && (
           <FaIcon
@@ -141,7 +142,7 @@ export const SidebarFile = memo(function SidebarFile({
               setFoldersOpen([file.id], true);
               void makeNew("page", { parentId: file.id });
             }}
-            className="p-1 rounded-(--b-radius) b-hover-btn"
+            className="b-icon-btn b-icon-btn-sm b-hover-btn"
             style={{ color: "var(--b-pitch-600)" }}
           >
             <FaIcon name="plus" className="w-3.5 h-3.5" />
@@ -161,6 +162,37 @@ export const SidebarFile = memo(function SidebarFile({
     </div>
   );
 });
+
+/** The icon, which a click changes, as in Notion. That could only be done above the name of
+    an open page, where a button for it showed when the mouse was near, and few found it.
+    For somebody who may only look, a click opens the file like one on its name. */
+function RowIcon({ file }: { file: HqFile }) {
+  const [open, setOpen] = useState(false);
+  const mayChange = canDo(file, "editor");
+  const button = (
+    <button
+      type="button"
+      // The keyboard has it in the menu of the file.
+      tabIndex={-1}
+      aria-label={`${mayChange ? "Change icon of" : "Open"} ${titleOf(file)}`}
+      title={mayChange ? "Change icon" : undefined}
+      onClick={mayChange ? undefined : () => openFromSidebar(file)}
+      className="b-icon-btn b-icon-btn-sm b-hover-btn -mr-0.5 grid place-items-center"
+      data-opens-emoji
+    >
+      <LineIcon file={file} />
+    </button>
+  );
+  if (!mayChange) return button;
+  return (
+    <Popup open={open} onOpenChange={setOpen} trigger={button}>
+      {/* React passes a press in here on to the line, which would be dragged. */}
+      <div data-no-drag>
+        <IconChoices file={file} onClose={() => setOpen(false)} />
+      </div>
+    </Popup>
+  );
+}
 
 /** Between two lines, where a dragged file would land. */
 function DropLine({

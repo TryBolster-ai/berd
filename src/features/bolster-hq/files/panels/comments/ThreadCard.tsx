@@ -133,7 +133,7 @@ export function ThreadCard({
               e.stopPropagation();
               onResolve();
             }}
-            className="p-1.5 -my-1 rounded-(--b-radius) b-hover-btn"
+            className="b-icon-btn b-hover-btn -my-1"
             style={{ color: "var(--b-pitch-600)" }}
           >
             <FaIcon

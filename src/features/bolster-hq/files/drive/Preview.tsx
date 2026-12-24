@@ -201,7 +201,7 @@ function TopButton({
       title={label}
       aria-label={label}
       onClick={onClick}
-      className="p-2 rounded-(--b-radius) b-hover-btn shrink-0"
+      className="b-icon-btn b-hover-btn"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon name={icon} className="w-4 h-4" />

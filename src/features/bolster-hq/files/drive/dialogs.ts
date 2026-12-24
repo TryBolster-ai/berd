@@ -22,6 +22,7 @@ export interface Question {
 export type FileDialog =
   | { kind: "share"; fileId: string }
   | { kind: "rename"; fileId: string }
+  | { kind: "icon"; fileId: string }
   | { kind: "move"; files: HqFile[] }
   /** What was exported elsewhere, into a folder or beside everything else. */
   | { kind: "import"; parentId: string | null }

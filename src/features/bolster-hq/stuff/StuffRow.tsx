@@ -42,16 +42,14 @@ export function StuffRow({
   const count = (thing?.unread ?? 0) + unread;
   const label = (
     <>
-      {isFolder(row.id) ? (
-        <FaIcon
-          name={open ? "folderOpen" : "folder"}
-          className="w-4 h-4 shrink-0"
-        />
-      ) : (
-        <span className="w-[18px] shrink-0 grid place-items-center">
-          {thing?.icon}
-        </span>
-      )}
+      {/* As wide as the icon of a file, which is a button. */}
+      <span className="w-6 shrink-0 grid place-items-center">
+        {isFolder(row.id) ? (
+          <FaIcon name={open ? "folderOpen" : "folder"} className="w-4 h-4" />
+        ) : (
+          thing?.icon
+        )}
+      </span>
       <span className={`truncate ${holds(row.id) ? "font-medium" : ""}`}>
         {title}
       </span>
@@ -63,7 +61,7 @@ export function StuffRow({
       )}
     </>
   );
-  const face = "flex-1 min-w-0 h-full flex items-center gap-2 text-left";
+  const face = "flex-1 min-w-0 h-full flex items-center gap-1 text-left";
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: the tree keeps the focus and says which line it is on
     <div
@@ -145,7 +143,7 @@ export function StuffRow({
               tabIndex={-1}
               aria-label={`Actions for ${title}`}
               title="More"
-              className="p-1 rounded-(--b-radius) b-hover-btn"
+              className="b-icon-btn b-icon-btn-sm b-hover-btn"
               style={{ color: "var(--b-pitch-600)" }}
             >
               <FaIcon name="ellipsis" className="w-3.5 h-3.5" />

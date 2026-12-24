@@ -38,7 +38,7 @@ export function SidebarFiles({ title }: { title: string }) {
               <NewMenu to={TOP} align="start">
                 <button
                   type="button"
-                  className="p-0.5 rounded-(--b-radius) b-hover-btn"
+                  className="b-icon-btn b-icon-btn-sm b-hover-btn"
                   style={{ color: "var(--b-pitch-600)" }}
                   title="New"
                   aria-label="New file"

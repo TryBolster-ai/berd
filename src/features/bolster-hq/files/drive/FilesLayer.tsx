@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  IconDialog,
   ImportDialog,
   MoveDialog,
   RenameDialog,
@@ -80,6 +81,9 @@ function Layer() {
       )}
       {dialog?.kind === "rename" && file && (
         <RenameDialog file={file} onClose={closeDialog} />
+      )}
+      {dialog?.kind === "icon" && file && (
+        <IconDialog file={file} onClose={closeDialog} />
       )}
       {dialog?.kind === "share" && file && (
         <ShareDialog file={file} onClose={closeDialog} />

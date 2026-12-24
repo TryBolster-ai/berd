@@ -590,7 +590,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                         <button
                           type="button"
                           onClick={() => removePerson(p.id)}
-                          className="p-1.5 rounded-(--b-radius) b-hover-btn"
+                          className="b-icon-btn b-hover-btn"
                           style={{ color: "var(--b-danger-ink)" }}
                           title={`Remove ${p.name}`}
                           aria-label={`Remove ${p.name}`}
@@ -1048,7 +1048,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             moveDashboardWidget(activeDashboard.id, w.id, -1)
                           }
-                          className="p-1 rounded-(--b-radius) b-hover-btn"
+                          className="b-icon-btn b-icon-btn-sm b-hover-btn"
                           aria-label="Move widget up"
                         >
                           <FaIcon name="arrowUp" className="w-3.5 h-3.5" />
@@ -1058,7 +1058,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             moveDashboardWidget(activeDashboard.id, w.id, 1)
                           }
-                          className="p-1 rounded-(--b-radius) b-hover-btn"
+                          className="b-icon-btn b-icon-btn-sm b-hover-btn"
                           aria-label="Move widget down"
                         >
                           <FaIcon name="arrowDown" className="w-3.5 h-3.5" />
@@ -1068,7 +1068,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                           onClick={() =>
                             removeWidgetFromDashboard(activeDashboard.id, w.id)
                           }
-                          className="p-1 rounded-(--b-radius) b-hover-btn"
+                          className="b-icon-btn b-icon-btn-sm b-hover-btn"
                           style={{ color: "var(--b-danger-ink)" }}
                           aria-label="Remove widget"
                         >

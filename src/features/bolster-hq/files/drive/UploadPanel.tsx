@@ -111,7 +111,7 @@ function PanelButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="shrink-0 p-1.5 rounded-(--b-radius) b-hover-btn"
+      className="b-icon-btn b-hover-btn"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon

@@ -328,6 +328,26 @@
   background: var(--b-blueprint-100);
 }
 
+/* A button that is only an icon: a square as high as every other button, so that a row
+   of both is one line. They had only some space around the icon, and came out higher or
+   lower than the button with words beside them. The small ones go into lines of a list.
+   It says nothing of `display`: that would win over "not on a phone" beside it. A button
+   centres what is in it by itself. */
+.b-icon-btn {
+  --fa-display: block;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--b-radius-control);
+}
+.b-icon-btn-sm {
+  width: 24px;
+  height: 24px;
+}
+.b-icon-btn > svg {
+  margin-inline: auto;
+}
+
 .b-input {
   background: var(--b-white);
   color: var(--b-pitch);

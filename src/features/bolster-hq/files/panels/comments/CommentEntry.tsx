@@ -110,7 +110,7 @@ export function CommentEntry({
               <button
                 type="button"
                 aria-label="More for this comment"
-                className="p-1.5 -my-1 rounded-(--b-radius) b-hover-btn opacity-0 group-hover/comment:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
+                className="b-icon-btn b-hover-btn -my-1 opacity-0 group-hover/comment:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
                 style={{ color: "var(--b-pitch-600)" }}
               >
                 <FaIcon name="ellipsis" className="w-3.5 h-3.5" />

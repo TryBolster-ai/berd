@@ -60,7 +60,7 @@ function FolderIcon({ file, mayEdit }: { file: HqFile; mayEdit: boolean }) {
         title="Change the icon"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="p-1.5 rounded-(--b-radius) b-hover-btn grid place-items-center"
+        className="b-icon-btn b-hover-btn"
       >
         {icon}
       </button>

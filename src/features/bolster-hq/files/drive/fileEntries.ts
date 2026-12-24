@@ -172,6 +172,14 @@ function allEntries(
               : openDialog({ kind: "rename", fileId: first.id }),
           ),
         },
+      one &&
+        mayAll("editor") && {
+          label: "Change icon",
+          icon: "smile",
+          onSelect: afterMenu(() =>
+            openDialog({ kind: "icon", fileId: first.id }),
+          ),
+        },
       !inTemplate && {
         label: starred ? "Remove star" : "Star",
         icon: "star",

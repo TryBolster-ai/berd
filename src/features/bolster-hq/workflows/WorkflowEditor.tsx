@@ -333,7 +333,7 @@ function IconButton({
       title={label}
       disabled={disabled}
       onClick={onClick}
-      className="p-1.5 rounded-(--b-radius) b-hover-btn disabled:opacity-40"
+      className="b-icon-btn b-hover-btn disabled:opacity-40"
       style={{ color: "var(--b-pitch-600)" }}
     >
       <FaIcon name={icon} className="w-3.5 h-3.5" />
@@ -486,7 +486,7 @@ function Conditions({
             type="button"
             aria-label="Remove condition"
             onClick={() => onChange(conditions.filter((_, i) => i !== index))}
-            className="p-1.5 rounded-(--b-radius) b-hover-btn"
+            className="b-icon-btn b-hover-btn"
           >
             <FaIcon name="x" className="w-3 h-3" />
           </button>

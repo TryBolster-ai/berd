@@ -83,7 +83,7 @@ export function PersonPicker({
                 type="button"
                 aria-label={`Leave out ${name}`}
                 onClick={() => onChange(chosen.filter((c) => c !== id))}
-                className="p-1 rounded-(--b-radius-control) b-hover-btn"
+                className="b-icon-btn b-icon-btn-sm b-hover-btn"
               >
                 <FaIcon name="x" className="w-2.5 h-2.5" />
               </button>

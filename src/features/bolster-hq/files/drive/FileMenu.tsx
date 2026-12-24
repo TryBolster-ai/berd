@@ -23,7 +23,7 @@ export function FileMenuButton({
         aria-label={label}
         title="More"
         disabled={files.length === 0}
-        className={`${small ? "p-1" : "p-2"} rounded-(--b-radius) b-hover-btn shrink-0`}
+        className={`b-icon-btn ${small ? "b-icon-btn-sm" : ""} b-hover-btn`}
         style={{ color: "var(--b-pitch-600)" }}
       >
         <FaIcon name="ellipsis" className={small ? "w-3.5 h-3.5" : "w-4 h-4"} />

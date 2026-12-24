@@ -46,7 +46,7 @@ export function MockupPanel({
           onClick={onLookCloser}
           aria-label="Look closer"
           title="Look closer"
-          className="p-1.5 -mt-0.5 rounded-(--b-radius) b-hover-btn"
+          className="b-icon-btn b-hover-btn -mt-0.5"
           style={{ color: "var(--b-pitch-600)" }}
         >
           <FaIcon name="zoomIn" className="w-4 h-4" />

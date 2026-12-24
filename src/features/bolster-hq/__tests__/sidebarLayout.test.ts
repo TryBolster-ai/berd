@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { hasLogo } from "../apps/AppLogo";
 import { APP_CATEGORIES, CATALOG } from "../apps/catalog";
 import { webAddress } from "../apps/webAddress";
 import {
@@ -122,6 +123,7 @@ describe("the app catalogue", () => {
     for (const app of CATALOG) {
       expect(webAddress(app.url), app.id).not.toBeNull();
       expect(app.name && app.tagline, app.id).toBeTruthy();
+      expect(hasLogo(app.id), app.id).toBe(true);
     }
     for (const c of APP_CATEGORIES)
       expect(CATALOG.some((a) => a.category === c)).toBe(true);
