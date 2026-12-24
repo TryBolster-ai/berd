@@ -18,14 +18,16 @@ const AROUND = 8;
 export function createConversations({ db }) {
   /* After that place only what agents answered: someone can write their next question
      while the first is being answered. What people wrote after it is not theirs to
-     answer yet. */
+     answer yet. Without a place it is the end of the conversation: a number above every
+     place does not fit the column in Postgres, so every such question failed there. */
   const rowsUpTo = async (threadKey, order, limit) =>
     (
       await db.queryAll(
         `SELECT * FROM messages
-         WHERE thread_key = ? AND (sort_order <= ? OR is_agent = 1)
+         WHERE thread_key = ?
+         ${order === null ? "" : "AND (sort_order <= ? OR is_agent = 1)"}
          ORDER BY sort_order DESC, created_at DESC LIMIT ${limit}`,
-        [threadKey, order],
+        order === null ? [threadKey] : [threadKey, order],
       )
     ).reverse();
 
@@ -80,7 +82,7 @@ export function createConversations({ db }) {
     /** The end of a conversation, for a question that comes without its place in it. An
         app from before `around` sends only the words, which may be there already. */
     async latest(threadKey, question) {
-      const rows = await rowsUpTo(threadKey, Number.MAX_SAFE_INTEGER, MESSAGES);
+      const rows = await rowsUpTo(threadKey, null, MESSAGES);
       if (rows.at(-1)?.body === question) rows.pop();
       return rows.flatMap((r) => [said(r), ...repliesOf(r)]);
     },

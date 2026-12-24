@@ -358,7 +358,14 @@ export function createAgents({
     const asked = await conversations.around(where);
     if (!asked) return { answered: false };
 
-    const others = (is) => typing({ threadKey, agent, userId, is });
+    // The answer neither waits for this nor fails with it, and one after the other, so
+    // that nobody is left typing.
+    let told = Promise.resolve();
+    const others = (is) => {
+      told = told
+        .then(() => typing({ threadKey, agent, userId, is }))
+        .catch((err) => console.error("[agents] typing:", err.message));
+    };
     others(true);
     try {
       const result = await invoke({
