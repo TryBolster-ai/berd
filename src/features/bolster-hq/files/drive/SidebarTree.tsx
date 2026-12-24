@@ -15,7 +15,7 @@ import { useOuterRows } from "./useOuterRows";
 /** Files rest over a closed folder this long before it opens. */
 const OPENS_AFTER_MS = 600;
 
-/** Folders and pages as a tree, in the order people gave them. The order is the
+/** The files as a tree, in the order people gave them. The order is the
     company's: moving something moves it for everyone. */
 export function SidebarTree() {
   const files = useFiles((s) => s.files);
@@ -81,7 +81,7 @@ export function SidebarTree() {
     <div
       ref={list}
       role="tree"
-      aria-label="Folders and pages"
+      aria-label="Files"
       tabIndex={rows.length ? 0 : -1}
       aria-activedescendant={at < 0 ? undefined : `${listId}-${at}`}
       onKeyDown={onKeyDown}

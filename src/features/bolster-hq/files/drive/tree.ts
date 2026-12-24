@@ -133,17 +133,18 @@ export interface TreeRow {
   open: boolean | null;
 }
 
-/** Folders and pages, which are what the sidebar has. Other files would bury them. */
-export const inSidebar = (file: HqFile) =>
-  file.kind === "folder" || file.kind === "page" || file.kind === "database";
-
-/** The lines of the sidebar's tree: everything whose parents are all open. */
+/**
+ * The lines of the sidebar's tree: everything whose parents are all open.
+ *
+ * All kinds of files. Spreadsheets, documents and pictures used to be left out, so that
+ * many of them would not bury the pages, and people who made one or moved it to a folder
+ * took it for lost. Folders are closed at first, which keeps the tree short enough.
+ */
 export function treeRows(files: Files, open: ReadonlySet<string>): TreeRow[] {
   const rows: TreeRow[] = [];
   const add = (id: string | null, depth: number) => {
     for (const file of listedIn(files, id)) {
-      if (!inSidebar(file)) continue;
-      const holds = listedIn(files, file.id).some(inSidebar);
+      const holds = listedIn(files, file.id).length > 0;
       rows.push({ file, depth, open: holds ? open.has(file.id) : null });
       if (holds && open.has(file.id)) add(file.id, depth + 1);
     }

@@ -81,9 +81,9 @@ describe("files in the sidebar", () => {
     return { user, tree, ...shown };
   };
 
-  it("has pages and folders, without other files and those only an admin sees", async () => {
+  it("has every file except those only an admin sees", async () => {
     const { tree } = await open();
-    expect(tree()).toEqual(["Handbook", "Plan"]);
+    expect(tree()).toEqual(["Handbook", "Photo", "Plan"]);
     const favourites = screen.getByRole("region", { name: "Favourites" });
     expect(within(favourites).getByText("Plan")).toBeInTheDocument();
   });
@@ -111,7 +111,7 @@ describe("files in the sidebar", () => {
   it("opens a page's pages and remembers it", async () => {
     const { user, tree, unmount } = await open();
     await user.click(screen.getByRole("button", { name: "Open Handbook" }));
-    expect(tree()).toEqual(["Handbook", "Holidays", "Plan"]);
+    expect(tree()).toEqual(["Handbook", "Holidays", "Photo", "Plan"]);
     unmount();
     expect(JSON.stringify({ ...window.localStorage })).toContain("handbook");
     expect((await open()).tree()).toContain("Holidays");

@@ -1,13 +1,13 @@
 import { memo } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { holdsFiles } from "../kinds";
 import { canDo, type HqFile, titleOf } from "../types";
 import { makeNew } from "./actions";
 import { isOver, startDrag, useDrag } from "./drag";
 import { FileMenuButton } from "./FileMenu";
 import { LineIcon } from "./LineIcon";
 import { setFoldersOpen } from "./openFolders";
-import { inSidebar } from "./tree";
 
 export const ROW_PX = 32;
 const INDENT_PX = 14;
@@ -43,7 +43,7 @@ export const SidebarFile = memo(function SidebarFile({
   const over = useDrag((s) => (inTree ? s.over : null));
   const dragged = useDrag((s) => s.files.some((f) => f.id === file.id));
   const into = isOver(over, file.id);
-  const mayAdd = canDo(file, "editor") && inSidebar(file);
+  const mayAdd = canDo(file, "editor") && holdsFiles(file);
   return (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a treeitem in the tree has them, and elsewhere they are left out
     <div
@@ -115,7 +115,7 @@ export const SidebarFile = memo(function SidebarFile({
         data-no-drag
         className="hidden group-hover:flex focus-within:flex has-[[data-state=open]]:flex items-center pr-1"
       >
-        <FileMenuButton files={[file]} small addInside={inSidebar(file)} />
+        <FileMenuButton files={[file]} small addInside={holdsFiles(file)} />
         {mayAdd && inTree && (
           <button
             type="button"

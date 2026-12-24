@@ -72,7 +72,7 @@ describe("the tree in the sidebar", () => {
       (r) => `${"-".repeat(r.depth)}${r.file.id}`,
     );
 
-  it("has folders and pages in the order people gave them", () => {
+  it("has every file in the order people gave them", () => {
     expect(lines([])).toEqual(["diary", "handbook", "review", "marketing"]);
     expect(lines(["marketing", "handbook"])).toEqual([
       "diary",
@@ -81,6 +81,7 @@ describe("the tree in the sidebar", () => {
       "review",
       "marketing",
       "-ads",
+      "-logo",
     ]);
   });
 
