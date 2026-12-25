@@ -23,6 +23,7 @@ rw_dmg="$work_root/rw-BolsterHQ.dmg"
 dmg_root="$work_root/root"
 background="$work_root/background.png"
 applescript="$work_root/style-dmg.applescript"
+caption_font="$(cd "$(dirname "$0")/.." && pwd)/node_modules/@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2"
 
 cleanup() {
   hdiutil detach "/Volumes/$vol_name" >/dev/null 2>&1 || true
@@ -52,8 +53,43 @@ import AppKit
 import Foundation
 
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
-let canvas = NSSize(width: 800, height: 420)
-let image = NSImage(size: canvas)
+let fontPath = CommandLine.arguments[2]
+
+// The window opens at 800x420, but Finder paints white wherever a resized
+// window is larger than its picture. The picture is therefore as large as a
+// 6K display, and the artwork sits in its top left corner, where Finder pins it.
+let canvas = NSSize(width: 3008, height: 1692)
+let artworkHeight: CGFloat = 420
+let pixelScale = 2
+guard let bitmap = NSBitmapImageRep(
+  bitmapDataPlanes: nil,
+  pixelsWide: Int(canvas.width) * pixelScale,
+  pixelsHigh: Int(canvas.height) * pixelScale,
+  bitsPerSample: 8,
+  samplesPerPixel: 4,
+  hasAlpha: true,
+  isPlanar: false,
+  colorSpaceName: .deviceRGB,
+  bytesPerRow: 0,
+  bitsPerPixel: 0
+) else {
+  fatalError("failed to allocate DMG background")
+}
+bitmap.size = canvas
+
+// Space Grotesk is what the app itself uses. A checkout without node_modules
+// still gets an installer, with the system font instead.
+func captionFont(size: CGFloat) -> NSFont {
+  let url = URL(fileURLWithPath: fontPath) as CFURL
+  guard let found = CTFontManagerCreateFontDescriptorsFromURL(url) as? [CTFontDescriptor],
+        let descriptor = found.first else {
+    FileHandle.standardError.write(Data("Space Grotesk not found, using the system font\n".utf8))
+    return NSFont.systemFont(ofSize: size, weight: .medium)
+  }
+  let weightAxis = 0x77676874 // 'wght'
+  let medium = CTFontDescriptorCreateCopyWithVariation(descriptor, weightAxis as CFNumber, 500)
+  return CTFontCreateWithFontDescriptor(medium, size, nil) as NSFont
+}
 
 func color(_ hex: UInt32, alpha: CGFloat = 1.0) -> NSColor {
   NSColor(
@@ -116,23 +152,29 @@ func drawBrushStroke(
   }
 }
 
-image.lockFocus()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
 
 // Bolster Pitch Black canvas with subtle dot-grid and Level Yellow drag arrow
 let bg = color(0x1c1a1b)
 let dot = color(0x363234)
 let bolsterYellow = color(0xfbff00)
 let muted = color(0x9a9497)
+let labelPlate = color(0xf4f2f3)
 
 bg.setFill()
 NSRect(origin: .zero, size: canvas).fill()
 
 dot.setFill()
-for y in stride(from: 16.0, through: 404.0, by: 28.0) {
-  for x in stride(from: 16.0, through: 784.0, by: 28.0) {
+for y in stride(from: canvas.height - 40, through: 0, by: -28.0) {
+  for x in stride(from: 16.0, through: canvas.width, by: 28.0) {
     NSBezierPath(ovalIn: NSRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2)).fill()
   }
 }
+
+// Everything below is placed within the 800x420 the window opens at.
+let artwork = NSAffineTransform()
+artwork.translateX(by: 0, yBy: canvas.height - artworkHeight)
+artwork.concat()
 
 bolsterYellow.setFill()
 
@@ -162,28 +204,34 @@ drawBrushStroke(
   seed: 4
 )
 
+// Finder writes the names under the icons itself, in black on any picture, even in
+// dark mode, and no colour in the window settings changes that.
+// So a light plate lies where each name goes. It has to match the icon
+// positions and text size that the AppleScript below sets.
+labelPlate.setFill()
+for iconCenter in [195.0, 605.0] {
+  let plate = NSRect(x: iconCenter - 56, y: artworkHeight - 288 - 13, width: 112, height: 26)
+  NSBezierPath(roundedRect: plate, xRadius: 13, yRadius: 13).fill()
+}
+
 // Subtle instruction text at bottom center
 let caption = "Drag Bolster HQ into Applications to install" as NSString
 let paragraph = NSMutableParagraphStyle()
 paragraph.alignment = .center
 let attrs: [NSAttributedString.Key: Any] = [
-  .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+  .font: captionFont(size: 14),
   .foregroundColor: muted,
   .paragraphStyle: paragraph
 ]
 caption.draw(in: NSRect(x: 0, y: 34, width: 800, height: 24), withAttributes: attrs)
 
-image.unlockFocus()
-
-guard let tiff = image.tiffRepresentation,
-      let rep = NSBitmapImageRep(data: tiff),
-      let png = rep.representation(using: .png, properties: [:]) else {
+guard let png = bitmap.representation(using: .png, properties: [:]) else {
   fatalError("failed to render DMG background")
 }
 try png.write(to: output)
 SWIFT
 
-  /usr/bin/swift "$generator" "$output"
+  /usr/bin/swift "$generator" "$output" "$caption_font"
 }
 
 detach_retry() {
@@ -238,7 +286,7 @@ on run argv
       set current view of dmgWindow to icon view
       set toolbar visible of dmgWindow to false
       set statusbar visible of dmgWindow to false
-      set the bounds of dmgWindow to {200, 120, 1000, 540}
+      set the bounds of dmgWindow to {200, 120, 1000, 572}
       set opts to the icon view options of dmgWindow
       set arrangement of opts to not arranged
       set icon size of opts to 144
@@ -246,6 +294,13 @@ on run argv
       set background picture of opts to file ".background:background.png"
       set position of item appName of dmgWindow to {195, 195}
       set position of item "Applications" of dmgWindow to {605, 195}
+      -- Only people whose Finder shows hidden files see these. For them they lie
+      -- far below the window instead of on top of the artwork.
+      repeat with hiddenName in {".background", ".fseventsd", ".VolumeIcon.icns", ".DS_Store", ".Trashes"}
+        try
+          set position of item (contents of hiddenName) of dmgWindow to {400, 3000}
+        end try
+      end repeat
       set the extension hidden of item appName of dmgWindow to true
       update without registering applications
       delay 2
@@ -255,13 +310,21 @@ on run argv
 end run
 APPLESCRIPT
 
-if command -v osascript >/dev/null 2>&1; then
-  /usr/bin/osascript "$applescript" "$vol_name" "$app_name"
-fi
-
-if [[ -f "$mount_dir/.DS_Store" ]]; then
-  echo "Verified Finder .DS_Store persisted in DMG."
-fi
+# Finder now and then saves the icon positions but drops the rest of the layout, and
+# says nothing. An installer without its artwork is not worth shipping, so look for the
+# picture in what was saved, try again, and give up aloud.
+layout_is_saved() {
+  sync
+  LC_ALL=C grep -aq "background.png" "$mount_dir/.DS_Store" 2>/dev/null
+}
+for attempt in 1 2 3; do
+  # A script that failed counts as an attempt too, its message is on the screen by then.
+  /usr/bin/osascript "$applescript" "$vol_name" "$app_name" || true
+  sleep 1
+  layout_is_saved && break
+  echo "Finder did not save the DMG layout (attempt $attempt)" >&2
+done
+layout_is_saved || { echo "Finder never saved the DMG layout" >&2; exit 1; }
 
 sync
 detach_retry "$device"
