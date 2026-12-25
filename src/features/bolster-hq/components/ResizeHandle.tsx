@@ -1,5 +1,9 @@
 import { useState } from "react";
 
+/** How far one press of an arrow key moves it. Enough to see, and a few presses to where it
+    should be. */
+const STEP = 24;
+
 interface ResizeHandleProps {
   getStartWidth: () => number;
   onResize: (nextWidth: number) => void;
@@ -9,6 +13,10 @@ interface ResizeHandleProps {
   title?: string;
 }
 
+/** The edge between two parts of the window. It is dragged, or reached with Tab and moved with
+    the arrow keys. Enter does what a double click does. It used to need a mouse. Whoever
+    uses it decides how narrow and how wide it gets.
+    @param direction `left` when it stands at the right end of what it makes wider */
 export function ResizeHandle({
   getStartWidth,
   onResize,
@@ -44,10 +52,24 @@ export function ResizeHandle({
     target.addEventListener("pointercancel", onUp);
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    const { key } = e;
+    if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "Enter") return;
+    e.preventDefault();
+    if (key === "Enter") return onReset();
+    const isWider = (key === "ArrowRight") === (direction === "left");
+    onResize(getStartWidth() + (isWider ? STEP : -STEP));
+  };
+
+  const width = Math.round(getStartWidth());
   return (
     <hr
       aria-orientation="vertical"
       aria-label={title}
+      aria-valuenow={width}
+      aria-valuetext={`${width} pixels wide`}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       data-dragging={dragging}
       onPointerDown={(e) =>
         handlePointerDown(e as unknown as React.PointerEvent<HTMLDivElement>)

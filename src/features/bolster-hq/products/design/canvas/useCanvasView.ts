@@ -31,18 +31,25 @@ const ARROWS: Record<string, Point> = {
   ArrowDown: { x: 0, y: -60 },
 };
 
-/* Space moves the canvas, but it also types a space and presses the button that someone
-   reached with Tab. Those come first. */
-const spaceIsTaken = (target: EventTarget | null) =>
-  target instanceof Element &&
-  target.matches(
-    "input, textarea, select, [contenteditable='true'], button:focus-visible",
-  );
+/* Space moves the canvas, but it also types a space and presses what someone reached with
+   Tab. Those come first, also in what stands beside the canvas. */
+const spaceIsTaken = (e: globalThis.KeyboardEvent) =>
+  e.defaultPrevented ||
+  (e.target instanceof Element &&
+    e.target.matches(
+      "input, textarea, select, [contenteditable='true'], :is(button, summary, [role='button']):focus-visible",
+    ));
 
 /** Moving and zooming the canvas: by wheel, trackpad, two fingers, dragging, the space
-    bar and the arrow keys. It knows nothing about what is on the canvas. */
+    bar and the arrow keys. It knows nothing about what is on the canvas.
+
+    The space bar is the canvas's only while the pointer or the keyboard is in it. It used
+    to take it from the whole window, and beside a conversation it would then no longer
+    scroll what was said. */
 export function useCanvasView(onEmptyPress: () => void) {
   const viewport = useRef<HTMLDivElement>(null);
+  const area = useRef<HTMLDivElement>(null);
+  const isPointerIn = useRef(false);
   const [view, setView] = useState<View>(START);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -109,8 +116,16 @@ export function useCanvasView(onEmptyPress: () => void) {
   );
 
   useEffect(() => {
+    // Whoever gets the press keeps it until it ends, wherever the pointer goes meanwhile.
+    let isOurs = false;
     const onDown = (e: globalThis.KeyboardEvent) => {
-      if (e.code !== "Space" || spaceIsTaken(e.target)) return;
+      if (e.code !== "Space") return;
+      if (!e.repeat)
+        isOurs =
+          !spaceIsTaken(e) &&
+          (isPointerIn.current ||
+            Boolean(area.current?.contains(e.target as Node | null)));
+      if (!isOurs) return;
       e.preventDefault();
       setSpaceHeld(true);
     };
@@ -210,6 +225,16 @@ export function useCanvasView(onEmptyPress: () => void) {
       [size],
     ),
     lookCloser: useCallback((box: Box) => setView(fitTo(box, size())), [size]),
+    /** For the element that holds the canvas and its tools. */
+    areaProps: {
+      ref: area,
+      onPointerEnter: () => {
+        isPointerIn.current = true;
+      },
+      onPointerLeave: () => {
+        isPointerIn.current = false;
+      },
+    },
     /** For the element the canvas is seen through. */
     viewportProps: {
       ref: listen,

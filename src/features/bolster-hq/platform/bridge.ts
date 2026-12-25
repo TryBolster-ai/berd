@@ -58,6 +58,12 @@ export function isMobilePlatform(): boolean {
   return plat === "capacitor-ios" || plat === "capacitor-android";
 }
 
+/** This HQ is a change to HQ itself that somebody tries out, with `scripts/try-in-hq.sh`. No
+    release has it. It can stand in the panel of another HQ, and what cannot work there takes
+    another way. */
+export const isBeingTried = (): boolean =>
+  Boolean(import.meta.env.VITE_HQ_TRIED);
+
 /* Another one lets several people work on HQ on one computer. */
 const DEFAULT_DEV_CONTROL_PLANE =
   import.meta.env.VITE_HQ_SERVER || "http://127.0.0.1:4152";

@@ -14,6 +14,7 @@ import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { describeMarks, inWords } from "../design/canvas/describeMarks";
 import { drawPicture } from "../design/canvas/drawPicture";
 import { layOut } from "../design/canvas/layout";
+import { DesignBoard } from "../design/DesignBoard";
 import { DesignTab } from "../design/DesignTab";
 import { editDraft, useDrafts } from "../drafts";
 import { SystemsPage } from "../design/SystemsPage";
@@ -372,6 +373,107 @@ describe("the mock-up that is open", () => {
     expect(
       document.querySelector('iframe[srcdoc*="a1 wide"]'),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the canvas beside the conversation of a change", () => {
+  const change = {
+    id: "c1",
+    productId: "p1",
+    status: "coding",
+    title: "Ask earlier",
+  } as Change;
+  const open = (seriesId?: string) => {
+    const onOpenSeries = vi.fn();
+    const onOpenChat = vi.fn();
+    render(
+      <>
+        <p>What was said</p>
+        <DesignBoard
+          detail={detail({
+            changes: [change],
+            mockups: [mockup("a", 1, { changeId: "c1" }), mockup("b")],
+          })}
+          seriesId={seriesId}
+          onOpenSeries={onOpenSeries}
+          onOpenChat={onOpenChat}
+          isBeside
+        />
+      </>,
+    );
+    return { onOpenSeries, onOpenChat };
+  };
+  /** Whether the canvas took it, and the page did not scroll. */
+  const pressSpace = (on: Element, repeat = false) =>
+    !fireEvent.keyDown(on, { code: "Space", repeat });
+
+  it("says what was pressed and stays where it is", async () => {
+    const { place } = useProducts.getState();
+    const { onOpenSeries, onOpenChat } = open("a");
+    expect(
+      screen.getByText("Part of the change: Ask earlier"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Open the change" }),
+    ).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Mock-up: Idea b" }),
+    );
+    expect(onOpenSeries).toHaveBeenLastCalledWith("b");
+    await userEvent.type(screen.getByLabelText(/Say what to change/), "Fix it");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Open the chat" }),
+    );
+    expect(onOpenChat).toHaveBeenCalledOnce();
+    expect(useProducts.getState().place).toBe(place);
+  });
+
+  it("puts what is open below the canvas when it is narrow itself, whatever the window", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(380);
+    // Also when its first screen comes later.
+    const { rerender } = render(<DesignTab detail={detail({ screens: [] })} />);
+    rerender(<DesignTab detail={detail({})} />);
+    expect(
+      screen.getByRole("complementary", { name: "What is open" }).parentElement,
+    ).toHaveClass("flex-col");
+    vi.restoreAllMocks();
+  });
+
+  it("goes on with what was begun on the Design tab", () => {
+    editDraft("p1:design", () => ({ text: "Half a sent" }));
+    open();
+    expect(screen.getByLabelText(/Say what to change/)).toHaveValue(
+      "Half a sent",
+    );
+  });
+
+  it("leaves the space bar to the conversation until the pointer is on it", () => {
+    open();
+    const said = screen.getByText("What was said");
+    const canvas = screen.getByRole("application");
+    expect(pressSpace(said)).toBe(false);
+    // Held on while the pointer goes over the canvas, it goes on scrolling.
+    fireEvent.pointerEnter(canvas);
+    expect(pressSpace(said, true)).toBe(false);
+    fireEvent.keyUp(said, { code: "Space" });
+
+    expect(pressSpace(said)).toBe(true);
+    expect(canvas).toHaveClass("cursor-grab");
+    fireEvent.pointerLeave(canvas);
+    expect(pressSpace(said, true)).toBe(true);
+    fireEvent.keyUp(said, { code: "Space" });
+    expect(canvas).not.toHaveClass("cursor-grab");
+
+    expect(pressSpace(said)).toBe(false);
+    expect(pressSpace(canvas)).toBe(true);
+  });
+
+  it("types a space in a field, also with the pointer on the canvas", () => {
+    open();
+    fireEvent.pointerEnter(screen.getByRole("application"));
+    expect(pressSpace(screen.getByLabelText(/Say what to change/))).toBe(false);
   });
 });
 

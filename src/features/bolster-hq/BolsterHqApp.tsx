@@ -45,6 +45,7 @@ import { OpensLater } from "./components/OpensLater";
 import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { ModSlot } from "./mods/ModSlot";
 import { connectMods, useMods } from "./mods/useMods";
+import { isOnCodingPage, useOnCodingPage } from "./products/code/onCodingPage";
 import { connectProducts } from "./products/useProducts";
 import { FilesWithStuff } from "./stuff/FilesWithStuff";
 import { connectStuff } from "./stuff/useStuff";
@@ -191,6 +192,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const setMobileSidebarOpen = useBolsterHqStore((s) => s.setMobileSidebarOpen);
   const setSidebarWidth = useBolsterHqStore((s) => s.setSidebarWidth);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
+  const isCodingPage = useOnCodingPage();
   const setCommandPaletteOpen = useBolsterHqStore(
     (s) => s.setCommandPaletteOpen,
   );
@@ -314,7 +316,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
         toggleSidebarCollapsed();
       } else if (e.key === "\\") {
         e.preventDefault();
-        toggleSidePanel();
+        // Where it is not shown it would open unseen, and stand there on the next page.
+        if (!isOnCodingPage()) toggleSidePanel();
       } else if (e.shiftKey && key === "d") {
         e.preventDefault();
         toggleTheme();
@@ -742,8 +745,10 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
             </div>
           </main>
 
-          {/* Collapsible & Resizable Right Dual Side Panel */}
-          <DualSidePanel />
+          {/* Collapsible & Resizable Right Dual Side Panel. Not on a coding page, which has a
+              panel of its own with a design and a browser. Both used to stand there, with two
+              of each. What is open in this one is kept for the other pages. */}
+          {!isCodingPage && <DualSidePanel />}
           {view !== "settings" && <CustomizePanel />}
         </div>
 

@@ -68,10 +68,12 @@ describe("Bolster HQ in a browser", () => {
   it("downloads the pages of a product only when someone opens one", () => {
     const start = "features/bolster-hq/products/";
     // What the sidebar needs, which lists the products. And the drafts, which an update
-    // keeps: at that moment the server may no longer have the rest of this version.
+    // keeps: at that moment the server may no longer have the rest of this version. And
+    // whether a change is being coded, for which the frame leaves out its own side panel.
     expect(files.filter((file) => file.startsWith(start)).sort()).toEqual([
       `${start}AddProductDialog.tsx`,
       `${start}SidebarProducts.tsx`,
+      `${start}code/onCodingPage.ts`,
       `${start}drafts.ts`,
       `${start}parts.tsx`,
       `${start}useProducts.ts`,

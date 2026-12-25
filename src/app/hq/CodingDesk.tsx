@@ -40,7 +40,7 @@ function Page({
   if (!codingId) return <StartPage detail={detail} />;
   if (!change) return <NotInHq detail={detail} codingId={codingId} />;
   if (!work) return <PickUpPage detail={detail} change={change} />;
-  return <WorkPage product={detail.product} change={change} work={work} />;
+  return <WorkPage detail={detail} change={change} work={work} />;
 }
 
 /** Its folder can still be here, and then it can be taken away. */

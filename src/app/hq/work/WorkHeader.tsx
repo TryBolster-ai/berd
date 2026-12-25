@@ -142,7 +142,8 @@ function More({
   );
 }
 
-/** Ends what the agent does. It can go on afterwards, with everything that was said. */
+/** Ends what the agent does. It can go on afterwards, with everything that was said. It names
+    the agent, because the app that runs beside the conversation can be stopped too. */
 export function StopButton({ onStop }: { onStop: () => Promise<unknown> }) {
   const [stopping, setStopping] = useState(false);
   return (
@@ -155,7 +156,7 @@ export function StopButton({ onStop }: { onStop: () => Promise<unknown> }) {
         void onStop().finally(() => setStopping(false));
       }}
     >
-      Stop
+      Stop the agent
     </Button>
   );
 }

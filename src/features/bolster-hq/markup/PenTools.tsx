@@ -59,37 +59,47 @@ export function ToolGroup({
   );
 }
 
-/** The pen and what goes with it. The rest is only there while one of them is in hand. */
+export interface Pen {
+  id: MarkTool;
+  icon: FaIconName;
+  label: string;
+}
+
+/** What people draw with, and taking it back. Only the first pen is there until one of
+    them is in hand, so that a canvas with other tools does not begin with a row of pens. */
 export function PenTools({
+  label,
+  pens,
   tool,
   onTool,
   marked,
   onUndo,
   onClear,
 }: {
+  label: string;
+  pens: Pen[];
   /** null while something else is in hand. */
   tool: MarkTool | null;
   onTool: (tool: MarkTool) => void;
   /** Whether there are marks to undo. */
   marked: boolean;
   onUndo: () => void;
-  onClear: () => void;
+  /** Left out where the marks have a Cancel of their own. */
+  onClear?: () => void;
 }) {
-  const pick = (id: MarkTool, icon: FaIconName, label: string) => (
-    <ToolButton
-      icon={icon}
-      label={label}
-      on={tool === id}
-      onClick={() => onTool(id)}
-    />
-  );
   return (
-    <ToolGroup label="Draw on the canvas">
-      {pick("pen", "pencil", "Pen")}
+    <ToolGroup label={label}>
+      {(tool ? pens : pens.slice(0, 1)).map((pen) => (
+        <ToolButton
+          key={pen.id}
+          icon={pen.icon}
+          label={pen.label}
+          on={tool === pen.id}
+          onClick={() => onTool(pen.id)}
+        />
+      ))}
       {tool && (
         <>
-          {pick("box", "square", "Box")}
-          {pick("note", "message", "Note")}
           <span
             className="w-px h-5 mx-1"
             style={{ background: "var(--b-line-card)" }}
@@ -100,12 +110,14 @@ export function PenTools({
             disabled={!marked}
             onClick={onUndo}
           />
-          <ToolButton
-            icon="x"
-            label="Clear your marks"
-            disabled={!marked}
-            onClick={onClear}
-          />
+          {onClear && (
+            <ToolButton
+              icon="x"
+              label="Clear your marks"
+              disabled={!marked}
+              onClick={onClear}
+            />
+          )}
         </>
       )}
     </ToolGroup>

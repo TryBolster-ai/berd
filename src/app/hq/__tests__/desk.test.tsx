@@ -26,6 +26,8 @@ import CodingDesk from "../CodingDesk";
 import { changeWork, type LocalWork, useLocalWork } from "../localWork";
 import { ask, useQuestions } from "../mayStart";
 import { useParcels } from "../sendWork";
+import { forgetSide } from "../side/side";
+import { useSideChoices } from "../side/sideChoices";
 import { usePreparing } from "../startWork";
 
 const {
@@ -77,8 +79,19 @@ vi.mock("@/features/bolster-hq/platform/bridge", async (original) => ({
   openExternalUrl: vi.fn(),
 }));
 vi.mock("@/shared/api/git", () => git);
-vi.mock("@/shared/api/system", () => system);
-vi.mock("@/shared/api/tryout", () => tryout);
+vi.mock("@/shared/api/system", async (original) => ({
+  ...(await original<object>()),
+  ...system,
+}));
+vi.mock("@/shared/api/tryout", async (original) => ({
+  ...(await original<object>()),
+  ...tryout,
+}));
+// Where the app cannot show pages itself, which side/__tests__ has with a stand-in.
+vi.mock("@/shared/api/browser", async (original) => ({
+  ...(await original<object>()),
+  connectBrowser: async () => false,
+}));
 vi.mock("@/app/lib/chatRuntimeStartup", () => ({
   runChatRuntimeStartup: vi.fn(async () => {}),
 }));
@@ -221,7 +234,7 @@ function showWork(over: Partial<Change> = {}, local: Partial<LocalWork> = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  window.__TAURI_INTERNALS__ = {};
+  window.__TAURI_INTERNALS__ = { convertFileSrc: (path: string) => path };
   agents.ready = new Set(["goose", "claude-acp", "codex-acp"]);
   agents.loading = false;
   system.getHomeDir.mockResolvedValue("/Users/ada");
@@ -246,6 +259,8 @@ beforeEach(() => {
   usePreparing.setState({}, true);
   useParcels.setState({}, true);
   useQuestions.setState({}, true);
+  forgetSide("c1");
+  useSideChoices.setState(useSideChoices.getInitialState(), true);
   useDrafts.setState(useDrafts.getInitialState(), true);
   usePermissionModeStore.setState({ chosenBySessionId: { s1: "edits" } });
   useChatStore.setState({ sessionStateById: {}, messagesBySession: {} });
@@ -556,10 +571,11 @@ describe("getting ready", () => {
     expect(page).toHaveTextContent("run commands on your computer");
     expect(page).toHaveTextContent(hook.path);
     expect(within(page).getByText("+a hook")).toBeVisible();
-    // One of these files says how it is tried, so that waits for the same yes.
+    // One of these files says how it is shown, so that waits for the same yes.
+    useSideChoices.setState({ previewOn: { boats: true } });
     await waitFor(() => expect(tryout.hasTryout).toHaveBeenCalled());
     await act(async () => {});
-    noButton("Try it");
+    expect(tryout.startTryout).not.toHaveBeenCalled();
 
     await waitFor(() => expect(button("I looked, go on")).toBeEnabled());
     expect(startWork).not.toHaveBeenCalled();
@@ -626,7 +642,7 @@ describe("a change on this computer", () => {
     expect(header).toHaveTextContent("Your turn");
     expect(button("Changes files, asks for the rest")).toBeVisible();
     await waitFor(() => expect(button("Send")).toBeEnabled());
-    expect(await screen.findByRole("button", { name: "Try it" })).toBeVisible();
+    expect(button("Preview")).toBeVisible();
     // Nothing is said below it while it is simply being coded.
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(git.getChangesSince).toHaveBeenCalledWith(
@@ -635,10 +651,10 @@ describe("a change on this computer", () => {
     );
   });
 
-  it("offers Stop in the place of Send while the agent is at it", async () => {
+  it("offers to stop the agent in the place of Send while it is at it", async () => {
     showWork();
     act(() => useChatStore.getState().setChatState("s1", "thinking"));
-    expect(button("Stop")).toBeVisible();
+    expect(button("Stop the agent")).toBeVisible();
     noButton("Send");
     expect(screen.getByRole("banner")).toHaveTextContent("Working");
   });
@@ -648,13 +664,39 @@ describe("a change on this computer", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /3 added, 1 removed/ }),
     );
-    const panel = screen.getByRole("complementary", { name: "Changes" });
-    expect(panel).toHaveTextContent("src/map.ts");
-    expect(within(panel).getByText("+tide")).toBeVisible();
+    const panel = within(
+      screen.getByRole("complementary", { name: "Beside the conversation" }),
+    );
+    const changes = panel.getByRole("tabpanel", { name: /^Changes/ });
+    expect(changes).toHaveTextContent("src/map.ts");
+    expect(within(changes).getByText("+tide")).toBeVisible();
     expect(screen.getByText("The conversation s1")).toBeVisible();
+    await userEvent.click(
+      panel.getByRole("button", { name: "Close the panel" }),
+    );
+    expect(screen.queryByRole("complementary")).toBeNull();
   });
 
-  it("opens what is tried in the browser once it answers, and only once", async () => {
+  it("opens a document from the changes, and code only by its lines", async () => {
+    git.getChangesSince.mockResolvedValue([
+      file,
+      { ...file, path: "docs/tide.md" },
+      { ...file, path: "docs/old.md", isDeleted: true },
+    ]);
+    showWork();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /9 added/ }),
+    );
+    noButton("Open src/map.ts");
+    noButton("Open docs/old.md");
+    await userEvent.click(button("Open docs/tide.md"));
+    expect(screen.getByRole("tab", { name: /tide\.md/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("opens the running app in the person's browser where HQ cannot show pages, and only once", async () => {
     const url = "http://localhost:5173";
     const starting = { url, state: "starting", log: "With the real data" };
     tryout.startTryout.mockImplementation(async () => {
@@ -662,8 +704,9 @@ describe("a change on this computer", () => {
       return starting;
     });
     showWork();
+    await userEvent.click(button("Preview"));
     await userEvent.click(
-      await screen.findByRole("button", { name: "Try it" }),
+      await screen.findByRole("button", { name: "Show it" }),
     );
     expect(await screen.findByText(/With the real data/)).toBeVisible();
     expect(openExternalUrl).not.toHaveBeenCalled();
@@ -920,36 +963,75 @@ describe("a change on this computer", () => {
     expect(button("Send")).toBeEnabled();
   });
 
-  it("tries nothing and sends nothing before the same yes, because both run files of the folder", async () => {
+  it("shows nothing and sends nothing before the same yes, because both run files of the folder", async () => {
     let looked = (_files: object[]) => {};
     git.getChangesLike.mockReturnValueOnce(
       new Promise((resolve) => {
         looked = resolve;
       }),
     );
+    // It was shown before in this product, so it starts by itself as soon as it may.
+    useSideChoices.setState({ previewOn: { boats: true } });
     showWork();
-    const both = () => [button("Try it"), button("Send")];
-    await screen.findByRole("button", { name: "Try it" });
     await screen.findByRole("button", { name: /3 added/ });
     // While Git looks, and then while the files wait for the person.
-    for (const one of both()) expect(one).toBeDisabled();
+    expect(button("Send")).toBeDisabled();
     expect(screen.getByText("Opening the conversation")).toBeVisible();
     git.getChangesLike.mockResolvedValue([hook]);
     await act(async () => looked([hook]));
     expect(await screen.findByRole("alert")).toHaveTextContent(hook.path);
-    for (const one of both()) {
-      expect(one).toBeDisabled();
-      expect(one).toHaveAttribute(
-        "title",
-        "Its files have to be looked at first",
-      );
-    }
+    expect(button("Send")).toBeDisabled();
+    expect(button("Send")).toHaveAttribute(
+      "title",
+      "Its files have to be looked at first",
+    );
+    expect(tryout.startTryout).not.toHaveBeenCalled();
 
     await userEvent.click(button("I looked, go on"));
-    await waitFor(() => expect(button("Try it")).toBeEnabled());
-    expect(button("Send")).toBeEnabled();
+    await waitFor(() => expect(button("Send")).toBeEnabled());
     expect(await screen.findByText("The conversation s1")).toBeVisible();
     expect(screen.queryByText("The agent is not ready yet")).toBeNull();
+  });
+
+  it("takes the yes of Preview for the conversation and for Send as well", async () => {
+    git.getChangesLike.mockResolvedValue([hook]);
+    const url = "http://localhost:5173";
+    tryout.startTryout.mockResolvedValue({ url, state: "starting", log: "" });
+    showWork();
+    await screen.findByRole("alert");
+    // An agent that was picked meanwhile waits for the same files.
+    act(() => void ask("c1", [hook]));
+    await act(() => useQuestions.getState().c1.give(false));
+    await userEvent.click(button("Preview"));
+    const panel = within(screen.getByRole("complementary"));
+    await userEvent.click(
+      await panel.findByRole("button", { name: "Show it" }),
+    );
+    const goOn = { name: "I looked, go on" };
+    await userEvent.click(await panel.findByRole("button", goOn));
+    expect(await screen.findByText("The conversation s1")).toBeVisible();
+    await waitFor(() => expect(button("Send")).toBeEnabled());
+    expect(tryout.startTryout).toHaveBeenCalledOnce();
+    expect(useQuestions.getState()).toEqual({});
+  });
+
+  it("goes on with Preview once the same files were looked at beside it", async () => {
+    git.getChangesLike.mockResolvedValue([hook]);
+    const url = "http://localhost:5173";
+    tryout.startTryout.mockResolvedValue({ url, state: "starting", log: "" });
+    showWork();
+    const page = within(await screen.findByRole("alert"));
+    await userEvent.click(button("Preview"));
+    const panel = within(screen.getByRole("complementary"));
+    await userEvent.click(
+      await panel.findByRole("button", { name: "Show it" }),
+    );
+    const goOn = { name: "I looked, go on" };
+    expect(await panel.findByRole("button", goOn)).toBeVisible();
+    expect(tryout.startTryout).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", goOn));
+    await waitFor(() => expect(tryout.startTryout).toHaveBeenCalledOnce());
+    expect(panel.queryByRole("button", goOn)).toBeNull();
   });
 
   it("does not call the agent when nobody can know what is in the folder", async () => {
@@ -959,10 +1041,16 @@ describe("a change on this computer", () => {
       await screen.findByText("The conversation did not open"),
     ).toBeVisible();
     expect(loadSessionMessagesAndPrepare).not.toHaveBeenCalled();
-    expect(
-      await screen.findByRole("button", { name: "Try it" }),
-    ).toBeDisabled();
     expect(button("Send")).toBeDisabled();
+    await userEvent.click(button("Preview"));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Show it" }),
+    );
+    expect(
+      await screen.findByText(/Git hung up/, { selector: "aside *" }),
+    ).toBeVisible();
+    expect(tryout.startTryout).not.toHaveBeenCalled();
+    await userEvent.click(button("Close the panel"));
     git.getChangesLike.mockResolvedValue([]);
     await userEvent.click(button("Try again"));
     expect(await screen.findByText("The conversation s1")).toBeVisible();
@@ -978,9 +1066,6 @@ describe("a change on this computer", () => {
     expect(screen.getByText(/No agent was started/)).toBeVisible();
     // Everything else that would run one of them waits for the same answer.
     expect(screen.getByText("The agent is not ready yet")).toBeVisible();
-    expect(
-      await screen.findByRole("button", { name: "Try it" }),
-    ).toBeDisabled();
     expect(button("Send")).toBeDisabled();
     await userEvent.click(button("Look at them"));
     expect(useQuestions.getState().c1).toMatchObject({
@@ -990,22 +1075,13 @@ describe("a change on this computer", () => {
     await act(() => useQuestions.getState().c1.give(true));
     expect(screen.queryByText(/No agent was started/)).toBeNull();
     expect(screen.queryByText("The agent is not ready yet")).toBeNull();
-    expect(button("Try it")).toBeEnabled();
     expect(button("Send")).toBeEnabled();
     expect(useLocalWork.getState().work.c1.agreedTo).toHaveLength(1);
   });
 
   it("holds back what was open already when such files come up", async () => {
-    tryout.startTryout.mockRejectedValue(new Error("The port is taken"));
     talkedIn();
     showWork();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Try it" }),
-    );
-    const panel = screen.getByRole("complementary", { name: "Try it" });
-    const start = await within(panel).findByRole("button", {
-      name: "Try again",
-    });
     await waitFor(() => expect(button("Send")).toBeEnabled());
     await userEvent.click(button("Send"));
     const send = within(screen.getByRole("dialog")).getByRole("button", {
@@ -1016,11 +1092,9 @@ describe("a change on this computer", () => {
       "The map shows the tide",
     );
     expect(send).toBeEnabled();
-    expect(start).toBeEnabled();
     act(() => void ask("c1", [hook]));
     await act(() => useQuestions.getState().c1.give(false));
     expect(send).toBeDisabled();
-    expect(start).toBeDisabled();
   });
 
   it("keeps what the change counts from, for a start that is not from this page", async () => {
@@ -1073,8 +1147,6 @@ describe("after it was sent", () => {
     state: "problem",
   } as const;
   const OK = { ...PROBLEM, detail: "", state: "ok" } as const;
-  /** There as long as the folder is, and not how much the agent asks. */
-  const CHANGES = /^Changes(?! files)/;
 
   it("waits for the tests, and does not offer to send the same again", async () => {
     git.getChangesSince.mockImplementation(async (_folder, since) =>
@@ -1168,7 +1240,6 @@ describe("after it was sent", () => {
   it("does not make a folder again for a change that is merged", async () => {
     system.pathExists.mockImplementation(async (path) => path !== work.folder);
     showWork({ ...sent, status: "merged", mergedAt: NOW }, { sent: "abc" });
-    await waitFor(() => noButton(CHANGES));
     await waitFor(() =>
       expect(git.getChangesSince).toHaveBeenCalledWith(work.folder, "abc"),
     );
@@ -1183,7 +1254,10 @@ describe("after it was sent", () => {
   it("says who has it now, also when its folder is gone", async () => {
     system.pathExists.mockResolvedValue(false);
     showWork({ coder: { personId: "cole", harness: "codex-acp" } });
-    await waitFor(() => noButton(CHANGES));
+    await userEvent.click(button("Changes"));
+    expect(
+      await screen.findByText("This change has no folder on this computer"),
+    ).toBeVisible();
     noButton("Make it again");
     expect(status()).toHaveTextContent("Cole Reed goes on with this now");
   });

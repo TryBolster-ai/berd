@@ -20,6 +20,7 @@ export function MockupPanel({
   versions,
   shown,
   systems,
+  isBeside,
   onShowVersion,
   onLookCloser,
 }: {
@@ -29,6 +30,8 @@ export function MockupPanel({
   /** The version on the canvas. */
   shown: Mockup;
   systems: DesignSystem[];
+  /** Beside the conversation of its change, so there is no way to the change. */
+  isBeside: boolean;
   onShowVersion: (mockup: Mockup) => void;
   onLookCloser: () => void;
 }) {
@@ -62,6 +65,7 @@ export function MockupPanel({
           change={change}
           turnedDown={newest.turnedDown}
           mayDecide={product.mayDecide}
+          leadsThere={!isBeside}
         />
       ) : (
         <Muted className="block mt-1">
@@ -122,10 +126,12 @@ function PartOfChange({
   change,
   turnedDown,
   mayDecide,
+  leadsThere,
 }: {
   change: Change;
   turnedDown: boolean;
   mayDecide: boolean;
+  leadsThere: boolean;
 }) {
   const { busy, error, run } = useAction();
   const isPlan = change.status === "plan" && !turnedDown;
@@ -167,18 +173,20 @@ function PartOfChange({
       ) : (
         <div className="flex items-center gap-2">
           <ChangeStatusPill change={change} />
-          <button
-            type="button"
-            onClick={() =>
-              openProduct(change.productId, {
-                tab: "work",
-                changeId: change.id,
-              })
-            }
-            className="b-btn b-btn-ghost"
-          >
-            Open the change
-          </button>
+          {leadsThere && (
+            <button
+              type="button"
+              onClick={() =>
+                openProduct(change.productId, {
+                  tab: "work",
+                  changeId: change.id,
+                })
+              }
+              className="b-btn b-btn-ghost"
+            >
+              Open the change
+            </button>
+          )}
         </div>
       )}
       <ErrorText>{error}</ErrorText>

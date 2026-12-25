@@ -453,7 +453,12 @@
   background: transparent;
   transition: background-color 120ms ease;
 }
+.b-resize-handle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .b-resize-handle:hover::after,
+.b-resize-handle:focus-visible::after,
 .b-resize-handle[data-dragging="true"]::after {
   background: var(--b-yellow);
 }

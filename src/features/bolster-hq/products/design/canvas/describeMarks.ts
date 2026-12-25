@@ -1,10 +1,4 @@
-import {
-  type Box,
-  centre,
-  gap,
-  holds,
-  type Point,
-} from "../../../markup/geometry";
+import { centre, gap, holds, whereIn } from "../../../markup/geometry";
 import { boundsOf, type Mark, type MarkTool } from "../../../markup/marks";
 import {
   DEVICES,
@@ -32,16 +26,6 @@ const NAMES: Record<MarkTool, string> = {
   note: "Note",
 };
 
-const placeIn = (box: Box, { x, y }: Point) => {
-  const third = (part: number, names: [string, string, string]) =>
-    names[Math.min(2, Math.max(0, Math.floor(part * 3)))];
-  const words = [
-    third((y - box.y) / box.height, ["top", "", "bottom"]),
-    third((x - box.x) / box.width, ["left", "", "right"]),
-  ].filter(Boolean);
-  return `near the ${words.join(" ") || "middle"}`;
-};
-
 function whereIs(mark: Mark, tiles: Tile[]): Omit<Pointed, "says"> {
   const at = centre(boundsOf(mark));
   const name = NAMES[mark.kind];
@@ -60,7 +44,7 @@ function whereIs(mark: Mark, tiles: Tile[]): Omit<Pointed, "says"> {
   const device = DEVICES.find((d: Device) => holds(tile[d], at));
   return {
     about: device
-      ? `${name} on ${called}, ${device}, ${placeIn(tile[device], at)}`
+      ? `${name} on ${called}, ${device}, near the ${whereIn(tile[device], at)}`
       : `${name} next to ${called}`,
     tile,
   };

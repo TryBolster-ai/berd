@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { cn } from "@/shared/lib/cn";
+import { inkOf } from "../../markup/drawMarks";
+import type { Mark } from "../../markup/marks";
+import { visiblePart } from "../../markup/view";
+import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { Composer, type Outgoing } from "../Composer";
+import { draftKey, editDraft, useDraft } from "../drafts";
+import { Empty, Muted } from "../parts";
+import { useWidth } from "../health/useWidth";
+import { uploadPicture } from "../pictures";
+import type { DesignSystem, ProductDetail, Screen } from "../types";
+import { productApi, useProducts } from "../useProducts";
+import { Canvas } from "./canvas/Canvas";
+import { type CanvasActions, CanvasTiles } from "./canvas/CanvasTiles";
+import { describeMarks, inWords } from "./canvas/describeMarks";
+import { drawPicture } from "./canvas/drawPicture";
+import { layOut, seriesOf, tilesOf } from "./canvas/layout";
+import type { Tool } from "./canvas/Toolbar";
+import { useAddPicture } from "./canvas/useAddPicture";
+import { useCanvasView } from "./canvas/useCanvasView";
+import { usePictureLoader } from "./canvas/usePictureLoader";
+import { OneFieldDialog } from "./OneFieldDialog";
+import { DrawingAttachment } from "./panel/DrawingAttachment";
+import { LivePanel } from "./panel/LivePanel";
+import { MockupPanel } from "./panel/MockupPanel";
+import { useMockupFonts } from "./canvas/mockupFonts";
+import { systemCss } from "./systems/systemCss";
+
+const NO_SYSTEMS: DesignSystem[] = [];
+/** Twice as large as it is shown, for sharp screens. */
+const PREVIEW = 240;
+
+/** From here on what is open stands beside the canvas, and below it otherwise. */
+const ROOM_FOR_BOTH = 768;
+
+/** Every screen of a product next to what is being drawn for it. People look, draw on it
+    and say what to change. Only the product manager draws mock-ups.
+
+    It is the same on the Design tab of a product and beside the conversation of a change,
+    with one draft for both, so a sentence begun on one goes on in the other. Where a press
+    leads is said by whoever shows it. It used to open the product's pages by itself, which
+    beside a conversation would leave the conversation. */
+export function DesignBoard({
+  detail,
+  seriesId,
+  onOpenSeries,
+  onOpenChat,
+  isBeside = false,
+}: {
+  detail: ProductDetail;
+  /** The mock-up that is open. */
+  seriesId?: string;
+  /** Another one was pressed, or the empty canvas, which closes it. */
+  onOpenSeries: (seriesId: string | undefined) => void;
+  /** The product manager may ask something back there instead of drawing. */
+  onOpenChat: () => void;
+  /** Beside the conversation of a change: without "Open the change", which is this one and
+      the only press that leaves the board by itself. */
+  isBeside?: boolean;
+}) {
+  const { product, screens, mockups } = detail;
+  const systems = useProducts((s) => s.home?.systems) ?? NO_SYSTEMS;
+  // Mock-ups follow HQ, so that both looks can be seen by switching it.
+  const dark = useBolsterHqStore((s) => s.theme === "dark");
+
+  const [tool, setTool] = useState<Tool>("select");
+  const [liveId, setLiveId] = useState<string>();
+  const [versionId, setVersionId] = useState<string>();
+  const [turnedDownOf, setTurnedDownOf] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [askingFor, setAskingFor] = useState<Screen | "screen" | null>(null);
+  const [sent, setSent] = useState(false);
+
+  const { id: productId } = product;
+  const draft = draftKey(productId, "design");
+  const { marks } = useDraft(draft);
+  const setMarks = (next: (marks: Mark[]) => Mark[]) =>
+    editDraft(draft, (now) => ({ marks: next(now.marks) }));
+  const openMockup = useCallback(
+    (series: string | undefined) => {
+      setLiveId(undefined);
+      setVersionId(undefined);
+      onOpenSeries(series);
+    },
+    [onOpenSeries],
+  );
+  const board = useRef<HTMLDivElement>(null);
+  /* The board's own width, because beside a conversation the window says nothing about the
+     room. Measured and not with container classes: a dialog opened in there would stay
+     inside in some browsers. So the board is there from the start, also without screens. */
+  const isWide = useWidth(board, ROOM_FOR_BOTH) >= ROOM_FOR_BOTH;
+  const canvas = useCanvasView(() => openMockup(undefined));
+  const { viewport, view, size, show } = canvas;
+  const adding = useAddPicture(productId);
+  const loadPicture = usePictureLoader();
+
+  const layout = useMemo(
+    () =>
+      layOut(screens, mockups, { turnedDownOf, seriesId, mockupId: versionId }),
+    [screens, mockups, turnedDownOf, seriesId, versionId],
+  );
+  const open = tilesOf(layout).find((tile) =>
+    seriesId
+      ? tile.kind === "mockup" && tile.mockup.seriesId === seriesId
+      : tile.kind === "live" && tile.screen.id === liveId,
+  );
+  // A link from the chat may open one that is out of view, and so may a canvas that got
+  // another shape because the board became narrow or wide.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only then, or it could not be moved away from
+  useEffect(() => {
+    if (open?.kind === "mockup") show(open.box);
+  }, [seriesId, isWide]);
+
+  const fonts = useMockupFonts(systems);
+  const cssOf = useMemo(() => {
+    const css = new Map(
+      systems.map((s) => [s.id, `${fonts}\n${systemCss(s.values, dark)}`]),
+    );
+    return (systemId: string) => css.get(systemId) ?? "";
+  }, [systems, dark, fonts]);
+
+  const { choose } = adding;
+  const actions = useMemo<CanvasActions>(
+    () => ({
+      onOpenMockup: openMockup,
+      onOpenLive: (screenId) => {
+        openMockup(undefined);
+        setLiveId(screenId);
+      },
+      onAddPicture: choose,
+      onNewMockup: setAskingFor,
+      onAddScreen: () => setAskingFor("screen"),
+      onShowTurnedDown: (screenId) =>
+        setTurnedDownOf((now) => {
+          const next = new Set(now);
+          if (!next.delete(screenId)) next.add(screenId);
+          return next;
+        }),
+    }),
+    [openMockup, choose],
+  );
+
+  const pointed = useMemo(() => describeMarks(marks, layout), [marks, layout]);
+  const draw = useCallback(
+    async (longest?: number) => {
+      if (!viewport.current) throw new Error("The canvas is not open");
+      return drawPicture(
+        {
+          layout,
+          marks,
+          visible: visiblePart(view, size()),
+          cssOf,
+          loadPicture,
+          ink: inkOf(viewport.current),
+        },
+        longest,
+      );
+    },
+    [viewport, layout, marks, view, size, cssOf, loadPicture],
+  );
+  const drawPreview = useCallback(() => draw(PREVIEW), [draw]);
+
+  const send = async ({ text, pictureIds }: Outgoing) => {
+    const pictures = [...pictureIds];
+    if (marks.length) {
+      const drawing = await draw().catch(() => {
+        throw new Error(
+          "HQ could not make the picture of your drawing, so nothing was sent. Try again, or remove the drawing and say it in words",
+        );
+      });
+      // First, because the marks in words are about this one.
+      pictures.unshift(await uploadPicture(drawing, "drawing.png"));
+    }
+    // Drawing on another one than the open one says which is meant.
+    const drawnOn = pointed.flatMap(({ tile }) => tile ?? []);
+    const about =
+      open && (!drawnOn.length || drawnOn.includes(open)) ? open : drawnOn[0];
+    await productApi.say(productId, {
+      text,
+      pictureIds: pictures,
+      marks: marks.length ? pointed.map(inWords) : undefined,
+      seriesId: about?.kind === "mockup" ? about.mockup.seriesId : undefined,
+      screenId: about?.screen.id,
+    });
+    setSent(true);
+  };
+
+  const dialog =
+    askingFor === "screen" ? (
+      <OneFieldDialog
+        title="Add a screen"
+        label="Name"
+        help="As people call it, such as the name in the menu. You add its pictures after this."
+        button="Add screen"
+        onAnswer={(name) => productApi.addScreen(productId, name)}
+        onClose={() => setAskingFor(null)}
+      />
+    ) : (
+      askingFor && (
+        <OneFieldDialog
+          title={`New mock-up of ${askingFor.name}`}
+          label="What should it draw?"
+          help={`@${product.handle} draws it for desktop and phone. Your message is in Chat too.`}
+          button="Ask for it"
+          long
+          onAnswer={async (text) => {
+            // Said in full, because in Chat nobody sees where it was asked.
+            await productApi.say(productId, {
+              text: `New mock-up of ${askingFor.name}: ${text}`,
+              screenId: askingFor.id,
+            });
+            setSent(true);
+          }}
+          onClose={() => setAskingFor(null)}
+        />
+      )
+    );
+
+  return (
+    <div
+      ref={board}
+      className={cn("flex-1 min-h-0 min-w-0 flex", !isWide && "flex-col")}
+    >
+      {screens.length ? (
+        <>
+          <Canvas
+            canvas={canvas}
+            tool={tool}
+            onTool={setTool}
+            marks={marks}
+            onMarks={setMarks}
+            notice={
+              adding.busy ? (
+                "Adding the picture…"
+              ) : adding.error ? (
+                <span role="alert">{adding.error}</span>
+              ) : marks.length ? (
+                // Beside a conversation there are two message boxes, so this one has a name.
+                `Your marks and a picture of this canvas go with your next message${isBeside ? ` to @${product.handle}` : ""}`
+              ) : (
+                tool === "picture" && "Press a live screen to add its picture"
+              )
+            }
+          >
+            <CanvasTiles
+              layout={layout}
+              actions={actions}
+              openId={seriesId ?? liveId ?? null}
+              addingPictures={tool === "picture"}
+              handle={product.handle}
+              changes={detail.changes}
+              cssOf={cssOf}
+            />
+          </Canvas>
+          <aside
+            aria-label="What is open"
+            className={cn(
+              "shrink-0 min-h-0 flex flex-col",
+              isWide ? "w-[328px] border-l" : "max-h-[48%] border-t",
+            )}
+            style={{
+              background: "var(--b-white)",
+              borderColor: "var(--b-line-card)",
+            }}
+          >
+            <div className="flex-1 min-h-0 overflow-y-auto b-scroll px-5 pt-5 pb-3">
+              {open?.kind === "mockup" ? (
+                <MockupPanel
+                  key={open.mockup.seriesId}
+                  detail={detail}
+                  versions={
+                    seriesOf(mockups).find(
+                      ([m]) => m.seriesId === seriesId,
+                    ) ?? [open.mockup]
+                  }
+                  shown={open.mockup}
+                  systems={systems}
+                  isBeside={isBeside}
+                  onShowVersion={(mockup) => setVersionId(mockup.id)}
+                  onLookCloser={() => canvas.lookCloser(open.box)}
+                />
+              ) : open ? (
+                <LivePanel
+                  key={open.screen.id}
+                  productId={productId}
+                  tile={open}
+                  mayRemove={product.mayDecide}
+                  addingPicture={adding.busy}
+                  onAddPicture={(device) => choose(open.screen.id, device)}
+                />
+              ) : (
+                <Muted className="block">
+                  Open a mock-up to see its plan and its versions. Or take the
+                  pen, draw on the canvas and say what to change.
+                </Muted>
+              )}
+            </div>
+            <div className="shrink-0 px-5 pb-5 pt-2 space-y-2">
+              {detail.busy ? (
+                <p role="status">
+                  <Muted>
+                    @{product.handle}: {detail.busy}
+                  </Muted>
+                </p>
+              ) : (
+                sent && (
+                  <p role="status" className="flex items-center gap-2">
+                    <Muted className="flex-1">
+                      Sent. The answer comes in Chat
+                    </Muted>
+                    <button
+                      type="button"
+                      onClick={onOpenChat}
+                      className="text-xs font-medium hover:underline"
+                      style={{ color: "var(--b-blueprint)" }}
+                    >
+                      Open the chat
+                    </button>
+                  </p>
+                )
+              )}
+              <Composer
+                draftKey={draft}
+                placeholder={`Say what to change and @${product.handle} redraws it`}
+                onSend={send}
+                attachment={
+                  marks.length > 0 && (
+                    <DrawingAttachment
+                      marks={pointed}
+                      draw={drawPreview}
+                      onClear={() => setMarks(() => [])}
+                    />
+                  )
+                }
+              />
+            </div>
+          </aside>
+        </>
+      ) : (
+        <NoScreens
+          handle={product.handle}
+          onAdd={() => setAskingFor("screen")}
+        />
+      )}
+      {adding.field}
+      {dialog}
+    </div>
+  );
+}
+
+function NoScreens({ handle, onAdd }: { handle: string; onAdd: () => void }) {
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5">
+      <Empty
+        action={
+          <button type="button" onClick={onAdd} className="b-btn b-btn-bolster">
+            Add a screen
+          </button>
+        }
+      >
+        There are no screens here yet. Add the screens of this product to see
+        each one as it is now, next to what @{handle} draws for it.
+      </Empty>
+    </div>
+  );
+}

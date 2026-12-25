@@ -10,6 +10,8 @@ import { useProducts } from "@/features/bolster-hq/products/useProducts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { cleanUp } from "../cleanUp";
 import { keepWork, type LocalWork, useLocalWork, workOn } from "../localWork";
+import { showTab, sideOf } from "../side/side";
+import { fileTab } from "../side/tabs";
 
 const {
   done,
@@ -106,6 +108,15 @@ it("ends what runs in the folder before it takes the folder away", async () => {
     true,
   );
   expect(workOn("c1")).toBeUndefined();
+});
+
+it("forgets what was open beside its conversation, and not for another change", async () => {
+  const notes = fileTab(`${work.folder}/notes.md`);
+  showTab("c1", notes);
+  showTab("c2", notes);
+  await cleanUp("c1");
+  expect(sideOf("c1")).toMatchObject({ isOpen: false, opened: [] });
+  expect(sideOf("c2").opened).toEqual([notes]);
 });
 
 it("still knows the folder when it could not be taken away", async () => {

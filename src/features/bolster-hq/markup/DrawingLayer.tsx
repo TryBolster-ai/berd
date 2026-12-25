@@ -5,20 +5,24 @@ import { isTooSmall, type Mark, type MarkTool } from "./marks";
 import { toCanvas, type View } from "./view";
 import { World } from "./World";
 
-/** Lies over the canvas while the pen, box or note is on, and turns what the person does
-    into marks. It is not there otherwise, so it never blocks what is under it. */
+/** Lies over what is drawn on while the pen, box or note is on, and turns what the person
+    does into marks. It is not there otherwise, so it never blocks what is under it. */
 export function DrawingLayer({
   tool,
   view,
   pointAt,
-  paused,
+  paused = false,
+  isNumbered = false,
   onDraw,
 }: {
   tool: MarkTool;
   view: View;
   pointAt: (e: { clientX: number; clientY: number }) => Point;
   /** The canvas is being moved. A line begun by the first of two fingers is dropped. */
-  paused: boolean;
+  paused?: boolean;
+  /** Comments are asked for elsewhere, so a press with the note is a point at once. On the
+      canvas its words are typed on the spot, and it is nothing without them. */
+  isNumbered?: boolean;
   onDraw: (mark: Mark) => void;
 }) {
   const [points, setPoints] = useState<Point[]>([]);
@@ -47,7 +51,7 @@ export function DrawingLayer({
     // biome-ignore lint/a11y/useKeyWithClickEvents: as above
     <div
       data-testid="drawing"
-      className={`absolute inset-0 touch-none ${paused ? "pointer-events-none" : ""} ${tool === "note" ? "cursor-text" : "cursor-crosshair"}`}
+      className={`absolute inset-0 touch-none ${paused ? "pointer-events-none" : ""} ${tool === "note" && !isNumbered ? "cursor-text" : "cursor-crosshair"}`}
       onPointerDown={(e) => {
         if (e.button !== 0 || tool === "note" || paused) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -60,8 +64,10 @@ export function DrawingLayer({
       onPointerCancel={() => setPoints([])}
       // On click and not on the press, so that a note being typed is finished first.
       onClick={(e) => {
-        if (tool === "note" && e.target === e.currentTarget)
-          setNoteAt(toCanvas(view, pointAt(e)));
+        if (tool !== "note" || e.target !== e.currentTarget) return;
+        const at = toCanvas(view, pointAt(e));
+        if (isNumbered) onDraw({ kind: "note", at, text: "", scale });
+        else setNoteAt(at);
       }}
     >
       <World view={view}>

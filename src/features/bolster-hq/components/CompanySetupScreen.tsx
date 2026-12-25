@@ -4,6 +4,7 @@ import {
   fetchGoogleSsoConfigApi,
   type GoogleSsoConfig,
   getGoogleSsoStartUrl,
+  isBeingTried,
   isTauriRuntime,
 } from "../platform/bridge";
 import { signInFromDesktop } from "../platform/desktopSignIn";
@@ -55,7 +56,10 @@ export function CompanySetupScreen() {
       );
       return;
     }
-    if (isTauriRuntime()) {
+    // Google does not sign anybody in inside an app. The app itself is one, and an HQ that is
+    // being tried may stand in the panel of another. Leaving for Google's page, as it did
+    // there, did not lead back.
+    if (isTauriRuntime() || isBeingTried()) {
       // Pressing again starts over, for someone who has closed the browser tab.
       browserSignIn.current?.abort();
       const attempt = new AbortController();

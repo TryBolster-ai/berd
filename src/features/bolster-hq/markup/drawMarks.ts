@@ -1,4 +1,4 @@
-import { LINE, type Mark, NOTE, noteLines } from "./marks";
+import { LINE, type Mark, NOTE, NUMBER, noteLines, numberAt } from "./marks";
 
 /* Marks as part of a picture. A picture is drawn and not copied from the page, so what
    MarkLayer shows with the page's own means is drawn here a second time. */
@@ -41,7 +41,44 @@ export function newCanvas(width: number, height: number) {
   return { canvas, ctx };
 }
 
-export function drawMark(ctx: CanvasRenderingContext2D, ink: Ink, mark: Mark) {
+/** `number` puts that on it, and then a point is nothing else: the comments go along in
+    words, and would hide what they are about. */
+export function drawMark(
+  ctx: CanvasRenderingContext2D,
+  ink: Ink,
+  mark: Mark,
+  number?: number,
+) {
+  if (mark.kind !== "note" || number === undefined) drawShape(ctx, ink, mark);
+  if (number !== undefined) drawNumber(ctx, ink, mark, number);
+}
+
+function drawNumber(
+  ctx: CanvasRenderingContext2D,
+  ink: Ink,
+  mark: Mark,
+  number: number,
+) {
+  const at = numberAt(mark);
+  ctx.save();
+  ctx.translate(at.x, at.y);
+  ctx.scale(mark.scale, mark.scale);
+  ctx.beginPath();
+  ctx.arc(0, 0, NUMBER.radius - NUMBER.ring / 2, 0, Math.PI * 2);
+  ctx.fillStyle = ink.note;
+  ctx.fill();
+  ctx.strokeStyle = ink.mark;
+  ctx.lineWidth = NUMBER.ring;
+  ctx.stroke();
+  ctx.fillStyle = ink.noteText;
+  ctx.font = `600 ${NUMBER.font}px ${ink.font}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(number), 0, 0.5);
+  ctx.restore();
+}
+
+function drawShape(ctx: CanvasRenderingContext2D, ink: Ink, mark: Mark) {
   ctx.save();
   if (mark.kind === "note") {
     const lines = noteLines(mark.text);

@@ -1,9 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
 import { useAction } from "@/features/bolster-hq/products/parts";
 import { Button } from "@/features/bolster-hq/products/setup/pieces";
-import type { Change, Product } from "@/features/bolster-hq/products/types";
+import type {
+  Change,
+  ProductDetail,
+} from "@/features/bolster-hq/products/types";
 import { useBackFromGitHub } from "@/features/bolster-hq/products/useBackFromGitHub";
 import { DropForm } from "@/features/bolster-hq/products/work/changeParts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
@@ -13,41 +16,46 @@ import { stopSession } from "@/features/chat/lib/stopSession";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChosenPermissionMode } from "@/features/chat/stores/permissionModeStore";
 import { pathExists } from "@/shared/api/system";
+import { LinkHostProvider } from "@/shared/ui/LinkHost";
 import { agentStateOf, useAgentState } from "../agents/agentState";
 import { type HowItWorks, modeFor } from "../agents/howItWorks";
 import { changeWork, type LocalWork, useLocalWork, workOn } from "../localWork";
 import { ask, useQuestions } from "../mayStart";
 import { useParcels } from "../sendWork";
+import { HeaderButtons } from "../side/HeaderButtons";
+import { useLinksToPanel } from "../side/linksToPanel";
+import { usePreview } from "../side/preview/usePreview";
+import { SidePanel } from "../side/SidePanel";
+import { useSide } from "../side/side";
+import { usePanelKeys } from "../side/usePanelKeys";
+import { usePanelSize } from "../side/usePanelSize";
 import { startWork, usePreparing, whenPrepared } from "../startWork";
 import { useIsLookedAt, useLook } from "../useLook";
 import { linesOf } from "../workFolder";
-import { ChangesPanel } from "./ChangesPanel";
 import { CleanUpDialog } from "./CleanUpDialog";
 import { Conversation } from "./Conversation";
 import { GettingReadyLine, GettingReadyPage } from "./GettingReady";
-import { Lines } from "./Lines";
 import { MergeDialog } from "./MergeDialog";
 import { NextStep, Strip } from "./NextStep";
 import { SendDialog } from "./SendDialog";
-import { SIDE_PANEL_WIDTH } from "./SidePanel";
-import { TryPanel } from "./TryPanel";
 import { type Difference, useDifference } from "./useDifference";
-import { useTryout } from "./useTryout";
 import { isOver, whereItStands } from "./whereItStands";
 import { statusWords } from "./words";
 import { StopButton, WorkHeader } from "./WorkHeader";
 
-/** A change that is coded on this computer: the conversation with the agent, and around it
-    everything until people have it. */
+/** A change that is coded on this computer: the conversation with the agent, beside it what
+    the agent makes and what the person looks at meanwhile, and around both everything until
+    people have it. */
 export function WorkPage({
-  product,
+  detail,
   change,
   work,
 }: {
-  product: Product;
+  detail: ProductDetail;
   change: Change;
   work: LocalWork;
 }) {
+  const { product } = detail;
   const me = useBolsterHqStore((s) => s.currentUserId);
   const agent = useAgentState(work.sessionId);
   const preparing = usePreparing((s) => s[change.id]);
@@ -57,7 +65,6 @@ export function WorkPage({
   const talked = useChatStore((s) =>
     hasConversationMessages(s.messagesBySession[work.sessionId]),
   );
-  const [panel, setPanel] = useState<"changes" | "try" | null>(null);
   const [dialog, setDialog] = useState<
     "send" | "merge" | "drop" | "away" | null
   >(null);
@@ -68,7 +75,6 @@ export function WorkPage({
   const baseBranch = repo?.baseBranch ?? "main";
   const isHq = Boolean(repo?.isHq);
   const difference = useDifference(work, baseBranch, agent);
-  const trying = useTryout(work.folder);
   useBackFromGitHub(change);
 
   const standing = whereItStands(change, work, me);
@@ -80,6 +86,7 @@ export function WorkPage({
   const isLookedAt = useIsLookedAt(change.id);
   const asksHere = isStopped || Boolean(look.failure?.runs);
   const folderGone = useFolderGone(work.folder, gettingReady);
+  const hasFolder = Boolean(work.folder) && !folderGone;
   const unsentLines = unsent && !folderGone ? sum(unsent) : 0;
   // A folder that is gone cannot be compared either, and there that is said better.
   const cannotLook = !files && !folderGone && difference.error;
@@ -92,6 +99,18 @@ export function WorkPage({
     !waits &&
     !folderGone &&
     (!isSent || unsentLines > 0);
+
+  const row = useRef<HTMLDivElement>(null);
+  const room = usePanelSize(row);
+  const { isOpen: isPanelOpen } = useSide(change.id);
+  const preview = usePreview({
+    changeId: change.id,
+    work,
+    mayRun: hasFolder,
+    mayStartByItself: !over && !waits && isLookedAt,
+  });
+  const links = useLinksToPanel(change.id);
+  usePanelKeys(change.id);
 
   const hand = (words: string, how = howNow(work), agreed = false) =>
     void run(() =>
@@ -122,28 +141,7 @@ export function WorkPage({
         onCleanUp={() => setDialog("away")}
         onError={setProblem}
       >
-        {work.folder && !folderGone && (
-          <Button
-            aria-pressed={panel === "changes"}
-            onClick={() => setPanel(panel === "changes" ? null : "changes")}
-          >
-            Changes
-            {files && files.length > 0 && <Lines files={files} />}
-          </Button>
-        )}
-        {trying.possible && !folderGone && !waits && (
-          <Button
-            aria-pressed={panel === "try"}
-            disabled={!isLookedAt}
-            title={isLookedAt ? undefined : LOOK_FIRST}
-            onClick={() => {
-              setPanel("try");
-              void trying.start();
-            }}
-          >
-            Try it
-          </Button>
-        )}
+        <HeaderButtons changeId={change.id} files={files} />
         {agent !== "idle" ? (
           <StopButton onStop={() => stopSession(work.sessionId)} />
         ) : (
@@ -211,43 +209,38 @@ export function WorkPage({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 flex">
-        {/* The chat keeps a margin around itself, which should not show here. */}
-        <main
-          className="flex-1 min-w-0 h-full"
-          style={{ background: "var(--b-white)" }}
-        >
-          {waits && !talked ? (
-            <GettingReadyPage
-              {...{ work, preparing }}
-              onTryAgain={over ? undefined : handAgain}
-            />
-          ) : (
-            <Conversation
-              changeId={change.id}
-              work={work}
-              look={look}
-              isOver={over}
-              isHeld={gettingReady || !isLookedAt}
-              occupied={panel ? SIDE_PANEL_WIDTH : 0}
-              onGone={goOn}
-            />
-          )}
-        </main>
-        {panel === "changes" && (
-          <ChangesPanel
-            difference={difference}
-            onClose={() => setPanel(null)}
+      <LinkHostProvider host={links}>
+        <div ref={row} className="relative flex-1 min-h-0 flex">
+          {/* The chat keeps a margin around itself, which should not show here. */}
+          <main
+            className="flex-1 min-w-0 h-full"
+            style={{ background: "var(--b-white)" }}
+          >
+            {waits && !talked ? (
+              <GettingReadyPage
+                {...{ work, preparing }}
+                onTryAgain={over ? undefined : handAgain}
+              />
+            ) : (
+              <Conversation
+                changeId={change.id}
+                work={work}
+                look={look}
+                isOver={over}
+                isHeld={gettingReady || !isLookedAt}
+                occupied={isPanelOpen && !room.isOver ? room.width : 0}
+                onGone={goOn}
+              />
+            )}
+          </main>
+          <SidePanel
+            {...{ detail, change, work, preview, difference, room, hasFolder }}
+            takesWords={
+              !over && !gettingReady && isLookedAt && Boolean(work.sessionId)
+            }
           />
-        )}
-        {panel === "try" && (
-          <TryPanel
-            trying={trying}
-            isLookedAt={isLookedAt}
-            onClose={() => setPanel(null)}
-          />
-        )}
-      </div>
+        </div>
+      </LinkHostProvider>
 
       {dialog === "send" && files && (
         <SendDialog
@@ -299,7 +292,8 @@ const whatToFix = ({ checks }: Change) =>
       .map(({ text, detail }) => `- ${text}${detail && `: ${detail}`}`),
   ].join("\n");
 
-/** Said where a button would run something from the folder (`useIsLookedAt`). */
+/** Said where Send would run the project's hooks from the folder (`useIsLookedAt`). Preview
+    can always be pressed: it shows the files in its own place. */
 const LOOK_FIRST = "Its files have to be looked at first";
 
 /** Said where the button cannot be pressed. It used to say that nothing is different also

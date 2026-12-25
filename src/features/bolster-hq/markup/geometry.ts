@@ -16,6 +16,17 @@ export const centre = (box: Box): Point => ({
 export const holds = (box: Box, { x, y }: Point) =>
   x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
 
+/** Which ninth of a box a point is in, in words: "top left", "right", "middle". */
+export function whereIn(box: Box, { x, y }: Point): string {
+  const third = (part: number, names: [string, string, string]) =>
+    names[Math.min(2, Math.max(0, Math.floor(part * 3)))];
+  const words = [
+    third((y - box.y) / box.height, ["top", "", "bottom"]),
+    third((x - box.x) / box.width, ["left", "", "right"]),
+  ].filter(Boolean);
+  return words.join(" ") || "middle";
+}
+
 /** How far apart two boxes are, corner to corner. 0 when they touch or overlap. */
 export const gap = (a: Box, b: Box) =>
   Math.hypot(

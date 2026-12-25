@@ -11,6 +11,7 @@ import { pathExists } from "@/shared/api/system";
 import { stopTryout } from "@/shared/api/tryout";
 import { PEOPLE_READ } from "./agents/whatPeopleRead";
 import { changeWork, forgetWork, type LocalWork, workOn } from "./localWork";
+import { forgetSide } from "./side/side";
 import { stopShowing, whenPrepared } from "./startWork";
 import { whereItStands } from "./work/whereItStands";
 import { copyOf, removeWorkFolder } from "./workFolder";
@@ -44,6 +45,7 @@ export async function cleanUp(changeId: string): Promise<void> {
     else if (await pathExists(folder)) sayWhatIsLeft(work);
   }
   forgetWork(changeId);
+  forgetSide(changeId);
   stopShowing(changeId);
   if (sessionId)
     await useChatSessionStore

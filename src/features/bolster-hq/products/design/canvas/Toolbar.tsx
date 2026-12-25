@@ -1,11 +1,22 @@
 import type { FaIconName } from "../../../components/FaIcon";
 import type { MarkTool } from "../../../markup/marks";
-import { PenTools, ToolButton, ToolGroup } from "../../../markup/PenTools";
+import {
+  type Pen,
+  PenTools,
+  ToolButton,
+  ToolGroup,
+} from "../../../markup/PenTools";
 
 export type Tool = "select" | "hand" | "picture" | MarkTool;
 
 export const markToolOf = (tool: Tool): MarkTool | null =>
   tool === "pen" || tool === "box" || tool === "note" ? tool : null;
+
+const PENS: Pen[] = [
+  { id: "pen", icon: "pencil", label: "Pen" },
+  { id: "box", icon: "square", label: "Box" },
+  { id: "note", icon: "message", label: "Note" },
+];
 
 /** The tools at the bottom of the canvas. The pen stands apart because what it makes goes
     with a message and never becomes part of the canvas. */
@@ -38,6 +49,8 @@ export function Toolbar({
   return (
     <div className="flex flex-wrap justify-center gap-2 pointer-events-none">
       <PenTools
+        label="Draw on the canvas"
+        pens={PENS}
         tool={markToolOf(tool)}
         onTool={onTool}
         marked={marked}

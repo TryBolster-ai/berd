@@ -34,6 +34,7 @@ export function Canvas({
     // biome-ignore lint/a11y/noStaticElementInteractions: it only hands the focus on
     // biome-ignore lint/a11y/useKeyWithClickEvents: as above, and only after a mouse
     <div
+      {...canvas.areaProps}
       className="relative flex-1 min-h-0 min-w-0 @container"
       /* A button pressed with the mouse keeps the focus, and would take the next space
          bar for itself. People hold that to move the canvas, so the canvas gets it. */
