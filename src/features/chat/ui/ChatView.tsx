@@ -84,6 +84,9 @@ import {
   useRegisterSecurityConfirmationSurface,
 } from "@/features/security/ui/SecurityConfirmationPanel";
 
+import { PermissionQuestionPanel } from "./PermissionQuestionPanel";
+import type { ChatInputControls } from "../types";
+
 const CHAT_RESPONDING_PILL_CLASS =
   "rounded-full bg-surface-chat-responding-pill-bg text-surface-chat-responding-pill-fg shadow-[var(--shadow-chat)] [--shimmer-ink:var(--color-surface-chat-responding-pill-fg)]";
 const CLOSED_RIGHT_RAIL_DOCK_TARGET_WIDTH_PX = 48;
@@ -91,6 +94,8 @@ interface ChatViewProps {
   sessionId: string;
   activeSession?: ChatSession | null;
   readOnlyStatus?: string;
+  /** What a host leaves out of the composer because it decides it elsewhere. */
+  composerControls?: ChatInputControls;
   onCreatePersona?: () => void;
   onCreateProject?: (options?: {
     onCreated?: (projectId: string) => void;
@@ -111,6 +116,7 @@ export function ChatView({
   sessionId: requestedSessionId,
   activeSession,
   readOnlyStatus: assertedReadOnlyStatus,
+  composerControls,
   onCreatePersona,
   onCreateProject,
   onOpenProjectSettings,
@@ -734,6 +740,7 @@ export function ChatView({
           />
         ) : null}
         <SecurityConfirmationPanel sessionId={sessionId} />
+        <PermissionQuestionPanel sessionId={sessionId} />
         <ConversationComposerCapability
           binding={composerBinding}
           renderingPolicy={{
@@ -742,6 +749,7 @@ export function ChatView({
               innerBareSurface: true,
               providerColumnMode: "gated",
             },
+            allowedInteractions: { controls: composerControls },
             lifecycleConstraints: {
               handoff: {
                 active: composerHandoffActive,

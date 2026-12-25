@@ -18,6 +18,10 @@ import {
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
+import {
+  PERMISSION_CANCELLED,
+  usePermissionQuestionStore,
+} from "@/features/chat/stores/permissionQuestionStore";
 import { useSessionWindowStore } from "@/features/chat/stores/sessionWindowStore";
 import { INITIAL_SESSION_CHAT_RUNTIME } from "@/shared/types/chat";
 import type { Message } from "@/shared/types/messages";
@@ -452,6 +456,26 @@ describe("SessionWindowApp", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open right rail" }));
 
     expect(useChatSessionStore.getState().isRightRailOpen).toBe(true);
+  });
+
+  it("answers what an agent still asks with no when the window closes", async () => {
+    seedSession();
+    renderSessionWindow();
+    await screen.findByTestId("chat-view");
+    const respond = vi.fn();
+    usePermissionQuestionStore.getState().add({
+      id: "question",
+      request: {
+        sessionId: "session-1",
+        toolCall: { toolCallId: "a" },
+        options: [],
+      },
+      respond,
+    });
+
+    window.dispatchEvent(new Event("beforeunload"));
+
+    expect(respond).toHaveBeenCalledExactlyOnceWith(PERMISSION_CANCELLED);
   });
 
   it("recovers a missed initial snapshot through join", async () => {

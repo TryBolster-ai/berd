@@ -27,14 +27,33 @@ const ADDED = [
   ["pm_changes", "agents_json", "TEXT NOT NULL DEFAULT '{}'"],
   // Which time a server took it on. Whoever holds another one has to let go of it.
   ["pm_changes", "claim", "TEXT NOT NULL DEFAULT ''"],
+  // Who makes a change on their own computer, and with which agent. Empty for one that
+  // HQ's own agent makes.
+  ["pm_changes", "coder_json", "TEXT"],
+  // Who pressed Merge in HQ. Empty for what was merged on GitHub.
+  ["pm_changes", "merged_by", "TEXT"],
+  // Which press of Start a change came from, as the computer it was pressed on names it.
+  // Empty for one that nobody began on a computer.
+  ["pm_changes", "attempt", "TEXT"],
   // The part of input_tokens that a provider kept from before, which costs far less.
   ["ai_usage_log", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
-export const POSTGRES_COLUMNS = ADDED.map(
-  ([table, column, type]) =>
-    `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type};`,
-).join("\n");
+/* What holds for those columns. It can only be said once they are there, so it cannot
+   stand in the schema files, which come first. */
+const RULES = [
+  // Somebody whose answer from HQ got lost presses Start again. That is one change, also
+  // when both come at the same moment and to two servers. Empty ones never meet.
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_pm_changes_attempt ON pm_changes(product_id, asked_by, attempt);",
+];
+
+export const POSTGRES_COLUMNS = [
+  ...ADDED.map(
+    ([table, column, type]) =>
+      `ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ${column} ${type};`,
+  ),
+  ...RULES,
+].join("\n");
 
 /** SQLite cannot skip a column that is there by itself. */
 export function addSqliteColumns(sqlite) {
@@ -43,4 +62,5 @@ export function addSqliteColumns(sqlite) {
     if (!have.some((c) => c.name === column))
       sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  for (const rule of RULES) sqlite.exec(rule);
 }

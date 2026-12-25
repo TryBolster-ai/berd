@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { inChat, quoted, readBlocks } from "../products/blocks.mjs";
+import { branchOf } from "../products/branch.mjs";
 import { cleanHtml } from "../products/design.mjs";
+import { createGitHub } from "../products/github.mjs";
 import { judge, mondayOf } from "../products/impact.mjs";
-import { holdsKey, isSecret, offLimits } from "../products/offLimits.mjs";
+import {
+  addsKey,
+  holdsKey,
+  isSecret,
+  lookClosely,
+  offLimits,
+} from "../products/offLimits.mjs";
+import { createOwnRelease, RELEASE, TESTS } from "../products/ownRelease.mjs";
 import { nextRun, readTime } from "../products/schedule.mjs";
 import { planDay, sortBug } from "../products/sorting.mjs";
 
@@ -35,6 +45,104 @@ test("what is off limits goes by the path, whatever a plan says", () => {
   ])
     assert.equal(offLimits(path, old), null, path);
   assert.equal(offLimits("src/schedule/Day.test.tsx", { isNew: true }), null);
+});
+
+test("what a person may change all the same is named for whoever merges", () => {
+  const changed = (filename, status = "modified", more = {}) => ({
+    filename,
+    status,
+    ...more,
+  });
+  assert.equal(
+    lookClosely([
+      changed("src/schedule/Board.tsx"),
+      changed("src/schedule/Day.test.tsx", "added"),
+    ]),
+    null,
+  );
+  const { state, detail } = lookClosely([
+    changed("src/auth/login.ts"),
+    changed("src/schedule/Board.test.tsx"),
+    changed("src/old.ts", "renamed", { previous_filename: "src/login.ts" }),
+  ]);
+  assert.equal(state, "unknown");
+  assert.deepEqual(detail.split("\n"), [
+    "src/auth/login.ts. It signs people in",
+    "src/schedule/Board.test.tsx. It is one of the checks",
+    "src/old.ts. It signs people in",
+  ]);
+  const many = Array.from({ length: 300 }, (_, i) => changed(`auth/${i}.ts`));
+  assert.deepEqual(lookClosely(many).detail.split("\n").slice(-2), [
+    "And 280 more",
+    "It changes more files than GitHub shows at once",
+  ]);
+});
+
+test("a key counts for a change only when that change adds it", () => {
+  const key = `sk-ant-${"a1".repeat(12)}`;
+  const files = (patch) => [
+    { filename: "logo.png" },
+    { filename: "src/a.ts", patch },
+  ];
+  assert.equal(addsKey(files(`@@ -1 +1 @@\n-old\n+${key}`)), "src/a.ts");
+  assert.equal(addsKey(files(`@@ -1 +1 @@\n-${key}\n+new`)), null);
+  assert.equal(addsKey(files(`@@ -1 +1 @@\n ${key}\n+new`)), null);
+});
+
+test("a change keeps its branch, whoever goes on with it", () => {
+  const product = { handle: "scheduling" };
+  const change = { id: "change-000abcdef", title: "Show a day, please!" };
+  assert.equal(
+    branchOf(product, change),
+    "hq/scheduling/show-a-day-please-abcdef",
+  );
+  assert.equal(branchOf(product, { ...change, branch: "mine" }), "mine");
+  // A title without a single letter that a branch can have.
+  assert.equal(
+    branchOf(product, { ...change, title: "日" }),
+    "hq/scheduling/abcdef",
+  );
+});
+
+test("what agents get of GitHub cannot merge", async () => {
+  const github = createGitHub({
+    connections: {
+      get: async () => ({ connectorId: "github" }),
+      requester: () => async () => ({}),
+    },
+  });
+  const client = await github.open({ connectionId: "c", repo: "a/b" });
+  for (const name of [...Object.keys(github), ...Object.keys(client)])
+    assert.ok(!/merge/i.test(name), name);
+});
+
+test("HQ's release is found by the names its workflows have", async () => {
+  const nameOf = async (file) =>
+    (
+      await readFile(
+        new URL(`../../.github/workflows/${file}`, import.meta.url),
+        "utf8",
+      )
+    ).match(/^name: (.+)$/m)[1];
+  assert.equal(await nameOf("ci.yml"), TESTS);
+  assert.equal(await nameOf("deploy-bolster-hq.yml"), RELEASE);
+});
+
+test("only HQ's own repo waits for a release, and only where the server knows it", () => {
+  const files = [{ filename: "src-tauri/src/lib.rs" }];
+  const known = createOwnRelease({ HQ_REPO: "Example/App", HQ_COMMIT: "a1" });
+  assert.equal(known.commitFor("example/app"), "a1");
+  assert.equal(known.commitFor("example/other"), null);
+  assert.equal(known.installerCheck("example/app", files).id, "installer");
+  assert.equal(known.installerCheck("example/other", files), null);
+  assert.equal(
+    known.installerCheck("example/app", [{ filename: "src/app/a.ts" }]),
+    null,
+  );
+  // An image that was built by hand has them, and nothing in them.
+  const built = createOwnRelease({ HQ_REPO: "", HQ_COMMIT: "" });
+  assert.equal(built.isHq(""), false);
+  assert.equal(built.commitFor("example/app"), null);
 });
 
 test("tags inside a file are text, and a cut-off block says so", () => {

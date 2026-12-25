@@ -1,8 +1,10 @@
+#[cfg(unix)]
+use crate::services::process::stop_process_group;
 use crate::services::{dir_env, env_key, path_env::build_terminal_path, shell_env};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 #[cfg(unix)]
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -22,8 +24,6 @@ const MAX_COLS: u16 = 500;
 const MAX_ROWS: u16 = 200;
 #[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_millis(750);
-#[cfg(unix)]
-const STOP_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Default)]
 pub struct TerminalState {
@@ -68,7 +68,7 @@ impl TerminalSession {
 
         #[cfg(unix)]
         if let Some(process_id) = self.process_id {
-            thread::spawn(move || stop_unix_process_group(process_id));
+            thread::spawn(move || stop_process_group(process_id, libc::SIGHUP, STOP_GRACE));
             return;
         }
 
@@ -85,7 +85,7 @@ impl TerminalSession {
 
         #[cfg(unix)]
         if let Some(process_id) = self.process_id {
-            stop_unix_process_group(process_id);
+            stop_process_group(process_id, libc::SIGHUP, STOP_GRACE);
             return;
         }
 
@@ -102,51 +102,6 @@ impl TerminalSession {
             Err(error) => log::warn!("Failed to lock terminal process killer: {error}"),
         }
     }
-}
-
-#[cfg(unix)]
-fn stop_unix_process_group(process_id: u32) {
-    if process_id > i32::MAX as u32 {
-        log::warn!("Cannot stop terminal process group with invalid id {process_id}");
-        return;
-    }
-
-    if !signal_process_group(process_id, libc::SIGHUP) {
-        return;
-    }
-
-    let deadline = Instant::now() + STOP_GRACE;
-    while process_group_exists(process_id) && Instant::now() < deadline {
-        thread::sleep(STOP_POLL_INTERVAL);
-    }
-
-    if process_group_exists(process_id) {
-        signal_process_group(process_id, libc::SIGKILL);
-    }
-}
-
-#[cfg(unix)]
-fn process_group_exists(process_id: u32) -> bool {
-    let result = unsafe { libc::kill(-(process_id as i32), 0) };
-    if result == 0 {
-        return true;
-    }
-
-    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-#[cfg(unix)]
-fn signal_process_group(process_id: u32, signal: libc::c_int) -> bool {
-    let result = unsafe { libc::kill(-(process_id as i32), signal) };
-    if result == 0 {
-        return true;
-    }
-
-    let error = std::io::Error::last_os_error();
-    if error.raw_os_error() != Some(libc::ESRCH) {
-        log::warn!("Failed to signal terminal process group {process_id}: {error}");
-    }
-    false
 }
 
 #[derive(Clone, Serialize)]
@@ -500,14 +455,8 @@ const FALLBACK_ENV_KEYS: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    use super::{process_group_exists, stop_unix_process_group};
     use super::{resolve_shell, resolve_terminal_cwd};
     use std::collections::HashMap;
-    #[cfg(unix)]
-    use std::os::unix::process::CommandExt;
-    #[cfg(unix)]
-    use std::process::{Command, Stdio};
     use tempfile::{tempdir, NamedTempFile};
 
     #[cfg(windows)]
@@ -524,25 +473,6 @@ mod tests {
         let shell_env = HashMap::from([("SHELL".to_string(), "/bin/test-shell".to_string())]);
 
         assert_eq!(resolve_shell(&shell_env), "/bin/test-shell");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn stop_escalates_for_a_process_group_that_ignores_hup() {
-        let mut child = Command::new("sh")
-            .args(["-c", "trap '' HUP; while :; do sleep 1; done"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
-            .expect("spawn HUP-ignoring process group");
-        let process_id = child.id();
-
-        assert!(process_group_exists(process_id));
-        stop_unix_process_group(process_id);
-        child.wait().expect("reap stopped process group");
-        assert!(!process_group_exists(process_id));
     }
 
     #[test]

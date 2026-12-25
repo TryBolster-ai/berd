@@ -1,8 +1,40 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractToolResultDiffs,
   extractToolResultImages,
+  extractToolResultText,
   extractToolStructuredContent,
 } from "../acpToolCallContent";
+
+describe("the result of a tool that changed files", () => {
+  const text = (value: string) => ({
+    type: "content",
+    content: { type: "text", text: value },
+  });
+  const change = text("--- /work/a.ts\none\n+++ /work/a.ts\ntwo");
+
+  it("is a diff and no wall of text", () => {
+    const update = { content: [change], rawOutput: { ok: true } };
+    expect(extractToolResultText(update)).toBe("");
+    expect(extractToolResultDiffs(update)).toEqual([
+      { path: "/work/a.ts", oldText: "one", newText: "two" },
+    ]);
+  });
+
+  it("keeps what the tool said besides", () => {
+    expect(extractToolResultText({ content: [change, text("Done.")] })).toBe(
+      "Done.",
+    );
+  });
+
+  it("leaves every other result as it was", () => {
+    const update = { content: [text("On branch main")] };
+    expect(extractToolResultText(update)).toBe("On branch main");
+    expect(extractToolResultDiffs(update)).toEqual([]);
+    expect(extractToolResultText({ rawOutput: { a: 1 } })).toBe('{"a":1}');
+    expect(extractToolResultDiffs({ content: null })).toEqual([]);
+  });
+});
 
 describe("extractToolResultImages", () => {
   it("returns [] when there is no content", () => {

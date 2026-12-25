@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { useChatStore } from "../stores/chatStore";
 import { useChatSessionStore } from "../stores/chatSessionStore";
 import { clearReplayBuffer } from "./replayBuffer";
@@ -9,18 +9,15 @@ import {
 } from "@/shared/types/messages";
 import type { ChatState, TokenState } from "@/shared/types/chat";
 import { INITIAL_SESSION_CHAT_RUNTIME } from "@/shared/types/chat";
-import {
-  acpSendMessage,
-  acpCancelSession,
-  acpLoadSession,
-} from "@/shared/api/acp";
+import { acpSendMessage, acpLoadSession } from "@/shared/api/acp";
 import { resetPersonaHandoff } from "@/shared/api/acpPersonaHandoff";
 import { useAgentStore } from "@/features/agents/stores/agentStore";
+import { dispatchPrompt } from "../lib/sendCore";
 import {
-  dispatchPrompt,
-  registerAssistantCancellationTarget,
-  resolveAssistantCancellation,
-} from "../lib/sendCore";
+  abortUnsentPrompt,
+  stopSession,
+  trackUnsentPrompt,
+} from "../lib/stopSession";
 import { perfLog } from "@/shared/lib/perfLog";
 import { replaceMessagesFromSessionReplay } from "../lib/sessionReplayReplacement";
 import { i18n } from "@/shared/i18n";
@@ -37,8 +34,6 @@ import { isRemoteSession } from "../lib/remoteSession";
 // TODO: Remove this fallback once goose2 has first-class /-commands.
 const MANUAL_COMPACT_TRIGGER = "/compact";
 const EMPTY_MESSAGES: Message[] = [];
-const cancellationOwnerBySession = new Map<string, symbol>();
-const cancellationPromiseBySession = new Map<string, Promise<boolean>>();
 type CompactConversationResult =
   | "completed"
   | "completed-with-refresh-warning"
@@ -71,31 +66,6 @@ async function ensurePreparedForPrompt(
   }
 }
 
-function markMessageStopped(sessionId: string, messageId: string) {
-  useChatStore.getState().updateMessage(sessionId, messageId, (message) => {
-    if (
-      message.metadata?.completionStatus === "completed" ||
-      message.metadata?.completionStatus === "error" ||
-      message.metadata?.completionStatus === "stopped"
-    ) {
-      return message;
-    }
-
-    return {
-      ...message,
-      metadata: {
-        ...message.metadata,
-        completionStatus: "stopped",
-      },
-      content: message.content.map((block) =>
-        block.type === "toolRequest" && block.status === "in_progress"
-          ? { ...block, status: "stopped" }
-          : block,
-      ),
-    };
-  });
-}
-
 /**
  * Hook for managing a chat session -- sending messages, handling streaming,
  * and managing chat lifecycle.
@@ -113,7 +83,6 @@ export function useChat(
     ensurePrepared?: EnsurePrepared;
   },
 ) {
-  const abortRef = useRef<AbortController | null>(null);
   const workspaceRepository = useWorkspaceRepository();
 
   const messages = useChatStore(
@@ -196,8 +165,7 @@ export function useChat(
         systemPromptOverride ??
         agent?.systemPrompt;
 
-      const abort = new AbortController();
-      abortRef.current = abort;
+      const { signal, release } = trackUnsentPrompt(sessionId);
 
       let accepted = false;
       let userMessageCommitted = false;
@@ -214,7 +182,7 @@ export function useChat(
           providerId,
           systemPrompt,
           beforeUserMessageCommitted: sendOptions?.beforeUserMessageCommitted,
-          signal: abort.signal,
+          signal,
           dispatchToken: sendOptions?.sessionSelectionToken,
           prepare: () =>
             ensurePreparedForPrompt(
@@ -248,11 +216,7 @@ export function useChat(
               resolve(userMessageCommitted);
             }
           })
-          .finally(() => {
-            if (abortRef.current === abort) {
-              abortRef.current = null;
-            }
-          });
+          .finally(release);
       });
       return acceptedPromise;
     },
@@ -277,95 +241,10 @@ export function useChat(
     [sessionId],
   );
 
-  const stopGeneration = useCallback(() => {
-    const chatStore = useChatStore.getState();
-    const runtime = chatStore.getSessionRuntime(sessionId);
-    const pendingCancellation = cancellationPromiseBySession.get(sessionId);
-    if (runtime.isRunCancellationPending && pendingCancellation) {
-      return pendingCancellation;
-    }
-
-    abortRef.current?.abort();
-    const activeStreamingMessageId = runtime.streamingMessageId;
-    const shouldClearPendingAfterCancel =
-      runtime.chatState === "thinking" && runtime.activeRunId === null;
-    const cancellationOwner = Symbol(sessionId);
-    cancellationOwnerBySession.set(sessionId, cancellationOwner);
-    const ownsCancellation = () =>
-      cancellationOwnerBySession.get(sessionId) === cancellationOwner;
-    const ownsPendingCancellation = () =>
-      ownsCancellation() &&
-      useChatStore.getState().getSessionRuntime(sessionId)
-        .isRunCancellationPending;
-    const clearPendingIfNoActiveRun = () => {
-      if (!ownsPendingCancellation()) return;
-      const latestStore = useChatStore.getState();
-      const latestRuntime = latestStore.getSessionRuntime(sessionId);
-      if (
-        latestRuntime.isRunCancellationPending &&
-        latestRuntime.activeRunId === null
-      ) {
-        latestStore.settleActiveRun(sessionId);
-      }
-    };
-
-    chatStore.setRunCancellationPending(sessionId, true);
-    const cancelledPromptOwner = activeStreamingMessageId
-      ? registerAssistantCancellationTarget(sessionId, activeStreamingMessageId)
-      : null;
-    flushBufferedStreamingUpdatesForSession(sessionId, { flushSubtitle: true });
-    setChatState(sessionId, "idle");
-    setPendingAssistantProvider(sessionId, null);
-    // Cancel the backend ACP session to stop orphaned streaming/tool events. We
-    // send cancellation even while still "thinking" before ACP has created a
-    // visible assistant message; that is exactly when users need interruption
-    // most for long-running tool calls.
-    const cancellation = acpCancelSession(sessionId)
-      .then((wasCancelled) => {
-        if (!ownsCancellation()) return wasCancelled;
-        if (activeStreamingMessageId) {
-          if (wasCancelled) {
-            markMessageStopped(sessionId, activeStreamingMessageId);
-          }
-          resolveAssistantCancellation(cancelledPromptOwner, wasCancelled);
-        }
-        if (
-          ownsPendingCancellation() &&
-          (!wasCancelled || shouldClearPendingAfterCancel)
-        ) {
-          clearPendingIfNoActiveRun();
-        }
-        return wasCancelled;
-      })
-      .catch((err) => {
-        if (!ownsCancellation()) return false;
-        if (activeStreamingMessageId) {
-          resolveAssistantCancellation(cancelledPromptOwner, false);
-        }
-        if (!ownsPendingCancellation()) return false;
-        const errorMessage = formatAcpErrorMessage(err);
-        const latestStore = useChatStore.getState();
-        latestStore.addMessage(
-          sessionId,
-          createSystemNotificationMessage(errorMessage, "error"),
-        );
-        latestStore.setError(sessionId, errorMessage);
-        clearPendingIfNoActiveRun();
-        return false;
-      })
-      .finally(() => {
-        if (cancellationOwnerBySession.get(sessionId) === cancellationOwner) {
-          cancellationOwnerBySession.delete(sessionId);
-          cancellationPromiseBySession.delete(sessionId);
-        }
-      });
-
-    cancellationPromiseBySession.set(sessionId, cancellation);
-    return cancellation;
-  }, [setChatState, setPendingAssistantProvider, sessionId]);
+  const stopGeneration = useCallback(() => stopSession(sessionId), [sessionId]);
 
   const clearChat = useCallback(() => {
-    abortRef.current?.abort();
+    abortUnsentPrompt(sessionId);
     clearBufferedStreamingUpdatesForSession(sessionId);
     clearMessages(sessionId);
     resetPersonaHandoff(sessionId);

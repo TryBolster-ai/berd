@@ -321,8 +321,8 @@ export function StartCount({
   );
 }
 
-/** What can be done with the change that adds the count: look at it, merge it on GitHub
-    or let it try again. HQ never merges it. */
+/** What can be done with the change that adds the count: look at it, which is where a
+    person merges it, or let it try again. */
 function CountResult({
   detail,
   change,

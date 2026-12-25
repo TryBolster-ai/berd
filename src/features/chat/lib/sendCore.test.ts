@@ -3,6 +3,7 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
 import type { SessionChatRuntime } from "@/shared/types/chat";
+import { PermissionModeError } from "./applyPermissionMode";
 import { QueuedMessageOwnershipLostError } from "./preCommitSendRejection";
 import { dispatchPrompt } from "./sendCore";
 
@@ -657,5 +658,77 @@ describe("dispatchPrompt archived session restore", () => {
 
     await expect(send).rejects.toThrow();
     expect(mocks.acpSendMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("dispatchPrompt failures that need the person", () => {
+  const notices = () =>
+    (useChatStore.getState().messagesBySession.chat ?? []).flatMap(
+      ({ content }) =>
+        content.filter((block) => block.type === "systemNotification"),
+    );
+  const failWith = (error: Error, committed: boolean) =>
+    mocks.acpSendMessage.mockImplementation(
+      (
+        _sessionId: string,
+        _prompt: string,
+        options: { onPromptDispatching(): void },
+      ) => {
+        if (committed) options.onPromptDispatching();
+        return Promise.reject(error);
+      },
+    );
+  const send = () =>
+    dispatchPrompt("chat", "Hello", {}).catch((error: unknown) => error);
+
+  beforeEach(() => {
+    useChatStore.setState({ messagesBySession: {}, sessionStateById: {} });
+    useChatSessionStore.setState({
+      sessions: [{ id: "chat", title: "Chat" }] as ChatSession[],
+    });
+  });
+
+  it.each([
+    true,
+    false,
+  ])("leads to the sign-in instead of showing the raw error (prompt sent: %s)", async (committed) => {
+    const error = Object.assign(new Error("Authentication required"), {
+      code: -32000,
+    });
+    failWith(error, committed);
+    await expect(send()).resolves.toBe(error);
+    expect(notices()).toEqual([
+      expect.objectContaining({
+        notificationType: "error",
+        // A key that a provider refused comes as the same error.
+        text: expect.stringMatching(/could not sign in.*key was not accepted/),
+        action: { type: "openProviderSettings" },
+      }),
+    ]);
+  });
+
+  it("says once why nothing was sent when the agent can not be made to ask", async () => {
+    failWith(new PermissionModeError("This agent never asks."), false);
+    await send();
+    await send();
+    expect(notices()).toEqual([
+      expect.objectContaining({ text: "This agent never asks." }),
+    ]);
+    expect(notices()[0]).not.toHaveProperty("action");
+  });
+
+  it("stays silent about any other failure before the prompt went out, as before", async () => {
+    failWith(new Error("Connection closed"), false);
+    await send();
+    expect(notices()).toEqual([]);
+  });
+
+  it("shows any other failure of a prompt as it came, as before", async () => {
+    failWith(new Error("Rate limit reached"), true);
+    await send();
+    expect(notices()).toEqual([
+      expect.objectContaining({ text: "Rate limit reached" }),
+    ]);
+    expect(notices()[0].action).toBeUndefined();
   });
 });

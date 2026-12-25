@@ -357,6 +357,10 @@ export function createDesign({ db, store }) {
       );
     },
 
+    /** One version of a mock-up with its drawing, or null when it is gone. */
+    drawing: async (id) =>
+      id ? db.queryOne("SELECT * FROM pm_mockups WHERE id = ?", [id]) : null,
+
     /** The mock-up that belongs to a change now, or null. */
     async ofChange(changeId) {
       const row = await db.queryOne(

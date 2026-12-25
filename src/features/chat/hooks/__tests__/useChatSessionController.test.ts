@@ -20,6 +20,10 @@ import {
 } from "@/shared/types/messages";
 import { useChatStore } from "../../stores/chatStore";
 import {
+  asksPerson,
+  keepChosenPermissionMode,
+} from "../../stores/permissionModeStore";
+import {
   type ChatSession,
   useChatSessionStore,
 } from "../../stores/chatSessionStore";
@@ -3674,6 +3678,28 @@ describe("useChatSessionController", () => {
         },
       });
     });
+  });
+
+  it("goes on asking the person in the session that it recovers to", async () => {
+    keepChosenPermissionMode("session-1", "ask");
+    mockAcpPrepareSession.mockRejectedValueOnce(new Error("Provider not set"));
+
+    const { result } = renderHook(() =>
+      useChatSessionController({ sessionId: "session-1" }),
+    );
+    let askedOnArrival: boolean | undefined;
+    const stopWatching = useChatSessionStore.subscribe((state) => {
+      if (state.activeSessionId === "session-recovered") {
+        askedOnArrival ??= asksPerson("session-recovered");
+      }
+    });
+
+    act(() => {
+      result.current.handleModelChange("claude-sonnet-4");
+    });
+
+    await waitFor(() => expect(askedOnArrival).toBe(true));
+    stopWatching();
   });
 
   it("keeps the recovery navigation when archiving the stranded session fails", async () => {

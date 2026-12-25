@@ -464,6 +464,7 @@ describe("a product", () => {
     liveBranch: "main",
     folders: [],
     note: "",
+    isHq: false,
   });
   const detailWith = (...repos: ProductRepo[]) =>
     ({

@@ -27,9 +27,9 @@ const ai = (why: string): Need => ({
  * Which kind of page needs which apps. A page says what is missing with the button that
  * connects it, and the window of an app lists the pages that need it.
  *
- * Products, their health, competitors, routines and Customize say it at their top as soon
- * as it is missing, and so does a list whose workflows use an app. A private chat with an
- * agent says it where a person is about to write to it.
+ * Products, coding on them, their health, competitors, routines and Customize say it at
+ * their top as soon as it is missing, and so does a list whose workflows use an app. A
+ * private chat with an agent says it where a person is about to write to it.
  *
  * A channel and a file say it only after an agent could not answer there. They are for
  * people too and go on without one, so asking above each of them would be in the way of
@@ -47,6 +47,16 @@ export const PAGES = {
         why: "Product managers read the code there and open pull requests.",
       },
       ai("Product managers think, plan and draw with it."),
+    ],
+  },
+  // No AI account: people code with their own, on their own computer.
+  coding: {
+    name: "Coding on products",
+    needs: [
+      {
+        apps: ["github"],
+        why: "HQ opens the pull request there, follows its tests and merges it.",
+      },
     ],
   },
   usage: {

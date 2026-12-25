@@ -22,10 +22,15 @@ import {
   isStringifiedCopyOfStructured,
   type ToolInputSummaryRow,
 } from "@/features/chat/lib/toolCallPresentation";
-import type { ToolCallLocation, ToolCallStatus } from "@/shared/types/messages";
+import type {
+  FileDiff,
+  ToolCallLocation,
+  ToolCallStatus,
+} from "@/shared/types/messages";
 import { useArtifactActionsContext } from "@/features/chat/hooks/ArtifactPolicyContext";
 import { getSubagentToolCallInfo } from "@/features/chat/lib/subagentToolCalls";
 import { AgentIdentityAvatar } from "./AgentIdentityAvatar";
+import { FileDiffView } from "./FileDiffView";
 
 interface ToolCallAdapterProps {
   className?: string;
@@ -43,6 +48,8 @@ interface ToolCallAdapterProps {
   locations?: ToolCallLocation[];
   result?: string;
   structuredContent?: unknown;
+  /** Files the tool changed, shown line by line instead of as a wall of text. */
+  diffs?: FileDiff[];
   isError?: boolean;
   /** Epoch ms when the tool call started executing. */
   startedAt?: number;
@@ -451,6 +458,7 @@ export function ToolCallAdapter({
   locations,
   result,
   structuredContent,
+  diffs,
   isError,
   startedAt,
   open,
@@ -582,6 +590,18 @@ export function ToolCallAdapter({
     subagentHeaderTitle
   );
 
+  const changes = diffs?.length ? (
+    <section className="space-y-1.5" data-role="tool-changes">
+      <div className="text-xs">
+        {isError ? t("fileDiff.failed") : t("fileDiff.changed")}
+      </div>
+      {diffs.map((diff, index) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: one file can come more than once, and the list never changes.
+        <FileDiffView key={index} diff={diff} />
+      ))}
+    </section>
+  ) : null;
+
   const showCombinedSurface = summaryRows.length > 0 || hasStructuredArgs;
   const commandRow = summaryRows.find((row) => row.renderAs === "bash");
   const nonCommandRows = summaryRows.filter((row) => row !== commandRow);
@@ -698,6 +718,7 @@ export function ToolCallAdapter({
               )}
             </>
           )}
+          {changes}
         </ToolContent>
       </Tool>
       <ArtifactActions locations={locations} />

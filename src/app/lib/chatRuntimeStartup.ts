@@ -42,8 +42,8 @@ import {
   setNotificationHandler,
   setPermissionHandler,
 } from "@/shared/api/acpConnection";
-import { handleSecurityPermissionRequest } from "@/features/security/acp/securityPermissionHandler";
 import notificationHandler from "@/features/chat/acp/acpNotificationHandler";
+import { routePermissionRequest } from "@/features/chat/acp/permissionRouter";
 import { registerChatSessionConfigSnapshotHandlers } from "@/features/chat/acp/sessionConfigSnapshotAdapter";
 import { perfLog } from "@/shared/lib/perfLog";
 import { getBuildFeatureState } from "@/shared/profile/buildProfile";
@@ -73,13 +73,15 @@ let startupLatch: Promise<void> | null = null;
 
 /**
  * Startup must run once per window, or once per login where the auth gate is
- * on (see `resetChatRuntimeStartup`). Both callers can re-invoke while a run is
- * in flight (StrictMode re-mount in dev, the session-window bootstrap effect
- * re-firing on dep churn) or after it succeeded; all of them share the first
- * run. A failed run clears the latch so `useAppStartup`'s `retry()` starts a
- * genuine new attempt. Takes no options: the latch is first-call-wins, so
- * per-call options would be silently ignored on every call but the first —
- * `startChatRuntime`'s options stay private to keep that a compile error.
+ * on (see `resetChatRuntimeStartup`). Whoever shows chats calls it: the app
+ * shell, a chat in a window of its own, and the desk for coding in Bolster HQ.
+ * Each can re-invoke while a run is in flight (StrictMode re-mount in dev, the
+ * session-window bootstrap effect re-firing on dep churn) or after it
+ * succeeded; all of them share the first run. A failed run clears the latch so
+ * `useAppStartup`'s `retry()` starts a genuine new attempt. Takes no options:
+ * the latch is first-call-wins, so per-call options would be silently ignored
+ * on every call but the first — `startChatRuntime`'s options stay private to
+ * keep that a compile error.
  */
 export function runChatRuntimeStartup(): Promise<void> {
   if (!startupLatch) {
@@ -127,9 +129,10 @@ async function startChatRuntime(
     const persistedMessageQueues = await loadPersistedMessageQueues();
     useChatStore.getState().replaceQueuedMessages(persistedMessageQueues);
   }
-  if (getBuildFeatureState().securityMl) {
-    setPermissionHandler(handleSecurityPermissionRequest);
-  }
+  // Before a client exists, so that no question of an agent finds nobody here:
+  // the answer to that is yes. It used to be set only in builds that look for
+  // security alerts, when no chat could be set to ask.
+  setPermissionHandler(routePermissionRequest);
   await getClient();
   perfLog(
     `[perf:startup] ACP getClient ready in ${(performance.now() - tConn).toFixed(1)}ms`,

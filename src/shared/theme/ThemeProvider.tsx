@@ -32,6 +32,13 @@ const ThemeProviderContext = React.createContext<
   ThemeProviderState | undefined
 >(undefined);
 
+/** Set by a shell, null when there is none that has a say in it. */
+type ShellThemeMode = "light" | "dark" | null;
+
+const SetShellThemeContext = React.createContext<
+  ((mode: ShellThemeMode) => void) | undefined
+>(undefined);
+
 type RGB = {
   r: number;
   g: number;
@@ -156,7 +163,11 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
     normalizeHexColor(window.localStorage.getItem(PRIMARY_COLOR_STORAGE_KEY)),
   );
 
-  const resolvedTheme = getResolvedMode(themeMode, systemPrefersDark);
+  const [shellThemeMode, setShellThemeMode] =
+    React.useState<ShellThemeMode>(null);
+
+  const resolvedTheme =
+    shellThemeMode ?? getResolvedMode(themeMode, systemPrefersDark);
   const isDark = resolvedTheme === "dark";
   const themePrimaryColor = isDark ? DARK_THEME_PRIMARY : LIGHT_THEME_PRIMARY;
   const primaryColor = customPrimaryColor ?? themePrimaryColor;
@@ -243,9 +254,11 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   );
 
   return (
-    <ThemeProviderContext.Provider value={value}>
-      {children}
-    </ThemeProviderContext.Provider>
+    <SetShellThemeContext.Provider value={setShellThemeMode}>
+      <ThemeProviderContext.Provider value={value}>
+        {children}
+      </ThemeProviderContext.Provider>
+    </SetShellThemeContext.Provider>
   );
 }
 
@@ -255,4 +268,23 @@ export function useTheme() {
     throw new Error("useTheme must be used within a ThemeProvider");
   }
   return context;
+}
+
+/**
+ * For a shell with a light and dark setting of its own that shows parts of
+ * Berd: they follow the shell for as long as it is mounted, and what comes
+ * after it follows the person's choice in Berd again. That choice, and where it
+ * is stored, is never touched. With null the shell leaves it to that choice.
+ *
+ * It is the mode of the whole window, so only one shell should set it.
+ */
+export function useShellTheme(mode: ShellThemeMode): void {
+  const setShellThemeMode = React.useContext(SetShellThemeContext);
+  if (setShellThemeMode === undefined) {
+    throw new Error("useShellTheme must be used within a ThemeProvider");
+  }
+  React.useLayoutEffect(() => {
+    setShellThemeMode(mode);
+    return () => setShellThemeMode(null);
+  }, [mode, setShellThemeMode]);
 }

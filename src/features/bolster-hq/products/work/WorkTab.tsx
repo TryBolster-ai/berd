@@ -9,11 +9,12 @@ import {
   useAction,
   usePersonName,
 } from "../parts";
+import { CodeButton } from "../code/CodeButton";
 import type { Change, ChangeStatus, ProductDetail } from "../types";
 import { openProduct, productApi } from "../useProducts";
 import { AskForChangeDialog } from "./AskForChangeDialog";
-import { Cost, Steps } from "./changeParts";
-import { comesFrom, inLine, openChange } from "./changes";
+import { CodingNow, Cost, Steps } from "./changeParts";
+import { inLine, openChange, storyOf } from "./changes";
 import { History } from "./History";
 import { Lessons } from "./Lessons";
 import { Suggestions } from "./Suggestions";
@@ -27,7 +28,7 @@ export function WorkTab({ detail }: { detail: ProductDetail }) {
       detail.changes.filter((c) => c.status === status),
     );
   const needsYou = inOrder("ready", "plan", "stuck");
-  const building = inOrder("building");
+  const building = inOrder("building", "coding");
   const queued = inLine(detail.changes);
   const planning = inOrder("planning");
   return (
@@ -51,7 +52,7 @@ export function WorkTab({ detail }: { detail: ProductDetail }) {
         </Column>
         <Column
           title="Building"
-          help="One at a time"
+          help="The product manager builds one at a time. People code beside it"
           count={building.length}
           empty="Nothing is being built. A plan starts here once someone presses Build it."
         >
@@ -184,10 +185,14 @@ function WorkCard({
             </button>
           </h3>
           <Muted className="block mt-1">
-            {comesFrom(change, detail, nameOf)}
-            {change.status === "building" &&
+            {[
+              ...storyOf(change, detail, nameOf),
+              ...(change.status === "building" &&
               change.approvedBy &&
-              ` · Build it pressed by ${nameOf(change.approvedBy)}`}
+              !change.coder
+                ? [`Build it pressed by ${nameOf(change.approvedBy)}`]
+                : []),
+            ].join(" · ")}
           </Muted>
         </div>
         {end}
@@ -226,6 +231,8 @@ function WaitingCard({
   );
 }
 
+/** Something that is being made now, by HQ's own agent or by a person who codes it. What
+    a person makes costs HQ nothing, so no cost shows there. */
 function BuildingCard({
   change,
   detail,
@@ -236,8 +243,15 @@ function BuildingCard({
   const { busy, error, run } = useAction();
   return (
     <WorkCard change={change} detail={detail}>
-      <Steps steps={change.steps} />
-      <div className="flex items-center justify-between gap-3">
+      {change.coder ? (
+        <CodingNow change={change} />
+      ) : (
+        <Steps steps={change.steps} />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {change.status === "coding" && (
+          <CodeButton change={change} product={detail.product} />
+        )}
         {detail.product.mayDecide && (
           <button
             type="button"
@@ -248,7 +262,7 @@ function BuildingCard({
             Stop
           </button>
         )}
-        <Cost change={change} />
+        {!change.coder && <Cost change={change} />}
       </div>
       <ErrorText>{error}</ErrorText>
     </WorkCard>

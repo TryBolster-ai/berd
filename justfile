@@ -257,6 +257,9 @@ _tauri-test-unix:
     just _tauri-cargo-unix test --lib services::goose_config::tests
     just _tauri-cargo-unix test --lib commands::message_search::tests
     just _tauri-cargo-unix test --lib services::hq_release::tests
+    just _tauri-cargo-unix test --lib services::tryout
+    just _tauri-cargo-unix test --lib services::process
+    just _tauri-cargo-unix test --lib commands::git_
     just _tauri-cargo-unix test --lib telemetry
     just _tauri-cargo-unix test --lib --features block-telemetry-enforced telemetry
     just _tauri-test-skill-marketplace

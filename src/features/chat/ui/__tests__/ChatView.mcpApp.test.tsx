@@ -16,6 +16,7 @@ import {
 import { TERMINAL_FALLBACK_CWD_STORAGE_KEY } from "@/features/terminal/lib/terminalCwdPreference";
 import type { ChatSession } from "../../stores/chatSessionStore";
 import { useArtifactViewerStore } from "../../stores/artifactViewerStore";
+import { usePermissionQuestionStore } from "../../stores/permissionQuestionStore";
 import { useSecurityConfirmationStore } from "@/features/security/stores/securityConfirmationStore";
 import { DEFAULT_RUNTIME_CONFIG } from "@/shared/runtime-config/schema";
 import { useRuntimeConfigStore } from "@/shared/runtime-config/runtimeConfigStore";
@@ -920,6 +921,49 @@ describe("ChatView MCP app messaging", () => {
       className?: string;
     };
     expect(chatInputProps.className).toBeUndefined();
+  });
+
+  it("puts what an agent asks above the composer, which stays usable", () => {
+    usePermissionQuestionStore.getState().add({
+      id: "question",
+      request: {
+        sessionId: "session-1",
+        toolCall: { toolCallId: "a", rawInput: { command: "ls" } },
+        options: [],
+      },
+      respond: vi.fn(),
+    });
+    render(<ChatView sessionId="session-1" />);
+
+    const question = screen.getByTestId("permission-question");
+    const composer = screen.getByTestId("chat-composer");
+    expect(
+      question.compareDocumentPosition(composer) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      mocks.chatInputSpy.mock.calls.at(-1)?.[0].composerActions.onSend("hi"),
+    ).toBe(true);
+
+    act(() => usePermissionQuestionStore.getState().withdrawAll("session-1"));
+    expect(screen.queryByTestId("permission-question")).not.toBeInTheDocument();
+  });
+
+  it("leaves out of the composer what a host decides elsewhere, and nothing by itself", () => {
+    const { rerender } = render(<ChatView sessionId="session-1" />);
+    const controls = () =>
+      mocks.chatInputSpy.mock.calls.at(-1)?.[0].controls as unknown;
+    const before = controls();
+    rerender(
+      <ChatView
+        sessionId="session-1"
+        composerControls={{ projectPicker: false }}
+      />,
+    );
+    expect(controls()).toEqual({
+      ...(before as object | undefined),
+      projectPicker: false,
+    });
   });
 
   it("shows and resolves security confirmation for the selected replacement", () => {

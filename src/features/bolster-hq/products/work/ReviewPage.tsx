@@ -1,6 +1,5 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { FaIcon } from "../../components/FaIcon";
-import { ErrorText, INPUT_CLASS } from "../../workflows/fields";
 import {
   ChangeStatusPill,
   Empty,
@@ -9,22 +8,17 @@ import {
   Muted,
   plural,
   Section,
-  useAction,
   usePersonName,
 } from "../parts";
 import type { Change, ProductDetail } from "../types";
 import { useBackFromGitHub } from "../useBackFromGitHub";
-import { openProduct, productApi } from "../useProducts";
+import { openProduct } from "../useProducts";
 import { ChangedFiles } from "./ChangedFiles";
-import {
-  CHECKS,
-  CheckText,
-  DropForm,
-  GitHubButton,
-  MockupButton,
-} from "./changeParts";
-import { comesFrom, didItWork } from "./changes";
+import { CHECKS, CheckText, MockupButton } from "./changeParts";
+import { codedBy, didItWork, repoOf, storyOf } from "./changes";
+import { HqRelease } from "./HqRelease";
 import { PlanBody } from "./PlanCard";
+import { YourCall } from "./YourCall";
 
 interface Props {
   detail: ProductDetail;
@@ -36,6 +30,7 @@ interface Props {
     be done about it now, because there is nothing to merge yet, or any more. */
 export function ReviewPage({ detail, change }: Props) {
   useBackFromGitHub(change);
+  const done = change.status === "merged" || change.status === "live";
   const files = change.files.length > 0 && (
     // Fetched lines belong to one finished version, so a new version starts folded.
     <ChangedFiles key={change.readyAt} change={change} />
@@ -59,14 +54,20 @@ export function ReviewPage({ detail, change }: Props) {
         </div>
       ) : (
         <div className="p-5 space-y-4 max-w-4xl">
-          <Section title="The plan">
+          {done && repoOf(change, detail.product)?.isHq && (
+            <Section title="How people get it">
+              <HqRelease change={change} />
+            </Section>
+          )}
+          {/* A person who codes a change themselves needs no plan for it. */}
+          <Section
+            title={change.coder && !change.plan ? "How far it is" : "The plan"}
+          >
             <PlanBody detail={detail} change={change} inFull />
           </Section>
           {change.checks.length > 0 && <Checks change={change} />}
           {files}
-          {(change.status === "merged" || change.status === "live") && (
-            <Afterwards detail={detail} change={change} />
-          )}
+          {done && <Afterwards detail={detail} change={change} />}
         </div>
       )}
     </div>
@@ -76,19 +77,23 @@ export function ReviewPage({ detail, change }: Props) {
 function Head({ detail, change }: Props) {
   const nameOf = usePersonName();
   const { product } = detail;
-  const repo = product.repos.find((r) => r.repo === change.repo);
+  const repo = repoOf(change, product);
   const facts = [
-    comesFrom(change, detail, nameOf),
+    ...storyOf(change, detail, nameOf),
     ...(change.files.length
       ? [`${plural(change.files.length, "file")} changed`]
       : []),
     ...(change.status === "ready" && repo
       ? [
-          repo.baseBranch === repo.liveBranch
-            ? "customers get it once it is merged"
-            : "customers get it in the next release",
+          repo.isHq
+            ? "people get it with the next version of HQ"
+            : repo.baseBranch === repo.liveBranch
+              ? "customers get it once it is merged"
+              : "customers get it in the next release",
         ]
       : []),
+    // Whoever merged it on GitHub is only known there.
+    ...(change.mergedBy ? [`merged by ${nameOf(change.mergedBy)}`] : []),
     // Before that, the cost stands further down, beside what it is spent on.
     ...(["merged", "live", "dropped"].includes(change.status) && change.costUsd
       ? [`cost ${money(change.costUsd)}`]
@@ -175,127 +180,6 @@ function Checks({ change }: { change: Change }) {
   );
 }
 
-/** What the person does with a finished change. HQ cannot merge, on purpose: a person
-    does it on GitHub, so their own name is on what customers get. */
-function YourCall({ detail, change }: Props) {
-  const [doing, setDoing] = useState<"asking" | "dropping" | null>(null);
-  const problems = change.checks.filter((c) => c.state === "problem").length;
-  const waiting = change.checks.some((c) => c.state === "waiting");
-  return (
-    <Section title="Your call">
-      <p className="text-sm">
-        You merge it on GitHub under your own name. The product manager cannot.
-      </p>
-      {problems > 0 && (
-        <p className="text-sm" style={{ color: "var(--b-danger-ink)" }}>
-          {plural(problems, "check")} found a problem. Read it before you merge.
-        </p>
-      )}
-      {!problems && waiting && (
-        <Muted className="block">Some checks are still going</Muted>
-      )}
-      {doing === "asking" ? (
-        <AskForMore
-          change={change}
-          mayDecide={detail.product.mayDecide}
-          onClose={() => setDoing(null)}
-        />
-      ) : doing === "dropping" ? (
-        <DropForm
-          change={change}
-          label="Drop it"
-          onCancel={() => setDoing(null)}
-        />
-      ) : (
-        <div className="flex flex-col gap-2">
-          {change.prUrl && (
-            <GitHubButton
-              url={change.prUrl}
-              className="b-btn b-btn-bolster w-full"
-            >
-              Merge on GitHub
-            </GitHubButton>
-          )}
-          <button
-            type="button"
-            onClick={() => setDoing("asking")}
-            className="b-btn b-btn-secondary w-full"
-          >
-            Ask for a change
-          </button>
-          {detail.product.mayDecide && (
-            <button
-              type="button"
-              onClick={() => setDoing("dropping")}
-              className="b-btn b-btn-ghost w-full"
-            >
-              Drop it
-            </button>
-          )}
-        </div>
-      )}
-    </Section>
-  );
-}
-
-/** Sends the change back with what is still wrong. The same pull request is changed, so
-    what was already good about it is kept. That is building, which costs money, so from
-    people who may not decide it goes to the chat as a message about this change. */
-function AskForMore({
-  change,
-  mayDecide,
-  onClose,
-}: {
-  change: Change;
-  mayDecide: boolean;
-  onClose: () => void;
-}) {
-  const [typed, setTyped] = useState("");
-  const { busy, error, run } = useAction();
-  const text = typed.trim();
-  const send = () =>
-    run(async () => {
-      if (mayDecide) {
-        await productApi.askForMore(change, text);
-        onClose();
-        return;
-      }
-      await productApi.say(change.productId, { text, changeId: change.id });
-      openProduct(change.productId, { tab: "chat" });
-    });
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void send();
-      }}
-      className="space-y-2"
-    >
-      <textarea
-        rows={4}
-        value={typed}
-        onChange={(e) => setTyped(e.target.value)}
-        aria-label="What should be different?"
-        placeholder="What should be different?"
-        className={INPUT_CLASS}
-      />
-      <ErrorText>{error}</ErrorText>
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={busy || !text}
-          className="b-btn b-btn-bolster"
-        >
-          Send
-        </button>
-        <button type="button" onClick={onClose} className="b-btn b-btn-ghost">
-          Cancel
-        </button>
-      </div>
-    </form>
-  );
-}
-
 /** How anyone will know whether it helped. Without a count there is no answer to wait
     for, and it says that instead of promising one. */
 function Afterwards({ detail, change }: Props) {
@@ -326,6 +210,7 @@ function Afterwards({ detail, change }: Props) {
 function WhyThis({ change }: { change: Change }) {
   const nameOf = usePersonName();
   const { approvedBy, approvedAt } = change;
+  const coded = codedBy(change, nameOf);
   const why = change.plan?.why || change.problem;
   return (
     <Section title="Why this">
@@ -334,10 +219,16 @@ function WhyThis({ change }: { change: Change }) {
       </p>
       {change.proof && <Muted className="block">{change.proof}</Muted>}
       <Muted className="block">
-        {approvedBy
-          ? `Approved by ${nameOf(approvedBy)}${approvedAt ? ` ${moment(approvedAt)}` : ""}`
-          : "Its settings let it start on this by itself"}{" "}
-        · cost {money(change.costUsd)}
+        {[
+          coded ??
+            (approvedBy
+              ? `Approved by ${nameOf(approvedBy)}${approvedAt ? ` ${moment(approvedAt)}` : ""}`
+              : "Its settings let it start on this by itself"),
+          // Somebody's own agent costs HQ nothing, unless HQ's had begun on it.
+          ...(coded && !change.costUsd
+            ? []
+            : [`cost ${money(change.costUsd)}`]),
+        ].join(" · ")}
       </Muted>
     </Section>
   );

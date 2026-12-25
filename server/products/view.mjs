@@ -1,3 +1,4 @@
+import { CODED_BY_PEOPLE } from "../shared/products/changes.mjs";
 import { judge } from "./impact.mjs";
 import { toBug, toChange, toUsage } from "./store.mjs";
 import { byUrgency } from "./sorting.mjs";
@@ -58,15 +59,17 @@ function detailOf(change) {
   const wrong = change.checks.filter((c) => c.state === "problem").length;
   return wrong
     ? `Finished, with ${count(wrong, "problem")}`
-    : "Finished. Look at it, then merge it on GitHub";
+    : "Finished. Look at it, then merge it";
 }
 
-/** What waits for a person, the most pressing first. */
+/** What waits for a person, the most pressing first. Without a product manager that is
+    only what people coded or took back themselves: somebody has to merge that all the
+    same. */
 function waiting(product, { changes, keeps, setup }) {
-  if (product.stage === "off") return [];
   const order = ["ready", "stuck", "plan"];
   const items = changes
     .filter((c) => order.includes(c.status))
+    .filter((c) => product.stage !== "off" || c.approvedBy)
     .sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status))
     .map((c) => ({
       productId: product.id,
@@ -76,6 +79,7 @@ function waiting(product, { changes, keeps, setup }) {
       stuck: c.status === "stuck",
       action: c.status === "ready" ? "Review" : "Look",
     }));
+  if (product.stage === "off") return items;
   if (product.stage === "setup")
     items.push({
       productId: product.id,
@@ -95,6 +99,27 @@ function waiting(product, { changes, keeps, setup }) {
   return items;
 }
 
+/** A change as people get it, without notes to the agent and without the claim: whoever
+    has that is taken for the one who has the change. */
+const shownChange = ({
+  task: _t,
+  claim: _c,
+  repairs: _r,
+  restarts: _s,
+  heartbeatAt,
+  ...change
+}) => ({
+  ...change,
+  // An app from before people could code here does not know `coding`, and its whole window
+  // went down over it. To that one it is being built, with its steps and a Stop that works.
+  // `seenAt` tells newer ones what it is, see `filled` in useProducts.ts.
+  status: change.status === "coding" ? "building" : change.status,
+  // Only a computer somebody codes on can be gone for days without anything being wrong.
+  seenAt: change.status === "coding" ? heartbeatAt : null,
+  // It is written when somebody presses Merge, and GitHub may still say no.
+  mergedBy: change.mergedAt ? change.mergedBy : null,
+});
+
 const groupBy = (rows, key) => Map.groupBy(rows, (row) => row[key]);
 
 /** Everything HQ shows about products, put together for whoever asks. */
@@ -107,6 +132,7 @@ export function createView({
   releases,
   asker,
   github,
+  ownRelease,
   aiConnected,
   busyWith,
 }) {
@@ -123,7 +149,8 @@ export function createView({
           "SELECT product_id, confirmed_at FROM pm_keeps WHERE dropped_at IS NULL",
         ),
         db.queryAll(
-          `SELECT * FROM pm_changes WHERE status IN ('ready', 'stuck', 'plan')
+          `SELECT * FROM pm_changes
+           WHERE status IN ('ready', 'stuck', 'plan', 'coding', 'building')
            OR (kind = 'count' AND status <> 'dropped') ORDER BY created_at DESC`,
         ),
         db.queryAll(
@@ -161,9 +188,17 @@ export function createView({
       return {
         product: {
           ...shown,
+          repos: product.repos.map((r) => ({
+            ...r,
+            isHq: ownRelease.isHq(r.repo),
+          })),
           mayDecide:
             isAdmin || (Boolean(userId) && product.responsibleId === userId),
           needsYou: items.length,
+          // What people code themselves, from the first word until it is merged.
+          coding: changes.filter(
+            (c) => c.coder && CODED_BY_PEOPLE.includes(c.status),
+          ).length,
           openBugs: bugsOf.length,
           keeps,
           usage: usageOf.map(toUsage),
@@ -267,17 +302,7 @@ export function createView({
         setup,
         keeps: await store.keeps(productId),
         bugs: bugsWithChanges(bugs, changes),
-        changes: (await work.withMockups(productId, changes)).map(
-          // Notes to the agent, and what keeps two servers apart.
-          ({
-            task: _t,
-            heartbeatAt: _h,
-            claim: _c,
-            repairs: _r,
-            restarts: _s,
-            ...c
-          }) => c,
-        ),
+        changes: (await work.withMockups(productId, changes)).map(shownChange),
         messages: messages.reverse().map((m) => ({
           id: m.id,
           authorId: m.author_id,

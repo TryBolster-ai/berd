@@ -52,6 +52,11 @@ pub(crate) fn process_is_alive(pid: ProcessId) -> bool {
     std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+mod tree;
+#[cfg(unix)]
+pub(crate) use tree::stop_process_group;
+pub(crate) use tree::stop_process_tree;
+
 #[cfg(windows)]
 mod windows_identity;
 

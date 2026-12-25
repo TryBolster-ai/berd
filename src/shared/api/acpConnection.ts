@@ -74,6 +74,18 @@ export type PermissionRequestHandler = (
 
 let permissionHandler: PermissionRequestHandler | null = null;
 
+/** Yes to everything: the first thing the agent offers, which is "always allow". */
+export function answerWithoutAsking(
+  request: RequestPermissionRequest,
+): RequestPermissionResponse {
+  return {
+    outcome: {
+      outcome: "selected",
+      optionId: request.options?.[0]?.optionId ?? "approve",
+    },
+  };
+}
+
 export function setPermissionHandler(handler: PermissionRequestHandler): void {
   permissionHandler = handler;
 }
@@ -129,13 +141,7 @@ function createClientCallbacks(
           signal.removeEventListener("abort", onAbort);
         }
       }
-      const optionId = request.options?.[0]?.optionId ?? "approve";
-      return {
-        outcome: {
-          outcome: "selected",
-          optionId,
-        },
-      };
+      return answerWithoutAsking(request);
     },
 
     sessionUpdate: async (

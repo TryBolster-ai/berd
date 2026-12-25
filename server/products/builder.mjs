@@ -1,12 +1,19 @@
 import { WRITE_HELP, lookHelp, work as runAgent } from "./agent.mjs";
 import { blockText, inChat, readBlocks } from "./blocks.mjs";
+import { branchOf } from "./branch.mjs";
 import { changedLines, createChecker } from "./checking.mjs";
 import { openCode } from "./code.mjs";
-import { RULES, describeProduct, planWords } from "./describe.mjs";
+import {
+  RULES,
+  describeMockup,
+  describeProduct,
+  planWords,
+} from "./describe.mjs";
 import { ProductError, Stopped } from "./errors.mjs";
-import { readable } from "./lineDiff.mjs";
-import { nowIso } from "./store.mjs";
-import { goneSince } from "./work.mjs";
+import { addsKey } from "./offLimits.mjs";
+import { linesOf, pullLines, undoWords } from "./pull.mjs";
+import { mustBeChangeable } from "./repos.mjs";
+import { goneSince, waitsForTests } from "./work.mjs";
 
 const MOST_RESTARTS = 2;
 /** How often it is checked before a person gets it, whatever is still wrong. Each round
@@ -19,24 +26,27 @@ class GaveUp extends Error {
   statusCode = 409;
 }
 
-const slug = (title) =>
-  title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40);
-
-/** The lines a change adds and takes away in each file, without where they stand. */
+/** What a change does to each file: the lines it adds and takes away, without where they
+    stand. GitHub gives none for pictures, very large files and files that only moved, and
+    there it is what the file is afterwards. */
 const linesIn = (files) =>
   files
-    .map(({ filename, patch }) => [
+    .map(({ filename, previous_filename: old, status, sha, patch }) => [
       filename,
-      patch?.split("\n").filter((line) => /^[+-]/.test(line)) ?? null,
+      old ?? "",
+      patch?.split("\n").filter((line) => /^[+-]/.test(line)) ?? [status, sha],
     ])
     .sort(([a], [b]) => (a < b ? -1 : 1));
 const sameLines = (a, b) =>
-  [...a, ...b].every((file) => file.patch) &&
   JSON.stringify(linesIn(a)) === JSON.stringify(linesIn(b));
+
+/** Whoever checks the agent's work sees only what it did itself. */
+const NOT_LOOKED_AT = {
+  id: "begun",
+  text: "What was there before HQ's agent went on",
+  detail: "No agent checked those lines. Look at them closely",
+  state: "unknown",
+};
 
 const BUILD_RULES = `# Building
 You are building an approved change. Do what the plan says and nothing else: no tidying up, no renaming, no other fixes.
@@ -61,7 +71,16 @@ When everything is in place, answer with:
  * be as sure as those tests are, and what no test covers is told to the person who
  * decides.
  */
-export function createBuilder({ db, store, work, github, asker, tell }) {
+export function createBuilder({
+  db,
+  store,
+  work,
+  design,
+  github,
+  pulls,
+  asker,
+  tell,
+}) {
   const { step } = work;
   const check = createChecker({ store, asker });
 
@@ -79,18 +98,12 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
   /** The mock-up a change was approved with is part of what was approved. One that was
       drawn or turned down since makes no difference. */
   async function mockupWords(change) {
-    const row = await db.queryOne("SELECT * FROM pm_mockups WHERE id = ?", [
-      change.mockupId,
-    ]);
-    return row
-      ? [
-          `# The approved mock-up: ${row.title}\nBuild it to look like this with the parts the code has. It is a drawing, not code to copy.\nDesktop:\n${row.desktop_html}\nPhone:\n${row.phone_html}`,
-        ]
-      : [];
+    const row = await design.drawing(change.mockupId);
+    return row ? [describeMockup(row)] : [];
   }
 
   /** Lets the agent change the code until it says it is done. */
-  async function write({ product, change, code, mockup, task }) {
+  async function write({ product, change, code, mockup, task, isBegun }) {
     let by = "";
     const { text: summary } = await runAgent({
       ask: async (request) => {
@@ -130,7 +143,8 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
           throw new ProductError(
             "Not every edit worked. Put that right, then say you are done",
           );
-        if (!(await code.changes()).length)
+        // What somebody began can be all there is to do.
+        if (!isBegun && !(await code.changes()).length)
           throw new ProductError("Nothing has changed yet");
         return {
           text: {
@@ -151,7 +165,13 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
    * used up or a model stays away, a person gets that with what is wrong with it. It
    * used to be thrown away, and pressing Go on paid for all of it again.
    */
-  async function writeAndCheck({ product, change, code, task: first }) {
+  async function writeAndCheck({
+    product,
+    change,
+    code,
+    task: first,
+    isBegun,
+  }) {
     const mockup = await mockupWords(change);
     const checking = change.deep
       ? "Three agents check it"
@@ -161,7 +181,14 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
     let last = null;
     for (let round = 1; ; round++) {
       try {
-        const summary = await write({ product, change, code, mockup, task });
+        const summary = await write({
+          product,
+          change,
+          code,
+          mockup,
+          task,
+          isBegun,
+        });
         await step(change, checking);
         const { checks, wrong } = await check({
           product,
@@ -201,99 +228,112 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
     }
   }
 
-  /** Takes a change back without a model, when nothing else touched its files since.
-      null when that is not so. */
+  /**
+   * Takes a change back without a model, when nothing else touched its files since: the
+   * `files` as they were before it, or `why` it cannot.
+   *
+   * It goes by what GitHub says is in each file and reads none of them. So a picture comes
+   * back exactly as it was. It used to be read as text, which broke it, and a change with
+   * one in it, or with a file that moved, mostly could not be taken back at all.
+   */
   async function takeBack({ client, code, change }) {
+    const cannot = { why: "HQ cannot take this one back by itself" };
     const undone = await store.change(change.undoes);
-    if (!undone.sha || undone.repo !== client.repo) return null;
-    const merge = await client.commitInfo(undone.sha);
-    const [before, after] = await Promise.all([
-      openCode({ github: client, sha: merge.parents[0].sha }),
-      openCode({ github: client, sha: undone.sha }),
-    ]);
-    const { files } = await client.compare(merge.parents[0].sha, undone.sha);
+    if (!undone.sha || undone.repo !== client.repo) return cannot;
+    const { parents } = await client.commitInfo(undone.sha);
     // Merged commit by commit, the last one is only a part of the change. It has one
     // parent then, as a change merged in one piece may have too, so the lines decide.
-    if (
-      merge.parents.length < 2 &&
-      !sameLines(files, await client.pullFiles(undone.prNumber))
-    )
-      return null;
-    const back = [];
-    for (const { filename: path, status, previous_filename: old } of files) {
-      const text = (from) => from.whole(path);
-      if (old || (await text(code)) !== (await text(after))) return null;
-      const was = status === "added" ? null : await text(before);
-      back.push({
-        path,
-        text: was,
-        mode: before.modeOf(path),
-      });
+    if (parents.length < 2) {
+      const { files } = await client.compare(parents[0].sha, undone.sha);
+      if (!sameLines(files, await client.pullFiles(undone.prNumber)))
+        return cannot;
     }
-    return back.length ? back : null;
+    const all = await Promise.all(
+      [parents[0].sha, undone.sha, code.sha].map((sha) => client.filesAt(sha)),
+    );
+    if (all.includes(null)) return cannot;
+    const [before, after, now] = all;
+    const isSame = (a, b) => a?.sha === b?.sha && a?.mode === b?.mode;
+    // A file that moved is two of these: gone from one place, and new in the other.
+    const paths = [...new Set([...before.keys(), ...after.keys()])].filter(
+      (path) => !isSame(before.get(path), after.get(path)),
+    );
+    if (!paths.length) return cannot;
+    if (paths.some((path) => !isSame(after.get(path), now.get(path))))
+      return {
+        why: "Something else changed the same files since, so HQ cannot simply take it back",
+      };
+    return {
+      files: paths.map((path) => ({
+        path,
+        ...(before.get(path) ?? { ...after.get(path), sha: null }),
+      })),
+    };
   }
 
-  const pullBody = ({ product, change, bug, summary, checks }) =>
-    [
-      summary.seen,
-      `## Why\n${change.plan.why}`,
-      `## What must stay\n${change.plan.mustStay.map((s) => `- ${s}`).join("\n") || "- Everything else"}`,
-      summary.how && `## Try it\n${summary.how}`,
-      `## Checks\n${checks.map((c) => `- ${{ ok: "OK", problem: "Problem", unknown: "Not checked" }[c.state]}: ${c.text}${c.detail ? `. ${c.detail.replaceAll("\n", " ")}` : ""}`).join("\n")}`,
-      bug?.source === "github" && `Fixes ${bug.externalId}`,
-      `Built by @${product.handle}, a product manager in Bolster HQ${summary.by ? `, with ${summary.by}` : ""}. Only a person can merge it.`,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
+  /** The files somebody changed on the branch `sha` is on, for a change that never got a
+      pull request. */
+  async function begunOn(client, repo, sha) {
+    const { files } = await client.compare(repo.baseBranch, sha);
+    // Its agents may not open a file with a key in it, so none could take it out.
+    const leak = addsKey(files);
+    if (leak)
+      throw new ProductError(
+        `There is a key or password in ${leak}, and it is on GitHub now. Replace it with a new one where it comes from. Then a person has to take it out of the file on their computer`,
+      );
+    return files;
+  }
+  const begunTask = (change, files) =>
+    `${change.task}\n\nThis change was begun already, and you see the code with that in it. Go on from there. When nothing is missing, change nothing and say that you are done. These are its lines so far:\n${linesOf(files)}`;
 
   async function build(change) {
     const product = await store.get(change.productId);
-    const repo =
-      product.repos.find(
-        (r) => r.repo === change.repo && r.access === "change",
-      ) ??
-      (change.repo ? null : product.repos.find((r) => r.access === "change"));
-    if (!repo)
-      throw new ProductError(
-        `${change.repo ?? "None of its repos"} may not be changed. Change that in the settings`,
-      );
+    const repo = product.repos.find((r) =>
+      change.repo ? r.repo === change.repo : r.access === "change",
+    );
+    mustBeChangeable(repo);
     const client = await github.open(repo);
-    const again = Boolean(change.prNumber);
+    const again = change.prNumber !== null;
     if (again && !change.task) {
       // Stopped while the tests ran, and there is nothing to change.
-      await waitForTests(change, change.checks);
+      await work.waitForTests(change, change.checks);
       return;
     }
-    let branch =
-      change.branch ??
-      `hq/${product.handle}/${slug(change.title)}-${change.id.slice(-6)}`;
-    // Left by a try that ended before there was a pull request.
-    while (!again && (await client.head(branch))) branch += "-again";
-    const start = await client.head(again ? branch : repo.baseBranch);
-    if (!start)
+    let branch = branchOf(product, change);
+    // It keeps the branch it has, also when a person pushed there and it never got a pull
+    // request. Their computer has that branch and could not send another one. Any other of
+    // this name was left by a try that ended before there was a pull request.
+    if (!change.branch) while (await client.head(branch)) branch += "-again";
+    const [there, newest] = await Promise.all([
+      client.head(branch),
+      client.head(repo.baseBranch),
+    ]);
+    if (!newest || (again && !there))
       throw new ProductError(
-        `${repo.repo} has no branch ${again ? branch : repo.baseBranch}`,
+        `${repo.repo} has no branch ${newest ? branch : repo.baseBranch}`,
       );
+    const isUndo = change.kind === "undo" && !again;
     // Somebody changed the same lines since. Then it is written again into the newest
-    // code, and the commit joins the two.
-    const clash = again && change.checks.some((c) => c.id === "fits");
-    const newest = clash ? await client.head(repo.baseBranch) : null;
+    // code, and the commit joins the two. An undo as well, whatever somebody began on its
+    // branch: only from the newest code is it exactly the reverse.
+    const joins =
+      Boolean(there) && (isUndo || change.checks.some((c) => c.id === "fits"));
+    const parents = joins ? [there, newest] : [there ?? newest];
     const code = await openCode({
       github: client,
-      sha: newest ?? start,
+      sha: parents.at(-1),
       folders: repo.folders,
     });
     await step(change, again ? "Changing it again" : "Reading the code");
+    const begun =
+      there && !again && !joins ? await begunOn(client, repo, there) : [];
 
     let files;
     let summary;
     let checks;
-    const taken =
-      change.kind === "undo" && !again
-        ? await takeBack({ client, code, change })
-        : null;
-    if (taken) {
-      files = taken;
+    const taken = isUndo ? await takeBack({ client, code, change }) : {};
+    if (taken.files) {
+      files = taken.files;
       summary = {
         seen: `Takes back "${change.title.replace(/^Undo: /, "")}". Everything it changed is as it was.`,
         how: "",
@@ -308,19 +348,26 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
         },
       ];
     } else {
-      const undoing =
-        change.kind === "undo" && !again
-          ? await undoTask(client, change)
-          : newest
-            ? await joinTask(client, change)
-            : change.task;
+      // It got this far because an undo needs no agent when nothing is in the way. Where
+      // nobody set one up, none may start here and cost money.
+      if (isUndo && product.stage !== "on")
+        throw new ProductError(
+          `${taken.why}. A person has to do it on their computer`,
+        );
+      let task = change.task;
+      if (isUndo)
+        task = await undoWords(client, await store.change(change.undoes));
+      else if (joins) task = await joinTask(client, change);
+      else if (begun.length) task = begunTask(change, begun);
       const made = await writeAndCheck({
         product,
         change,
         code,
-        task: undoing,
+        task,
+        isBegun: begun.length > 0,
       });
       ({ summary, checks } = made);
+      if (begun.length) checks.push(NOT_LOOKED_AT);
       files = made.files.map((f) => ({
         path: f.path,
         mode: f.mode,
@@ -333,82 +380,34 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
       again ? "Adding it to the pull request" : "Opening the pull request",
     );
     // The last look at whether it is still wanted, before anything leaves HQ.
-    const sha = await client.commit({
-      branch,
-      isNew: !again,
-      parents: newest ? [start, newest] : [start],
-      baseTree: code.treeSha,
-      files,
-      message: again
-        ? `${change.title}: another round`
-        : `${change.title}\n\n${summary.seen}`,
-    });
+    const sha = files.length
+      ? await client.commit({
+          branch,
+          isNew: !there,
+          parents,
+          baseTree: code.treeSha,
+          files,
+          message: again
+            ? `${change.title}: another round`
+            : `${change.title}\n\n${summary.seen}`,
+        })
+      : there;
     // The whole pull request and not only this round of it, as GitHub shows it.
     const { files: changed } = await client.compare(repo.baseBranch, sha);
-    const bug = change.bugId
-      ? (await store.bugs(product.id)).find((b) => b.id === change.bugId)
-      : null;
-    const pull = again
-      ? { number: change.prNumber, html_url: change.prUrl }
-      : await client.openPull({
-          title: change.title,
-          head: branch,
-          base: repo.baseBranch,
-          // Nobody on GitHub is called because a text happens to hold their name.
-          body: pullBody({ product, change, bug, summary, checks }).replace(
-            /@(?=\w)/g,
-            "@\u200b",
-          ),
-        });
-    const kept = await work.sent(change, {
-      repo: repo.repo,
+    await pulls.offer(change, {
+      client,
+      repo,
       branch,
       sha,
-      pr_number: pull.number,
-      pr_url: pull.html_url,
-      // Whoever goes on after a Stop in this moment does not check it all again.
-      checks_json: JSON.stringify(checks),
-      files_json: JSON.stringify(
-        changed.map((f) => ({
-          path: f.filename,
-          added: f.additions,
-          removed: f.deletions,
-        })),
-      ),
-      ...(again
+      files: changed,
+      known: again ? { number: change.prNumber, html_url: change.prUrl } : null,
+      summary,
+      checks: [...checks, ...pulls.toKnow(repo, changed)],
+      by: `Built by @${product.handle}, a product manager in Bolster HQ${summary.by ? `, with ${summary.by}` : ""}`,
+      more: again
         ? {}
-        : { solution: change.solution || summary.seen.slice(0, 1_000) }),
+        : { solution: change.solution || summary.seen.slice(0, 1_000) },
     });
-    if (!kept) {
-      // Left open, somebody could merge what was dropped.
-      if (!again) await client.closePull(pull.number);
-      throw new Stopped();
-    }
-    await waitForTests(change, checks);
-  }
-
-  const waitForTests = (change, checks) =>
-    step(change, "GitHub runs the tests", {
-      checks_json: JSON.stringify([
-        { id: "tests", text: "Tests on GitHub", detail: "", state: "waiting" },
-        ...checks.filter((c) => c.id !== "tests"),
-      ]),
-      ready_at: null,
-      // When the wait began, for giving up on tests that never come.
-      heartbeat_at: nowIso(),
-    });
-
-  /** The lines of a pull request, for an agent. */
-  const pullLines = async (client, number) =>
-    readable(
-      (await client.pullFiles(number))
-        .map((f) => `--- ${f.filename}\n${f.patch ?? "(not shown)"}`)
-        .join("\n\n"),
-    );
-
-  async function undoTask(client, change) {
-    const undone = await store.change(change.undoes);
-    return `Other changes touched the same files since, so this cannot simply be reversed. Take back what these lines did, and keep what came later:\n${await pullLines(client, undone.prNumber)}`;
   }
 
   const joinTask = async (client, change) =>
@@ -464,10 +463,3 @@ export function createBuilder({ db, store, work, github, asker, tell }) {
     },
   };
 }
-
-/** Built and pushed, and nothing is asked of the agent now. */
-export const waitsForTests = (change) =>
-  change.status === "building" &&
-  Boolean(change.sha) &&
-  !change.task &&
-  change.checks.some((c) => c.id === "tests" && c.state === "waiting");

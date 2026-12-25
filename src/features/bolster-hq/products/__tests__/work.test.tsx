@@ -18,115 +18,18 @@ import { AllProducts } from "../AllProducts";
 import { ChatTab } from "../chat/ChatTab";
 import { followNewest } from "../chat/followNewest";
 import { addWeeks, mondayOf } from "../health/weeks";
-import type {
-  Bug,
-  Change,
-  PmMessage,
-  Product,
-  ProductDetail,
-  ProductsHome,
-  Release,
-  UsageWeek,
-} from "../types";
+import type { Bug, Change, PmMessage, Release, UsageWeek } from "../types";
 import { useProducts } from "../useProducts";
 import { PlanCard } from "../work/PlanCard";
 import { ReviewPage } from "../work/ReviewPage";
 import { WorkTab } from "../work/WorkTab";
+import { change, detail, home, NOW, product } from "./examples";
 
 vi.mock("../../platform/bridge", async (original) => ({
   ...(await original<typeof import("../../platform/bridge")>()),
   callHqServer: vi.fn(),
   openExternalUrl: vi.fn(),
 }));
-
-const NOW = new Date().toISOString();
-
-const product = (over: Partial<Product> = {}): Product => ({
-  id: "boats",
-  name: "Boats",
-  handle: "boats",
-  covers: "",
-  words: [],
-  position: 1,
-  stage: "on",
-  paused: false,
-  responsibleId: "ada",
-  settings: {
-    build: "ask",
-    changeLimitUsd: 10,
-    monthLimitUsd: 150,
-    designSystemId: "s1",
-    deepLimitUsd: 40,
-    agents: {},
-  },
-  spec: {
-    purpose: "",
-    always: "",
-    goal: "",
-    northStar: {
-      name: "boats in the water",
-      why: "",
-      turnedDown: [],
-      pickedBy: null,
-      since: NOW,
-    },
-    oldNorthStars: [],
-    updatedBy: null,
-    updatedAt: null,
-  },
-  repos: [],
-  setupBy: null,
-  setupAt: null,
-  mayDecide: true,
-  needsYou: 0,
-  openBugs: 0,
-  keeps: { confirmed: 0, unread: 0 },
-  usage: [],
-  nextCheckAt: null,
-  ...over,
-});
-
-const change = (over: Partial<Change> = {}): Change => ({
-  id: "c1",
-  productId: "boats",
-  kind: "change",
-  status: "plan",
-  title: "Show the tide",
-  origin: "person",
-  fromCustomer: false,
-  askedBy: "ada",
-  bugId: null,
-  undoes: null,
-  problem: "",
-  solution: "",
-  proof: "",
-  plan: {
-    why: "Boats run aground",
-    what: "The map shows the tide",
-    mustStay: ["The map opens fast", "Routes are kept"],
-    workedIf: "Half as many calls for a tow",
-  },
-  approvedBy: null,
-  approvedAt: null,
-  repo: "harbour/app",
-  prNumber: null,
-  prUrl: null,
-  steps: [],
-  checks: [],
-  files: [],
-  costUsd: 0,
-  limitUsd: 10,
-  note: "",
-  readyAt: null,
-  mergedAt: null,
-  liveAt: null,
-  createdAt: NOW,
-  updatedAt: NOW,
-  mockupId: null,
-  deep: false,
-  agents: {},
-  ...over,
-});
 
 const bug = (over: Partial<Bug> = {}): Bug => ({
   id: "b1",
@@ -187,41 +90,6 @@ const week = (ago: number, over: Partial<UsageWeek> = {}): UsageWeek => ({
   finished: null,
   failed: null,
   northStar: "",
-  ...over,
-});
-
-const detail = (over: Partial<ProductDetail> = {}): ProductDetail => ({
-  product: product(),
-  keeps: [],
-  bugs: [],
-  changes: [],
-  messages: [],
-  lessons: [],
-  routines: [],
-  screens: [],
-  mockups: [],
-  releases: [],
-  people: [],
-  competitors: { readAt: null, names: [], rows: [] },
-  spentThisMonth: 0,
-  busy: null,
-  setup: {
-    repos: true,
-    northStar: true,
-    count: "done",
-    countChangeId: null,
-    baseline: "done",
-    left: [],
-  },
-  ...over,
-});
-
-const home = (over: Partial<ProductsHome> = {}): ProductsHome => ({
-  products: [product()],
-  unsorted: [],
-  systems: [],
-  needsYou: [],
-  allPaused: false,
   ...over,
 });
 

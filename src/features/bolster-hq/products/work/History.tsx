@@ -221,9 +221,9 @@ function UndoDialog({
     >
       <div className="space-y-3 text-sm">
         <p>
-          The product manager takes “{change.title}” out again and opens a new
-          pull request for that. Customers see no difference until a person has
-          merged it and it is released.
+          HQ takes “{change.title}” out again and opens a new pull request for
+          that. Customers see no difference until a person has merged it and it
+          is released.
         </p>
         <ErrorText>{error}</ErrorText>
       </div>

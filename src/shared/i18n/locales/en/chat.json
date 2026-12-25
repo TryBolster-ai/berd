@@ -87,7 +87,8 @@
     "voiceInputUnavailableTitle": "Microphone is unavailable",
     "autoModeMissing": "The selected auto mode is no longer configured.",
     "autoModelUnavailable": "The selected model is unavailable from its configured provider.",
-    "autoEffortUnavailable": "This model has no supported reasoning effort within the auto mode's limits."
+    "autoEffortUnavailable": "This model has no supported reasoning effort within the auto mode's limits.",
+    "signInNeeded": "The agent could not sign in. Its sign-in may have expired, or its key was not accepted. Check it, then send your message again."
   },
   "contextPanel": {
     "actions": {
@@ -431,7 +432,8 @@
     "sessionFeedbackBad": "Bad",
     "sessionFeedbackDismiss": "Dismiss",
     "providerError": {
-      "anthropicThinkingHistory": "This chat can't continue with a Claude model because its earlier reasoning history is no longer in a form Claude will accept. Start a new chat, or switch this chat to a non-Claude model to keep going."
+      "anthropicThinkingHistory": "This chat can't continue with a Claude model because its earlier reasoning history is no longer in a form Claude will accept. Start a new chat, or switch this chat to a non-Claude model to keep going.",
+      "signInNeeded": "The agent could not answer, because it isn't signed in."
     },
     "notificationLabel": "Incoming update",
     "notificationNamedLabel": "Update from {{sender}}",
@@ -444,7 +446,8 @@
     "voiceSpeechSpokenLabel": "Spoken",
     "voiceSpeechInterruptedLabel": "Interrupted",
     "voiceSpeechNotSpokenLabel": "Not spoken",
-    "voiceSpeechFailedLabel": "Failed"
+    "voiceSpeechFailedLabel": "Failed",
+    "openProviderSettings": "Check the sign-in"
   },
   "persona": {
     "chooseAssistant": "Choose assistant",
@@ -823,5 +826,55 @@
     "confirmStop": "Stop monitor",
     "stopDescription": "Stop this monitor and its background command? The agent session will keep running.",
     "stopFailed": "Could not stop this monitor. It may have ended or been replaced. Refresh the details and try again."
+  },
+  "fileDiff": {
+    "changed": "What changed",
+    "changesIn": "Changes in {{path}}",
+    "count": "Lines added: {{added}}, lines removed: {{removed}}",
+    "failed": "This change failed",
+    "showAll_one": "Show the only line",
+    "showAll_other": "Show all {{count}} lines",
+    "unchanged_one": "1 unchanged line",
+    "unchanged_other": "{{count}} unchanged lines",
+    "wholeFile": "Whole file"
+  },
+  "permissionMode": {
+    "cannotOnlyPlan": "This agent can't only plan: it may change files all the same. Choose another agent, or let it ask you first.",
+    "neverAsks": "This agent never asks before it does something. Choose another agent, or let this one work without asking.",
+    "notReached": "The agent could not be told how much it may do without asking, so nothing was sent to it. Try again."
+  },
+  "permissionQuestion": {
+    "agent": "The agent",
+    "allowAlways": "Always allow",
+    "allowOnce": "Allow once",
+    "always": {
+      "claude": "Claude Code decides how far \"Always allow\" goes. It can hold for this chat only, or be saved for this folder.",
+      "codexCommand": "\"Always allow\" also covers other commands that begin the same way, in every folder, until you remove it from Codex's own rules.",
+      "goose": "\"Always allow\" holds for this kind of step in every chat with Goose.",
+      "unknown": "This agent doesn't say how long \"Always allow\" holds."
+    },
+    "answer": "Answer",
+    "chatFolder": "This chat works in",
+    "command": "Command",
+    "deny": "Deny",
+    "denyEndsTurn": "If you deny it, Codex stops. Then write to it how to go on.",
+    "folder": "Runs in",
+    "long_one": "1 long line, scroll to read all of it",
+    "long_other": "{{count}} lines, scroll to read all of them",
+    "moreBelow": "There is more here than fits. Scroll to read all of it.",
+    "more_one": "1 more question after this",
+    "more_other": "{{count}} more questions after this",
+    "reason": "The agent says",
+    "rest": "Also part of this",
+    "step": "The agent calls it",
+    "title": {
+      "change_one": "{{agent}} wants to change a file",
+      "change_other": "{{agent}} wants to change {{count}} files",
+      "command": "{{agent}} wants to run a command",
+      "other": "{{agent}} asks if it may do this"
+    },
+    "unknown": "It doesn't say which files or what exactly. If you are not sure, deny it and ask in the chat.",
+    "waiting": "The agent waits for your answer",
+    "wholeFile": "If the file exists already, all of it is replaced."
   }
 }

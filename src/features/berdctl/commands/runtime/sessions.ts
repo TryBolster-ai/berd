@@ -1,16 +1,16 @@
 import { isSessionRunning } from "@/features/chat/lib/sessionActivity";
 import {
   acpSessionToChatSession,
-  mergeAcpSessionInfo,
   mergeAcpSessionPage,
 } from "@/features/chat/lib/acpSessionMapping";
+import { openStoredSession } from "@/features/chat/lib/openStoredSession";
 import {
   type ChatSession,
   useChatSessionStore,
 } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useSessionWindowStore } from "@/features/chat/stores/sessionWindowStore";
-import { acpGetSessionInfo, acpListSessionsPage } from "@/shared/api/acp";
+import { acpListSessionsPage } from "@/shared/api/acp";
 import { berdctlErrorDetail, sessionNotFoundMessage } from "../helpers";
 import { CommandError } from "../types";
 
@@ -27,19 +27,10 @@ export async function loadAllSessionsForBerdctl(): Promise<void> {
 
 export async function loadSessionForBerdctl(
   sessionId: string,
-  { updateStore = true }: { updateStore?: boolean } = {},
+  options?: { updateStore?: boolean },
 ): Promise<ChatSession> {
   try {
-    const session = await acpGetSessionInfo(sessionId);
-    // Reconcile local UI intent without making a targeted read sidebar discovery.
-    const merged = mergeAcpSessionInfo(useChatSessionStore.getState(), session);
-    if (updateStore) {
-      useChatSessionStore.setState(merged);
-    }
-    return (
-      merged.sessions.find((candidate) => candidate.id === sessionId) ??
-      acpSessionToChatSession(session)
-    );
+    return await openStoredSession(sessionId, options);
   } catch (error) {
     if (isAcpResourceNotFound(error)) {
       throw new CommandError(

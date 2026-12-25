@@ -19,6 +19,14 @@ export function needed(value, what, most) {
   return clean;
 }
 
+/** The same for a title or a name, which becomes the first line of a commit. */
+export const neededLine = (value, what, most) =>
+  needed(
+    typeof value === "string" ? value.replace(/\s+/g, " ") : "",
+    what,
+    most,
+  );
+
 export const DEFAULT_SETTINGS = {
   build: "ask",
   changeLimitUsd: 10,
@@ -165,6 +173,8 @@ export const toChange = (r) => ({
   mockupId: r.mockup_id,
   deep: Boolean(r.deep),
   agents: JSON.parse(r.agents_json),
+  coder: JSON.parse(r.coder_json ?? "null"),
+  mergedBy: r.merged_by,
 });
 
 export const toMessage = (r) => ({
@@ -283,6 +293,16 @@ export function createStore({ db, broadcast, may }) {
       [key, value],
     );
 
+  /** Whether this is the first time ever for `key`. Only one server hears yes, also
+      when two of them ask at the same moment during a deploy. */
+  const isFirst = async (key) =>
+    Boolean(
+      await db.queryOne(
+        "INSERT INTO pm_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING RETURNING key",
+        [key, nowIso()],
+      ),
+    );
+
   return {
     announce,
     get,
@@ -290,14 +310,12 @@ export function createStore({ db, broadcast, may }) {
     create,
     readState,
     writeState,
+    isFirst,
+    forget: (key) => db.exec("DELETE FROM pm_state WHERE key = ?", [key]),
 
     /** Bolster's own products, once. Whoever removes one means it. */
     async seed() {
-      const first = await db.queryOne(
-        "INSERT INTO pm_state (key, value) VALUES ('seeded', ?) ON CONFLICT (key) DO NOTHING RETURNING key",
-        [nowIso()],
-      );
-      if (!first) return;
+      if (!(await isFirst("seeded"))) return;
       for (const product of FIRST_PRODUCTS) await create(product);
       announce();
     },
@@ -390,6 +408,15 @@ export function createStore({ db, broadcast, may }) {
       ]);
       if (!row) throw new ProductError("That change no longer exists", 404);
       return toChange(row);
+    },
+
+    /** The change that this press of Start by this person began, or null. */
+    async begunBy(productId, personId, attempt) {
+      const row = await db.queryOne(
+        "SELECT * FROM pm_changes WHERE product_id = ? AND asked_by = ? AND attempt = ?",
+        [productId, personId, attempt],
+      );
+      return row ? toChange(row) : null;
     },
 
     async usage(productId) {

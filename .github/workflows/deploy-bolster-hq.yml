@@ -81,6 +81,8 @@ jobs:
           build-args: |
             HQ_COMMITTED_AT=${{ steps.commit.outputs.at }}
             HQ_RELEASE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+            HQ_REPO=${{ github.repository }}
+            HQ_COMMIT=${{ github.sha }}
           # The licensed fonts and icons, see scripts/publish-brand-assets.sh.
           build-contexts: |
             brand=docker-image://${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:brand-assets

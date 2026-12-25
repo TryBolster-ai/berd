@@ -2,11 +2,13 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { OPEN_SETTINGS_EVENT } from "@/features/settings/lib/settingsEvents";
 import { App } from "./App";
 import { ThemeProvider } from "@/shared/theme/ThemeProvider";
 
 const mocks = vi.hoisted(() => ({
   startupUrls: vi.fn(),
+  listen: vi.fn(),
   showWindow: vi.fn(),
   appShellRender: vi.fn(),
   buildFeatures: {
@@ -37,6 +39,8 @@ vi.mock("@tauri-apps/plugin-deep-link", () => ({
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ show: mocks.showWindow }),
 }));
+
+vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 
 vi.mock("@/features/auth/api/auth", () => ({
   cancelLogin: mocks.cancelLogin,
@@ -92,6 +96,7 @@ describe("App", () => {
     vi.clearAllMocks();
     mocks.startupUrls.mockResolvedValue(null);
     mocks.showWindow.mockResolvedValue(undefined);
+    mocks.listen.mockResolvedValue(() => {});
     mocks.buildFeatures.authGate = false;
     mediaPlayMock = vi
       .spyOn(window.HTMLMediaElement.prototype, "play")
@@ -174,6 +179,29 @@ describe("App", () => {
     });
     expect(mocks.startupUrls).toHaveBeenCalled();
     expect(mocks.showWindow).not.toHaveBeenCalled();
+  });
+
+  it("opens the settings that a chat in a window of its own asks for", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const stopListening = vi.fn();
+    mocks.listen.mockResolvedValue(stopListening);
+    const onOpenSettings = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+
+    const { unmount } = renderApp({ authGate: false });
+    const [, onRequest] =
+      mocks.listen.mock.calls.find(
+        ([event]) => event === "open-settings-in-main-window",
+      ) ?? [];
+    act(() => onRequest({ payload: { section: "providers" } }));
+
+    window.removeEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+    expect(onOpenSettings.mock.lastCall?.[0].detail).toEqual({
+      section: "providers",
+    });
+    await act(async () => {});
+    unmount();
+    expect(stopListening).toHaveBeenCalled();
   });
 
   it("prevents default window navigation when files are dragged into the app", async () => {

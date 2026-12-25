@@ -31,4 +31,19 @@ describe("detectProviderErrorNotice", () => {
   it("returns null for empty text", () => {
     expect(detectProviderErrorNotice("")).toBeNull();
   });
+
+  it.each([
+    "Ran into this error: Authentication error: Authentication required.\n\nPlease retry if you think this is a transient or recoverable error.",
+    'Ran into this error: Request failed: Internal error: Failed to authenticate: OAuth session expired and could not be refreshed: {\n  "errorKind": "authentication_failed"\n}.\n\nPlease retry if you think this is a transient or recoverable error.',
+  ])("recognizes an agent without a sign-in", (text) => {
+    expect(detectProviderErrorNotice(text)).toBe("signInNeeded");
+  });
+
+  it.each([
+    "Ran into this error: Authentication error: Authentication failed. Status: 401. Response: Invalid API key.",
+    "The log says: Ran into this error: Authentication error: Authentication required.",
+    'The server answers with "errorKind": "authentication_failed".',
+  ])("leaves what a provider or an agent says about sign-ins alone", (text) => {
+    expect(detectProviderErrorNotice(text)).toBeNull();
+  });
 });

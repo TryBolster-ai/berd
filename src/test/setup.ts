@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, vi } from "vitest";
 
 import { DEFAULT_LOCALE, TRANSLATION_NAMESPACES, i18n } from "@/shared/i18n";
 
@@ -107,3 +107,9 @@ async function resetTestLocale() {
 
 beforeEach(resetTestLocale);
 afterEach(resetTestLocale);
+
+// A dialog that closes hands the focus back a moment later. When that was the last thing in
+// a file, the page could be gone by then, and the whole run counted as failed although every
+// test had passed. The timer is taken before any test can put another clock in its place.
+const { setTimeout: later } = globalThis;
+afterAll(() => new Promise((done) => later(done, 0)));

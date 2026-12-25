@@ -7,7 +7,9 @@
  * This is detection only. It does not change what is sent to the provider; the
  * underlying fix for these cases lives in the Goose backend session history.
  */
-export type ProviderErrorNoticeKind = "anthropicThinkingHistory";
+export type ProviderErrorNoticeKind =
+  | "anthropicThinkingHistory"
+  | "signInNeeded";
 
 /**
  * Anthropic rejects a request when a prior assistant message's `thinking` /
@@ -24,6 +26,16 @@ export type ProviderErrorNoticeKind = "anthropicThinkingHistory";
 const ANTHROPIC_THINKING_HISTORY_PATTERN =
   /(?:thinking|redacted_thinking)[\s\S]*blocks in the latest assistant message cannot be modified/i;
 
+/**
+ * What goose writes into the chat when an agent has no sign-in. The turn fails
+ * with it as well, and that message has the button that leads to the sign-in.
+ *
+ * An account with a key is left alone on purpose: there goose adds what the
+ * provider said, for example that the key is wrong, and that is worth reading.
+ */
+const SIGN_IN_NEEDED_PATTERN =
+  /^Ran into this error: (?:Authentication error: Authentication required\.|[\s\S]*"errorKind": "authentication_failed")/;
+
 export function detectProviderErrorNotice(
   text: string,
 ): ProviderErrorNoticeKind | null {
@@ -33,6 +45,10 @@ export function detectProviderErrorNotice(
 
   if (ANTHROPIC_THINKING_HISTORY_PATTERN.test(text)) {
     return "anthropicThinkingHistory";
+  }
+
+  if (SIGN_IN_NEEDED_PATTERN.test(text)) {
+    return "signInNeeded";
   }
 
   return null;

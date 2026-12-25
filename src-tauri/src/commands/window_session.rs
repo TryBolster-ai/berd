@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tauri::{
-    AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
-    WindowEvent,
+    utils::config::BackgroundThrottlingPolicy, AppHandle, Emitter, Manager, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 #[cfg(target_os = "macos")]
@@ -657,7 +657,13 @@ pub fn open_session_window(
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App(url.into()))
         .title("Bolster HQ")
         .inner_size(900.0, 700.0)
-        .min_inner_size(608.0, 600.0);
+        .min_inner_size(608.0, 600.0)
+        // macOS stops a page that nobody can see, and the page is what answers an agent's
+        // questions and passes on what it did: with another app in front, an agent stood
+        // still until somebody came back to look. This keeps the page going, only slower.
+        // The main window has the same setting, in tauri.macos.conf.json. From macOS 14 on;
+        // before that, and on Windows and Linux, it does nothing.
+        .background_throttling(BackgroundThrottlingPolicy::Throttle);
 
     #[cfg(target_os = "macos")]
     let builder = builder

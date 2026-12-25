@@ -34,6 +34,7 @@ import {
 } from "./acpSkillReplayChips";
 import {
   attachMcpAppPayload,
+  extractToolResultDiffs,
   extractToolResultImages,
   extractToolStructuredContent,
   extractToolResultText,
@@ -537,12 +538,14 @@ function handleReplay(sessionId: string, update: SessionUpdate): void {
             }
           }
           const resultText = extractToolResultText(update);
+          const diffs = extractToolResultDiffs(update);
           msg.content.push({
             type: "toolResponse",
             id: update.toolCallId,
             name: (tc as ToolRequestContent)?.name ?? "",
             result: resultText,
             structuredContent: extractToolStructuredContent(update),
+            ...(diffs.length > 0 ? { diffs } : {}),
             isError: update.status === "failed",
           });
           // Mirror the live branch: surface image blocks returned by the tool
@@ -753,12 +756,14 @@ function handleLive(sessionId: string, update: SessionUpdate): void {
         }));
 
         const resultText = extractToolResultText(update);
+        const diffs = extractToolResultDiffs(update);
         const toolResponse: ToolResponseContent = {
           type: "toolResponse",
           id: update.toolCallId,
           name: toolRequest?.name ?? update.title ?? "",
           result: resultText,
           structuredContent: extractToolStructuredContent(update),
+          ...(diffs.length > 0 ? { diffs } : {}),
           isError: update.status === "failed",
         };
         store.updateMessage(sessionId, messageId, (msg) => ({

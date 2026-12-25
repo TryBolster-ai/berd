@@ -124,7 +124,7 @@ export function createSpec({ db, store, github, findModel }) {
           "It has a product manager. Pause it instead, so that its history stays",
         );
       const open = await db.queryOne(
-        "SELECT title FROM pm_changes WHERE product_id = ? AND status IN ('queued', 'building', 'ready')",
+        "SELECT title FROM pm_changes WHERE product_id = ? AND status IN ('queued', 'coding', 'building', 'ready')",
         [product.id],
       );
       if (open)

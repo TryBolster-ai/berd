@@ -8,6 +8,7 @@ import { createStore } from "../products/store.mjs";
 import { createWork } from "../products/work.mjs";
 import { ModelError } from "../services/modelGateway.mjs";
 import { startServer } from "./helpers.mjs";
+import { beginAgain, createProductCalls } from "./productCalls.mjs";
 
 /* The whole way through a real server: people press buttons, the two outside companies
    are played by the test. */
@@ -114,25 +115,6 @@ after(() => {
     else process.env[key] = realKeys[key];
 });
 
-const TABLES = [
-  "products",
-  "repos",
-  "keeps",
-  "bugs",
-  "changes",
-  "messages",
-  "lessons",
-  "routines",
-  "screens",
-  "mockups",
-  "systems",
-  "usage",
-  "people",
-  "releases",
-  "keys",
-  "state",
-];
-
 beforeEach(async () => {
   github = createFakeGitHub(REPO, FILES);
   claude = {
@@ -144,41 +126,12 @@ beforeEach(async () => {
     gptUsage: { prompt_tokens: 10, completion_tokens: 5 },
   };
   hq = await startServer();
-  for (const table of TABLES) await hq.db.exec(`DELETE FROM pm_${table}`);
-  // Its key was locked with another server's, when they share a Postgres.
-  for (const table of [
-    "wf_connections",
-    "ai_model_lists",
-    "ai_model_choices",
-    "vault_secrets",
-  ])
-    await hq.db.exec(`DELETE FROM ${table}`);
-  await hq.server.products.prepare();
+  await beginAgain(hq);
 });
 afterEach(() => hq.close());
 
-const ok = async (method, path, as, body) => {
-  const reply = await hq.call(method, `/products${path}`, { as, body });
-  assert.equal(reply.status, 200, JSON.stringify(reply.body));
-  return reply.body;
-};
-const refused = async (status, method, path, as, body) => {
-  const reply = await hq.call(method, `/products${path}`, { as, body });
-  assert.equal(reply.status, status, JSON.stringify(reply.body));
-  return reply.body.error;
-};
+const { ok, refused, detail, named, connect } = createProductCalls(() => hq);
 const idle = () => hq.server.products.idle();
-const detail = (id, as = "ana") => ok("GET", `/${id}`, as);
-const named = async (handle) =>
-  (await ok("GET", "", "ana")).products.find((p) => p.handle === handle);
-
-async function connect() {
-  const { body } = await hq.call("POST", "/workflows/connections", {
-    as: "ana",
-    body: { connectorId: "github", name: "Our GitHub", secret: "t-1" },
-  });
-  return body.connection.id;
-}
 
 /** A product with its repo, not set up yet. */
 async function withRepo(more = {}) {
@@ -295,14 +248,15 @@ test("Bolster's products are there from the start, and only once", async () => {
     aiConnected,
     github: found,
   } = await ok("GET", "", "ben");
-  assert.equal(products.length, 12);
+  // The parts of Bolster, and HQ itself.
+  assert.equal(products.length, 13);
   assert.ok(products.every((p) => p.stage === "off" && !p.mayDecide));
   assert.equal(systems[0].name, "Bolster");
   assert.equal(aiConnected, true);
   assert.deepEqual(found, []);
   await ok("DELETE", `/${products[0].id}`, "ana");
   await hq.server.products.prepare();
-  assert.equal((await ok("GET", "", "ana")).products.length, 11);
+  assert.equal((await ok("GET", "", "ana")).products.length, 12);
 });
 
 test("nobody without a session sees products", async () => {
@@ -1962,6 +1916,114 @@ test("what is built looks like the mock-up that was approved", async () => {
   assert.match(claude.asked.find(isBuild).all, /Approved look/);
   assert.ok(!claude.asked.some((a) => isBuild(a) && /Later look/.test(a.all)));
   assert.equal(now.changes[0].mockupId, now.mockups[0].id);
+});
+
+test("the agent goes on with what a person pushed, on the same branch", async () => {
+  const id = await working();
+  claude.answer = builds;
+  /** Begun by a person, pushed, and given to HQ's agent before it was sent. */
+  const given = async (title, changes) => {
+    const start = await ok("POST", `/${id}/code`, "ana", {
+      title,
+      harness: "claude-acp",
+    });
+    const pushed = github.push(start.branch, changes);
+    await ok("POST", `/changes/${start.changeId}/stop`, "ana", {});
+    await ok("POST", `/changes/${start.changeId}/continue`, "ana", {});
+    await idle();
+    await ok("POST", `/changes/${start.changeId}/build`, "ana", {});
+    await idle();
+    const change = (await detail(id)).changes.find(
+      (c) => c.id === start.changeId,
+    );
+    return { start, pushed, change };
+  };
+  const month = "export const Month = () => 'A month';\n";
+  const half = await given("Half", { "src/schedule/Month.tsx": month });
+  assert.equal(half.change.status, "building", half.change.note);
+  assert.equal(half.change.branch, half.start.branch);
+  assert.deepEqual(github.parentsOf(half.start.branch), [half.pushed]);
+  assert.equal(half.change.files.length, 2);
+  assert.match(
+    claude.asked.find(isBuild).all,
+    /begun already[\s\S]*\+export const Month = \(\) => 'A month'/,
+  );
+  // Its check saw only what the agent did, and whoever merges has to know that.
+  assert.equal(
+    half.change.checks.find((c) => c.id === "begun").state,
+    "unknown",
+  );
+  await ok("POST", `/changes/${half.start.changeId}/drop`, "ana", {});
+
+  // All of it was there, and only the pull request was missing.
+  claude.answer = (asked) => (isBuild(asked) ? DONE : builds(asked));
+  const whole = await given("Whole", { "src/schedule/Month.tsx": month });
+  assert.equal(whole.change.status, "building", whole.change.note);
+  assert.equal(whole.change.sha, whole.pushed);
+  assert.equal(github.pulls.at(-1).head, whole.start.branch);
+  await ok("POST", `/changes/${whole.start.changeId}/drop`, "ana", {});
+
+  // A key on GitHub can be why it was never sent. No agent is paid for that.
+  claude.asked.length = 0;
+  const leak = await given("Leak", {
+    "src/schedule/keys.ts": `export const key = "ghp_${"a1".repeat(18)}";\n`,
+  });
+  assert.equal(leak.change.status, "stuck");
+  assert.match(leak.change.note, /key or password in src\/schedule\/keys\.ts/);
+  assert.equal(claude.asked.filter(isBuild).length, 0);
+  assert.equal(github.pulls.length, 2);
+});
+
+test("what a person changed is still named when the agent goes on with it", async () => {
+  const id = await working();
+  claude.answer = builds;
+  const start = await ok("POST", `/${id}/code`, "ana", {
+    title: "Show a day",
+    harness: "claude-acp",
+  });
+  github.push(start.branch, {
+    "src/auth/login.ts": "export const login = () => true;\n",
+    ".claude/settings.json": "{}\n",
+  });
+  await ok("POST", `/changes/${start.changeId}/send`, "ana", {
+    claim: start.claim,
+    sha: github.refs.get(start.branch),
+    title: "Show a day",
+    what: "The board has a Day view",
+  });
+  const limits = async () =>
+    (await detail(id)).changes[0].checks.find((c) => c.id === "limits");
+  const named = await limits();
+  assert.match(named.detail, /settings\.json\. It runs by itself/);
+
+  github.check(start.branch, "Board", "success");
+  await hq.server.products.tick();
+  await ok("POST", `/changes/${start.changeId}/revise`, "ana", {
+    text: "Louder",
+  });
+  await idle();
+  const [change] = (await detail(id)).changes;
+  assert.equal(change.status, "building", change.note);
+  assert.equal(change.files.length, 3);
+  assert.deepEqual(await limits(), named);
+});
+
+test("a test that fails when it is started again starts no agent", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const id = await working();
+  await built(id);
+  const { head } = github.pulls[0];
+  github.check(head, "Board", "cancelled");
+  await hq.server.products.tick();
+  const asked = claude.asked.filter(isBuild).length;
+  github.check(head, "Board", "failure");
+  t.mock.timers.tick(5 * 60_000);
+  await hq.server.products.tick();
+  await idle();
+  const [change] = (await detail(id)).changes;
+  assert.equal(change.status, "ready");
+  assert.equal(change.checks[0].detail, "Failing: Board: job");
+  assert.equal(claude.asked.filter(isBuild).length, asked);
 });
 
 test("undoing what was merged commit by commit takes back all of it", async () => {

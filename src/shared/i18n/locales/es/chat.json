@@ -86,7 +86,8 @@
     "voiceInputUnavailableTitle": "El micrófono no está disponible",
     "autoModeMissing": "El modo automático seleccionado ya no está configurado.",
     "autoModelUnavailable": "El modelo seleccionado no está disponible en el proveedor configurado.",
-    "autoEffortUnavailable": "Este modelo no admite ningún nivel de esfuerzo dentro de los límites del modo automático."
+    "autoEffortUnavailable": "Este modelo no admite ningún nivel de esfuerzo dentro de los límites del modo automático.",
+    "signInNeeded": "El agente no pudo iniciar sesión. Puede que la sesión haya caducado o que no se haya aceptado su clave. Compruébalo y vuelve a enviar tu mensaje."
   },
   "contextPanel": {
     "actions": {
@@ -430,7 +431,8 @@
     "sessionFeedbackBad": "Mal",
     "sessionFeedbackDismiss": "Descartar",
     "providerError": {
-      "anthropicThinkingHistory": "Este chat no puede continuar con un modelo Claude porque su historial de razonamiento previo ya no tiene una forma que Claude acepte. Inicia un chat nuevo o cambia este chat a un modelo que no sea Claude para continuar."
+      "anthropicThinkingHistory": "Este chat no puede continuar con un modelo Claude porque su historial de razonamiento previo ya no tiene una forma que Claude acepte. Inicia un chat nuevo o cambia este chat a un modelo que no sea Claude para continuar.",
+      "signInNeeded": "El agente no pudo responder porque no ha iniciado sesión."
     },
     "notificationLabel": "Actualización entrante",
     "notificationNamedLabel": "Actualización de {{sender}}",
@@ -443,7 +445,8 @@
     "voiceSpeechSpokenLabel": "Hablado",
     "voiceSpeechInterruptedLabel": "Interrumpido",
     "voiceSpeechNotSpokenLabel": "No hablado",
-    "voiceSpeechFailedLabel": "Fallido"
+    "voiceSpeechFailedLabel": "Fallido",
+    "openProviderSettings": "Revisar el inicio de sesión"
   },
   "persona": {
     "chooseAssistant": "Elegir asistente",
@@ -807,5 +810,55 @@
     "confirmStop": "Detener monitor",
     "stopDescription": "¿Detener este monitor y su comando en segundo plano? La sesión del agente seguirá en ejecución.",
     "stopFailed": "No se pudo detener este monitor. Puede haber finalizado o sido reemplazado. Actualiza los detalles e inténtalo de nuevo."
+  },
+  "fileDiff": {
+    "changed": "Qué cambió",
+    "changesIn": "Cambios en {{path}}",
+    "count": "Líneas añadidas: {{added}}, líneas eliminadas: {{removed}}",
+    "failed": "Este cambio falló",
+    "showAll_one": "Mostrar la única línea",
+    "showAll_other": "Mostrar las {{count}} líneas",
+    "unchanged_one": "1 línea sin cambios",
+    "unchanged_other": "{{count}} líneas sin cambios",
+    "wholeFile": "Archivo completo"
+  },
+  "permissionMode": {
+    "cannotOnlyPlan": "Este agente no puede limitarse a planificar: puede cambiar archivos de todos modos. Elige otro agente o deja que te pregunte antes.",
+    "neverAsks": "Este agente nunca pregunta antes de hacer algo. Elige otro agente o deja que este trabaje sin preguntar.",
+    "notReached": "No se pudo indicar al agente qué puede hacer sin preguntar, así que no se le envió nada. Inténtalo de nuevo."
+  },
+  "permissionQuestion": {
+    "agent": "El agente",
+    "allowAlways": "Permitir siempre",
+    "allowOnce": "Permitir una vez",
+    "always": {
+      "claude": "Claude Code decide hasta dónde llega \"Permitir siempre\". Puede valer solo para este chat o guardarse para esta carpeta.",
+      "codexCommand": "\"Permitir siempre\" también vale para otros comandos que empiezan igual, en todas las carpetas, hasta que lo quites de las reglas de Codex.",
+      "goose": "\"Permitir siempre\" vale para este tipo de paso en todos los chats con Goose.",
+      "unknown": "Este agente no dice cuánto tiempo vale \"Permitir siempre\"."
+    },
+    "answer": "Responder",
+    "chatFolder": "Este chat trabaja en",
+    "command": "Comando",
+    "deny": "Denegar",
+    "denyEndsTurn": "Si lo deniegas, Codex se detiene. Después escríbele cómo seguir.",
+    "folder": "Se ejecuta en",
+    "long_one": "1 línea larga, desplázate para leerla entera",
+    "long_other": "{{count}} líneas, desplázate para leerlas todas",
+    "moreBelow": "Aquí hay más de lo que cabe. Desplázate para leerlo todo.",
+    "more_one": "1 pregunta más después de esta",
+    "more_other": "{{count}} preguntas más después de esta",
+    "reason": "El agente dice",
+    "rest": "También forma parte de esto",
+    "step": "El agente lo llama",
+    "title": {
+      "change_one": "{{agent}} quiere cambiar un archivo",
+      "change_other": "{{agent}} quiere cambiar {{count}} archivos",
+      "command": "{{agent}} quiere ejecutar un comando",
+      "other": "{{agent}} pregunta si puede hacer esto"
+    },
+    "unknown": "No dice qué archivos ni qué exactamente. Si no estás seguro, deniégalo y pregunta en el chat.",
+    "waiting": "El agente espera tu respuesta",
+    "wholeFile": "Si el archivo ya existe, se reemplaza por completo."
   }
 }

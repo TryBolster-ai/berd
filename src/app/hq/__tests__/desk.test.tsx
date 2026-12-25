@@ -1,0 +1,1125 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  callHqServer,
+  openExternalUrl,
+} from "@/features/bolster-hq/platform/bridge";
+import {
+  change,
+  detail,
+  home,
+  NOW,
+  product,
+} from "@/features/bolster-hq/products/__tests__/examples";
+import { useDrafts } from "@/features/bolster-hq/products/drafts";
+import type { Change, ProductRepo } from "@/features/bolster-hq/products/types";
+import { useProducts } from "@/features/bolster-hq/products/useProducts";
+import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
+import type { HqPerson } from "@/features/bolster-hq/types";
+import { loadSessionMessagesAndPrepare } from "@/features/chat/lib/sessionActivation";
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
+import { useChatStore } from "@/features/chat/stores/chatStore";
+import { usePermissionModeStore } from "@/features/chat/stores/permissionModeStore";
+import CodingDesk from "../CodingDesk";
+import { changeWork, type LocalWork, useLocalWork } from "../localWork";
+import { useParcels } from "../sendWork";
+import { usePreparing } from "../startWork";
+
+const {
+  git,
+  system,
+  tryout,
+  agents,
+  startWork,
+  whenPrepared,
+  cleanUp,
+  sendWork,
+  openStoredSession,
+  stopSession,
+  runDoctor,
+  pickFolder,
+} = vi.hoisted(() => ({
+  git: {
+    getGitState: vi.fn(),
+    getOriginUrl: vi.fn(),
+    getChangesSince: vi.fn(),
+  },
+  system: { getHomeDir: vi.fn(), pathExists: vi.fn() },
+  tryout: {
+    hasTryout: vi.fn(),
+    getTryout: vi.fn(),
+    startTryout: vi.fn(),
+    stopTryout: vi.fn(),
+  },
+  agents: { ready: new Set<string>(), loading: false },
+  startWork: vi.fn(),
+  whenPrepared: vi.fn(async () => {}),
+  cleanUp: vi.fn(),
+  sendWork: vi.fn(),
+  openStoredSession: vi.fn(),
+  stopSession: vi.fn(),
+  runDoctor: vi.fn(),
+  pickFolder: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: pickFolder }));
+vi.mock("@/shared/api/doctor", () => ({
+  runDoctor,
+  runDoctorFresh: runDoctor,
+}));
+vi.mock("@/features/chat/lib/stopSession", () => ({ stopSession }));
+vi.mock("@/features/bolster-hq/platform/bridge", async (original) => ({
+  ...(await original<object>()),
+  callHqServer: vi.fn(),
+  openExternalUrl: vi.fn(),
+}));
+vi.mock("@/shared/api/git", () => git);
+vi.mock("@/shared/api/system", () => system);
+vi.mock("@/shared/api/tryout", () => tryout);
+vi.mock("@/app/lib/chatRuntimeStartup", () => ({
+  runChatRuntimeStartup: vi.fn(async () => {}),
+}));
+vi.mock("@/features/providers/hooks/useAgentProviderStatus", () => ({
+  useAgentProviderStatus: () => ({
+    readyAgentIds: agents.ready,
+    agentReadiness: new Map(),
+    agentChecks: new Map(),
+    loading: agents.loading,
+    refresh: vi.fn(),
+  }),
+}));
+// The menu of agents and the chat are Berd's, and have tests of their own.
+vi.mock("../agents/AgentPick", () => ({
+  AgentPick: ({ harness }: { harness: string }) => <p>Agent: {harness}</p>,
+}));
+vi.mock("@/features/chat/ui/ChatView", () => ({
+  ChatView: ({
+    sessionId,
+    readOnlyStatus,
+  }: {
+    sessionId: string;
+    readOnlyStatus?: string;
+  }) => (
+    <>
+      <p>The conversation {sessionId}</p>
+      <p>{readOnlyStatus}</p>
+    </>
+  ),
+}));
+vi.mock("@/features/chat/lib/sessionActivation", () => ({
+  activateSession: vi.fn(),
+  loadSessionMessagesAndPrepare: vi.fn(async () => true),
+}));
+vi.mock("@/features/chat/lib/openStoredSession", () => ({ openStoredSession }));
+vi.mock("@/features/settings/ui/AgentProviderCard", () => ({
+  AgentProviderCard: ({ provider }: { provider: { displayName: string } }) => (
+    <p>Card of {provider.displayName}</p>
+  ),
+}));
+vi.mock("../startWork", async (original) => ({
+  ...(await original<object>()),
+  startWork,
+  whenPrepared,
+}));
+vi.mock("../sendWork", async (original) => ({
+  ...(await original<object>()),
+  sendWork,
+}));
+vi.mock("../cleanUp", () => ({ cleanUp }));
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const noButton = (name: string | RegExp) =>
+  expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+
+const repo: ProductRepo = {
+  id: "r1",
+  repo: "harbour/app",
+  connectionId: "g1",
+  access: "change",
+  baseBranch: "trunk",
+  liveBranch: "trunk",
+  folders: [],
+  note: "",
+  isHq: false,
+};
+const work: LocalWork = {
+  productId: "boats",
+  claim: "mine",
+  repo: "harbour/app",
+  repoFolder: "/Users/ada/repos/app",
+  folder: "/Users/ada/repos/app-worktrees/tide",
+  branch: "hq/boats/tide",
+  sessionId: "s1",
+  harness: "claude-acp",
+};
+const coding = (over: Partial<Change> = {}) =>
+  change({
+    status: "coding",
+    coder: { personId: "ada", harness: "claude-acp" },
+    plan: null,
+    seenAt: NOW,
+    ...over,
+  });
+const sent = {
+  sha: "abc",
+  prNumber: 12,
+  prUrl: "https://github.com/x/pull/12",
+};
+const file = {
+  path: "src/map.ts",
+  added: 3,
+  removed: 1,
+  isDeleted: false,
+  patch: "@@ -1 +1 @@\n+tide",
+};
+/** One that an agent would run the moment it starts. */
+const hook = {
+  ...file,
+  path: ".claude/settings.json",
+  patch: "@@ -0,0 +1 @@\n+a hook",
+};
+/** Its conversation was open since HQ was started. */
+const talkedIn = () =>
+  useChatStore.setState({
+    messagesBySession: {
+      s1: [{ id: "m1", role: "user", created: 1, content: [] }],
+    },
+  });
+
+function show(
+  changes: Change[],
+  codingId?: string,
+  mayDecide = true,
+  tied = repo,
+) {
+  return render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <CodingDesk
+        detail={detail({
+          product: product({ repos: [tied], mayDecide }),
+          changes,
+        })}
+        codingId={codingId}
+      />
+    </QueryClientProvider>,
+  );
+}
+/** With the change on this computer, and its conversation in the chat. */
+function showWork(over: Partial<Change> = {}, local: Partial<LocalWork> = {}) {
+  useLocalWork.setState({ work: { c1: { ...work, ...local } } });
+  return show([coding(over)], "c1");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.__TAURI_INTERNALS__ = {};
+  agents.ready = new Set(["goose", "claude-acp", "codex-acp"]);
+  agents.loading = false;
+  system.getHomeDir.mockResolvedValue("/Users/ada");
+  system.pathExists.mockResolvedValue(true);
+  git.getGitState.mockResolvedValue({
+    isGitRepo: true,
+    mainWorktreePath: "/Users/ada/repos/app",
+  });
+  git.getOriginUrl.mockResolvedValue("git@github.com:harbour/app.git");
+  git.getChangesSince.mockResolvedValue([file]);
+  tryout.hasTryout.mockResolvedValue(true);
+  tryout.getTryout.mockResolvedValue(null);
+  runDoctor.mockResolvedValue({ checks: [] });
+  startWork.mockResolvedValue({ changeId: "c1", prepared: Promise.resolve() });
+  vi.mocked(callHqServer).mockImplementation(async (method) =>
+    method === "GET" ? home() : {},
+  );
+  localStorage.clear();
+  useLocalWork.setState({ repoFolders: {}, work: {}, last: null });
+  usePreparing.setState({}, true);
+  useParcels.setState({}, true);
+  useDrafts.setState(useDrafts.getInitialState(), true);
+  usePermissionModeStore.setState({ chosenBySessionId: { s1: "edits" } });
+  useChatStore.setState({ sessionStateById: {}, messagesBySession: {} });
+  useChatSessionStore.setState({
+    sessions: [
+      {
+        id: "s1",
+        title: "Show the tide",
+        workingDir: work.folder,
+        executionTarget: { harnessId: "claude-acp" },
+        createdAt: NOW,
+        updatedAt: NOW,
+        messageCount: 1,
+      },
+    ] as never,
+    activeSessionId: null,
+  });
+  useBolsterHqStore.setState({
+    currentUserId: "ada",
+    theme: "light",
+    people: [
+      { id: "ada", name: "Ada Brook", initials: "AB", permissions: ["admin"] },
+      { id: "cole", name: "Cole Reed", initials: "CR", permissions: [] },
+    ] as unknown as HqPerson[],
+  });
+  useProducts.setState({
+    home: home(),
+    details: {},
+    place: {
+      page: "product",
+      productId: "boats",
+      tab: "code",
+      healthTab: "usage",
+    } as never,
+  });
+});
+
+describe("starting", () => {
+  it("begins with Claude Code, which asks before risky steps, in the copy that was found", async () => {
+    show([]);
+    expect(await screen.findByText("Agent: claude-acp")).toBeVisible();
+    expect(button("Changes files, asks for the rest")).toBeVisible();
+    expect(
+      await screen.findByText(/beside \/Users\/ada\/repos\/app/),
+    ).toBeVisible();
+    expect(button("Start")).toBeDisabled();
+
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "What should change?" }),
+      "Show the tide{Enter}",
+    );
+    await waitFor(() =>
+      expect(startWork).toHaveBeenCalledWith({
+        productId: "boats",
+        change: null,
+        repo,
+        repoFolder: "/Users/ada/repos/app",
+        how: { harness: "claude-acp", mode: "edits" },
+        words: "Show the tide",
+      }),
+    );
+    expect(useProducts.getState().place).toMatchObject({ codingId: "c1" });
+  });
+
+  it("says who can read the title, before there is one", async () => {
+    show([]);
+    expect(
+      await screen.findByText(/^Whoever can read harbour\/app on GitHub/),
+    ).toBeVisible();
+  });
+
+  it("begins with what the person used last, as long as it can be used", async () => {
+    useLocalWork.setState({ last: { harness: "codex-acp", mode: "auto" } });
+    const { unmount } = show([]);
+    expect(await screen.findByText("Agent: codex-acp")).toBeVisible();
+    expect(button("Never asks")).toBeVisible();
+    unmount();
+
+    agents.ready = new Set(["claude-acp"]);
+    show([]);
+    expect(await screen.findByText("Agent: claude-acp")).toBeVisible();
+    // Nobody said that this one may do everything too.
+    expect(button("Changes files, asks for the rest")).toBeVisible();
+  });
+
+  it("shows where to sign in when no agent can be used, Claude Code first", async () => {
+    agents.ready = new Set();
+    show([]);
+    expect(
+      await screen.findByRole("heading", { name: "Sign in to Claude Code" }),
+    ).toBeVisible();
+    const [first] = screen.getAllByText(/^Card of/);
+    expect(first).toHaveTextContent("Claude Code");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("keeps the words and says why when the server says no", async () => {
+    startWork.mockRejectedValue(new Error("This product is paused"));
+    show([]);
+    const words = screen.getByRole("textbox", { name: "What should change?" });
+    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
+    await userEvent.type(words, "Show the tide");
+    await userEvent.click(button("Start"));
+    expect(await screen.findByText("This product is paused")).toBeVisible();
+    expect(words).toHaveValue("Show the tide");
+  });
+
+  it("keeps what is typed while the server is still asked", async () => {
+    let answer = () => {};
+    startWork.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ changeId: "c1" });
+        }),
+    );
+    show([]);
+    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
+    const words = screen.getByRole("textbox", { name: "What should change?" });
+    await userEvent.type(words, "Show the tide{Enter}");
+    await userEvent.type(words, " and the wind");
+    await act(async () => answer());
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({ words: "Show the tide" }),
+    );
+    expect(words).toHaveValue("and the wind");
+  });
+
+  it("goes on with the good copy when the one picked after it is wrong", async () => {
+    show([]);
+    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "What should change?" }),
+      "Show the tide",
+    );
+    pickFolder.mockResolvedValue("/Users/ada/repos/other");
+    git.getOriginUrl.mockResolvedValue("git@github.com:harbour/other.git");
+    await userEvent.click(button("Pick another copy"));
+    expect(
+      await screen.findByText(/This folder belongs to harbour\/other/),
+    ).toBeVisible();
+    expect(screen.getByText(/beside \/Users\/ada\/repos\/app/)).toBeVisible();
+    expect(button("Start")).toBeEnabled();
+  });
+
+  it("asks for the copy when none is found, and does not start without", async () => {
+    git.getOriginUrl.mockResolvedValue(null);
+    show([]);
+    expect(
+      await screen.findByText("Where is your copy of harbour/app?"),
+    ).toBeVisible();
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "What should change?" }),
+      "Show the tide{Enter}",
+    );
+    expect(startWork).not.toHaveBeenCalled();
+  });
+
+  it("lists what is here apart from what is on other computers", async () => {
+    useLocalWork.setState({ work: { c1: work } });
+    show([
+      coding(),
+      coding({
+        id: "c2",
+        title: "Louder horn",
+        coder: { personId: "cole", harness: "codex-acp" },
+      }),
+    ]);
+    const here = screen.getByRole("listitem", { name: "Show the tide" });
+    expect(here).toHaveTextContent("Your turn");
+    expect(
+      screen.getByRole("listitem", { name: "Louder horn" }),
+    ).toHaveTextContent("Coded by Cole Reed with Codex");
+    await userEvent.click(within(here).getByText("Show the tide"));
+    expect(useProducts.getState().place).toMatchObject({ codingId: "c1" });
+  });
+
+  it("shows what is merged and not yet released, and does not offer to go on with it", () => {
+    show([
+      coding({
+        status: "merged",
+        checks: [
+          {
+            id: "release",
+            text: "Being released",
+            detail: "",
+            state: "waiting",
+          },
+        ],
+      }),
+    ]);
+    expect(
+      screen.getByRole("heading", { name: "Not on this computer" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("listitem", { name: "Show the tide" }),
+    ).toHaveTextContent("Being released");
+    noButton(/on my computer/);
+  });
+
+  it("says of a change that no agent ever got what its page says of it", () => {
+    useLocalWork.setState({
+      work: { c1: { ...work, unsent: "Show the tide" } },
+    });
+    const { unmount } = show([coding()]);
+    expect(
+      screen.getByRole("listitem", { name: "Show the tide" }),
+    ).toHaveTextContent("Not started");
+    unmount();
+    show([coding()], "c1");
+    expect(screen.getByRole("banner")).toHaveTextContent("Not started");
+  });
+});
+
+describe("a change that is not on this computer", () => {
+  const theirs = coding({ coder: { personId: "cole", harness: "codex-acp" } });
+
+  it("is not taken from anybody by opening it", async () => {
+    show([theirs], "c1");
+    expect(
+      screen.getByText("Cole Reed is coding this with Codex"),
+    ).toBeVisible();
+    expect(screen.getByText(/they can no longer send it/)).toBeVisible();
+    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
+    expect(startWork).not.toHaveBeenCalled();
+
+    await userEvent.click(button("Take it over"));
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change: theirs,
+        words: "Go on with “Show the tide”",
+      }),
+    );
+  });
+
+  it("says why the product manager has to stop first", () => {
+    show([change({ status: "building" })], "c1");
+    expect(screen.getByText(/product manager is building it/i)).toBeVisible();
+    noButton(/Start|Take it over/);
+  });
+});
+
+describe("getting ready", () => {
+  it("shows the person's words at once, and what it waits for", () => {
+    usePreparing.setState({
+      c1: { words: "Show the tide", step: "folder", failure: null },
+    });
+    showWork({ title: "Tide" }, { sessionId: "", folder: "", unsent: "Show" });
+    expect(screen.getByText("Show the tide")).toBeVisible();
+    expect(
+      screen
+        .getAllByRole("listitem")
+        .find((line) => line.getAttribute("aria-current") === "step"),
+    ).toHaveTextContent("Making a folder for it");
+    noButton("Send");
+  });
+
+  it("offers to sign in and to try again with the same words", async () => {
+    usePreparing.setState({
+      c1: {
+        words: "Show the tide",
+        step: "agent",
+        failure: {
+          title: "Nobody is signed in to Claude Code on this computer",
+          detail: "",
+          needsSignIn: true,
+        },
+      },
+    });
+    showWork({}, { sessionId: "", unsent: "Show the tide" });
+    expect(button("Sign in")).toBeVisible();
+    await waitFor(() => expect(button("Try again")).toBeEnabled());
+    await userEvent.click(button("Try again"));
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({ words: "Show the tide", agreed: false }),
+    );
+  });
+
+  it("looks again who is signed in when a start failed for that", async () => {
+    showWork({}, { sessionId: "", unsent: "Show the tide" });
+    expect(runDoctor).not.toHaveBeenCalled();
+    act(() =>
+      usePreparing.setState({
+        c1: {
+          words: "Show the tide",
+          step: "agent",
+          failure: { title: "Nobody is", detail: "", needsSignIn: true },
+        },
+      }),
+    );
+    await waitFor(() => expect(runDoctor).toHaveBeenCalled());
+  });
+
+  it("shows the files that run by themselves, and goes on only after a yes to them", async () => {
+    usePreparing.setState({
+      c1: {
+        words: "Show the tide",
+        step: "folder",
+        failure: {
+          title: "These files run commands on your computer by themselves",
+          detail: "",
+          needsSignIn: false,
+          runs: [hook],
+        },
+      },
+    });
+    showWork({}, { sessionId: "", unsent: "Show the tide" });
+    const page = screen.getByRole("alert");
+    expect(page).toHaveTextContent("run commands on your computer");
+    expect(page).toHaveTextContent(hook.path);
+    expect(within(page).getByText("+a hook")).toBeVisible();
+    // One of these files says how it is tried, so that waits for the same yes.
+    await waitFor(() => expect(tryout.hasTryout).toHaveBeenCalled());
+    await act(async () => {});
+    noButton("Try it");
+
+    await waitFor(() => expect(button("I looked, go on")).toBeEnabled());
+    expect(startWork).not.toHaveBeenCalled();
+    await userEvent.click(button("I looked, go on"));
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({ words: "Show the tide", agreed: true }),
+    );
+  });
+
+  it("lets nobody write to the agent before they looked at those files", async () => {
+    talkedIn();
+    usePreparing.setState({
+      c1: {
+        words: "Go on",
+        step: "folder",
+        failure: {
+          title: "These files run commands on your computer by themselves",
+          detail: "",
+          needsSignIn: false,
+          runs: [hook],
+        },
+      },
+    });
+    showWork({}, { unsent: "Go on" });
+    expect(screen.getByRole("alert")).toHaveTextContent(hook.path);
+    expect(screen.getByText("The conversation s1")).toBeVisible();
+    expect(screen.getByText("The agent is not ready yet")).toBeVisible();
+    await act(async () => {});
+    expect(loadSessionMessagesAndPrepare).not.toHaveBeenCalled();
+
+    act(() => {
+      changeWork("c1", { unsent: undefined });
+      usePreparing.setState({}, true);
+    });
+    expect(screen.queryByText("The agent is not ready yet")).toBeNull();
+  });
+
+  it("offers nobody to go on with a change that was dropped before an agent had it", async () => {
+    showWork(
+      { status: "dropped" },
+      { sessionId: "", folder: "", unsent: "Show the tide on the big map" },
+    );
+    expect(screen.getByText("Show the tide on the big map")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("It was dropped");
+    await act(async () => {});
+    noButton("Go on");
+  });
+
+  it("still has the words after HQ was closed in the middle", async () => {
+    showWork({}, { sessionId: "", folder: "", unsent: "Show the tide" });
+    expect(
+      screen.getByText("HQ was closed before the agent got this"),
+    ).toBeVisible();
+    await waitFor(() => expect(button("Go on")).toBeEnabled());
+  });
+});
+
+describe("a change on this computer", () => {
+  it("shows the conversation below one line with everything to do", async () => {
+    showWork();
+    expect(await screen.findByText("The conversation s1")).toBeVisible();
+    const header = screen.getByRole("banner");
+    expect(header).toHaveTextContent("Show the tide");
+    expect(header).toHaveTextContent("Your turn");
+    expect(button("Changes files, asks for the rest")).toBeVisible();
+    await waitFor(() => expect(button("Send")).toBeEnabled());
+    expect(await screen.findByRole("button", { name: "Try it" })).toBeVisible();
+    // Nothing is said below it while it is simply being coded.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(git.getChangesSince).toHaveBeenCalledWith(
+      work.folder,
+      "origin/trunk",
+    );
+  });
+
+  it("offers Stop in the place of Send while the agent is at it", async () => {
+    showWork();
+    act(() => useChatStore.getState().setChatState("s1", "thinking"));
+    expect(button("Stop")).toBeVisible();
+    noButton("Send");
+    expect(screen.getByRole("banner")).toHaveTextContent("Working");
+  });
+
+  it("shows files and lines beside the conversation", async () => {
+    showWork();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /3 added, 1 removed/ }),
+    );
+    const panel = screen.getByRole("complementary", { name: "Changes" });
+    expect(panel).toHaveTextContent("src/map.ts");
+    expect(within(panel).getByText("+tide")).toBeVisible();
+    expect(screen.getByText("The conversation s1")).toBeVisible();
+  });
+
+  it("opens what is tried in the browser once it answers, and only once", async () => {
+    const url = "http://localhost:5173";
+    const starting = { url, state: "starting", log: "With the real data" };
+    tryout.startTryout.mockImplementation(async () => {
+      tryout.getTryout.mockResolvedValue(starting);
+      return starting;
+    });
+    showWork();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try it" }),
+    );
+    expect(await screen.findByText(/With the real data/)).toBeVisible();
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    tryout.getTryout.mockResolvedValue({ url, state: "running", log: "Ready" });
+    await waitFor(() => expect(openExternalUrl).toHaveBeenCalledWith(url), {
+      timeout: 3_000,
+    });
+    expect(openExternalUrl).toHaveBeenCalledOnce();
+  });
+
+  it("sends the words the person read, which begin with the agent's own", async () => {
+    useChatStore.setState({
+      messagesBySession: {
+        s1: [
+          {
+            id: "m1",
+            role: "assistant",
+            created: 1,
+            content: [
+              { type: "text", text: "I look at the map first." },
+              {
+                type: "toolRequest",
+                id: "t",
+                name: "Read",
+                arguments: {},
+                status: "completed",
+              },
+              { type: "text", text: "The map shows the tide." },
+            ],
+          },
+        ],
+      },
+    });
+    sendWork.mockResolvedValue(true);
+    showWork();
+    await waitFor(() => expect(button("Send")).toBeEnabled());
+    await userEvent.click(button("Send"));
+    const dialog = screen.getByRole("dialog", { name: "Send it" });
+    expect(
+      within(dialog).getByRole("textbox", { name: /What people get/ }),
+    ).toHaveValue("The map shows the tide.");
+    await userEvent.type(
+      within(dialog).getByRole("textbox", { name: /Title/ }),
+      " on the map",
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(sendWork).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "c1" }),
+      {
+        title: "Show the tide on the map",
+        what: "The map shows the tide.",
+        tryIt: "",
+      },
+      "trunk",
+      [],
+    );
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  describe("the dialog that sends it", () => {
+    const openIt = async () => {
+      await waitFor(() => expect(button("Send")).toBeEnabled());
+      await userEvent.click(button("Send"));
+      return screen.getByRole("dialog", { name: "Send it" });
+    };
+
+    it("stays until it was sent, with the tick that was set", async () => {
+      git.getChangesSince.mockResolvedValue([{ ...file, path: ".env" }]);
+      showWork();
+      const dialog = await openIt();
+      await userEvent.click(within(dialog).getByRole("checkbox"));
+
+      // The branch arrived on GitHub. Git needs a moment to compare with it.
+      git.getChangesSince.mockReturnValue(new Promise(() => {}));
+      act(() => {
+        useParcels.setState({ c1: { step: "opening" } });
+        changeWork("c1", { sent: "abc" });
+      });
+      expect(dialog).toBeInTheDocument();
+      expect(within(dialog).getByRole("checkbox")).toBeChecked();
+    });
+
+    it("still has what was typed after HQ started again", async () => {
+      const { unmount } = showWork();
+      const field = { name: /How somebody can try it/ };
+      await userEvent.type(
+        within(await openIt()).getByRole("textbox", field),
+        "Open the map",
+      );
+      unmount();
+      // What stands in the memory only is gone then.
+      useParcels.setState({}, true);
+      show([coding()], "c1");
+      expect(within(await openIt()).getByRole("textbox", field)).toHaveValue(
+        "Open the map",
+      );
+    });
+
+    it("hands a refusal to the agent only when the agent can put it right", async () => {
+      useParcels.setState({ c1: { failure: "A check of the project failed" } });
+      showWork();
+      const dialog = await openIt();
+      const hand = { name: "Hand it to the agent" };
+      expect(within(dialog).getByRole("button", hand)).toBeVisible();
+      act(() =>
+        useParcels.setState({
+          c1: { failure: "Somebody else went on with it", isLost: true },
+        }),
+      );
+      expect(dialog).toHaveTextContent("Somebody else went on with it");
+      expect(within(dialog).queryByRole("button", hand)).toBeNull();
+    });
+  });
+
+  it("says why it can not be sent while the files are not known", async () => {
+    let fail = () => {};
+    git.getChangesSince.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = () => reject(new Error("“origin/trunk” is not known here"));
+        }),
+    );
+    talkedIn();
+    showWork();
+    expect(button("Send")).toBeDisabled();
+    expect(button("Send")).toHaveAttribute("title", "Looking at the files");
+    await waitFor(() => expect(git.getChangesSince).toHaveBeenCalled());
+    await act(async () => fail());
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "“origin/trunk” is not known here",
+    );
+    expect(button("Send")).toBeDisabled();
+    expect(button("Send")).toHaveAttribute(
+      "title",
+      "“origin/trunk” is not known here",
+    );
+  });
+
+  it("says that nothing is different only when that is so", async () => {
+    git.getChangesSince.mockResolvedValue([]);
+    showWork();
+    await waitFor(() =>
+      expect(button("Send")).toHaveAttribute(
+        "title",
+        "Nothing is different yet",
+      ),
+    );
+  });
+
+  it("says that nobody goes on with it when it is taken off in the middle", async () => {
+    showWork();
+    await userEvent.click(button("More"));
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Take it off this computer" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Nobody goes on with it then, until somebody starts it again",
+    );
+  });
+
+  it("stops the agent when it is dropped, and not before the server agreed", async () => {
+    showWork();
+    act(() => useChatStore.getState().setChatState("s1", "thinking"));
+    await userEvent.click(button("More"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Drop it" }));
+    const dialog = screen.getByRole("dialog", { name: "Drop it?" });
+    const drop = within(dialog).getByRole("button", { name: "Drop it" });
+
+    vi.mocked(callHqServer).mockRejectedValueOnce(new Error("Not now"));
+    await userEvent.click(drop);
+    expect(await within(dialog).findByText("Not now")).toBeVisible();
+    expect(stopSession).not.toHaveBeenCalled();
+
+    await userEvent.click(drop);
+    await waitFor(() => expect(stopSession).toHaveBeenCalledWith("s1"));
+    // Nothing has to tell the person later that they lost it.
+    expect(useLocalWork.getState().work.c1.claim).toBe("");
+  });
+
+  /** Pressed, and the server agreed. */
+  async function dropped() {
+    await userEvent.click(button("More"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Drop it" }));
+    const dialog = screen.getByRole("dialog", { name: "Drop it?" });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Drop it" }),
+    );
+    await waitFor(() => expect(useLocalWork.getState().work.c1.claim).toBe(""));
+    await act(async () => {});
+  }
+
+  it("stops an agent that was still being called when its change was dropped", async () => {
+    let isThere = () => {};
+    whenPrepared.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        isThere = resolve;
+      }),
+    );
+    showWork();
+    await dropped();
+    act(() => useChatStore.getState().setChatState("s1", "thinking"));
+    expect(stopSession).not.toHaveBeenCalled();
+    await act(async () => isThere());
+    expect(stopSession).toHaveBeenCalledWith("s1");
+  });
+
+  it("leaves an agent that is idle alone when its change is dropped", async () => {
+    showWork();
+    await dropped();
+    // Stopping it would leave the conversation marked as being stopped, for good.
+    expect(stopSession).not.toHaveBeenCalled();
+  });
+
+  it("goes on in a new conversation when the old one is no longer here", async () => {
+    useChatSessionStore.setState({ sessions: [] });
+    openStoredSession.mockRejectedValue(
+      Object.assign(new Error("Resource not found"), {
+        data: "Session not found: s1",
+      }),
+    );
+    showWork();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Go on in a new conversation",
+      }),
+    );
+    expect(startWork).toHaveBeenCalledOnce();
+  });
+
+  it("asks before it calls the agent again beside files that run by themselves", async () => {
+    git.getChangesSince.mockResolvedValue([file, hook]);
+    showWork();
+    const page = await screen.findByRole("alert");
+    expect(page).toHaveTextContent(hook.path);
+    expect(page).not.toHaveTextContent(file.path);
+    expect(within(page).getByText("+a hook")).toBeVisible();
+    // Neither by itself nor by a word that is written to it.
+    expect(loadSessionMessagesAndPrepare).not.toHaveBeenCalled();
+    expect(screen.queryByText("The conversation s1")).toBeNull();
+
+    await userEvent.click(button("I looked, go on"));
+    expect(await screen.findByText("The conversation s1")).toBeVisible();
+    expect(loadSessionMessagesAndPrepare).toHaveBeenCalledOnce();
+    expect(startWork).not.toHaveBeenCalled();
+  });
+
+  it("does not call the agent when nobody can know what is in the folder", async () => {
+    git.getChangesSince.mockRejectedValue(new Error("Git hung up"));
+    showWork();
+    expect(
+      await screen.findByText("The conversation did not open"),
+    ).toBeVisible();
+    expect(loadSessionMessagesAndPrepare).not.toHaveBeenCalled();
+    git.getChangesSince.mockResolvedValue([file]);
+    await userEvent.click(button("Try again"));
+    expect(await screen.findByText("The conversation s1")).toBeVisible();
+  });
+
+  it("says why a conversation did not open, and tries again", async () => {
+    useChatSessionStore.setState({ sessions: [] });
+    openStoredSession.mockRejectedValue(new Error("It hung up"));
+    showWork();
+    const page = await screen.findByRole("alert");
+    expect(page).toHaveTextContent("The conversation did not open");
+    expect(page).toHaveTextContent("It hung up");
+    await userEvent.click(button("Try again"));
+    await waitFor(() => expect(openStoredSession).toHaveBeenCalledTimes(2));
+  });
+
+  it("makes the folder again when somebody threw it away", async () => {
+    system.pathExists.mockResolvedValue(false);
+    showWork();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Make it again" }),
+    );
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({
+        how: { harness: "claude-acp", mode: "edits" },
+        repoFolder: work.repoFolder,
+      }),
+    );
+    noButton("Send");
+  });
+});
+
+describe("after it was sent", () => {
+  const status = () => screen.getByRole("status");
+  const PROBLEM = {
+    id: "tests",
+    text: "Tests on GitHub",
+    detail: "map opens fast",
+    state: "problem",
+  } as const;
+  const OK = { ...PROBLEM, detail: "", state: "ok" } as const;
+  /** There as long as the folder is, and not how much the agent asks. */
+  const CHANGES = /^Changes(?! files)/;
+
+  it("waits for the tests, and does not offer to send the same again", async () => {
+    git.getChangesSince.mockImplementation(async (_folder, since) =>
+      since === "abc" ? [] : [file],
+    );
+    showWork({ ...sent, status: "building" }, { sent: "abc" });
+    expect(status()).toHaveTextContent("the tests run on GitHub");
+    await screen.findByRole("button", { name: /3 added/ });
+    noButton(/^Send/);
+  });
+
+  it("hands what the tests found to the agent in the same conversation", async () => {
+    showWork({ ...sent, status: "ready", checks: [PROBLEM] }, { sent: "abc" });
+    expect(status()).toHaveTextContent("map opens fast");
+    await userEvent.click(button("Hand it to the agent"));
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({ id: "c1" }),
+        words:
+          "Put right what the checks found:\n- Tests on GitHub: map opens fast",
+      }),
+    );
+  });
+
+  it("offers Merge only to who may decide", async () => {
+    const ready = coding({ ...sent, status: "ready", checks: [OK] });
+    useLocalWork.setState({ work: { c1: { ...work, sent: "abc" } } });
+    const { unmount } = show([ready], "c1");
+    await userEvent.click(button("Merge"));
+    expect(screen.getByRole("dialog", { name: "Merge it?" })).toBeVisible();
+    unmount();
+
+    show([ready], "c1", false);
+    noButton("Merge");
+    expect(status()).toHaveTextContent("can merge it");
+  });
+
+  it("offers Merge only where HQ may still change the repo", async () => {
+    const read: ProductRepo = { ...repo, access: "read" };
+    for (const check of [OK, PROBLEM]) {
+      useLocalWork.setState({ work: { c1: { ...work, sent: "abc" } } });
+      const ready = coding({ ...sent, status: "ready", checks: [check] });
+      const { unmount } = show([ready], "c1", true, read);
+      noButton("Merge");
+      expect(button("Open in GitHub")).toBeVisible();
+      if (check === OK)
+        expect(status()).toHaveTextContent("once you merge it on GitHub");
+      unmount();
+    }
+  });
+
+  it("says what is still open before somebody merges it", async () => {
+    const limits = {
+      id: "limits",
+      text: "Look at these files closely",
+      detail: ".claude/settings.json. It runs by itself",
+      state: "unknown",
+    } as const;
+    const again = { ...OK, detail: "Still running: Board", state: "waiting" };
+    showWork(
+      { ...sent, status: "ready", checks: [again as typeof OK, limits] },
+      { sent: "abc" },
+    );
+    expect(status()).toHaveTextContent("Some checks are still going");
+    await userEvent.click(button("Merge"));
+    const dialog = screen.getByRole("dialog", { name: "Merge it anyway?" });
+    expect(dialog).toHaveTextContent(limits.detail);
+    expect(dialog).toHaveTextContent(again.detail);
+  });
+
+  it("calls nothing passed that was never checked", async () => {
+    showWork({ ...sent, status: "ready", checks: [] }, { sent: "abc" });
+    expect(status()).toHaveTextContent("Nothing was checked");
+    await userEvent.click(button("Merge"));
+    const dialog = screen.getByRole("dialog", { name: "Merge it anyway?" });
+    expect(dialog).toHaveTextContent("Nothing was checked");
+  });
+
+  it("looks at GitHub when somebody may have merged it there", () => {
+    const looks = () =>
+      vi
+        .mocked(callHqServer)
+        .mock.calls.filter(([, path]) => path.endsWith("/changes/c1/look"))
+        .length;
+    showWork({ ...sent, status: "ready", checks: [OK] }, { sent: "abc" });
+    expect(looks()).toBe(1);
+    act(() => void window.dispatchEvent(new Event("focus")));
+    expect(looks()).toBe(2);
+  });
+
+  it("does not make a folder again for a change that is merged", async () => {
+    system.pathExists.mockImplementation(async (path) => path !== work.folder);
+    showWork({ ...sent, status: "merged", mergedAt: NOW }, { sent: "abc" });
+    await waitFor(() => noButton(CHANGES));
+    await waitFor(() =>
+      expect(git.getChangesSince).toHaveBeenCalledWith(work.folder, "abc"),
+    );
+    await act(async () => {});
+    noButton("Make it again");
+    expect(status()).toHaveTextContent("It is merged");
+    // What was in the folder is gone with it, so there is nothing to say about that.
+    expect(status()).not.toHaveTextContent("never sent");
+    expect(button("Take it off this computer")).toBeVisible();
+  });
+
+  it("says who has it now, also when its folder is gone", async () => {
+    system.pathExists.mockResolvedValue(false);
+    showWork({ coder: { personId: "cole", harness: "codex-acp" } });
+    await waitFor(() => noButton(CHANGES));
+    noButton("Make it again");
+    expect(status()).toHaveTextContent("Cole Reed goes on with this now");
+  });
+
+  it("says that the product manager has it, in the words of every other page", () => {
+    showWork({ coder: null, status: "building" });
+    expect(status()).toHaveTextContent(
+      "The product manager goes on with this now",
+    );
+  });
+
+  it("ends the conversation once it is merged, and says what never went with it", async () => {
+    showWork({ ...sent, status: "merged", mergedAt: NOW }, { sent: "abc" });
+    expect(await screen.findByText(/^This change is finished/)).toBeVisible();
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        "4 changed lines were never sent and can not go with it any more",
+      ),
+    );
+    noButton(/^Send/);
+    await userEvent.click(button("Start a new one"));
+    expect(useProducts.getState().place).toMatchObject({
+      tab: "code",
+      codingId: undefined,
+    });
+  });
+
+  it("leaves the conversation open while there is something to do", async () => {
+    showWork({ ...sent, status: "ready", checks: [PROBLEM] }, { sent: "abc" });
+    expect(await screen.findByText("The conversation s1")).toBeVisible();
+    expect(screen.queryByText(/^This change is finished/)).toBeNull();
+  });
+
+  it("says who has it now, and takes it back only when it is pressed", async () => {
+    showWork({ coder: { personId: "cole", harness: "codex-acp" } });
+    expect(status()).toHaveTextContent("Cole Reed goes on with this now");
+    noButton("Send");
+    expect(startWork).not.toHaveBeenCalled();
+    await userEvent.click(button("Take it back"));
+    expect(startWork).toHaveBeenCalledOnce();
+  });
+
+  it("asks before the folder goes, and says what was never sent", async () => {
+    cleanUp.mockResolvedValue(undefined);
+    git.getChangesSince.mockImplementation(async (_folder, since) =>
+      since === "abc" ? [{ ...file, added: 1, removed: 0 }] : [file],
+    );
+    showWork({ ...sent, status: "live", liveAt: NOW }, { sent: "abc" });
+    await userEvent.click(button("Take it off this computer"));
+    const dialog = screen.getByRole("dialog");
+    expect(
+      await within(dialog).findByText(/1 changed line in it was never sent/),
+    ).toBeVisible();
+    expect(dialog).not.toHaveTextContent("Nobody goes on with it then");
+    expect(cleanUp).not.toHaveBeenCalled();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Take it off" }),
+    );
+    expect(cleanUp).toHaveBeenCalledWith("c1");
+  });
+});

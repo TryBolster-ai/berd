@@ -237,6 +237,7 @@ pub fn run() {
             #[cfg(feature = "block-automations")]
             app.manage(commands::automations::AutomationStreamState::default());
             app.manage(commands::terminal::TerminalState::default());
+            app.manage(std::sync::Arc::new(services::tryout::Tryouts::default()));
             app.manage(commands::window_session::WindowSessionRegistry::default());
             app.manage(commands::message_search::MessageSearchState::default());
             app.manage(commands::agent_setup::AgentSetupRegistry::default());
@@ -590,6 +591,7 @@ pub fn run() {
             commands::feedback_survey::claim_session_feedback_survey_cooldown,
             commands::git::get_git_state,
             commands::git_changes::get_changed_files,
+            commands::git_changes_since::get_git_changes_since,
             commands::git::git_switch_branch,
             commands::git::git_stash,
             commands::git::git_init,
@@ -601,6 +603,13 @@ pub fn run() {
             commands::git::git_delete_branch,
             commands::git::git_create_worktree,
             commands::git::git_remove_worktree,
+            commands::git_repair_worktree::git_repair_worktree,
+            commands::git_send::get_git_origin_url,
+            commands::git_send::git_send_branch,
+            commands::tryout::has_tryout,
+            commands::tryout::start_tryout,
+            commands::tryout::get_tryout,
+            commands::tryout::stop_tryout,
             commands::pull_requests::get_pull_request_summaries,
             commands::home_widget_media::import_home_widget_photo,
             commands::installation::get_installation_cohort,
@@ -777,6 +786,8 @@ pub fn run() {
                 app.state::<commands::global_shortcut::GlobalShortcutHandlerState>()
                     .stop();
                 app.state::<commands::terminal::TerminalState>().stop_all();
+                app.state::<std::sync::Arc<services::tryout::Tryouts>>()
+                    .stop_all();
                 app.state::<commands::native_voice::NativeVoiceState>()
                     .stop_for_app_exit();
                 app.state::<commands::siri_voice::SiriVoiceState>()

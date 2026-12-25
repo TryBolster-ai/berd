@@ -32,6 +32,8 @@ import { useRuntimeConfigStore } from "@/shared/runtime-config/runtimeConfigStor
 import { resolveManagedGooseProviderSelection } from "@/shared/runtime-config/modelProviderPolicy";
 import { getStyleGuidelinesPrompt } from "@/shared/preferences/styleGuidelinesPreference";
 import { getBerdctlPreamble } from "@/features/berdctl/appPreamble";
+import { applyChosenPermissionMode } from "@/features/chat/lib/applyPermissionMode";
+import { inheritPermissionMode } from "@/features/chat/stores/permissionModeStore";
 import { INTERACTION_NORMS_PREAMBLE } from "@/shared/api/interactionNorms";
 import { perfLog } from "@/shared/lib/perfLog";
 import {
@@ -182,6 +184,10 @@ async function acpSendMessageNow(
       `Session provider ${providerId} is outside the managed Goose provider policy. Re-prepare the session before prompting.`,
     );
   }
+
+  // First of all, so that nothing of a prompt goes out to an agent that could
+  // not be told how much to ask.
+  await applyChosenPermissionMode(sessionId, providerId);
 
   // Goose owns prompt assembly and accepts a real system prompt via its ACP
   // extension. External agent harnesses (Claude Code, Codex, ...) ignore that
@@ -639,6 +645,7 @@ export async function acpDuplicateSession(
   options?: AcpDuplicateSessionOptions,
 ): Promise<AcpSessionInfo> {
   const session = await directAcp.forkSession(sessionId, workingDir, options);
+  inheritPermissionMode(sessionId, session.sessionId);
   const normalizedTitle = duplicateTitle?.trim();
   if (!normalizedTitle) {
     return session;

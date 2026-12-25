@@ -1,0 +1,4 @@
+{
+  "run": ["bash", "scripts/try-in-hq.sh"],
+  "url": "http://127.0.0.1:1540"
+}

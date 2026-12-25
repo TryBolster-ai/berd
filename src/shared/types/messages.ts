@@ -137,12 +137,24 @@ export interface ToolRequestContent {
   subagentTaskIsConfigured?: boolean;
 }
 
+/**
+ * What an agent changes in one file. `oldText` is null when it only says what
+ * the file becomes: it is new, or replaced as a whole.
+ */
+export interface FileDiff {
+  path: string;
+  oldText: string | null;
+  newText: string;
+}
+
 export interface ToolResponseContent {
   type: "toolResponse";
   id: string;
   name: string;
   result: string;
   structuredContent?: unknown;
+  /** Files the tool changed, when the agent says how. They are not in `result`. */
+  diffs?: FileDiff[];
   isError: boolean;
   annotations?: Annotations;
 }
@@ -210,6 +222,9 @@ export type SystemNotificationAction =
     }
   | {
       type: "openContextPanel";
+    }
+  | {
+      type: "openProviderSettings";
     };
 
 export interface SystemNotificationContent {

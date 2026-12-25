@@ -172,3 +172,33 @@ describe("muted-foreground on popover", () => {
     }
   });
 });
+
+describe("fonts and radii", () => {
+  const VALUES = {
+    "--radius-xs": "6px",
+    "--radius-sm": "12px",
+    "--radius-md": "18px",
+    "--radius-lg": "24px",
+    "--radius-composer": "40px",
+    "--font-serif": "serif",
+    "--font-display": '"Inter", system-ui, sans-serif',
+    "--font-mono": '"Geist Mono", ui-monospace, SFMono-Regular, monospace',
+  };
+
+  it("look the same as ever in Berd itself", () => {
+    const values = declarationsMap(":root {");
+    for (const [token, value] of Object.entries(VALUES)) {
+      expect(values.get(token)).toBe(value);
+    }
+    expect(values.get("--font-sans")?.replace(/\s+/g, " ")).toBe(
+      '"Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+    );
+  });
+
+  it("can be changed by a wrapper, because no utility has the value written into it", () => {
+    const theme = declarationsMap("@theme inline {");
+    for (const token of [...Object.keys(VALUES), "--font-sans"]) {
+      expect(theme.get(token)).toBe(`var(${token})`);
+    }
+  });
+});

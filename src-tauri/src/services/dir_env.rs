@@ -658,6 +658,59 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn shell_settings_that_go_into_tmux_are_still_read() {
+        let temp = tempfile::tempdir().expect("temp dir");
+        let shell = write_fake_shell(
+            temp.path(),
+            "#!/bin/sh\n[ -z \"$TMUX\" ] && exit 1\nCUSTOM_VAR=present /bin/sh -s\n",
+        );
+
+        let env = platform::capture_dir_env_with_shell(
+            temp.path(),
+            &shell,
+            temp.path(),
+            Duration::from_secs(5),
+        )
+        .await
+        .expect("capture dir env");
+
+        assert_eq!(env.get("CUSTOM_VAR"), Some(&"present".to_string()));
+        // A terminal in the app would else believe that it is inside of one.
+        assert!(!env.contains_key("TMUX"));
+    }
+
+    /// Else `git push` over SSH is turned away in the app and works in a terminal.
+    #[cfg(unix)]
+    #[test]
+    fn captured_env_knows_where_unlocked_ssh_keys_are() {
+        const AGENT: &str = "SSH_AUTH_SOCK";
+        let _env = crate::test_support::env_lock().lock().expect("env lock");
+        let before = std::env::var_os(AGENT);
+        std::env::set_var(AGENT, "/tmp/keys of this test");
+
+        let temp = tempfile::tempdir().expect("temp dir");
+        let shell = write_fake_shell(temp.path(), "#!/bin/sh\n/bin/sh -s\n");
+        let env = tokio::runtime::Runtime::new().expect("runtime").block_on(
+            platform::capture_dir_env_with_shell(
+                temp.path(),
+                &shell,
+                temp.path(),
+                Duration::from_secs(5),
+            ),
+        );
+
+        match before {
+            Some(value) => std::env::set_var(AGENT, value),
+            None => std::env::remove_var(AGENT),
+        }
+        assert_eq!(
+            env.expect("capture dir env").get(AGENT),
+            Some(&"/tmp/keys of this test".to_string())
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn hanging_shell_capture_times_out() {
         let temp = tempfile::tempdir().expect("temp dir");
         let shell = write_fake_shell(temp.path(), "#!/bin/sh\nexec sleep 5\n");

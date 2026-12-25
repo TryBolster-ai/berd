@@ -1,0 +1,348 @@
+import { agentName } from "../shared/products/agents.mjs";
+import { LONGEST } from "../shared/products/changes.mjs";
+import { branchOf } from "./branch.mjs";
+import { writeBrief } from "./brief.mjs";
+import { ProductError, Stopped } from "./errors.mjs";
+import { addsKey } from "./offLimits.mjs";
+import { undoWords } from "./pull.mjs";
+import { mustBeChangeable } from "./repos.mjs";
+import { needed, neededLine, nowIso, text } from "./store.mjs";
+import { failingByItself, wordsOfTests } from "./testResults.mjs";
+import { waitsForTests } from "./work.mjs";
+
+/** Why it was changed, when nobody wrote a plan. The person's own words say what it does,
+    and who they are is nobody's business: anybody may be able to read this on GitHub. */
+const OWN_WISH = "Somebody who works with it wanted it, and made it themselves";
+
+/** The plan of a change that a person sends. One they or the product manager wrote before
+    stays. What stands in for one follows what they say now. */
+const planFor = ({ plan }, { what, tryIt }) =>
+  plan && plan.why !== OWN_WISH
+    ? plan
+    : {
+        why: OWN_WISH,
+        what,
+        mustStay: [],
+        workedIf: tryIt || "It does what it says",
+      };
+
+/** Why somebody no longer has a change, in words for the screen it is coded on. `code` is
+    for the app there, which offers something else for each. */
+function whyNotYours(now, personId) {
+  const because = (code, words) => new ProductError(words, 409, code);
+  if (now.status === "coding")
+    return because(
+      "taken_over",
+      now.coder.personId === personId
+        ? "You went on with this change on another computer"
+        : "Somebody else went on with this change",
+    );
+  if (now.status === "dropped")
+    return because(
+      "dropped",
+      `This change was dropped${now.note ? `. ${now.note}` : ""}`,
+    );
+  if (["merged", "live"].includes(now.status))
+    return because(
+      "merged",
+      "This change is merged already. Start a new one for what came after",
+    );
+  if (now.coder && now.status === "stuck")
+    return because(
+      "stopped",
+      `This change was stopped${now.note ? `. ${now.note}` : ""}. Go on with it first`,
+    );
+  if (now.coder)
+    return because(
+      "sent",
+      "This change was sent already. Go on with it to change more",
+    );
+  return because("taken_over", "The product manager went on with this change");
+}
+
+/**
+ * Changes that people make on their own computer, with the agent they like and on their own
+ * plan. HQ gives them a branch and a brief, hears now and then that they are still at it,
+ * and opens the pull request once they press Send. From there on it goes the way of every
+ * other change.
+ *
+ * HQ never sees how somebody is signed in to their agent, and never runs anything there.
+ * What it is told of the work is a short line for the others, and no code, commands or
+ * folders.
+ *
+ * Whoever may decide about a product may do this, and nothing else is asked for: no setup,
+ * no limit, no AI account, and not that the product goes on after a pause. All of those
+ * limit what HQ does by itself.
+ */
+export function createCoding({ store, work, design, github, pulls, look }) {
+  /** The repo a change is made in. One that was begun stays where its branch is. */
+  function repoFor(product, repoId, change = null) {
+    const { repos } = product;
+    const free = repos.find((r) => r.access === "change");
+    if (!free)
+      throw new ProductError(
+        "None of its repos may be changed. Change that in its settings",
+        409,
+      );
+    const wanted = repoId
+      ? repos.find((r) => r.id === repoId)
+      : change?.repo
+        ? repos.find((r) => r.repo === change.repo)
+        : free;
+    mustBeChangeable(wanted);
+    if (change?.branch && change.repo !== wanted.repo)
+      throw new ProductError(`It was begun in ${change.repo}`, 409);
+    return wanted;
+  }
+
+  const coderFrom = (personId, harness) => ({
+    personId,
+    harness: neededLine(harness, "The agent", 60),
+  });
+
+  /** Asks GitHub before anything is written, so that a connection that does not work is
+      found now and leaves nothing behind. */
+  async function openRepo(repo) {
+    const client = await github.open(repo);
+    const [info, base] = await Promise.all([
+      client.info(),
+      client.head(repo.baseBranch),
+    ]);
+    if (!base)
+      throw new ProductError(
+        `${repo.repo} has no branch ${repo.baseBranch}`,
+        409,
+      );
+    return { client, isPublic: !info.private };
+  }
+
+  /** What the tests said about what was sent before, or "" when they found nothing. */
+  async function whatFailed(client, change, repo) {
+    const tests = change.checks.find((c) => c.id === "tests");
+    if (tests?.state !== "problem") return "";
+    try {
+      const all = await client.checks(change.sha);
+      const own = await failingByItself(client, all, repo.baseBranch);
+      return (await wordsOfTests(client, own)) || tests.detail;
+    } catch {
+      // The names are enough to begin with. The tests can be run on that computer.
+      return tests.detail;
+    }
+  }
+
+  async function startOf(product, change, repo, known) {
+    const { branch } = change;
+    const bugs = change.bugId ? await store.bugs(product.id) : [];
+    return {
+      changeId: change.id,
+      claim: change.claim,
+      repo: repo.repo,
+      baseBranch: repo.baseBranch,
+      branch,
+      isPushed: known.isPushed,
+      brief: writeBrief({
+        change,
+        bug: bugs.find((b) => b.id === change.bugId),
+        keeps: await store.keeps(product.id),
+        mockup: await design.drawing(change.mockupId),
+        system: await design.system(product.settings.designSystemId),
+        branch,
+        baseBranch: repo.baseBranch,
+        ...known,
+      }),
+    };
+  }
+
+  /** The change an earlier try of the same press of Start made, or null. Only while nobody
+      ever got it: once a computer has said what it is doing there, the change is in its
+      hands, and giving it out again would make that two. */
+  async function begunBefore(product, personId, attempt) {
+    const change =
+      attempt && (await store.begunBy(product.id, personId, attempt));
+    if (!change) return null;
+    if (change.status !== "coding" || change.steps.length)
+      throw whyNotYours(change, personId);
+    return change;
+  }
+
+  const wasSent = (change, sha) =>
+    Boolean(change.coder) &&
+    change.prNumber !== null &&
+    change.sha === sha &&
+    (waitsForTests(change) || change.status === "ready");
+  const sentOf = ({ id, prNumber, prUrl }) => ({
+    changeId: id,
+    prNumber,
+    prUrl,
+  });
+
+  /** The pull request there is, also one that an agent opened itself although it was told
+      not to. When it is over, the change is too, and there is nothing to add to it. */
+  async function pullOf(change, client, personId) {
+    if (change.prNumber === null) return client.openPullOf(change.branch);
+    const pull = await client.pull(change.prNumber);
+    if (pull.state === "open") return pull;
+    await look(change.id);
+    throw whyNotYours(await store.change(change.id), personId);
+  }
+
+  return {
+    /**
+     * A change without a plan, begun by whoever wants it. That is its approval too.
+     *
+     * `attempt` is an id that the computer made for this one press of Start. The answer can
+     * get lost after the change was made, and then the person presses again. They get the
+     * same change then. It used to make a second one with the same title, and the first
+     * stood in the list as if they were coding it on another computer. An app that sends
+     * none still gets a new change each time.
+     */
+    async begin(product, personId, { title, harness, repoId, ...sent }) {
+      const attempt = text(sent.attempt, 100) || null;
+      const coder = coderFrom(personId, harness);
+      const repo = repoFor(product, repoId);
+      const { isPublic } = await openRepo(repo);
+      const begun = () => begunBefore(product, personId, attempt);
+      const make = () =>
+        work.create(product, {
+          status: "coding",
+          title,
+          origin: "person",
+          askedBy: personId,
+          approvedBy: personId,
+          repo: repo.repo,
+          coder,
+          attempt,
+        });
+      const change =
+        (await begun()) ??
+        (await make().catch(async (err) => {
+          // The first one was still under way, and was written in this moment.
+          const first = await begun();
+          if (!first) throw err;
+          return first;
+        }));
+      return startOf(product, change, repo, { isPushed: false, isPublic });
+    },
+
+    /** The same for a change there is: a plan, one that stopped, a finished one, or one
+        that somebody else has on their computer. That computer then hears that it lost
+        it. What was never sent stays there, and only that person can send it. */
+    async take(change, product, personId, { harness, repoId }) {
+      work.mayCode(change);
+      const coder = coderFrom(personId, harness);
+      const repo = repoFor(product, repoId, change);
+      const { client, isPublic } = await openRepo(repo);
+      const branch = branchOf(product, change);
+      const known = {
+        isPublic,
+        isPushed: Boolean(await client.head(branch)),
+        failed: await whatFailed(client, change, repo),
+        undo:
+          change.kind === "undo" && !change.sha
+            ? await undoWords(client, await store.change(change.undoes))
+            : "",
+      };
+      const taken = await work.code(change, coder, { repo: repo.repo, branch });
+      return startOf(product, taken, repo, known);
+    },
+
+    /** A sign of life with a few words for the others in HQ. */
+    async step(change, personId, { claim, text: words }) {
+      const line = neededLine(words, "What it is doing", 120);
+      const theirs = { ...change, status: "coding", claim: String(claim) };
+      try {
+        await work.step(theirs, line, { heartbeat_at: nowIso() });
+      } catch (err) {
+        if (!(err instanceof Stopped)) throw err;
+        throw whyNotYours(await store.change(change.id), personId);
+      }
+    },
+
+    /**
+     * Turns what that computer pushed into a pull request. `sha` is what was pushed there,
+     * so that nothing older is taken for it, and `title` and `what` can be read by anybody
+     * who can read the repo.
+     *
+     * It can be asked twice for the same, because an answer gets lost when HQ is updated
+     * in that moment. Then the pull request that is there is the answer.
+     */
+    async send(change, product, personId, { claim, sha, ...typed }) {
+      if (wasSent(change, sha)) return sentOf(change);
+      // Not while the tests run. A newer version sent in that moment used to be marked with
+      // what the tests said about the one before. Going on with it takes it out of the tests.
+      const isTheirs = change.status === "coding" && change.claim === claim;
+      if (!isTheirs) throw whyNotYours(change, personId);
+
+      const title = neededLine(typed.title, "A title", LONGEST.title);
+      const what = needed(typed.what, "What people get", LONGEST.what);
+      const tryIt = text(typed.tryIt, LONGEST.tryIt);
+      const repo = repoFor(product, null, change);
+      const client = await github.open(repo);
+      // First of all: once it is merged, its branch can be gone, and nothing is different
+      // any more. Neither says what happened.
+      const known = await pullOf(change, client, personId);
+      if ((await client.head(change.branch)) !== sha)
+        throw new ProductError(
+          "Not everything has arrived on GitHub yet. Try again",
+          409,
+        );
+      const { files } = await client.compare(repo.baseBranch, sha);
+      if (!files.length)
+        throw new ProductError(
+          "Nothing is different from what is there already",
+          409,
+        );
+      const leak = addsKey(files);
+      if (leak)
+        // It was pushed already, so taking it out of the file is not enough.
+        throw new ProductError(
+          `There is a key or password in ${leak}, and it is on GitHub now. Replace it with a new one where it comes from, take it out of the file and send it again`,
+          409,
+        );
+
+      const next = { ...change, title, plan: planFor(change, { what, tryIt }) };
+      const about = {
+        summary: { seen: what, how: tryIt },
+        checks: pulls.toKnow(repo, files),
+        by: `Made by a person on their own computer with ${agentName(change.coder.harness)}, in Bolster HQ`,
+      };
+      // What was typed now counts, also when an earlier one is there.
+      if (known)
+        await client.changePull(
+          known.number,
+          await pulls.words(next, repo, about),
+        );
+      try {
+        const pull = await pulls.offer(next, {
+          ...about,
+          client,
+          repo,
+          branch: change.branch,
+          sha,
+          files,
+          known,
+          more: {
+            title,
+            plan_json: JSON.stringify(next.plan),
+            solution: what.slice(0, 1_000),
+            // Only for a server from before people could code here, which reads the same
+            // rows while HQ is updated or after going back to it. Its agent, which costs
+            // money, starts on red tests unless it did so once already.
+            repairs: 1,
+          },
+        });
+        return {
+          changeId: change.id,
+          prNumber: pull.number,
+          prUrl: pull.html_url,
+        };
+      } catch (err) {
+        if (!(err instanceof Stopped)) throw err;
+        const now = await store.change(change.id);
+        // Sent twice at the same moment, and the other one was first.
+        if (wasSent(now, sha)) return sentOf(now);
+        throw whyNotYours(now, personId);
+      }
+    },
+  };
+}

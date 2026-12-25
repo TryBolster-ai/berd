@@ -7,14 +7,14 @@ import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { AddProductDialog } from "./AddProductDialog";
 import { YouCount } from "./parts";
 import {
+  isListed,
   openAllProducts,
   openProduct,
   openSystems,
   useProducts,
 } from "./useProducts";
 
-/* Only products that have a product manager, or are getting one. The others are one
-   click away under All products, or a long list would push the channels off screen. */
+/** The products `isListed` names, and one that is open. */
 export function SidebarProducts({ title }: { title: string }) {
   const home = useProducts((s) => s.home);
   const place = useProducts((s) => s.place);
@@ -24,9 +24,7 @@ export function SidebarProducts({ title }: { title: string }) {
   if (!home) return null;
 
   const openId = shown && place.page === "product" ? place.productId : null;
-  const listed = home.products.filter(
-    (p) => p.stage !== "off" || p.id === openId,
-  );
+  const listed = home.products.filter((p) => isListed(p) || p.id === openId);
   // What waits on a product that is not listed here, such as unsorted bugs.
   const elsewhere = home.unsorted.length;
 

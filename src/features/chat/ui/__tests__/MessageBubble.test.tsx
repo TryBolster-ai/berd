@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { OPEN_SETTINGS_EVENT } from "@/features/settings/lib/settingsEvents";
 import { MessageBubble } from "../MessageBubble";
 import { EXPERIMENT_PREFERENCES_STORAGE_KEY } from "@/features/experiments/experimentPreferences";
 import { findTranscriptMatches } from "@/features/chat/lib/transcriptSearch";
@@ -2136,6 +2137,26 @@ describe("MessageBubble", () => {
     await user.click(screen.getByRole("button", { name: "Change folder" }));
 
     expect(onOpenContextPanel).toHaveBeenCalledTimes(1);
+  });
+
+  it("leads from a missing sign-in to the providers in the settings", async () => {
+    const onOpenSettings = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+    render(
+      <MessageBubble
+        message={notificationMessage({ type: "openProviderSettings" })}
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Check the sign-in" }),
+    );
+
+    window.removeEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onOpenSettings.mock.calls[0][0].detail).toEqual({
+      section: "providers",
+    });
   });
 
   it("renders an open-context-panel action inside a system warning notification", async () => {

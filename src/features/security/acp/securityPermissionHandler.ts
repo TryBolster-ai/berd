@@ -63,8 +63,13 @@ function stringifyCommand(rawInput: unknown): string | null {
   return String(rawInput);
 }
 
-function isSecurityRequest(alertText: string): boolean {
+function hasAlertMarker(alertText: string): boolean {
   return alertText.includes(SECURITY_ALERT_MARKER);
+}
+
+/** True when the backend stopped this step because it looks dangerous. */
+export function isSecurityAlert(request: RequestPermissionRequest): boolean {
+  return hasAlertMarker(collectContentText(request.toolCall.content));
 }
 
 /**
@@ -72,7 +77,8 @@ function isSecurityRequest(alertText: string): boolean {
  * "🔒 Security Alert" marker) are surfaced to the user via a confirmation
  * chat-scoped confirmation panel; all other permission requests are
  * auto-approved to preserve Berd's
- * existing no-friction tool behavior.
+ * existing no-friction tool behavior. Chats that a person set to ask do not
+ * get here with those, see `routePermissionRequest`.
  *
  * When the alert lacks a human-readable explanation (ML-only detections),
  * a lightweight LLM call infers a likely reason for the flag and surfaces it
@@ -87,7 +93,7 @@ export function handleSecurityPermissionRequest(
   }
   const alertText = collectContentText(request.toolCall.content);
 
-  if (!isSecurityRequest(alertText)) {
+  if (!hasAlertMarker(alertText)) {
     return Promise.resolve({
       outcome: { outcome: "selected", optionId: allowOptionId(request) },
     });

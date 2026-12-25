@@ -17,6 +17,7 @@ const LEFT_OUT = ["skipped", "neutral"];
 const endOf = (conclusion) => ({
   passed: conclusion === "success",
   failed: FAILED.includes(conclusion),
+  leftOut: LEFT_OUT.includes(conclusion),
 });
 /** Files in one question. GitHub gives up on questions that take ten seconds. */
 const TEXTS_AT_ONCE = 60;
@@ -55,32 +56,67 @@ function aroundErrors(log) {
     .slice(-12_000);
 }
 
+const pathOf = (repo) => {
+  if (!REPO.test(repo))
+    throw new ProductError(`"${repo}" is not a repository. Use owner/name`);
+  return `/repos/${repo}`;
+};
+
+/** Asks GitHub through a connection. `actor` is who the vault's log says it was. */
+async function callerOf(connections, connectionId, actor) {
+  const connection = await connections.get(connectionId);
+  if (connection.connectorId !== "github")
+    throw new ProductError("That connection is not for GitHub");
+  const request = connections.requester(connection, actor);
+  return (method, path, body) =>
+    inTime(
+      request({
+        method,
+        url: `${API}${path}`,
+        headers: {
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "User-Agent": "bolster-hq",
+        },
+        body,
+      }),
+    );
+}
+
 /**
- * GitHub for product managers, through the connections an admin made in Apps. The
- * token stays in the vault: neither this code nor any model sees it.
+ * The one function with which HQ merges, and it is made here and nowhere else. HQ used to
+ * have none at all, and a person had to go to GitHub for it.
  *
- * Nothing here can merge, and that is on purpose. Only a person merges.
+ * It stands apart from `createGitHub` because agents work with what that gives. So they
+ * cannot merge, whatever a text they read tells them, and only what is given this function
+ * can: merging.mjs, for a person who pressed Merge.
+ *
+ * `sha` is the commit that person saw. GitHub refuses when the branch has another one by
+ * now. The log of the vault names them, because GitHub itself only knows the account that
+ * the connection belongs to.
+ */
+export const createMerger =
+  ({ connections }) =>
+  async ({ connectionId, repo }, personId, { number, sha, title, message }) => {
+    const call = await callerOf(connections, connectionId, personId);
+    return call("PUT", `${pathOf(repo)}/pulls/${number}/merge`, {
+      merge_method: "squash",
+      sha,
+      commit_title: title,
+      commit_message: message,
+    });
+  };
+
+/**
+ * GitHub for product managers, and for what people code themselves, through the
+ * connections an admin made in Apps. The token stays in the vault: neither this code nor
+ * any model sees it.
+ *
+ * Nothing here can merge, and that is on purpose. Only a person merges, see
+ * `createMerger`.
  */
 export function createGitHub({ connections }) {
-  async function caller(connectionId) {
-    const connection = await connections.get(connectionId);
-    if (connection.connectorId !== "github")
-      throw new ProductError("That connection is not for GitHub");
-    const request = connections.requester(connection, ACTOR);
-    return (method, path, body) =>
-      inTime(
-        request({
-          method,
-          url: `${API}${path}`,
-          headers: {
-            Accept: "application/vnd.github+json",
-            "Content-Type": "application/json",
-            "User-Agent": "bolster-hq",
-          },
-          body,
-        }),
-      );
-  }
+  const caller = (connectionId) => callerOf(connections, connectionId, ACTOR);
 
   /** Follows pages until one is not full. */
   async function pages(call, path, most) {
@@ -114,40 +150,47 @@ export function createGitHub({ connections }) {
     },
 
     async open({ connectionId, repo }) {
-      if (!REPO.test(repo))
-        throw new ProductError(`"${repo}" is not a repository. Use owner/name`);
+      const base = pathOf(repo);
       const call = await caller(connectionId);
-      const base = `/repos/${repo}`;
       const missing = (err) => {
         if (err.answered === 404) return null;
         throw err;
       };
-      /** What GitHub Actions ran for a commit. One entry for a run that went well, and
-          one for each part that failed. */
-      async function actions(sha) {
-        const { workflow_runs: runs } = await call(
+      /** The workflows GitHub Actions ran for a commit, the newest first. */
+      async function runs(sha) {
+        const { workflow_runs: all } = await call(
           "GET",
           `${base}/actions/runs?head_sha=${sha}&per_page=100`,
         );
+        return all.map((run) => ({
+          id: run.id,
+          name: run.name,
+          event: run.event,
+          endedAt: run.updated_at,
+          done: run.status === "completed",
+          ...endOf(run.conclusion),
+        }));
+      }
+
+      /** The same as tests. One entry for a run that went well, and one for each part that
+          failed. */
+      async function actions(sha) {
         const all = await Promise.all(
-          runs.map(async (run) => {
-            const whole = {
-              name: run.name,
-              done: run.status === "completed",
-              ...endOf(run.conclusion),
-              words: "",
-            };
-            if (LEFT_OUT.includes(run.conclusion)) return [];
+          (await runs(sha)).map(async ({ id, ...run }) => {
+            const whole = { ...run, words: "" };
+            if (run.leftOut) return [];
             if (!whole.failed) return [whole];
             const { jobs } = await call(
               "GET",
-              `${base}/actions/runs/${run.id}/jobs?per_page=100`,
+              `${base}/actions/runs/${id}/jobs?per_page=100`,
             );
             const failed = jobs.filter((job) =>
               FAILED.includes(job.conclusion),
             );
-            // A workflow with a mistake in it fails before it has any jobs.
-            if (!failed.length) return [whole];
+            // A workflow with a mistake in it fails before it has any jobs. With jobs of
+            // which none failed, GitHub only gave up on one, for example because no Mac
+            // was free. That says nothing about the change, and used to count against it.
+            if (!failed.length) return [{ ...whole, failed: !jobs.length }];
             return failed.map((job) => ({
               ...whole,
               jobId: job.id,
@@ -183,6 +226,7 @@ export function createGitHub({ connections }) {
       return {
         repo,
         info: () => call("GET", base),
+        runs,
 
         /** The newest commit of a branch, or null when there is no such branch. */
         head: async (branch) =>
@@ -193,6 +237,22 @@ export function createGitHub({ connections }) {
           )?.object.sha ?? null,
         commitInfo: (sha) => call("GET", `${base}/git/commits/${sha}`),
         tree: (sha) => call("GET", `${base}/git/trees/${sha}?recursive=1`),
+        /** Every file of a commit by its path, with the id of what is in it, or null when
+            there are more than GitHub lists. */
+        async filesAt(sha) {
+          const { tree } = await this.commitInfo(sha);
+          const all = await this.tree(tree.sha);
+          return all.truncated
+            ? null
+            : new Map(
+                all.tree
+                  .filter((e) => e.type !== "tree")
+                  .map(({ path, mode, type, sha }) => [
+                    path,
+                    { mode, type, sha },
+                  ]),
+              );
+        },
         blob: async (sha) =>
           Buffer.from(
             (await call("GET", `${base}/git/blobs/${sha}`)).content,
@@ -237,16 +297,17 @@ export function createGitHub({ connections }) {
           ),
 
         /** Puts files on a branch in one commit, and returns the commit. `files` are
-            `{ path, mode, text }`, with text null for a file to remove. */
+            `{ path, mode, text }` for what was written. For what the repo holds already
+            they are `{ path, mode, type, sha }`, so that it stays the same to the last byte
+            and nothing has to be read. sha is null for a file to remove. */
         async commit({ branch, isNew, parents, baseTree, files, message }) {
           const tree = await call("POST", `${base}/git/trees`, {
             base_tree: baseTree,
-            tree: files.map(({ path, mode, text }) => ({
-              path,
-              mode,
-              type: "blob",
-              ...(text === null ? { sha: null } : { content: text }),
-            })),
+            tree: files.map(({ text, ...file }) =>
+              file.sha === undefined
+                ? { ...file, type: "blob", content: text }
+                : file,
+            ),
           });
           const commit = await call("POST", `${base}/git/commits`, {
             message,
@@ -268,6 +329,17 @@ export function createGitHub({ connections }) {
         },
 
         openPull: (pull) => call("POST", `${base}/pulls`, pull),
+        /** The open pull request of a branch of this repo, or null. */
+        openPullOf: async (branch) =>
+          (
+            await call(
+              "GET",
+              `${base}/pulls?state=open&head=${encodeURIComponent(`${repo.split("/")[0]}:${branch}`)}`,
+            )
+          )[0] ?? null,
+        /** Writes its title, text and base branch again. */
+        changePull: (number, words) =>
+          call("PATCH", `${base}/pulls/${number}`, words),
         pull: (number) => call("GET", `${base}/pulls/${number}`),
         pullFiles: (number) => pages(call, `${base}/pulls/${number}/files`, 3),
         closePull: (number) =>

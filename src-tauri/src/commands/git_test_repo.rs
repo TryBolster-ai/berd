@@ -1,0 +1,89 @@
+//! A real repository with a real `origin`, for the tests of what HQ does with the person's.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::{tempdir, TempDir};
+
+pub(super) struct TestRepo {
+    directory: TempDir,
+}
+
+impl TestRepo {
+    /// On the branch `hq/work`, started from `origin/main`, which has one file.
+    pub fn new() -> Self {
+        let repo = Self {
+            directory: tempdir().unwrap(),
+        };
+        let folder = repo.directory.path();
+        run(
+            folder,
+            &["init", "-q", "--bare", "-b", "main", "origin.git"],
+        );
+        run(folder, &["init", "-q", "-b", "main", "work"]);
+        for (name, value) in [
+            ("user.name", "Tester"),
+            ("user.email", "tester@example.com"),
+            ("commit.gpgSign", "false"),
+            ("core.autocrlf", "false"),
+            ("core.hooksPath", ".git/hooks"),
+        ] {
+            repo.git(&["config", name, value]);
+        }
+        repo.git(&["remote", "add", "origin", "../origin.git"]);
+        repo.write("first.txt", "one\ntwo\nthree\n");
+        repo.commit("first");
+        repo.git(&["push", "-q", "origin", "main"]);
+        repo.git(&["switch", "-q", "-c", "hq/work", "origin/main"]);
+        repo
+    }
+
+    pub fn path(&self) -> PathBuf {
+        self.directory.path().join("work")
+    }
+
+    pub fn as_text(&self) -> String {
+        self.path().to_str().unwrap().to_string()
+    }
+
+    pub fn write(&self, file: &str, text: impl AsRef<[u8]>) {
+        let path = self.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    pub fn commit(&self, message: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", message]);
+    }
+
+    pub fn hook(&self, name: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let path = format!(".git/hooks/{name}");
+        self.write(&path, format!("#!/bin/sh\n{script}\n"));
+        fs::set_permissions(self.path().join(path), PermissionsExt::from_mode(0o755)).unwrap();
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        run(&self.path(), args)
+    }
+
+    /// The same in the repository that `origin` is.
+    pub fn origin(&self, args: &[&str]) -> String {
+        run(&self.directory.path().join("origin.git"), args)
+    }
+}
+
+fn run(folder: &Path, args: &[&str]) -> String {
+    let done = Command::new("git")
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    String::from_utf8(done.stdout).unwrap().trim().to_string()
+}

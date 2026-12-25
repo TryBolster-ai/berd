@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { FaIcon } from "../components/FaIcon";
 import { AllProducts } from "./AllProducts";
 import { ChatTab } from "./chat/ChatTab";
+import { CodeTab } from "./code/CodeTab";
 import { DesignTab } from "./design/DesignTab";
 import { SystemsPage } from "./design/SystemsPage";
 import { HealthTab } from "./health/HealthTab";
@@ -48,20 +49,24 @@ function ProductPage({ productId }: { productId: string }) {
         {error || "Loading…"}
       </div>
     );
-  // A product opens on its setup, and on its chat from the moment it is turned on.
+  // The setup is gone from the moment the product is turned on. Its chat is there then.
   const tab =
     place.tab === "setup" && detail.product.stage === "on" ? "chat" : place.tab;
   if (tab === "setup" && !place.changeId && !place.settings)
     return <SetupPage detail={detail} />;
 
   const change = detail.changes.find((c) => c.id === place.changeId);
+  const coding = tab === "code" && !change && !place.settings;
   return (
     <div className="h-full flex flex-col">
       <Header detail={detail} tab={tab} settings={Boolean(place.settings)} />
       {/* On every page of it, because without these none of them does its work. The setup
           has it too, below its own header. */}
       <div className="shrink-0 px-5 pt-4 empty:hidden">
-        <ProductNeeds product={detail.product} />
+        <ProductNeeds
+          product={detail.product}
+          page={coding ? "coding" : "product"}
+        />
       </div>
       {place.settings ? (
         <SettingsPage detail={detail} />
@@ -73,6 +78,8 @@ function ProductPage({ productId }: { productId: string }) {
         <SpecTab detail={detail} />
       ) : tab === "work" ? (
         <WorkTab detail={detail} />
+      ) : tab === "code" ? (
+        <CodeTab detail={detail} codingId={place.codingId} />
       ) : tab === "health" ? (
         <HealthTab detail={detail} tab={place.healthTab} />
       ) : (

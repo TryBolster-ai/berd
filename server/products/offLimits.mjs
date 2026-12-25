@@ -1,14 +1,27 @@
+import {
+  KEY,
+  RUNS_BY_ITSELF,
+  SECRET,
+  SECRET_EXAMPLE,
+} from "../shared/products/files.mjs";
+
 /**
  * What a product manager may not change, whatever its plan says and whoever approved
- * it: signing people in, moving money, releasing the app, and the checks that would
- * catch its mistakes. HQ refuses the change before it leaves HQ, so this does not rest
- * on a model following its instructions.
+ * it: signing people in, moving money, releasing the app, what runs by itself on people's
+ * computers, and the checks that would catch its mistakes. HQ refuses the change before it
+ * leaves HQ, so this does not rest on a model following its instructions.
  *
  * It goes by path, which catches code that lives where its name says. Such code in a
  * file with another name gets through here, and is for the reviewing agent and the
  * person who merges to see.
  */
 const RULES = [
+  {
+    // The agent that would write it reads what customers report, and whoever goes on with
+    // the change on their own computer would run it without a question.
+    why: "It runs by itself on people's computers",
+    paths: RUNS_BY_ITSELF,
+  },
   {
     why: "It signs people in",
     paths:
@@ -22,7 +35,7 @@ const RULES = [
   {
     why: "It releases the app",
     paths:
-      /(^|\/)(\.github|\.circleci|\.husky|deploy(ment)?s?|releases?|infra(structure)?|terraform|k8s|helm|amplify|cloudformation|serverless)(\/|\.|$)|(^|\/)deploy-|(^|\/)(dockerfile|docker-compose|makefile|justfile|procfile|jenkinsfile|\.gitlab-ci|bitbucket-pipelines|buildspec|azure-pipelines|appspec)[^/]*$/i,
+      /(^|\/)(\.github|\.circleci|deploy(ment)?s?|releases?|infra(structure)?|terraform|k8s|helm|amplify|cloudformation|serverless)(\/|\.|$)|(^|\/)deploy-|(^|\/)(dockerfile|docker-compose|makefile|justfile|procfile|jenkinsfile|\.gitlab-ci|bitbucket-pipelines|buildspec|azure-pipelines|appspec)[^/]*$/i,
   },
   {
     why: "It decides which other code is installed",
@@ -37,14 +50,6 @@ const RULES = [
 ];
 const TEST =
   /(^|\/)(__tests__|__mocks__|__snapshots__|tests?|specs?|e2e|cypress)\/|\.(test|spec|cy|snap)(\.|$)/i;
-
-/* Never shown to a model, because what it reads goes to an outside company. */
-const SECRET =
-  /(^|\/)(\.env[^/]*|[^/]*\.env|\.dev\.vars[^/]*|[^/]*\.(pem|key|p12|pfx|keystore|jks|mobileprovision)|[^/]*\.(tfvars|tfstate)(\.[^/]*)?|id_(rsa|ed25519|ecdsa)[^/]*|\.?(git-)?credentials?(\.(json|ya?ml|ini|csv|txt))?|secrets?\.(json|ya?ml|toml|ini|txt|env)|\.?secrets?\/.+|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|service-?account[^/]*\.json|[^/]*firebase-adminsdk[^/]*\.json|google-services\.json|GoogleService-Info\.plist)$/i;
-const SECRET_EXAMPLE = /[.-](example|sample|template)(\.[^/.]+)?$/i;
-/* Keys by the way they begin, for one that lies in a file whose name says nothing. */
-const KEY =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(sk-(ant|proj)-[\w-]{20,}|sk_live_\w{16,}|rk_live_\w{16,}|gh[pousr]_\w{30,}|github_pat_\w{30,}|xox[abprs]-[\w-]{20,}|AKIA[0-9A-Z]{16}|AIza[\w-]{35})\b/;
 
 export const isSecret = (path) =>
   SECRET.test(path) && !SECRET_EXAMPLE.test(path);
@@ -71,6 +76,50 @@ export function offLimits(path, { isNew }) {
   return null;
 }
 
+/** Files named in a check. More than these, and nobody reads the list. */
+const MOST_NAMED = 20;
+/** GitHub compares so many files and leaves the rest out without a word. */
+const MOST_COMPARED = 300;
+
+/**
+ * The same rules for what a person changed themselves, as a check for whoever merges, or
+ * null. Never a refusal: they stop HQ's agents, which nobody watches, and a person may well
+ * have to change how people sign in. But then somebody should look at it closely.
+ *
+ * `files` are changed files as GitHub compares them.
+ */
+export function lookClosely(files) {
+  const found = files.flatMap((f) => {
+    const isNew = f.status === "added";
+    const why =
+      offLimits(f.filename, { isNew }) ??
+      // Moved away from where it was off limits.
+      (f.previous_filename && offLimits(f.previous_filename, { isNew: false }));
+    return why ? [`${f.filename}. ${why}`] : [];
+  });
+  const lines = found.slice(0, MOST_NAMED);
+  if (found.length > MOST_NAMED)
+    lines.push(`And ${found.length - MOST_NAMED} more`);
+  if (files.length >= MOST_COMPARED)
+    lines.push("It changes more files than GitHub shows at once");
+  return lines.length
+    ? {
+        id: "limits",
+        text: "Look at these files closely",
+        detail: lines.join("\n"),
+        state: "unknown",
+      }
+    : null;
+}
+
+/** The first file in which a change adds a key, or null. A key that was there before is
+    not this change's doing. What GitHub shows no lines of, such as pictures and very large
+    files, is not looked through. */
+export const addsKey = (files) =>
+  files.find((f) =>
+    f.patch?.split("\n").some((line) => line.startsWith("+") && holdsKey(line)),
+  )?.filename ?? null;
+
 /** What the settings page and the prompts say, in the same words. */
 export const OFF_LIMITS_WORDS =
-  "code that signs people in, moves money, releases the app or installs other code, and the checks themselves (existing tests, lint and build settings)";
+  "code that signs people in, moves money, releases the app, installs other code or runs by itself on people's computers, and the checks themselves (existing tests, lint and build settings)";

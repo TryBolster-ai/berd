@@ -4,13 +4,18 @@ import { createAsker } from "./asker.mjs";
 import { inChat, sentence } from "./blocks.mjs";
 import { createBugs } from "./bugs.mjs";
 import { createBuilder } from "./builder.mjs";
+import { createCoding } from "./coding.mjs";
 import { createCompetitors } from "./competitors.mjs";
 import { createDesign } from "./design.mjs";
 import { Stopped } from "./errors.mjs";
 import { createFollow } from "./follow.mjs";
-import { createGitHub } from "./github.mjs";
+import { createGitHub, createMerger } from "./github.mjs";
+import { createHqProduct } from "./hqProduct.mjs";
 import { createIntake } from "./intake.mjs";
 import { createManager } from "./manager.mjs";
+import { createMerging } from "./merging.mjs";
+import { createOwnRelease } from "./ownRelease.mjs";
+import { createPulls } from "./pull.mjs";
 import { createReleases } from "./releases.mjs";
 import { createRoutes } from "./routes.mjs";
 import { createRoutines } from "./routines.mjs";
@@ -51,6 +56,8 @@ export function createProducts({
   const github = createGitHub({ connections });
   const design = createDesign({ db, store });
   const spec = createSpec({ db, store, github, findModel });
+  const hqProduct = createHqProduct({ store, spec, github });
+  const ownRelease = createOwnRelease();
   const jobs = createJobs({ name: "products" });
   const lines = { busy: new Map(), stopped: false };
 
@@ -88,6 +95,8 @@ export function createProducts({
     store,
     design,
     findModel,
+    // Made further down, because it moves changes along with this.
+    isOver: (change) => follow.isOver(change),
     closePull,
     wake,
   });
@@ -103,7 +112,17 @@ export function createProducts({
   });
   const tell = (change, words) =>
     manager.say(change.productId, words, { changeId: change.id });
-  const builder = createBuilder({ db, store, work, github, asker, tell });
+  const pulls = createPulls({ store, work, ownRelease });
+  const builder = createBuilder({
+    db,
+    store,
+    work,
+    design,
+    github,
+    pulls,
+    asker,
+    tell,
+  });
   const bugs = createBugs({ db, store, github });
   const releases = createReleases({ db, store, github });
   const follow = createFollow({
@@ -111,6 +130,7 @@ export function createProducts({
     store,
     work,
     github,
+    ownRelease,
     tell,
     // Fixed is when customers have it, not when the code is merged.
     onLive: async (change) => {
@@ -118,6 +138,22 @@ export function createProducts({
       if (change.kind === "count")
         await setup.startsCounting(change.productId, change.plan.counts);
     },
+  });
+  const { look } = follow;
+  const coding = createCoding({
+    store,
+    work,
+    design,
+    github,
+    pulls,
+    look,
+  });
+  // Given to nobody else, so that no agent can merge.
+  const merge = createMerging({
+    work,
+    github,
+    merge: createMerger({ connections }),
+    look,
   });
   const competitors = createCompetitors({ store, asker, canSearch });
   const view = createView({
@@ -129,6 +165,7 @@ export function createProducts({
     releases,
     asker,
     github,
+    ownRelease,
     aiConnected,
     busyWith: (id) =>
       lines.busy.get(`talk:${id}`) ?? lines.busy.get(`think:${id}`) ?? null,
@@ -246,6 +283,7 @@ export function createProducts({
   async function prepare() {
     await design.seed();
     await store.seed();
+    await hqProduct.seed();
     await setup.rescue();
   }
 
@@ -275,6 +313,7 @@ export function createProducts({
         },
         () => bugs.tick(),
         () => releases.tick(),
+        () => hqProduct.tie(),
       ])
         await round().catch((err) => console.error("[products]", err.message));
     } finally {
@@ -288,6 +327,8 @@ export function createProducts({
     spec,
     design,
     work,
+    coding,
+    merge,
     bugs,
     view,
     routines,
@@ -300,8 +341,7 @@ export function createProducts({
     /** Reads one pull request now. Somebody who comes back from GitHub has just merged
         it, more often than not, and should not still be asked to. */
     lookAt(changeId) {
-      follow.soon(changeId);
-      tick().catch((err) => console.error("[products]", err.message));
+      look(changeId).catch((err) => console.error("[products]", err.message));
     },
     pictureExists: async (id) => Boolean(await readPicture(id)),
   };

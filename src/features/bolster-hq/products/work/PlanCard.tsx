@@ -1,12 +1,15 @@
+import { lacksManager } from "@hq-shared/products/changes.mjs";
 import { useState } from "react";
 import { FaIcon } from "../../components/FaIcon";
 import { ErrorText } from "../../workflows/fields";
+import { CodeButton } from "../code/CodeButton";
 import { ChangeStatusPill, Muted, useAction, usePersonName } from "../parts";
 import { sentence } from "../setup/pieces";
 import type { Change, ProductDetail } from "../types";
 import { productApi, useAllPaused } from "../useProducts";
 import {
   CheckLines,
+  CodingNow,
   Cost,
   DropForm,
   GitHubButton,
@@ -86,6 +89,7 @@ export function PlanBody({
   const { status } = change;
   const waits =
     status === "queued" || (status === "planning" && !change.steps.length);
+  const works = !waits && ["planning", "building", "coding"].includes(status);
   // By then the plan has been agreed. What counts is whether the result holds up.
   if (status === "ready")
     return (
@@ -99,12 +103,16 @@ export function PlanBody({
       <PlanText change={change} />
       <PressedBy change={change} />
       {waits && <Muted>{waitsFor(change, detail, allPaused)}</Muted>}
-      {!waits && (status === "building" || status === "planning") && (
-        <>
-          <Steps steps={change.steps} />
-          <Cost change={change} />
-        </>
-      )}
+      {/* A person who codes with their own agent costs HQ nothing. */}
+      {works &&
+        (change.coder ? (
+          <CodingNow change={change} />
+        ) : (
+          <>
+            <Steps steps={change.steps} />
+            <Cost change={change} />
+          </>
+        ))}
       {status === "stuck" && (
         <>
           <p className="flex items-start gap-2 text-sm">
@@ -115,7 +123,7 @@ export function PlanBody({
             />
             {change.note || "It stopped and did not say why"}
           </p>
-          <Cost change={change} />
+          {!change.coder && <Cost change={change} />}
         </>
       )}
       {status === "dropped" && change.note && (
@@ -141,6 +149,8 @@ function PlanText({ change }: { change: Change }) {
         ["Solution", change.solution],
         ["Proof", change.proof],
       ];
+  // Somebody who just began to code wrote down nothing but a title.
+  if (!rows.some(([, text]) => text)) return null;
   return (
     <dl className="space-y-2 text-xs leading-[18px]">
       {rows.map(
@@ -203,6 +213,9 @@ function Actions({
     );
 
   const startsWork = may && (status === "plan" || status === "stuck");
+  // Where no product manager is on, only people change the code, and the buttons that set
+  // HQ's agent to work are left out: the server would refuse.
+  const byManager = !lacksManager(product, change);
   const onGitHub = ["ready", "merged", "live", "dropped"].includes(status);
   return (
     <div className="space-y-2">
@@ -217,7 +230,7 @@ function Actions({
             Make a plan
           </button>
         )}
-        {status === "plan" && may && (
+        {status === "plan" && may && byManager && (
           <button
             type="button"
             disabled={busy || paused !== null}
@@ -227,7 +240,7 @@ function Actions({
             Build it
           </button>
         )}
-        {status === "stuck" && may && (
+        {status === "stuck" && may && byManager && (
           <button
             type="button"
             disabled={busy || paused !== null}
@@ -237,7 +250,14 @@ function Actions({
             Go on
           </button>
         )}
-        {["planning", "building"].includes(status) && may && (
+        {(startsWork || status === "coding") && (
+          <CodeButton
+            change={change}
+            product={product}
+            className={`b-btn ${startsWork && !byManager ? "b-btn-bolster" : "b-btn-secondary"}`}
+          />
+        )}
+        {["planning", "building", "coding"].includes(status) && may && (
           <button
             type="button"
             disabled={busy}
@@ -271,7 +291,7 @@ function Actions({
         {(status === "plan" || inFull) && (
           <MockupButton detail={detail} mockupId={change.mockupId} />
         )}
-        {drop && (
+        {drop && (status === "suggested" || byManager) && (
           <button
             type="button"
             disabled={busy}
@@ -292,8 +312,15 @@ function Actions({
           </button>
         )}
       </div>
-      {startsWork && paused && <Muted className="block">{paused}</Muted>}
-      {status === "stuck" && may && !paused && (
+      {startsWork && !byManager && (
+        <Muted className="block">
+          It has no product manager yet, so a person has to build it
+        </Muted>
+      )}
+      {startsWork && byManager && paused && (
+        <Muted className="block">{paused}</Muted>
+      )}
+      {status === "stuck" && may && byManager && !paused && (
         <Muted className="block">
           Go on lets it spend up to ${limitOf(product, change)} more
         </Muted>

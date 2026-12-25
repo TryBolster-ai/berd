@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { lineDiff } from "../products/lineDiff.mjs";
 
@@ -22,9 +23,10 @@ export function createFakeGitHub(repo, files) {
   const issues = [];
   const pushes = [];
 
-  const putBlob = (text) => {
-    const sha = shaOf(["blob", text]);
-    blobs.set(sha, text);
+  /** Text, or a Buffer for a picture and the like. */
+  const putBlob = (content) => {
+    const sha = shaOf(["blob", content]);
+    blobs.set(sha, content);
     return sha;
   };
   const putTree = (entries) => {
@@ -53,9 +55,12 @@ export function createFakeGitHub(repo, files) {
     return [...new Set([...a.keys(), ...b.keys()])]
       .filter((p) => a.get(p) !== b.get(p))
       .map((filename) => {
-        const lines = lineDiff(a.get(filename) ?? "", b.get(filename) ?? "");
+        const [old, now] = [a.get(filename) ?? "", b.get(filename) ?? ""];
+        const isText = ![old, now].some(Buffer.isBuffer);
+        const lines = isText ? lineDiff(old, now) : [];
         return {
           filename,
+          sha: shaOf(["blob", b.get(filename) ?? old]),
           status: !a.has(filename)
             ? "added"
             : b.has(filename)
@@ -63,13 +68,68 @@ export function createFakeGitHub(repo, files) {
               : "removed",
           additions: lines.filter((l) => l.startsWith("+")).length,
           deletions: lines.filter((l) => l.startsWith("-")).length,
-          patch: lines.join("\n"),
+          ...(isText && { patch: lines.join("\n") }),
+        };
+      });
+  };
+  /** The same as the API lists it: a file that only moved is one entry without lines. */
+  const listed = (from, to) => {
+    const all = difference(from, to);
+    const cameFrom = (file) =>
+      file.status === "added" &&
+      all.find((f) => f.status === "removed" && f.sha === file.sha);
+    const moved = new Set(all.map(cameFrom).filter(Boolean));
+    return all
+      .filter((file) => !moved.has(file))
+      .map((file) => {
+        const old = cameFrom(file);
+        if (!old) return file;
+        const { filename, sha } = file;
+        return {
+          filename,
+          previous_filename: old.filename,
+          sha,
+          status: "renamed",
+          additions: 0,
+          deletions: 0,
         };
       });
   };
   /** Where two lines of history parted. */
   const forkOf = (from, to) =>
     history(to).find((sha) => history(from).includes(sha));
+  /** A pull request as the API gives it. In `pulls`, `head` and `base` are the names of
+      the branches, which is all that most tests ask for. */
+  const pullAnswer = ({ start: _start, ...pull }) => ({
+    ...pull,
+    head: { ref: pull.head, sha: refs.get(pull.head) ?? null },
+    base: { ref: pull.base },
+  });
+  /** Puts everything a pull request changes on main, in one commit. */
+  const mergeInto = (pull, { parents, message, at }) => {
+    const before = refs.get("main");
+    const head = refs.get(pull.head);
+    const tree = new Map(trees.get(commits.get(before).tree));
+    for (const { filename, status } of difference(pull.start, head)) {
+      if (status === "removed") tree.delete(filename);
+      else tree.set(filename, trees.get(commits.get(head).tree).get(filename));
+    }
+    const sha = putCommit(putTree(tree), parents(before, head), message, at);
+    refs.set("main", sha);
+    Object.assign(pull, {
+      state: "closed",
+      merged_at: at.toISOString(),
+      merge_commit_sha: sha,
+    });
+    pushes.unshift({
+      before,
+      after: sha,
+      ref: "refs/heads/main",
+      timestamp: at.toISOString(),
+      activity_type: "pr_merge",
+    });
+    return sha;
+  };
 
   refs.set(
     "main",
@@ -89,7 +149,13 @@ export function createFakeGitHub(repo, files) {
     [
       "GET",
       /^$/,
-      () => ok({ full_name: repo, default_branch: "main", private: true }),
+      () =>
+        ok({
+          full_name: repo,
+          default_branch: "main",
+          private: world.isPrivate,
+          permissions: { push: world.mayPush },
+        }),
     ],
     [
       "GET",
@@ -137,7 +203,7 @@ export function createFakeGitHub(repo, files) {
         const tree = new Map(trees.get(body.base_tree));
         for (const { path, content, sha } of body.tree) {
           if (sha === null) tree.delete(path);
-          else tree.set(path, putBlob(content));
+          else tree.set(path, sha ?? putBlob(content));
         }
         return ok({ sha: putTree(tree) }, 201);
       },
@@ -170,6 +236,9 @@ export function createFakeGitHub(repo, files) {
       "POST",
       /^\/pulls$/,
       (_, { body }) => {
+        const isOpen = (p) => p.head === body.head && p.state === "open";
+        if (!refs.has(body.head) || pulls.some(isOpen))
+          return ok({ message: "Validation Failed" }, 422);
         const number = pulls.length + 1;
         const pull = {
           ...body,
@@ -181,14 +250,50 @@ export function createFakeGitHub(repo, files) {
           mergeable: true,
         };
         pulls.push(pull);
-        return ok(pull, 201);
+        return ok(pullAnswer(pull), 201);
       },
     ],
-    ["GET", /^\/pulls\/(\d+)$/, ([number]) => ok(pulls[number - 1])],
+    [
+      "GET",
+      /^\/pulls$/,
+      (_, { query }) => {
+        const [owner, branch] = query.get("head").split(":");
+        assert.equal(owner, repo.split("/")[0]);
+        return ok(
+          pulls
+            .filter((p) => p.head === branch && p.state === query.get("state"))
+            .map(pullAnswer),
+        );
+      },
+    ],
+    [
+      "GET",
+      /^\/pulls\/(\d+)$/,
+      ([number]) => ok(pullAnswer(pulls[number - 1])),
+    ],
+    [
+      "PUT",
+      /^\/pulls\/(\d+)\/merge$/,
+      ([number], { body }) => {
+        const pull = pulls[number - 1];
+        if (pull.state !== "open" || pull.draft || !pull.mergeable)
+          return ok({ message: "Pull Request is not mergeable" }, 405);
+        if (body.sha !== refs.get(pull.head))
+          return ok({ message: "Head branch was modified" }, 409);
+        assert.equal(body.merge_method, "squash");
+        const sha = mergeInto(pull, {
+          parents: (before) => [before],
+          message: `${body.commit_title}\n\n${body.commit_message}`,
+          at: new Date(),
+        });
+        return ok({ sha, merged: true });
+      },
+    ],
     [
       "PATCH",
       /^\/pulls\/(\d+)$/,
-      ([number], { body }) => ok(Object.assign(pulls[number - 1], body)),
+      ([number], { body }) =>
+        ok(pullAnswer(Object.assign(pulls[number - 1], body))),
     ],
     [
       "GET",
@@ -196,7 +301,7 @@ export function createFakeGitHub(repo, files) {
       ([number]) => {
         const { start, head } = pulls[number - 1];
         return ok(
-          difference(
+          listed(
             forkOf(refs.get("main"), refs.get(head)) ?? start,
             refs.get(head),
           ),
@@ -222,16 +327,13 @@ export function createFakeGitHub(repo, files) {
         const run = [...checks.values()]
           .flat()
           .find((r) => r.id === Number(id));
-        const { conclusion } = run;
         return ok({
-          jobs: [
-            {
-              id: run.id,
-              name: "job",
-              conclusion,
-              steps: [{ name: "Test", conclusion }],
-            },
-          ],
+          jobs: run.jobs.map((conclusion) => ({
+            id: run.id,
+            name: "job",
+            conclusion,
+            steps: [{ name: "Test", conclusion }],
+          })),
         });
       },
     ],
@@ -250,6 +352,7 @@ export function createFakeGitHub(repo, files) {
       /^\/compare\/(.+)\.\.\.(.+)$/,
       (names, { query }) => {
         const [from, to] = names.map((name) => refs.get(name) ?? name);
+        if (!commits.has(from) || !commits.has(to)) return none();
         const old = new Set(history(from));
         const behind = isAncestor(to, from) ? "behind" : "ahead";
         const fresh = history(to)
@@ -261,7 +364,7 @@ export function createFakeGitHub(repo, files) {
         const start = (Number(query.get("page") ?? 1) - 1) * 100;
         return ok({
           status: from === to ? "identical" : behind,
-          files: difference(forkOf(from, to), to),
+          files: listed(forkOf(from, to), to),
           total_commits: fresh.length,
           commits: fresh.slice(start, start + 100),
         });
@@ -291,6 +394,9 @@ export function createFakeGitHub(repo, files) {
   ];
 
   const world = {
+    /** What the token may do, and whether everybody can read the repo. */
+    mayPush: true,
+    isPrivate: true,
     refs,
     pulls,
     issues,
@@ -304,27 +410,52 @@ export function createFakeGitHub(repo, files) {
     asked: [],
     filesOn: (branch) => filesAt(refs.get(branch)),
     parentsOf: (branch) => commits.get(refs.get(branch)).parents,
+    messageOf: (branch) => commits.get(refs.get(branch)).message,
+    /** What a push from somebody's computer does: the first one makes the branch. */
+    push(branch, changes, message = "Work") {
+      if (!refs.has(branch)) refs.set(branch, refs.get("main"));
+      return world.commit(branch, changes, message);
+    },
+    /** GitHub closes the pull request of a branch that is deleted. */
+    deleteBranch(branch) {
+      refs.delete(branch);
+      for (const pull of pulls)
+        if (pull.head === branch && pull.state === "open")
+          pull.state = "closed";
+    },
     commit(branch, changes, message, date) {
       const parent = refs.get(branch);
       const tree = new Map(trees.get(commits.get(parent).tree));
       for (const [path, text] of Object.entries(changes))
-        tree.set(path, putBlob(text));
+        if (text === null) tree.delete(path);
+        else tree.set(path, putBlob(text));
       const sha = putCommit(putTree(tree), [parent], message, date);
       refs.set(branch, sha);
       return sha;
     },
-    /** Says what the tests of the newest commit on a branch did. */
-    check(branch, name, conclusion, output = "") {
+    /** Says what the tests of the newest commit on a branch did. GitHub gives the newest
+        run first. Said again, it is the same run, which went on or was started again.
+        `jobs` is how its parts ended, where that is not how all of it did. */
+    check(
+      branch,
+      name,
+      conclusion,
+      output = "",
+      { jobs = [conclusion], event = "push", endedAt = new Date() } = {},
+    ) {
       const sha = refs.get(branch);
-      checks.set(sha, [
-        ...(checks.get(sha) ?? []),
-        {
-          id: logs.push(output),
-          name,
-          status: conclusion ? "completed" : "in_progress",
-          conclusion,
-        },
-      ]);
+      const all = checks.get(sha) ?? [];
+      const there = all.findIndex((r) => r.name === name && r.event === event);
+      const run = {
+        id: logs.push(output),
+        name,
+        status: conclusion ? "completed" : "in_progress",
+        conclusion,
+        event,
+        updated_at: endedAt.toISOString(),
+        jobs,
+      };
+      checks.set(sha, there < 0 ? [run, ...all] : all.with(there, run));
     },
     /** What a person does on GitHub: "Rebase and merge" puts the commits on main one by
         one, and tells only about the last of them. */
@@ -351,32 +482,12 @@ export function createFakeGitHub(repo, files) {
         merge_commit_sha: refs.get("main"),
       });
     },
-    merge(number, at = new Date()) {
-      const pull = pulls[number - 1];
-      const before = refs.get("main");
-      const head = refs.get(pull.head);
-      const tree = new Map(trees.get(commits.get(before).tree));
-      for (const { filename, status } of difference(pull.start, head)) {
-        if (status === "removed") tree.delete(filename);
-        else
-          tree.set(filename, trees.get(commits.get(head).tree).get(filename));
-      }
-      const sha = putCommit(putTree(tree), [before, head], pull.title, at);
-      refs.set("main", sha);
-      Object.assign(pull, {
-        state: "closed",
-        merged_at: at.toISOString(),
-        merge_commit_sha: sha,
-      });
-      pushes.unshift({
-        before,
-        after: sha,
-        ref: "refs/heads/main",
-        timestamp: at.toISOString(),
-        activity_type: "pr_merge",
-      });
-      return sha;
-    },
+    merge: (number, at = new Date()) =>
+      mergeInto(pulls[number - 1], {
+        parents: (before, head) => [before, head],
+        message: pulls[number - 1].title,
+        at,
+      }),
 
     handle(method, pathname, query, body) {
       world.asked.push(`${method} ${pathname}`);
@@ -391,7 +502,7 @@ export function createFakeGitHub(repo, files) {
                   key,
                   {
                     oid,
-                    isBinary: false,
+                    isBinary: Buffer.isBuffer(blobs.get(oid)),
                     isTruncated: false,
                     text: blobs.get(oid),
                   },

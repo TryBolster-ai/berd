@@ -20,6 +20,7 @@ const mockAppendSessionSystemPrompt = vi.fn();
 const mockForkSession = vi.fn();
 const mockRenameSession = vi.fn();
 const mockArchiveSession = vi.fn();
+const mockSetSessionMode = vi.fn();
 const noRequestProviderContext = {
   requestId: undefined,
   assertActive: expect.any(Function),
@@ -134,6 +135,7 @@ vi.mock("../acpApi", () => ({
   renameSession: (...args: unknown[]) => mockRenameSession(...args),
   archiveSession: (...args: unknown[]) => mockArchiveSession(...args),
   cancelSession: vi.fn(),
+  setSessionMode: (...args: unknown[]) => mockSetSessionMode(...args),
 }));
 
 const mockGetBerdctlPreamble = vi.fn<
@@ -201,6 +203,61 @@ describe("acpSendMessage", () => {
 
     expect(mockAppendSessionSystemPrompt).not.toHaveBeenCalled();
     expect(mockPrompt).not.toHaveBeenCalled();
+  });
+
+  describe("how much the agent asks", () => {
+    const prepare = async (sessionId: string, providerId: string) => {
+      const { registerPreparedSession } = await import("../acpSessionRegistry");
+      registerPreparedSession(sessionId, providerId, "/tmp/project", "model");
+    };
+    const choose = async (sessionId: string, mode: "ask" | "edits") => {
+      const { keepChosenPermissionMode } = await import(
+        "@/features/chat/stores/permissionModeStore"
+      );
+      keepChosenPermissionMode(sessionId, mode);
+    };
+
+    it("is left alone in a chat that nobody set to ask", async () => {
+      const { acpSendMessage } = await import("../acp");
+      await prepare("classic-chat", "codex-acp");
+      await acpSendMessage("classic-chat", "hello");
+      expect(mockPrompt).toHaveBeenCalledOnce();
+      expect(mockSetSessionMode).not.toHaveBeenCalled();
+    });
+
+    it("is told to the agent before anything of a prompt", async () => {
+      const { acpSendMessage } = await import("../acp");
+      await prepare("asking-chat", "codex-acp");
+      await choose("asking-chat", "edits");
+      mockSetSessionMode.mockImplementationOnce(async () => {
+        expect(mockPrompt).not.toHaveBeenCalled();
+        expect(mockAppendSessionSystemPrompt).not.toHaveBeenCalled();
+      });
+      await acpSendMessage("asking-chat", "hello");
+      expect(mockSetSessionMode).toHaveBeenCalledExactlyOnceWith(
+        "asking-chat",
+        "approve",
+      );
+      expect(mockPrompt).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["can not be told", "claude-acp", new Error("Connection closed")],
+      ["never asks", "cursor-agent", null],
+    ])("stops the prompt when the agent %s", async (name, providerId, error) => {
+      const { acpSendMessage } = await import("../acp");
+      const onPromptDispatching = vi.fn();
+      const sessionId = `asking-chat-${name}`;
+      await prepare(sessionId, providerId);
+      await choose(sessionId, "ask");
+      if (error) mockSetSessionMode.mockRejectedValueOnce(error);
+      await expect(
+        acpSendMessage(sessionId, "hello", { onPromptDispatching }),
+      ).rejects.toMatchObject({ name: "PermissionModeError" });
+      expect(mockPrompt).not.toHaveBeenCalled();
+      expect(mockAppendSessionSystemPrompt).not.toHaveBeenCalled();
+      expect(onPromptDispatching).not.toHaveBeenCalled();
+    });
   });
 
   it("reports dispatch only after ACP setup reaches the transport boundary", async () => {
@@ -1162,6 +1219,21 @@ describe("acpDuplicateSession", () => {
     expect(mockForkSession).toHaveBeenCalledWith("session-1", "/tmp/project", {
       conversationBefore: 1_700_000_123,
     });
+  });
+
+  it("makes a copy that asks like the chat it was made from", async () => {
+    mockForkSession.mockResolvedValueOnce(forkedSession);
+    const { acpDuplicateSession } = await import("../acp");
+    const { asksPerson, keepChosenPermissionMode } = await import(
+      "@/features/chat/stores/permissionModeStore"
+    );
+    keepChosenPermissionMode("session-1", "ask");
+
+    await acpDuplicateSession("session-1", "/tmp/project");
+
+    expect(asksPerson("session-2")).toBe(true);
+    keepChosenPermissionMode("session-1", undefined);
+    keepChosenPermissionMode("session-2", undefined);
   });
 
   it("renames duplicated sessions when a duplicate title is provided", async () => {

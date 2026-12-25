@@ -1,0 +1,98 @@
+import { ProductError } from "./errors.mjs";
+import { quiet } from "./pull.mjs";
+import { mustBeChangeable } from "./repos.mjs";
+
+/** Why a pull request cannot be merged as it is, or "" when nothing speaks against it. Read
+    from what GitHub knows, because its own answer to a merge is one sentence for several
+    reasons. */
+function whyNot(pull, change, { baseBranch }) {
+  if (pull.merged_at) return "It is merged already";
+  if (pull.state !== "open") return "Its pull request was closed on GitHub";
+  // Checked against one branch, it says nothing about another one.
+  if (pull.base.ref !== baseBranch)
+    return `On GitHub it goes into ${pull.base.ref} and not into ${baseBranch}. Change that there first`;
+  if (pull.head.sha !== change.sha)
+    return "Something was added to it on GitHub after it was checked. Go on with it on your computer and send it, so that all of it is checked";
+  if (pull.draft)
+    return "It is still a draft on GitHub. Open it there and press Ready for review";
+  if (pull.mergeable === false)
+    return "It no longer fits the newest code, because somebody else changed the same lines. It has to be brought up to date first";
+  return "";
+}
+
+/** What people get, in the words of its pull request. Only what stands there: a plan or an
+    idea can hold a customer's words, and the commit is as public as the repo. Never empty,
+    or GitHub would write in who made which commit. */
+const messageOf = (pull) =>
+  [
+    (pull.body ?? "").split(/(^|\n)## /)[0].trim(),
+    "Merged by a person in Bolster HQ.",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+
+/**
+ * Merging, for a person who pressed Merge. `merge` is the only function in HQ that can,
+ * and only this has it, see `createMerger` in github.mjs.
+ *
+ * It used to be possible on GitHub alone. That way is still there, and it is the one left
+ * when the connection may not merge.
+ */
+export function createMerging({ work, github, merge, look }) {
+  return async function mergeFor(personId, change, product, { sha, anyway }) {
+    work.mayMerge(change, { sha, anyway });
+    const repo = product.repos.find((r) => r.repo === change.repo);
+    if (!repo)
+      throw new ProductError(
+        `${change.repo} is no longer tied to this product`,
+        409,
+      );
+    mustBeChangeable(repo);
+    const client = await github.open(repo);
+    const pull = await client.pull(change.prNumber);
+    const before = whyNot(pull, change, repo);
+    if (before) {
+      await look(change.id);
+      throw new ProductError(before, 409);
+    }
+
+    const taken = await work.merging(change, personId);
+    try {
+      await merge(repo, personId, {
+        number: change.prNumber,
+        sha: change.sha,
+        title: quiet(`${change.title} (#${change.prNumber})`),
+        message: quiet(messageOf(pull)),
+      });
+    } catch (err) {
+      await afterRefusal(err, taken, { client, repo });
+    }
+    // It is merged, whatever happens now. If this look fails, the next round finds it.
+    await look(change.id).catch((err) =>
+      console.error("[products]", err.message),
+    );
+  };
+
+  /** Returns when it was merged all the same. */
+  async function afterRefusal(err, taken, { client, repo }) {
+    const now = await client.pull(taken.prNumber).catch(() => null);
+    const saidNo = err.answered >= 400 && err.answered < 500;
+    if (!saidNo) {
+      // Its answer got lost, and nobody else can have been faster in that moment.
+      if (now?.merged_at) return;
+      // It may still be doing it, so it stays taken. HQ looks again and lets go of it.
+      throw new ProductError(
+        "GitHub did not say whether it merged it. HQ looks again in a few minutes",
+        502,
+      );
+    }
+    await work.notMerged(taken);
+    const why = now && whyNot(now, taken, repo);
+    if (why) await look(taken.id);
+    throw new ProductError(
+      why ||
+        `GitHub would not merge it. ${err.message}. You can try it on GitHub`,
+      409,
+    );
+  }
+}

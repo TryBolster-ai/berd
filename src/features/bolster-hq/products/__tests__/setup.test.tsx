@@ -51,6 +51,7 @@ const PRODUCT: Product = {
   setupAt: "2026-02-03T09:00:00.000Z",
   mayDecide: true,
   needsYou: 0,
+  coding: 0,
   openBugs: 0,
   keeps: { confirmed: 0, unread: 0 },
   usage: [],

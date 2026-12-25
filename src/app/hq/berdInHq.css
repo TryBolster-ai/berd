@@ -1,0 +1,131 @@
+/* The chat comes from Berd and brings Berd's look. On the desk it stands in the middle of
+   HQ, so this gives every colour, corner, shadow and font it uses the value that HQ has for
+   the same thing. Nothing of the chat itself is changed, and classic Berd looks as before.
+
+   It goes together with .b-own-colors, which sets HQ's own values without anybody's mods:
+   where people allow commands, no mod may recolour what they read. It holds for light and
+   dark, because HQ's values already do.
+
+   Every one is named, also those that follow another in Berd: they were worked out at the
+   top of the page and do not follow what is set here. Lines that were added are blue
+   instead of green, as HQ shows them everywhere else. */
+.berd-in-hq {
+  /* Surfaces and text */
+  --background: var(--b-white);
+  --card: var(--b-white);
+  --card-glass: var(--b-white);
+  --canvas-base: var(--b-page);
+  --popover: var(--b-white);
+  --popover-raised: var(--b-white);
+  --surface-popover-glass: var(--b-white);
+  --surface-glass-strong: var(--b-white);
+  --surface-glass-strong-hover: var(--b-hover-wash);
+  --surface-composer: var(--b-white);
+  --surface-composer-hover: var(--b-white);
+  --surface-chat-composer: var(--b-cement-100);
+  --surface-chat-composer-hover: var(--b-cement-100);
+
+  --foreground: var(--b-pitch);
+  --card-foreground: var(--b-pitch);
+  --popover-foreground: var(--b-pitch);
+  --popover-raised-foreground: var(--b-pitch);
+  --surface-glass-strong-fg: var(--b-pitch);
+  --accent-foreground: var(--b-pitch);
+  --secondary-foreground: var(--b-pitch);
+  --sidebar-foreground: var(--b-pitch);
+  --sidebar-accent-foreground: var(--b-pitch);
+  --chat-search-match-fg: var(--b-pitch);
+  --warning-foreground: var(--b-pitch);
+  --muted-foreground: var(--b-pitch-600);
+  --popover-raised-muted-foreground: var(--b-pitch-600);
+  --text-placeholder-composer: var(--b-pitch-500);
+
+  /* Fills and lines */
+  --muted: var(--b-cement-200);
+  --secondary: var(--b-cement-300);
+  --accent: var(--b-hover-wash);
+  --accent-hover: var(--b-cement-300);
+  --popover-raised-focus: var(--b-hover-wash);
+  --sidebar-accent: var(--b-hover-wash);
+  --sidebar-row-hover: var(--b-hover-wash);
+  --sidebar-row-active: var(--b-selected-bg);
+  --surface-composer-action: var(--b-cement-300);
+  --surface-composer-action-hover: var(--b-cement-400);
+  --surface-composer-action-active: var(--b-cement-400);
+  --surface-agent-tile-action-bg: var(--b-cement-200);
+  --surface-agent-tile-action-fg: var(--b-pitch);
+  --surface-agent-tile-action-bg-hover: var(--b-pitch);
+  --surface-agent-tile-action-fg-hover: var(--b-white);
+  --message-user-bg: var(--b-cement-100);
+  --border: var(--b-line-card);
+  --sidebar-border: var(--b-line-card);
+  --input: var(--b-line-input);
+  --ring: var(--b-focus);
+  --sidebar-ring: var(--b-focus);
+  --chip-file-bg: var(--b-cement-200);
+  --chip-file-fg: var(--b-pitch-700);
+
+  /* What stands out */
+  --primary: var(--b-btn-primary-bg);
+  --primary-foreground: var(--b-btn-primary-fg);
+  --sidebar-primary: var(--b-btn-primary-bg);
+  --sidebar-primary-foreground: var(--b-btn-primary-fg);
+  --chat-search-match-active-bg: var(--b-btn-primary-bg);
+  --chat-search-match-active-fg: var(--b-btn-primary-fg);
+  --popover-inverse: var(--b-pitch);
+  --popover-inverse-foreground: var(--b-white);
+  --popover-inverse-muted-foreground: var(--b-pitch-300);
+  --surface-chat-responding-pill-bg: var(--b-pitch);
+  --surface-chat-responding-pill-fg: var(--b-white);
+  --destructive: var(--b-danger-ink);
+  --destructive-foreground: var(--b-white);
+  --status-added: var(--b-blueprint-600);
+  --status-deleted: var(--b-danger-ink);
+  --status-modified: var(--b-orange-900);
+  --warning: var(--b-orange-900);
+  --info: var(--b-blueprint);
+  --info-foreground: var(--b-white);
+
+  /* Corners, shadows and fonts */
+  --radius-xs: 0.25rem;
+  --radius-sm: var(--b-radius-control);
+  --radius-md: var(--b-radius);
+  --radius-lg: var(--b-radius-card);
+  --radius-composer: var(--b-radius-card);
+  --shadow-mini: var(--b-shadow-sm);
+  --shadow-chat: 0 0 0 1px var(--b-line-card), var(--b-shadow-sm);
+  --shadow-elevated: var(--b-shadow-md);
+  --shadow-popover: 0 0 0 1px var(--b-line-card), var(--b-shadow-md);
+  --shadow-popover-raised: 0 0 0 1px var(--b-line-card), var(--b-shadow-md);
+  --shadow-popover-inverse: var(--b-shadow-md);
+  --shadow-modal: 0 0 0 1px var(--b-line-card), var(--b-shadow-md);
+  --font-sans: var(--b-font-body);
+  --font-serif: var(--b-font-body);
+  --font-display: var(--b-font-header);
+  --font-mono: var(--b-font-mono);
+  font-family: var(--font-sans);
+
+  /* A few places read these instead of the above. */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-surface-composer-action: var(--surface-composer-action);
+  --color-surface-chat-responding-pill-fg: var(
+    --surface-chat-responding-pill-fg
+  );
+}
+
+/* HQ has no shadows on its cards in the dark, where they are "none", which cannot stand in
+   a list with others. */
+.bolster-dark.berd-in-hq {
+  --shadow-chat: 0 0 0 1px var(--b-line-card);
+}
+
+/* A menu has the keyboard as soon as it opens, and shows which of its lines is next. A ring
+   around all of it only looks like something is wrong. */
+.berd-in-hq :is([role="menu"], [data-slot="popover-content"]):focus-visible {
+  box-shadow: var(--shadow-popover);
+}

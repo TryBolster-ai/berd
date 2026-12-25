@@ -77,4 +77,19 @@ describe("Bolster HQ in a browser", () => {
       `${start}useProducts.ts`,
     ]);
   });
+
+  it("downloads nothing for coding on one's own computer, on no page of a product", () => {
+    const pages = [
+      ...collectStaticValueImportGraph(
+        path.join(SRC_ROOT, "features/bolster-hq/products/ProductsView.tsx"),
+      ),
+    ].map((file) => path.relative(SRC_ROOT, file));
+    // It offers the desk, and brings it only in the desktop app.
+    expect(pages).toContain("features/bolster-hq/products/code/CodeTab.tsx");
+    expect(
+      pages.filter((file) =>
+        ["app/", "features/chat/"].some((start) => file.startsWith(start)),
+      ),
+    ).toEqual([]);
+  });
 });

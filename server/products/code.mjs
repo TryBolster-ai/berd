@@ -121,10 +121,6 @@ export async function openCode({ github, sha, folders = [] }) {
   }
 
   return {
-    /** All of a file, or null when there is none. Never shown to a model as it is. */
-    whole: async (path) => (files.has(path) ? original(path) : null),
-    modeOf: (path) => files.get(path)?.mode ?? "100644",
-
     repo: github.repo,
     sha,
     treeSha: treeInfo.sha,

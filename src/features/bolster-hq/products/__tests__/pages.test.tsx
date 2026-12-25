@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { lazy } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,8 +8,10 @@ import { callHqServer } from "../../platform/bridge";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { clearSent, editDraft, useDrafts } from "../drafts";
 import { ProductsView } from "../ProductsView";
+import { SidebarProducts } from "../SidebarProducts";
 import type { Product, ProductDetail, ProductsHome } from "../types";
 import { openProduct, productApi, useProducts } from "../useProducts";
+import { product as example } from "./examples";
 
 vi.mock("../../platform/bridge", async (original) => ({
   ...(await original<typeof import("../../platform/bridge")>()),
@@ -120,6 +122,84 @@ describe("the pages of a product", () => {
     await user.click(button("Design"));
     await user.click(button("Chat"));
     expect(screen.getByLabelText(/Ask @visits/)).toHaveValue("Show the tide");
+  });
+});
+
+describe("a product without a product manager", () => {
+  const repo = {
+    id: "r1",
+    repo: "harbour/app",
+    connectionId: "c1",
+    access: "change",
+    isHq: false,
+  };
+  const pages = () =>
+    within(screen.getByRole("navigation", { name: "Pages of this product" }));
+  const withRepo = (over = {}) =>
+    ({ repos: [{ ...repo, ...over }] }) as unknown as Partial<Product>;
+
+  it("opens on the code when that may be changed, with all its pages", async () => {
+    const user = userEvent.setup();
+    open({ stage: "off", ...withRepo() });
+    expect(button("Code")).toHaveAttribute("aria-current", "page");
+    expect(
+      pages()
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Set up", "Chat", "Design", "Spec", "Work", "Code", "Health"]);
+    // The setup is still there for whoever wants a product manager.
+    await user.click(button("Set up"));
+    expect(screen.getByText("What a product manager does")).toBeInTheDocument();
+  });
+
+  it("opens on its setup while that is what people do there", () => {
+    open({ stage: "setup", ...withRepo() });
+    expect(button("Set up")).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens on its setup when nobody may change the code", () => {
+    open({ stage: "off", ...withRepo({ access: "read" }) });
+    expect(pages().getByRole("button", { name: "Set up" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
+
+  it("asks for GitHub on the Code tab, and for no AI account", async () => {
+    const user = userEvent.setup();
+    setConnected({});
+    open({ stage: "off" });
+    await user.click(button("Code"));
+    expect(button("Connect GitHub")).toBeInTheDocument();
+    expect(
+      screen.getByText(/opens the pull request there/),
+    ).toBeInTheDocument();
+    noButton("Connect an AI account");
+    await user.click(button("Chat"));
+    expect(button("Connect an AI account")).toBeInTheDocument();
+  });
+
+  it("is in the sidebar once somebody codes on it, and HQ itself always is", () => {
+    const off = { stage: "off", coding: 0 } as const;
+    const list = [
+      example({ ...off, id: "a", name: "Anchors" }),
+      example({ ...off, id: "b", name: "Buoys", ...withRepo() }),
+      example({ ...off, id: "c", name: "Charts", ...withRepo(), coding: 1 }),
+      example({ ...off, id: "d", name: "Dock", ...withRepo({ isHq: true }) }),
+    ];
+    useProducts.setState({
+      home: {
+        products: list,
+        unsorted: [],
+        systems: [],
+      } as unknown as ProductsHome,
+      place: { page: "all" },
+    });
+    render(<SidebarProducts title="Products" />);
+    expect(button("Charts")).toBeInTheDocument();
+    expect(button("Dock")).toBeInTheDocument();
+    noButton("Anchors");
+    noButton("Buoys");
   });
 });
 

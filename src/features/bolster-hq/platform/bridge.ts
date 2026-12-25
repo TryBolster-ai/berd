@@ -1298,11 +1298,13 @@ export async function syncOutboxMutationApi(
   return Boolean(res?.ok);
 }
 
-/** The server answered, and refused. */
+/** The server answered, and refused. `code` says which reason it was, where the screens
+    have something else to offer for each. The message is for people. */
 export class HqServerError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -1353,12 +1355,13 @@ export async function callHqServer<T>(
     configuredUrl,
   );
   const data = (await res.json().catch(() => null)) as
-    | (T & { error?: string })
+    | (T & { error?: string; code?: string })
     | null;
   if (!res.ok || !data)
     throw new HqServerError(
       data?.error || "The HQ server could not do that",
       res.status,
+      data?.code,
     );
   return data;
 }

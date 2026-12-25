@@ -218,6 +218,7 @@ describe("what a page needs", () => {
     expect(pagesLost(both, "openai", "o")).toEqual([]);
     expect(pagesLost(both, "github", "g")).toEqual([
       "Products",
+      "Coding on products",
       "Bug trackers",
     ]);
     const one = withConnected({ anthropic: [{ id: "a" }] });
@@ -328,7 +329,9 @@ describe("the window of an app", () => {
     open("github");
     await user.click(button("Disconnect"));
     expect(
-      screen.getByText(/Products and Bug trackers cannot work without it/),
+      screen.getByText(
+        /Products, Coding on products and Bug trackers cannot work without it/,
+      ),
     ).toBeInTheDocument();
     expect(sent).toEqual([]);
     await user.click(button("Keep it"));

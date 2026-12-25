@@ -4,7 +4,9 @@ import {
   getReplayBuffer,
   getBufferedMessage,
 } from "@/features/chat/hooks/replayBuffer";
+import { fileDiffFromContent } from "@/features/chat/lib/fileDiff";
 import type {
+  FileDiff,
   ImageContent,
   McpAppContent,
   MessageContent,
@@ -33,17 +35,26 @@ export function findReplayMessageWithToolCall(
   return undefined;
 }
 
+/**
+ * What the tool answered, as text. A change to a file is left out: the card
+ * shows it as a diff, see {@link extractToolResultDiffs}. It used to be shown
+ * here as one text with the old and the new file under each other.
+ */
 export function extractToolResultText(update: {
   // biome-ignore lint/suspicious/noExplicitAny: ACP SDK ToolCallContent type is complex
   content?: Array<any> | null;
   rawOutput?: unknown;
 }): string {
   if (update.content && update.content.length > 0) {
+    let hasDiff = false;
     for (const item of update.content) {
-      if (item.type === "content" && item.content?.type === "text") {
+      if (fileDiffFromContent(item)) {
+        hasDiff = true;
+      } else if (item.type === "content" && item.content?.type === "text") {
         return item.content.text;
       }
     }
+    if (hasDiff) return "";
   }
   if (update.rawOutput !== undefined && update.rawOutput !== null) {
     return typeof update.rawOutput === "string"
@@ -51,6 +62,15 @@ export function extractToolResultText(update: {
       : JSON.stringify(update.rawOutput);
   }
   return "";
+}
+
+/** The files the tool changed, in the order the agent told them. */
+export function extractToolResultDiffs(update: {
+  content?: unknown[] | null;
+}): FileDiff[] {
+  return (update.content ?? []).flatMap(
+    (item) => fileDiffFromContent(item) ?? [],
+  );
 }
 
 export function extractToolResultImages(update: {

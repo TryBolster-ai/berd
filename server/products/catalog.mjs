@@ -174,3 +174,21 @@ export const FIRST_PRODUCTS = [
     ],
   },
 ];
+
+/* HQ itself. Its words are narrow on purpose: with "chat" or "files" among them, what
+   customers report about those parts of Bolster would be sorted here. The folders are where
+   HQ is in this repo, so that a release of something else in it does not count as one of
+   HQ's. */
+export const HQ_PRODUCT = {
+  name: "Bolster HQ",
+  handle: "bolster-hq",
+  covers: "This app: chat, products, files, workflows, apps and mods",
+  words: ["bolster hq", "hq app"],
+  repo: {
+    repo: "TryBolster-ai/berd",
+    access: "change",
+    baseBranch: "main",
+    liveBranch: "main",
+    folders: ["server", "src/features/bolster-hq", "src/app", "src-tauri"],
+  },
+};

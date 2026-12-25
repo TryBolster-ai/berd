@@ -105,6 +105,7 @@ import { findExistingDraft } from "@/features/chat/lib/newChat";
 import { DEFAULT_CHAT_TITLE } from "@/features/chat/lib/sessionTitle";
 import { useAppStartup } from "./hooks/useAppStartup";
 import { useRemoteSessionExperimentReconciliation } from "@/features/chat/hooks/useRemoteSessionExperimentReconciliation";
+import { useQuestionToasts } from "@/features/chat/hooks/useQuestionToasts";
 import { useCompletionNotifications } from "@/shared/hooks/useCompletionNotifications";
 import { useHomeSessionStateSync } from "./hooks/useHomeSessionStateSync";
 import { useHomeWidgetStore } from "@/features/home/stores/homeWidgetStore";
@@ -4314,6 +4315,21 @@ export function AppShell({
     },
     [activeView, guardAppNavigation, isMultiWindowEnabled, selectSessionDirect],
   );
+
+  const handleAnswerQuestion = useCallback(
+    (id: string) => {
+      // A chat that is moving to a window of its own is still run from here
+      // until its turn ends. That window only shows it, without the question,
+      // so the person is taken to the chat in this one.
+      if (useSessionWindowStore.getState().isInHandoff(id)) {
+        guardAppNavigation(() => selectSessionDirect(id));
+        return;
+      }
+      handleSelectSession(id);
+    },
+    [guardAppNavigation, handleSelectSession, selectSessionDirect],
+  );
+  useQuestionToasts(handleAnswerQuestion);
 
   useEffect(() => {
     let cancelled = false;

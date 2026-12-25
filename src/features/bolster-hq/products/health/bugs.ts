@@ -68,6 +68,13 @@ export interface BugStep {
   done: boolean;
 }
 
+/** How far a fix is that is not built yet. */
+const BUILDS: Partial<Record<Change["status"], string>> = {
+  building: "It is building it now",
+  coding: "Somebody is coding it now",
+  stuck: "It stopped and needs a person",
+};
+
 /** What was done about a bug and what is left. Only what HQ saw happen: it does not know
     whether anyone told the people who reported it. */
 export function stepsOf(
@@ -106,18 +113,14 @@ export function stepsOf(
     filed,
     {
       title: "Fix planned",
-      detail: change.plan ? "" : "It is writing the plan",
+      detail: change.plan
+        ? ""
+        : change.coder
+          ? "It is coded without one"
+          : "It is writing the plan",
       done: change.plan !== null,
     },
-    at(
-      "Fix built",
-      change.readyAt,
-      change.status === "building"
-        ? "It is building it now"
-        : change.status === "stuck"
-          ? "It stopped and needs a person"
-          : "Not started",
-    ),
+    at("Fix built", change.readyAt, BUILDS[change.status] ?? "Not started"),
     at("Merged", change.mergedAt, "Only a person merges"),
     at("With customers", change.liveAt, "After the next release"),
   ];

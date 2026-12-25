@@ -34,6 +34,8 @@ export function createRoutes(products) {
     spec,
     design,
     work,
+    coding,
+    merge,
     bugs,
     view,
     routines,
@@ -276,6 +278,48 @@ export function createRoutes(products) {
         await work.goOn(change, product);
       },
     ],
+    /* Changing the code on one's own computer. No setup, limit or AI account is asked for,
+       see coding.mjs. The id of a person is "local" on a server without sign-in, as for
+       messages. */
+    [
+      "POST",
+      "/:id/code",
+      async (ask) =>
+        coding.begin(await decide(ask), ask.userId || "local", ask.body),
+    ],
+    [
+      "POST",
+      "/changes/:id/code",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        return coding.take(change, product, ask.userId || "local", ask.body);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/code/step",
+      async (ask) => {
+        const { change } = await forChange(ask, { mustDecide: true });
+        await coding.step(change, ask.userId || "local", ask.body);
+      },
+    ],
+    [
+      "POST",
+      "/changes/:id/send",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        return coding.send(change, product, ask.userId || "local", ask.body);
+      },
+    ],
+    // The only way in which HQ merges.
+    [
+      "POST",
+      "/changes/:id/merge",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        await merge(ask.userId || "local", change, product, ask.body);
+      },
+    ],
     [
       "POST",
       "/changes/:id/undo",
@@ -379,7 +423,7 @@ export function createRoutes(products) {
           await setup.startsCounting(product.id, star.name);
           return;
         }
-        await work.mayBuild(product, "count");
+        await work.mayBuild(product, { kind: "count" });
         const { count } = await view.setupOf(product.id);
         if (count !== "todo")
           throw new ProductError("That change is on its way already", 409);
@@ -600,10 +644,19 @@ export function createRoutes(products) {
       const params = method === req.method && match(pattern, path);
       if (!params) continue;
       const body = method === "GET" ? {} : ((await readBody()) ?? {});
-      return {
-        status: 200,
-        body: (await answer({ userId, params, body })) ?? { ok: true },
-      };
+      try {
+        return {
+          status: 200,
+          body: (await answer({ userId, params, body })) ?? { ok: true },
+        };
+      } catch (err) {
+        // The rest is the server's to answer. It passes on the words alone.
+        if (!(err instanceof ProductError) || !err.code) throw err;
+        return {
+          status: err.statusCode,
+          body: { error: err.message, code: err.code },
+        };
+      }
     }
     return { status: 404, body: { error: "Not found" } };
   };

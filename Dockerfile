@@ -108,6 +108,14 @@ RUN mkdir -p /data && chown -R bolster:bolster /app /data
 COPY office/README.md office/LICENSE ./office/
 COPY --from=office /office/dist ./office/dist
 
+# Which repository and which commit this is, so that a change somebody made to HQ itself
+# counts as live once the server that runs has it, see server/products/ownRelease.mjs. Only
+# the release gives them. Down here, or every release would make the layers above again.
+ARG HQ_REPO
+ARG HQ_COMMIT
+ENV HQ_REPO=$HQ_REPO
+ENV HQ_COMMIT=$HQ_COMMIT
+
 USER bolster
 # HQ, and the office editors, which need an address of their own.
 EXPOSE 4152 4153

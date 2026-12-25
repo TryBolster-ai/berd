@@ -10,6 +10,7 @@ export type ProductTab =
   | "design"
   | "spec"
   | "work"
+  | "code"
   | "health";
 export type HealthTab = "usage" | "bugs" | "sessions" | "competitors";
 
@@ -58,6 +59,9 @@ export interface ProductRepo {
   liveBranch: string;
   folders: string[];
   note: string;
+  /** HQ's own code. A change of it reaches people with HQ's next release and not when it
+      is merged. */
+  isHq: boolean;
 }
 
 export interface Product {
@@ -79,6 +83,8 @@ export interface Product {
   mayDecide: boolean;
   /** What waits for a person: finished changes, plans, stuck work, unread must-keeps. */
   needsYou: number;
+  /** Changes people are making themselves, from the first word until they are merged. */
+  coding: number;
   openBugs: number;
   keeps: { confirmed: number; unread: number };
   /** The last weeks, oldest first. Empty when nothing counts it. */
@@ -143,6 +149,8 @@ export type ChangeStatus =
   | "plan"
   | "queued"
   | "building"
+  /** A person changes the code on their own computer. HQ's agent leaves it alone. */
+  | "coding"
   | "stuck"
   | "ready"
   | "merged"
@@ -212,6 +220,32 @@ export interface Change {
   deep: boolean;
   /** Picked for this change alone. They come before the product's. */
   agents: AgentPicks;
+  /** Who codes it on their own computer, or did, and with which agent. null when HQ's
+      own agent builds it. */
+  coder: { personId: string; harness: string } | null;
+  /** The last sign of life from that computer, only while it is being coded. */
+  seenAt: string | null;
+  branch: string | null;
+  /** The version that was checked. Only that one is merged. */
+  sha: string | null;
+  /** Who merged it here. null for one that was merged on GitHub. */
+  mergedBy: string | null;
+}
+
+/** What the server gives the computer on which a change is about to be coded. */
+export interface CodingStart {
+  changeId: string;
+  /** Proves on each later call that this computer still has the change. Somebody who
+      takes it over gets a new one. */
+  claim: string;
+  repo: string;
+  baseBranch: string;
+  /** The same on every start, so that work goes on where it was. */
+  branch: string;
+  /** Whether that branch is on GitHub already. */
+  isPushed: boolean;
+  /** What the agent is told before the person's own words. */
+  brief: string;
 }
 
 export interface PmMessage {

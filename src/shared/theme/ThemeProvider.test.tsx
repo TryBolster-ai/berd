@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ThemeProvider, useTheme } from "./ThemeProvider";
+import { ThemeProvider, useShellTheme, useTheme } from "./ThemeProvider";
 
 function createMediaQueryList(initialMatches: boolean) {
   let matches = initialMatches;
@@ -253,5 +253,68 @@ describe("ThemeProvider", () => {
       expect(localStorage.getItem("goose-density")).toBeNull();
       expect(document.documentElement).not.toHaveAttribute("data-density");
     });
+  });
+});
+
+describe("useShellTheme", () => {
+  function Shell({ mode }: { mode: "light" | "dark" | null }) {
+    useShellTheme(mode);
+    return null;
+  }
+  const page = (mode?: "light" | "dark" | null) => (
+    <ThemeProvider>
+      <ThemeConsumer />
+      {mode === undefined ? null : <Shell mode={mode} />}
+    </ThemeProvider>
+  );
+  const resolved = () => screen.getByTestId("resolved-theme").textContent;
+
+  beforeEach(() => {
+    localStorage.clear();
+    document.documentElement.className = "";
+    document.documentElement.removeAttribute("style");
+    createMediaQueryList(false);
+  });
+
+  it("follows the shell while it is there, and the person's own choice after it", () => {
+    localStorage.setItem("goose-theme-mode", "light");
+    const { rerender } = render(page("dark"));
+    expect(resolved()).toBe("dark");
+    expect(document.documentElement).toHaveClass("dark");
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+
+    rerender(page("light"));
+    expect(resolved()).toBe("light");
+    rerender(page("dark"));
+
+    rerender(page());
+    expect(resolved()).toBe("light");
+    expect(document.documentElement).toHaveClass("light");
+    expect(document.documentElement).not.toHaveClass("dark");
+  });
+
+  it("never touches what the person chose in Berd", () => {
+    localStorage.setItem("goose-theme-mode", "system");
+    const { unmount } = render(page("dark"));
+    expect(screen.getByTestId("theme-mode")).toHaveTextContent("system");
+    expect(localStorage.getItem("goose-theme-mode")).toBe("system");
+    unmount();
+    expect(localStorage.getItem("goose-theme-mode")).toBe("system");
+  });
+
+  it("leaves it to the person when the shell has no wish", () => {
+    localStorage.setItem("goose-theme-mode", "dark");
+    render(page(null));
+    expect(resolved()).toBe("dark");
+  });
+
+  it("needs a ThemeProvider", () => {
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
+    expect(() => render(<Shell mode="dark" />)).toThrow(
+      "useShellTheme must be used within a ThemeProvider",
+    );
+    consoleError.mockRestore();
   });
 });

@@ -20,6 +20,7 @@ export function ProductTabs({
       id: "work",
       name: product.needsYou ? `Work (${product.needsYou})` : "Work",
     },
+    { id: "code", name: "Code" },
     { id: "health", name: "Health" },
   ];
   if (product.stage !== "on") tabs.unshift({ id: "setup", name: "Set up" });

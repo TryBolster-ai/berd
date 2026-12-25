@@ -52,6 +52,7 @@ import { fileUrlToPath } from "@/shared/lib/pathIdentity";
 import { useArtifactActionsContext } from "@/features/chat/hooks/ArtifactPolicyContext";
 import { useArtifactLinkHandler } from "@/features/chat/hooks/useArtifactLinkHandler";
 import { detectProviderErrorNotice } from "@/features/chat/lib/providerErrorNotice";
+import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
 import type { CustomRenderer } from "streamdown";
 import { RUNNABLE_SHELL_LANGUAGES } from "@/shared/lib/runnableShellCommand";
 import type {
@@ -504,10 +505,17 @@ function resolveNotificationAction(
     onOpenContextPanel?: () => void;
     editProjectLabel?: string;
     changeFolderLabel?: string;
+    openProviderSettingsLabel?: string;
   },
 ): { label?: string; onClick: () => void } | null {
   if (!action) {
     return null;
+  }
+  if (action.type === "openProviderSettings") {
+    return {
+      label: options.openProviderSettingsLabel,
+      onClick: () => requestOpenSettings("providers"),
+    };
   }
   const { onEditProject, onChangeFolder, onOpenContextPanel } = options;
   if (action.type === "editProject" && onEditProject) {
@@ -574,6 +582,7 @@ function renderContentBlock(
     onOpenContextPanel?: () => void;
     editProjectLabel?: string;
     changeFolderLabel?: string;
+    openProviderSettingsLabel?: string;
     stateKey?: string;
     resolveProviderErrorNotice?: (text: string) => string | null;
   },
@@ -911,6 +920,7 @@ export const MessageBubble = memo(function MessageBubble({
               onOpenContextPanel,
               editProjectLabel: t("toolbar.editProjectFolders"),
               changeFolderLabel: t("toolbar.changeFolder"),
+              openProviderSettingsLabel: t("message.openProviderSettings"),
               stateKey: `${c.type}-${i}`,
             }),
           )}

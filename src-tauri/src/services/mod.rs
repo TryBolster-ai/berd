@@ -1,5 +1,6 @@
 pub mod acp;
 pub(crate) mod acp_tools_reconciler;
+pub(crate) mod ansi;
 pub(crate) mod app_data_migration;
 pub(crate) mod atomic_file;
 pub(crate) mod berdctl_discovery;
@@ -40,3 +41,4 @@ pub mod renderer_monitor;
 pub mod shell_env;
 #[cfg(feature = "block-automations")]
 pub(crate) mod sse;
+pub(crate) mod tryout;

@@ -3,6 +3,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AppShell } from "@/app/AppShell";
 import { TopBarActionsProvider } from "@/app/contexts/TopBarActionsContext";
 import { usePreventFileNavigation } from "@/app/hooks/usePreventFileNavigation";
+import { LazyCodingHost } from "@/app/hq/LazyCodingHost";
+import { useSettingsRequestsOfChatWindows } from "@/app/lib/settingsInMainWindow";
 import {
   readInitialShellMode,
   type ShellMode,
@@ -34,6 +36,7 @@ export function App() {
   };
 
   usePreventFileNavigation();
+  useSettingsRequestsOfChatWindows();
 
   // HQ does this itself, once it is on screen. The app may also start with Berd's own screens.
   useEffect(() => {
@@ -75,9 +78,12 @@ export function App() {
   } else if (authGate.status === "loggedIn") {
     content =
       shellMode === "bolster-hq" ? (
-        <BolsterHqApp
-          onSwitchToClassicBerd={() => switchShellMode("classic")}
-        />
+        <>
+          <BolsterHqApp
+            onSwitchToClassicBerd={() => switchShellMode("classic")}
+          />
+          <LazyCodingHost />
+        </>
       ) : (
         <TopBarActionsProvider>
           <GlobalShortcutBridge />

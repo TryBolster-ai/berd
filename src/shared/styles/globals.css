@@ -588,6 +588,26 @@
   --dot-size: 1px;
   --dot-spacing: 24px;
 
+  /* Fonts — Inter across the board */
+  --font-sans:
+    "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-serif: serif;
+  --font-display: "Inter", system-ui, sans-serif;
+
+  /* Radii — 5-step scale: xs/sm/md/lg + rounded-full (999px).
+     Each step differs by 6px, so adjacent tokens nest concentrically
+     with 6px (p-1.5) padding between layers. */
+  --radius-xs: 6px;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+
+  /* Composer — deliberate one-off; the chat composer is the app's
+     signature surface and earns its own token. */
+  --radius-composer: 40px;
+
   /* Shadows — 4-tier hierarchy. Dark block doubles intensity. */
   --shadow-mini: 0 2px 8px rgba(76, 76, 76, 0.15);
   --shadow-mini-inset: 0 1px 4px rgba(76, 76, 76, 0.1) inset;
@@ -1196,29 +1216,26 @@
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
 
-  /* Fonts — Inter across the board */
-  --font-sans:
-    "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  /* Fonts and radii — the values are in :root, like those of the shadows, so
+     that a wrapper around a part of the app can change them for what is inside
+     it. They used to be written into every utility here, out of its reach. */
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-serif: var(--font-serif);
+  --font-display: var(--font-display);
+
+  --radius-xs: var(--radius-xs);
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+  --radius-composer: var(--radius-composer);
+
+  /* Fonts that a person picks, and the terminal's symbols: the same ones
+     everywhere, so these stay fixed. */
   --font-label-serif: "Fraunces", ui-serif, Georgia, serif;
   --font-label-comic: "Comic Relief", "Comic Sans MS", cursive;
   --font-label-marker: "Permanent Marker", cursive;
   --font-terminal-symbols: "NerdFontsSymbols Nerd Font";
-  --font-serif: serif;
-  --font-display: "Inter", system-ui, sans-serif;
-
-  /* Radii — 5-step scale: xs/sm/md/lg + rounded-full (999px).
-     Each step differs by 6px, so adjacent tokens nest concentrically
-     with 6px (p-1.5) padding between layers. */
-  --radius-xs: 6px;
-  --radius-sm: 12px;
-  --radius-md: 18px;
-  --radius-lg: 24px;
-
-  /* Composer — deliberate one-off; the chat composer is the app's
-     signature surface and earns its own token. */
-  --radius-composer: 40px;
 
   /* Shadow utilities */
   --shadow-mini: var(--shadow-mini);

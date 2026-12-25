@@ -118,6 +118,7 @@ const product: Product = {
   setupAt: null,
   mayDecide: true,
   needsYou: 0,
+  coding: 0,
   openBugs: 0,
   keeps: { confirmed: 3, unread: 0 },
   usage: [],

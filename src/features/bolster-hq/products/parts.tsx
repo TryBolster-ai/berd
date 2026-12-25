@@ -212,6 +212,7 @@ export const CHANGE_STATUS: Record<
   plan: { name: "Plan", tone: "info" },
   queued: { name: "Next", tone: "plain" },
   building: { name: "Building", tone: "info" },
+  coding: { name: "Being coded", tone: "info" },
   stuck: { name: "Stopped", tone: "warn" },
   ready: { name: "Ready for you", tone: "you" },
   merged: { name: "Merged", tone: "plain" },
@@ -219,8 +220,15 @@ export const CHANGE_STATUS: Record<
   dropped: { name: "Dropped", tone: "plain" },
 };
 
+/** What a tab from before a release says of a status that only came with it. It used to
+    take the whole page down. */
+const NEWER: { name: string; tone: Tone } = {
+  name: "In progress",
+  tone: "info",
+};
+
 export function ChangeStatusPill({ change }: { change: Change }) {
-  const { name, tone } = CHANGE_STATUS[change.status];
+  const { name, tone } = CHANGE_STATUS[change.status] ?? NEWER;
   if (!change.deep) return <Pill tone={tone}>{name}</Pill>;
   return (
     <span className="inline-flex items-center gap-1 shrink-0">

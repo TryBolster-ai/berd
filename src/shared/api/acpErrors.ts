@@ -72,3 +72,30 @@ const PROVIDER_NOT_SET_PATTERN = /provider not set\b(?!\s+up\b)/i;
 export function isProviderNotSetError(error: unknown): boolean {
   return PROVIDER_NOT_SET_PATTERN.test(formatAcpErrorMessage(error, ""));
 }
+
+// Seen for real, with nobody signed in, a sign-in that had expired or a key
+// that was refused:
+// - "Authentication required", code -32000: Codex when a session is made,
+//   Claude Code when a prompt is sent, and goose for every key that a provider
+//   does not accept.
+// - "… Failed to authenticate: OAuth session expired …", with an errorKind of
+//   "authentication_failed", code -32603: Claude Code, sign-in expired.
+// So the code alone would miss one of them. It is not looked at, because
+// -32000 is a code that servers use for other things, too.
+const AUTH_REQUIRED_PATTERN =
+  /\bauthentication required\b|\bauthentication_failed\b|\bfailed to authenticate\b/i;
+
+/**
+ * True when the agent could not sign in: nobody is signed in to it on this
+ * computer, the sign-in has expired, or the provider did not accept the key.
+ * goose reports the last one with the same words as the others, so callers must
+ * not say which of them it was. Only the person can put it right, so they offer
+ * the way to do it instead of the raw error.
+ *
+ * What the provider says about a key is not lost: goose writes it into the chat.
+ */
+export function isAuthRequired(error: unknown): boolean {
+  return [getErrorMessage(error), formatAcpErrorMessage(error, "")].some(
+    (text) => AUTH_REQUIRED_PATTERN.test(text),
+  );
+}

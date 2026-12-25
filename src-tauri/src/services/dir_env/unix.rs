@@ -7,6 +7,9 @@ use std::{
 };
 use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
 
+const SSH_AGENT: &str = "SSH_AUTH_SOCK";
+const TMUX: &str = "TMUX";
+
 pub(crate) fn resolve_control_executable(name: &str) -> Option<PathBuf> {
     Some(PathBuf::from(name))
 }
@@ -68,6 +71,15 @@ pub(crate) async fn capture_dir_env_with_shell(
         .env("HOME", std::env::var("HOME").unwrap_or_default())
         .env("USER", std::env::var("USER").unwrap_or_default())
         .env("SHELL", shell)
+        // No shell makes this one up: a terminal gets it from the system too. Without it a
+        // `git fetch` or `git push` over SSH does not find the keys this person unlocked
+        // and is turned away, although the same command works in their terminal.
+        .envs(std::env::var_os(SSH_AGENT).map(|agent| (SSH_AGENT, agent)))
+        // Many people's shell settings go straight into tmux, unless they are in it already.
+        // Nobody can look at one here, so tmux gave up and took the shell with it: the app
+        // then knew nothing of how this person's terminal is set up. This says that they are
+        // in it already. It is taken out again below, because it is not true.
+        .env(TMUX, "none")
         .arg("-i")
         .arg("-l")
         .arg("-s")
@@ -132,7 +144,9 @@ pub(crate) async fn capture_dir_env_with_shell(
     };
     let _ = tokio::fs::remove_file(&dump_path).await;
 
-    Ok(parse_env_output(&bytes))
+    let mut env = parse_env_output(&bytes);
+    env.remove(TMUX);
+    Ok(env)
 }
 
 pub(crate) fn parse_env_output(stdout: &[u8]) -> HashMap<String, String> {

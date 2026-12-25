@@ -18,8 +18,10 @@ import {
   clearLiveSubtitleUpdate,
   flushBufferedStreamingUpdatesForSession,
 } from "@/features/chat/acp/liveStreamingUpdates";
+import { PermissionModeError } from "@/features/chat/lib/applyPermissionMode";
 import { acpSendMessage } from "@/shared/api/acp";
-import { formatAcpErrorMessage } from "@/shared/api/acpErrors";
+import { formatAcpErrorMessage, isAuthRequired } from "@/shared/api/acpErrors";
+import { i18n } from "@/shared/i18n";
 import {
   formatAttachmentsTooLargeMessage,
   MAX_PROMPT_ATTACHMENT_BYTES,
@@ -211,6 +213,15 @@ export async function restoreArchivedSessionBeforeSend(
   await useChatSessionStore.getState().ensureSessionActive(sessionId);
 }
 
+function isLastNotice(sessionId: string, text: string): boolean {
+  const last = useChatStore.getState().messagesBySession[sessionId]?.at(-1);
+  return Boolean(
+    last?.content.some(
+      (block) => block.type === "systemNotification" && block.text === text,
+    ),
+  );
+}
+
 /**
  * Foreground send core: commits the user message, drives the
  * thinking-to-streaming-to-idle chat-state transitions, patches the session
@@ -219,8 +230,9 @@ export async function restoreArchivedSessionBeforeSend(
  * logging.
  *
  * Rejects with the original error after recording it: on failure the
- * streaming message is marked errored and a system-notification message is
- * appended to the transcript; on AbortError the session just returns to idle.
+ * streaming message is marked errored and, when the user message is in the
+ * transcript or only the person can put it right, a system-notification
+ * message is appended to it; on AbortError the session just returns to idle.
  */
 export async function dispatchPrompt(
   sessionId: string,
@@ -477,7 +489,12 @@ export async function dispatchPrompt(
         flushSubtitle: true,
         owner: promptOwner,
       });
-      const errorMessage = formatAcpErrorMessage(err);
+      // The raw error of a missing sign-in says nothing that helps. The way out
+      // is in the settings, so the message says that and leads there.
+      const needsSignIn = isAuthRequired(err);
+      const errorMessage = needsSignIn
+        ? i18n.t("chat:errors.signInNeeded")
+        : formatAcpErrorMessage(err);
       const liveStore = useChatStore.getState();
       const { streamingMessageId } = liveStore.getSessionRuntime(sessionId);
       if (streamingMessageId) {
@@ -490,10 +507,21 @@ export async function dispatchPrompt(
         }));
       }
 
-      if (userMessageCommitted) {
+      // A failure before the prompt went out used to be silent always: the text
+      // is still in the composer, and a queue tries again. These two need the
+      // person, so they are said, but not once more for every try.
+      const needsPerson = needsSignIn || err instanceof PermissionModeError;
+      if (
+        userMessageCommitted ||
+        (needsPerson && !isLastNotice(sessionId, errorMessage))
+      ) {
         liveStore.addMessage(
           sessionId,
-          createSystemNotificationMessage(errorMessage, "error"),
+          createSystemNotificationMessage(
+            errorMessage,
+            "error",
+            needsSignIn ? { type: "openProviderSettings" } : undefined,
+          ),
         );
       }
       setError(sessionId, errorMessage);

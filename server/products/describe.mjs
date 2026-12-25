@@ -125,8 +125,16 @@ export function describeProduct({
   ].join("\n\n");
 }
 
-/** A design system for a prompt: its values as CSS variables, and its rules. */
-export function describeSystem({ name, values, rules }) {
+/** The mock-up a change was approved with, for whoever builds it. */
+export const describeMockup = (row) =>
+  `# The approved mock-up: ${row.title}\nBuild it to look like this with the parts the code has. It is a drawing, not code to copy.\nDesktop:\n${row.desktop_html}\nPhone:\n${row.phone_html}`;
+
+/** A design system for a prompt: its values as CSS variables, and its rules. `use` says
+    what they are for, which is different for a drawing and for code. */
+export function describeSystem(
+  { name, values, rules },
+  use = "Draw only with these CSS variables. They are set for you in light and dark.",
+) {
   // As the page that shows a mock-up names them.
   const kebab = (key) =>
     key
@@ -136,7 +144,7 @@ export function describeSystem({ name, values, rules }) {
       .replace(/^-|-$/g, "");
   return [
     `# Design system: ${name}`,
-    "Draw only with these CSS variables. They are set for you in light and dark.",
+    use,
     ...Object.entries(values.colours).map(
       ([key, { light, dark }]) =>
         `--colour-${kebab(key)}: ${light} (dark ${dark})`,

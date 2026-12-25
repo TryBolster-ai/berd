@@ -21,6 +21,7 @@ import { useChat } from "./useChat";
 import { useAutoCompactPreferences } from "./useAutoCompactPreferences";
 import { useMessageQueue } from "./useMessageQueue";
 import { useChatStore, type QueuedMessagePayload } from "../stores/chatStore";
+import { inheritPermissionMode } from "../stores/permissionModeStore";
 import { personaIntentFromComposer } from "../lib/admittedSend";
 import {
   hasSessionStarted,
@@ -1103,6 +1104,12 @@ export function useChatSessionController({
           );
         }
         return false;
+      }
+
+      // How much it asks goes along, before anything can be sent there. The
+      // agent hears of it with the next prompt.
+      if (strandedSessionId) {
+        inheritPermissionMode(strandedSessionId, created.id);
       }
 
       // Seed the recovered draft into the fresh session's composer before

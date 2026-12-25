@@ -469,6 +469,7 @@ function AgentWorkItemRow({
           locations={item.request?.locations}
           result={item.response?.result}
           structuredContent={item.response?.structuredContent}
+          diffs={item.response?.diffs}
           isError={item.response?.isError}
           startedAt={item.request?.startedAt}
           showStatusBadge={false}

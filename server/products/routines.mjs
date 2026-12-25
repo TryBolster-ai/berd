@@ -5,6 +5,8 @@ import { nextRun, ROUTINES } from "./schedule.mjs";
 import { nowIso } from "./store.mjs";
 import { MOST_WAITING } from "./work.mjs";
 
+/** What a product manager waits for before it begins the next one. Not for what a person
+    codes: that takes as long as they like, and some of it is never sent. */
 const IN_FLIGHT = ["planning", "plan", "queued", "building"];
 const percent = (from, to) => Math.round((to / from - 1) * 100);
 const list = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;

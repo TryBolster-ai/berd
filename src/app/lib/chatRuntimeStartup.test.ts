@@ -4,6 +4,8 @@ const mockLoadPersistedMessageQueues = vi.hoisted(() =>
   vi.fn<() => Promise<Record<string, never[]>>>(),
 );
 const mockGetClient = vi.hoisted(() => vi.fn<() => Promise<unknown>>());
+const mockSetPermissionHandler = vi.hoisted(() => vi.fn());
+const mockRoutePermissionRequest = vi.hoisted(() => vi.fn());
 const mockRefreshAllModelProviders = vi.hoisted(() => vi.fn());
 const mockGetModelCacheRefreshProviderIds = vi.hoisted(() => vi.fn());
 const mockIsModelInventoryAuthoritative = vi.hoisted(() => vi.fn());
@@ -148,11 +150,11 @@ vi.mock("@/features/settings/stores/distroStore", () => ({
 vi.mock("@/shared/api/acpConnection", () => ({
   getClient: mockGetClient,
   setNotificationHandler: () => {},
-  setPermissionHandler: () => {},
+  setPermissionHandler: mockSetPermissionHandler,
 }));
 
-vi.mock("@/features/security/acp/securityPermissionHandler", () => ({
-  handleSecurityPermissionRequest: async () => {},
+vi.mock("@/features/chat/acp/permissionRouter", () => ({
+  routePermissionRequest: mockRoutePermissionRequest,
 }));
 
 vi.mock("@/features/chat/acp/acpNotificationHandler", () => ({
@@ -220,6 +222,19 @@ describe("runChatRuntimeStartup", () => {
     mockAgentState.providers = [];
     mockProviderModelState.providers = new Map();
     mockProviderModelState.runtimeManagedProviderIds = new Set();
+  });
+
+  it("can answer an agent before there is a connection to one, in every build", async () => {
+    // This build does not look for security alerts, and used to have nobody.
+    const { runChatRuntimeStartup } = await import("./chatRuntimeStartup");
+    mockSetPermissionHandler.mockReset();
+    mockGetClient.mockImplementation(async () => {
+      expect(mockSetPermissionHandler).toHaveBeenCalledExactlyOnceWith(
+        mockRoutePermissionRequest,
+      );
+    });
+    await runChatRuntimeStartup();
+    expect(mockGetClient).toHaveBeenCalled();
   });
 
   it("collapses concurrent callers onto one startup run", async () => {

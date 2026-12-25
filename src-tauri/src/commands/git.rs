@@ -64,7 +64,7 @@ fn dir_env_capture_timeout(command_timeout: Duration) -> Duration {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EnvSource {
+pub(super) enum EnvSource {
     /// Try the inherited environment first and retry with captured env only for
     /// failures that plausibly depend on directory-scoped shell activation.
     Smart,
@@ -434,7 +434,7 @@ pub async fn git_create_worktree(
     Ok(created_worktree)
 }
 
-fn emit_git_state_changed(
+pub(super) fn emit_git_state_changed(
     app: &AppHandle,
     operation: &'static str,
     path: &str,
@@ -563,11 +563,29 @@ async fn run_git_once_async(
     command_timeout: Duration,
     env_source: EnvSource,
 ) -> Result<Output, GitRunError> {
+    let mut command = git_command(path, args, command_timeout, env_source)
+        .await
+        .map_err(GitRunError::Spawn)?;
+    timeout(command_timeout, command.output())
+        .await
+        .map_err(|_| GitRunError::TimedOut)?
+        .map_err(GitRunError::Spawn)
+}
+
+/// Git as every command here runs it, not started yet. `git_run` starts it itself, for
+/// commands that read from somewhere or need Git variables of their own. Those go on
+/// afterwards: this takes away every one that Berd was started with.
+pub(super) async fn git_command(
+    path: &Path,
+    args: &[&str],
+    command_timeout: Duration,
+    env_source: EnvSource,
+) -> io::Result<TokioCommand> {
     let git = dir_env::resolve_control_executable("git").ok_or_else(|| {
-        GitRunError::Spawn(io::Error::new(
+        io::Error::new(
             io::ErrorKind::NotFound,
             "trusted Git executable was not found",
-        ))
+        )
     })?;
     let mut command = build_git_command(&git, path, args);
 
@@ -580,10 +598,7 @@ async fn run_git_once_async(
     .await;
 
     crate::services::process::apply_no_window_async(&mut command);
-    timeout(command_timeout, command.output())
-        .await
-        .map_err(|_| GitRunError::TimedOut)?
-        .map_err(GitRunError::Spawn)
+    Ok(command)
 }
 
 fn env_source_for_git_args(args: &[&str]) -> EnvSource {
@@ -737,7 +752,7 @@ fn force_non_interactive(command: &mut TokioCommand) {
     }
 }
 
-fn has_env(command: &TokioCommand, key: &str) -> bool {
+pub(super) fn has_env(command: &TokioCommand, key: &str) -> bool {
     command.as_std().get_envs().any(|(existing_key, value)| {
         value.is_some()
             && existing_key
@@ -827,7 +842,7 @@ pub(crate) fn trim_to_option(value: String) -> Option<String> {
     }
 }
 
-fn require_nonempty(value: &str, label: &str) -> Result<String, String> {
+pub(super) fn require_nonempty(value: &str, label: &str) -> Result<String, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
         Err(format!("{} cannot be empty", label))

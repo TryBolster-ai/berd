@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { formatAcpErrorMessage, isProviderNotSetError } from "../acpErrors";
+import {
+  formatAcpErrorMessage,
+  isAuthRequired,
+  isProviderNotSetError,
+} from "../acpErrors";
 
 function requestError(message: string, data?: unknown) {
   const error = new Error(message) as Error & { code: number; data?: unknown };
@@ -79,5 +83,48 @@ describe("isProviderNotSetError", () => {
     ).toBe(false);
     expect(isProviderNotSetError(undefined)).toBe(false);
     expect(isProviderNotSetError(null)).toBe(false);
+  });
+});
+
+describe("isAuthRequired", () => {
+  const error = (code: number, message: string, data?: unknown) =>
+    Object.assign(new Error(message), { code, data });
+
+  it.each([
+    [
+      "a session with Codex and no sign-in",
+      error(-32000, "Authentication required"),
+    ],
+    [
+      // Goose says nothing else when a provider refused the key.
+      "a prompt without a sign-in or with a wrong key",
+      error(-32000, "Authentication required", { reason: "turn_failed" }),
+    ],
+    [
+      "a sign-in of Claude Code that has expired",
+      error(
+        -32603,
+        'Ran into this error: Request failed: Internal error: Failed to authenticate: OAuth session expired and could not be refreshed: {\n  "errorKind": "authentication_failed"\n}.\n\nPlease retry if you think this is a transient or recoverable error.',
+        { reason: "turn_failed" },
+      ),
+    ],
+    [
+      "an error that says so only in its data",
+      error(-32603, "Internal error", { details: "Authentication required" }),
+    ],
+  ])("is true for %s", (_name, authError) => {
+    expect(isAuthRequired(authError)).toBe(true);
+  });
+
+  it.each([
+    error(-32000, "Connection closed"),
+    error(-32603, "Provider authentication failed"),
+    error(-32603, "Authentication error: Invalid API key provided"),
+    error(-32603, "Rate limit reached"),
+    new Error("Unknown error"),
+    null,
+    undefined,
+  ])("is false for %s", (otherError) => {
+    expect(isAuthRequired(otherError)).toBe(false);
   });
 });

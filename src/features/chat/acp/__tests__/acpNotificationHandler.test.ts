@@ -344,6 +344,63 @@ describe("acpNotificationHandler", () => {
     });
   });
 
+  describe("a tool that changed a file", () => {
+    const changeFile = async () => {
+      await handleSessionNotification({
+        sessionId: "acp-session",
+        update: {
+          sessionUpdate: "tool_call",
+          toolCallId: "edit-1",
+          title: "Edit files",
+          _meta: { goose: { messageId: "assistant-edit", created: 1 } },
+        },
+      } as never);
+      await handleSessionNotification({
+        sessionId: "acp-session",
+        update: {
+          sessionUpdate: "tool_call_update",
+          toolCallId: "edit-1",
+          status: "completed",
+          content: [
+            {
+              type: "content",
+              content: {
+                type: "text",
+                text: "--- /work/a.ts\none\n+++ /work/a.ts\ntwo",
+              },
+            },
+            { type: "diff", path: "/work/b.ts", newText: "new" },
+          ],
+        },
+      } as never);
+    };
+    const response = {
+      type: "toolResponse",
+      result: "",
+      diffs: [
+        { path: "/work/a.ts", oldText: "one", newText: "two" },
+        { path: "/work/b.ts", oldText: null, newText: "new" },
+      ],
+    };
+
+    it("keeps its diffs while it happens", async () => {
+      registerPreparedSession("acp-session", "goose", "/Users/test");
+      setActiveMessageId("acp-session", "assistant-edit");
+      await changeFile();
+      const [message] =
+        useChatStore.getState().messagesBySession["acp-session"];
+      expect(message.content[1]).toMatchObject(response);
+    });
+
+    it("keeps its diffs when the chat is opened again", async () => {
+      markSessionReplayLoading();
+      await changeFile();
+      expect(getReplayBuffer("acp-session")?.[0].content[1]).toMatchObject(
+        response,
+      );
+    });
+  });
+
   it("bounds the per-chunk subtitle accumulator and still matches the canonical snippet", async () => {
     registerPreparedSession("acp-session", "goose", "/Users/test");
     setActiveMessageId("acp-session", "assistant-1");

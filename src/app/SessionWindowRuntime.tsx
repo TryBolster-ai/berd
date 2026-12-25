@@ -5,10 +5,9 @@ import { AcpToolsEvents } from "@/app/AcpToolsEvents";
 import { TopBarActionsProvider } from "@/app/contexts/TopBarActionsContext";
 import { GitStateEvents } from "@/app/GitStateEvents";
 import { LocalMediaCacheEvents } from "@/app/LocalMediaCacheEvents";
+import { useSettingsInMainWindow } from "@/app/lib/settingsInMainWindow";
 import { SelectedTextContextMenu } from "@/app/ui/SelectedTextContextMenu";
-import { useSessionWindowTracking } from "@/features/chat/hooks/useSessionWindowTracking";
-import { useWorkspaceAttachmentSync } from "@/features/chat/hooks/useWorkspaceAttachmentSync";
-import { usePendingSessionWorkspaceActivationDrain } from "@/features/berdctl/bridge/usePendingSessionWorkspaceActivationDrain";
+import { useSessionHost } from "@/features/chat/hooks/useSessionHost";
 import { useZoom } from "@/shared/hooks/useZoom";
 import { I18nProvider } from "@/shared/i18n";
 import { ThemeProvider } from "@/shared/theme/ThemeProvider";
@@ -26,12 +25,8 @@ export function SessionWindowRuntime({
   children,
 }: SessionWindowRuntimeProps) {
   useZoom();
-  useSessionWindowTracking();
-  useWorkspaceAttachmentSync();
-  usePendingSessionWorkspaceActivationDrain({
-    allowWindowed: true,
-    sessionId,
-  });
+  useSessionHost(sessionId);
+  useSettingsInMainWindow();
 
   useEffect(() => {
     const preventWindowFileNavigation = (event: DragEvent) => {

@@ -23,6 +23,7 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { ensureReplayBuffer } from "@/features/chat/hooks/replayBuffer";
 import { createUserMessage } from "@/shared/types/messages";
+import { usePermissionQuestionStore } from "@/features/chat/stores/permissionQuestionStore";
 import { useSessionWindowStore } from "@/features/chat/stores/sessionWindowStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
 import type { Message } from "@/shared/types/messages";
@@ -151,6 +152,7 @@ const mockListPersonas = vi.hoisted(() => vi.fn());
 const mockRepairBundledAgent = vi.hoisted(() => vi.fn());
 const mockAutomationBuilderSave = vi.hoisted(() => vi.fn());
 const mockToastError = vi.hoisted(() => vi.fn());
+const mockToastMessage = vi.hoisted(() => vi.fn());
 const mockListenSessionDeepLinkErrors = vi.hoisted(() => vi.fn());
 const mockAfterNextPaint = vi.hoisted(() => ({
   callbacks: [] as Array<{ callback: () => void; cancelled: boolean }>,
@@ -542,6 +544,8 @@ vi.mock("sonner", () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
     info: vi.fn(),
+    message: (...args: unknown[]) => mockToastMessage(...args),
+    dismiss: vi.fn(),
   },
 }));
 
@@ -1058,6 +1062,8 @@ describe("AppShell global navigation", () => {
       matchedInfos: [],
     }));
     mockToastError.mockReset();
+    mockToastMessage.mockReset();
+    usePermissionQuestionStore.setState({ questionsBySessionId: {} });
     mockListenSessionDeepLinkErrors.mockReset();
     mockListenSessionDeepLinkErrors.mockResolvedValue(vi.fn());
     gitMocks.getGitState.mockReset();
@@ -5574,6 +5580,72 @@ describe("AppShell global navigation", () => {
     });
     expect(screen.getByTestId("active-view")).toHaveTextContent("home");
     expect(useChatSessionStore.getState().activeSessionId).toBeNull();
+  });
+
+  describe("a question of an agent in a chat that is not on screen", () => {
+    const ask = () => {
+      useChatSessionStore.setState({
+        sessions: [
+          {
+            id: "session-1",
+            title: "Show the tide",
+            createdAt: "2026-07-28T11:00:00.000Z",
+            updatedAt: "2026-07-28T12:00:00.000Z",
+            messageCount: 2,
+          },
+        ],
+      });
+      renderAppShell();
+      act(() =>
+        usePermissionQuestionStore.getState().add({
+          id: "question",
+          request: {
+            sessionId: "session-1",
+            toolCall: { toolCallId: "step" },
+            options: [],
+          },
+          respond: vi.fn(),
+        }),
+      );
+      expect(mockToastMessage).toHaveBeenCalledExactlyOnceWith(
+        "The agent waits for your answer",
+        expect.objectContaining({ description: "Show the tide" }),
+      );
+    };
+    const pressAnswer = () =>
+      act(async () => mockToastMessage.mock.lastCall?.[1].action.onClick());
+
+    it("calls the person and leads them to it", async () => {
+      ask();
+      await pressAnswer();
+      expect(screen.getByTestId("active-view")).toHaveTextContent("chat");
+      expect(useChatSessionStore.getState().activeSessionId).toBe("session-1");
+    });
+
+    it("leads to the chat in this window while it moves to its own", async () => {
+      mockSessionWindowSupport.supported = true;
+      ask();
+      act(() =>
+        useSessionWindowStore.getState().setSnapshot([
+          {
+            sessionId: "session-1",
+            windowLabel: "session-session-1",
+            mode: {
+              handoff: {
+                fromLabel: "main",
+                toLabel: "session-session-1",
+                destinationReady: true,
+                latestVersion: 1,
+              },
+            },
+          },
+        ]),
+      );
+      await pressAnswer();
+      expect(mockFocusSessionWindow).not.toHaveBeenCalled();
+      expect(screen.getByTestId("active-view")).toHaveTextContent("chat");
+      expect(useChatSessionStore.getState().activeSessionId).toBe("session-1");
+    });
   });
 
   it("starts connection setup as an editable draft in the selected harness", async () => {

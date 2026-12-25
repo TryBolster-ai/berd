@@ -1,8 +1,10 @@
-/** An error whose message is safe and useful to show to the person or agent. */
+/** An error whose message is safe and useful to show to the person or agent. `code` is for
+    an app that has to do something else for each reason, and not to be read. */
 export class ProductError extends Error {
-  constructor(message, statusCode = 400) {
+  constructor(message, statusCode = 400, code = undefined) {
     super(message);
     this.statusCode = statusCode;
+    this.code = code;
   }
 }
 

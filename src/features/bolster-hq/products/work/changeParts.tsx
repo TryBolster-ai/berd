@@ -5,7 +5,7 @@ import { ErrorText, INPUT_CLASS } from "../../workflows/fields";
 import { moment, Muted, money, useAction, usePersonName } from "../parts";
 import type { Change, ChangeCheck, ChangeStep, ProductDetail } from "../types";
 import { openProduct, productApi } from "../useProducts";
-import { seriesOf } from "./changes";
+import { codedBy, seriesOf } from "./changes";
 
 /* Pieces of a change that its card in the chat, its card under Work and its own page
    all show. */
@@ -62,13 +62,23 @@ function Line({
   );
 }
 
-export function CheckLines({ checks }: { checks: ChangeCheck[] }) {
+/** @param inFull with what each one found, where that stands nowhere else on the page */
+export function CheckLines({
+  checks,
+  inFull = false,
+}: {
+  checks: ChangeCheck[];
+  inFull?: boolean;
+}) {
   if (!checks.length) return <Muted>Nothing has been checked yet</Muted>;
   return (
     <ul className="space-y-1">
       {checks.map((check) => (
         <Line key={check.id} {...CHECKS[check.state]}>
           <CheckText check={check} />
+          {inFull && check.detail && (
+            <Muted className="block whitespace-pre-line">{check.detail}</Muted>
+          )}
         </Line>
       ))}
     </ul>
@@ -97,6 +107,20 @@ export function Steps({ steps }: { steps: ChangeStep[] }) {
   );
 }
 
+/** How far somebody is who codes a change on their own computer. Only the newest step,
+    because the ones before it say when that person worked and when not. A computer that is
+    closed is nothing to worry about, so it says when it was last seen and no more. */
+export function CodingNow({ change }: { change: Change }) {
+  return (
+    <div className="space-y-1">
+      <Steps steps={change.steps.slice(-1)} />
+      {change.seenAt && (
+        <Muted className="block">Last seen {moment(change.seenAt)}</Muted>
+      )}
+    </div>
+  );
+}
+
 /** What it cost so far and where it stops, which is further on each time a person presses
     a button that sets it to work. */
 export function Cost({ change }: { change: Change }) {
@@ -107,21 +131,22 @@ export function Cost({ change }: { change: Change }) {
   );
 }
 
-/** Who pressed Build it and when. Empty while nobody has. It wraps, because a long name
-    does not fit beside a title on a phone. */
+/** Who pressed Build it and when, or who coded it themselves. Empty while nobody has. It
+    wraps, because a long name does not fit beside a title on a phone. */
 export function PressedBy({ change }: { change: Change }) {
   const nameOf = usePersonName();
-  if (!change.approvedBy) return null;
+  const words =
+    codedBy(change, nameOf) ??
+    (change.approvedBy &&
+      `Build it pressed by ${nameOf(change.approvedBy)}${change.approvedAt ? `, ${moment(change.approvedAt)}` : ""}`);
+  if (!words) return null;
   return (
     <span
       className="inline-flex items-start gap-1.5 px-2 py-0.5 rounded-(--b-radius-card) text-xs font-medium"
       style={{ background: "var(--b-cement-200)", color: "var(--b-pitch-600)" }}
     >
       <FaIcon name="check" className="w-3 h-3 mt-0.5 shrink-0" />
-      <span>
-        Build it pressed by {nameOf(change.approvedBy)}
-        {change.approvedAt && `, ${moment(change.approvedAt)}`}
-      </span>
+      <span>{words}</span>
     </span>
   );
 }
@@ -151,7 +176,7 @@ export function MockupButton({
   );
 }
 
-/** Opens a pull request in the browser. HQ never merges one itself. */
+/** Opens a page of GitHub in the browser: a pull request, or a repo. */
 export function GitHubButton({
   url,
   className = "b-btn b-btn-secondary",
@@ -181,10 +206,14 @@ export function DropForm({
   change,
   label,
   onCancel,
+  onDone,
 }: {
   change: Change;
   label: "Not now" | "Drop it";
   onCancel: () => void;
+  /** For what has to end with the change on this computer. Only once it is dropped: when
+      that fails, whoever works on it goes on. */
+  onDone?: () => void;
 }) {
   const [why, setWhy] = useState("");
   const { busy, error, run } = useAction();
@@ -192,7 +221,10 @@ export function DropForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void run(() => productApi.drop(change, why.trim()));
+        void run(async () => {
+          await productApi.drop(change, why.trim());
+          onDone?.();
+        });
       }}
       className="space-y-2 w-full"
     >

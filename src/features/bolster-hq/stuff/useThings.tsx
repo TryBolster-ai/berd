@@ -9,6 +9,7 @@ import { modItemId } from "../lib/sidebarLayout";
 import { openExternalUrl } from "../platform/bridge";
 import { YouCount } from "../products/parts";
 import {
+  isListed,
   openAllProducts,
   openProduct,
   openSystems,
@@ -92,7 +93,7 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
                 title: p.name,
                 // The others are a long list, and one click away in "All products".
                 loose:
-                  p.stage !== "off" || p.id === shownId
+                  isListed(p) || p.id === shownId
                     ? ofSection.products
                     : undefined,
                 onlyInFolders: hides.products,

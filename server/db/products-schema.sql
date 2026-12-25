@@ -98,7 +98,8 @@ CREATE TABLE IF NOT EXISTS pm_changes (
   product_id TEXT NOT NULL,
   -- change, fix, count (the first one, which only adds counting) or undo
   kind TEXT NOT NULL,
-  -- suggested, planning, plan, queued, building, stuck, ready, merged, live or dropped
+  -- suggested, planning, plan, queued, coding (by a person, on their own computer),
+  -- building, stuck, ready, merged, live or dropped
   status TEXT NOT NULL,
   title TEXT NOT NULL,
   -- person, idea or bug
@@ -134,7 +135,8 @@ CREATE TABLE IF NOT EXISTS pm_changes (
   repairs INTEGER NOT NULL,
   restarts INTEGER NOT NULL,
   -- Renewed while a server plans or builds it. An old one means that server is gone,
-  -- and none that nobody has taken it on yet.
+  -- and none that nobody has taken it on yet. For a change that a person codes it is only
+  -- the last sign of life, because a closed laptop is no reason to take it away.
   heartbeat_at TEXT,
   -- Why it stopped, or why it was dropped.
   note TEXT NOT NULL,

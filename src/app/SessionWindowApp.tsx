@@ -44,6 +44,7 @@ import { ProjectWorkspaceStartupNameDialog } from "@/features/projects/ui/Projec
 import { Button } from "@/shared/ui/button";
 import { SecurityConfirmationFallback } from "@/features/security/ui/SecurityConfirmationPanel";
 import { setVoiceConversationForegroundSession } from "@/features/voice-conversation/api/voiceConversation";
+import { usePermissionQuestionStore } from "@/features/chat/stores/permissionQuestionStore";
 import { useSecurityConfirmationStore } from "@/features/security/stores/securityConfirmationStore";
 
 type Phase = "loading" | "mirror" | "recoverable" | "ready" | "missing";
@@ -201,6 +202,7 @@ export function SessionWindowApp({
   useEffect(() => {
     const cancelPendingOnWindowClose = () => {
       useSecurityConfirmationStore.getState().cancelAll(sessionId);
+      usePermissionQuestionStore.getState().withdrawAll(sessionId);
     };
     window.addEventListener("beforeunload", cancelPendingOnWindowClose);
     return () => {

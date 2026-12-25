@@ -31,6 +31,7 @@ use tauri::{AppHandle, Emitter, State};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 use crate::services::acp::goose_serve::get_goose_command;
+use crate::services::ansi::strip_ansi;
 
 /// Cap the buffered output so emitting the full snapshot on every streamed line
 /// stays cheap and the event payload stays bounded. Lifted from the row (which
@@ -246,33 +247,6 @@ fn append_output(app: &AppHandle, registry: &ModelSetupRegistry, provider_id: &s
 
 fn shell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
-}
-
-fn strip_ansi(value: &str) -> String {
-    let mut chars = value.chars().peekable();
-    let mut output = String::new();
-
-    while let Some(ch) = chars.next() {
-        if ch == '\u{1b}' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                for next in chars.by_ref() {
-                    if ('\u{40}'..='\u{7e}').contains(&next) {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-
-        if ch.is_ascii_control() {
-            continue;
-        }
-
-        output.push(ch);
-    }
-
-    output
 }
 
 fn normalize_output_line(line: &str) -> Option<String> {

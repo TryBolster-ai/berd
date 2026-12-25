@@ -8,6 +8,7 @@ import type {
   AgentRole,
   Bug,
   Change,
+  CodingStart,
   Competitors,
   DesignSystem,
   HealthTab,
@@ -34,19 +35,38 @@ type Drawing = Pick<Mockup, "id" | "desktopHtml" | "phoneHtml">;
     product many times while an agent works, and leaves them out. */
 const drawings = new Map<string, Drawing>();
 
-/* During an update an older server can answer, which knows no agents and no deep changes.
-   The screens may count on both. */
+/* During an update an older server can answer, which knows no agents, no deep changes and
+   nobody who codes themselves. The screens may count on all of them. */
 const NO_SETTINGS = { deepLimitUsd: 40, agents: {} };
+const NO_CODING = { coding: 0 };
+const NOT_HQ = { isHq: false };
 const NO_CHOICE = { deep: false, agents: {} };
+const NOT_CODED = {
+  coder: null,
+  seenAt: null,
+  branch: null,
+  sha: null,
+  mergedBy: null,
+};
+/** The server says that a change somebody codes is being built, because an app from before
+    people could code here went down over a word it did not know. When that computer was last
+    seen is only there for those. */
+const filledChange = (change: Change): Change => {
+  const all = { ...NO_CHOICE, ...NOT_CODED, ...change };
+  return all.seenAt ? { ...all, status: "coding" } : all;
+};
+const filledProduct = (product: Product): Product => ({
+  ...NO_CODING,
+  ...product,
+  settings: { ...NO_SETTINGS, ...product.settings },
+  repos: product.repos.map((repo) => ({ ...NOT_HQ, ...repo })),
+});
 const filled = <T extends Pick<ProductDetail, "product" | "changes">>(
   detail: T,
 ): T => ({
   ...detail,
-  product: {
-    ...detail.product,
-    settings: { ...NO_SETTINGS, ...detail.product.settings },
-  },
-  changes: detail.changes.map((c) => ({ ...NO_CHOICE, ...c })),
+  product: filledProduct(detail.product),
+  changes: detail.changes.map(filledChange),
 });
 
 async function withDrawings(
@@ -82,6 +102,10 @@ export type ProductsPlace =
       healthTab: HealthTab;
       /** A change opened in full, over the Work tab. */
       changeId?: string;
+      /** A change opened on the Code tab, to be coded there. Without one that tab shows
+          how to begin and what is under way. Like the others it is forgotten when
+          another tab is opened. */
+      codingId?: string;
       /** A mock-up series selected on the canvas. */
       seriesId?: string;
       settings?: boolean;
@@ -105,7 +129,11 @@ export const useProducts = create<ProductsState>((set) => ({
   error: "",
   refreshHome: async () => {
     try {
-      set({ home: await call<ProductsHome>("GET", ""), error: "" });
+      const home = await call<ProductsHome>("GET", "");
+      set({
+        home: { ...home, products: home.products.map(filledProduct) },
+        error: "",
+      });
     } catch (err) {
       set({
         error:
@@ -127,6 +155,28 @@ export const useProducts = create<ProductsState>((set) => ({
 export const useAllPaused = () =>
   useProducts((s) => Boolean(s.home?.allPaused));
 
+/** Whether people can change its code from HQ. That needs a repo and nothing else: no
+    product manager, no setup and no AI account, because those are for what HQ does by
+    itself. The server decides the same. */
+export const mayBeCoded = ({ repos }: Pick<Product, "repos">) =>
+  repos.some((repo) => repo.access === "change");
+
+/** Whether it stands in the sidebar and in Stuff without anyone looking for it. The
+    others are one click away under All products, or a long list would push the channels
+    off the screen. HQ itself is always there, because everybody in it can have a wish. */
+export const isListed = ({ stage, coding, repos }: Product) =>
+  stage !== "off" || coding > 0 || repos.some((repo) => repo.isHq);
+
+/** Where a product opens that was not open yet: on its setup, or on the code where
+    nobody began a setup but the code may be changed, which is what people then come for.
+    Once its product manager is on, the chat takes the place of the setup. */
+function opensOn(productId: string): ProductTab {
+  const product = useProducts
+    .getState()
+    .home?.products.find((p) => p.id === productId);
+  return product?.stage === "off" && mayBeCoded(product) ? "code" : "setup";
+}
+
 const show = (place: ProductsPlace) => {
   useProducts.setState({ place });
   useBolsterHqStore.getState().switchView("product");
@@ -142,8 +192,7 @@ export function openProduct(
   show({
     page: "product",
     productId,
-    // Once its product manager is on, the chat takes the place of the setup.
-    tab: same ? place.tab : "setup",
+    tab: same ? place.tab : opensOn(productId),
     healthTab: same ? place.healthTab : "usage",
     ...to,
   });
@@ -203,7 +252,7 @@ async function change<T>(
   return result;
 }
 
-type RepoInput = Omit<ProductRepo, "id">;
+type RepoInput = Omit<ProductRepo, "id" | "isHq">;
 
 /** Picked models as the server is asked for them. It keeps the rest of each itself. */
 const asked = (picks: AgentPicks) =>
@@ -342,6 +391,67 @@ export const productApi = {
     change(change_.productId, "POST", `/changes/${change_.id}/continue`, {}),
   undo: (change_: Change) =>
     change(change_.productId, "POST", `/changes/${change_.id}/undo`, {}),
+
+  /** A change that a person codes on their own computer, without a plan. `harness` is the
+      agent they do it with. The first repo that may be changed is taken when none is
+      named.
+
+      `attempt` is an id made here for one press of Start, and sent again with the same wish
+      until an answer came. When the answer got lost, that gives the change that was made
+      then and not a second one. Another wish needs another id. */
+  startCode: (
+    id: string,
+    input: {
+      title: string;
+      harness: string;
+      repoId?: string;
+      attempt?: string;
+    },
+  ) => change<CodingStart>(id, "POST", `/${id}/code`, input),
+  /** The same for a change there is already: a plan, one that stopped, a finished one, or
+      one somebody else is on, who then loses it. */
+  codeChange: (change_: Change, on: { harness: string; repoId?: string }) =>
+    change<CodingStart>(
+      change_.productId,
+      "POST",
+      `/changes/${change_.id}/code`,
+      on,
+    ),
+  /** Says that this computer is still at it. It comes often and everybody is told of it
+      anyway, so nothing is read again here. When somebody else has the change by now, the
+      `code` of the `HqServerError` says how that came about. */
+  codeStep: async (changeId: string, step: { claim: string; text: string }) => {
+    await call<unknown>("POST", `/changes/${changeId}/code/step`, step);
+  },
+  /** Asks for the pull request, once the branch is on GitHub. `title` and `what` can be
+      read by anybody there. Safe to repeat. */
+  sendCode: (
+    change_: Change,
+    work: {
+      claim: string;
+      sha: string;
+      title: string;
+      what: string;
+      tryIt?: string;
+    },
+  ) =>
+    change<{ changeId: string; prNumber: number; prUrl: string }>(
+      change_.productId,
+      "POST",
+      `/changes/${change_.id}/send`,
+      work,
+    ),
+  /** Merges exactly the version that is on the screen. `anyway` is the person's second
+      yes, which the server wants when a check did not pass. */
+  merge: async (change_: Change, { anyway }: { anyway?: boolean } = {}) => {
+    await change<unknown>(
+      change_.productId,
+      "POST",
+      `/changes/${change_.id}/merge`,
+      { sha: change_.sha, ...(anyway && { anyway }) },
+    );
+  },
+
   /** Has the server look at its pull request now. What it finds comes as a change. */
   lookAt: (changeId: string) =>
     call<unknown>("POST", `/changes/${changeId}/look`, {}),

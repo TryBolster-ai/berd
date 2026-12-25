@@ -733,3 +733,28 @@ describe("ToolCallAdapter — text + structured de-dupe matrix", () => {
     expect(screen.getByText(/"bytes"/)).toBeInTheDocument();
   });
 });
+
+describe("ToolCallAdapter — changed files", () => {
+  const diffs = [{ path: "/work/a.ts", oldText: "one", newText: "two" }];
+
+  it("shows what changed line by line", () => {
+    renderAdapter({ open: true, result: "", diffs });
+    expect(screen.getByText("What changed")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Changes in /work/a.ts" }),
+    ).toHaveTextContent("-one+two");
+  });
+
+  it("does not claim a change that did not work", () => {
+    renderAdapter({ open: true, result: "", diffs, isError: true });
+    expect(screen.getByText("This change failed")).toBeInTheDocument();
+    expect(screen.queryByText("What changed")).not.toBeInTheDocument();
+  });
+
+  it("looks as before for a tool that changed no file", () => {
+    const { container } = renderAdapter({ open: true });
+    expect(
+      container.querySelector("[data-role='tool-changes']"),
+    ).not.toBeInTheDocument();
+  });
+});
