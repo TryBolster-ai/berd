@@ -6,13 +6,21 @@ use std::time::Instant;
 use tempfile::{tempdir, TempDir};
 
 /// Starts a server and something beside it, as a real project does.
+///
+/// Not Python's `http.server`: before it answers, it asks the network for the name of this
+/// computer. On GitHub's Macs that took longer than these tests wait.
 const SERVER: &str = r#"
 echo "started in $PWD"
 echo "a warning" >&2
 echo x >> starts
 sleep 300 &
 echo $! >> pids
-python3 -m http.server "$1" --bind 127.0.0.1 &
+python3 -c '
+import sys, socketserver
+socketserver.TCPServer.allow_reuse_address = True
+address = ("127.0.0.1", int(sys.argv[1]))
+socketserver.TCPServer(address, socketserver.BaseRequestHandler).serve_forever()
+' "$1" &
 echo $! >> pids
 wait
 "#;
@@ -57,17 +65,22 @@ async fn start(tryouts: &Tryouts, project: &Project) -> Result<Tryout, NotStarte
         .await
 }
 
-async fn until(what: &str, is_so: impl Fn() -> bool) {
+async fn until(what: impl Fn() -> String, is_so: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);
     while !is_so() {
-        assert!(Instant::now() < deadline, "never happened: {what}");
+        assert!(Instant::now() < deadline, "never happened: {}", what());
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
 async fn until_it_is(tryouts: &Tryouts, project: &Project, state: TryoutState) -> Tryout {
     let now = || tryouts.get(project.folder()).unwrap();
-    until(&format!("{state:?}"), || now().state == state).await;
+    // With what it printed, because on another computer nobody can look.
+    until(
+        || format!("{state:?}, {:?}", now()),
+        || now().state == state,
+    )
+    .await;
     now()
 }
 
@@ -153,7 +166,11 @@ async fn quitting_ends_also_what_does_not_want_to() {
     ];
     for project in &projects {
         start(&tryouts, project).await.unwrap();
-        until("it has started", || project.lines("pids").len() == 2).await;
+        until(
+            || "it has started".to_string(),
+            || project.lines("pids").len() == 2,
+        )
+        .await;
     }
     let before = Instant::now();
     tryouts.stop_all();
