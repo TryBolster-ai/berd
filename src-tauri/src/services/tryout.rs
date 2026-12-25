@@ -3,7 +3,9 @@
 //! A project says how it is started in `.bolster/try.json` (see `tryout/plan.rs`), and HQ
 //! starts exactly that in the folder of the work. The screens can only name the folder. What
 //! runs is code of the project with the rights of the person, no safer than starting it by
-//! hand, so it only starts when the person asks for it.
+//! hand. So the first yes is the person's, for each product and computer. After that the
+//! screens also start it by themselves when a change is opened, until the person stops one.
+//! It used to need a press each time.
 //!
 //! Nothing of it is left behind: it ends when the person stops it, when they quit the app,
 //! and when the command that was started ends. A crash of the app is the exception. A
@@ -46,7 +48,33 @@ pub struct Tryout {
     pub log: String,
 }
 
+/// Why it was not started. The screens used to get only the sentence, and could then offer
+/// nothing but to try again. Which case it is can only be told here: this knows what else is
+/// being tried, over all products, and Vite's usual port is the same everywhere.
+#[derive(Clone, Debug, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NotStarted {
+    /// A sentence for the person. Screens from before the rest of this was there find it here.
+    pub message: String,
+    /// Another change is being tried at this address: its folder, written as the screens gave
+    /// it, so that they find the change it belongs to and can end it.
+    pub other_folder: Option<String>,
+    /// A program that was not started here answers at this address.
+    pub taken_url: Option<String>,
+}
+
+impl From<String> for NotStarted {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            ..Self::default()
+        }
+    }
+}
+
 struct Running {
+    /// The folder as the screens wrote it.
+    folder: String,
     plan: Plan,
     program: Program,
 }
@@ -104,10 +132,11 @@ impl Tryouts {
         &self,
         folder: &str,
         environment: impl FnOnce() -> F,
-    ) -> Result<Tryout, String>
+    ) -> Result<Tryout, NotStarted>
     where
         F: std::future::Future<Output = Vec<(String, String)>>,
     {
+        let written = folder.to_string();
         let folder = existing(folder)?;
         let _turn = self.turn.lock().await;
         if let Some(running) = self.find(&folder).filter(|r| !r.has_ended()) {
@@ -118,14 +147,18 @@ impl Tryouts {
 
         let mut started = self.started();
         if started.is_quitting {
-            return Err("Bolster HQ is closing".to_string());
+            return Err("Bolster HQ is closing".to_string().into());
         }
         if let Some(why_not) = who_is_there(&started, &plan) {
             return Err(why_not);
         }
         let program = Program::start(&folder, &plan.run, environment)?;
         log::info!("[tryout] started {:?} in {}", plan.run, folder.display());
-        let running = Arc::new(Running { plan, program });
+        let running = Arc::new(Running {
+            folder: written,
+            plan,
+            program,
+        });
         started.by_folder.insert(folder, running.clone());
         drop(started);
         Ok(running.as_seen())
@@ -188,23 +221,29 @@ fn existing(folder: &str) -> Result<PathBuf, String> {
 /// Why nothing can be started at this address. Whatever answers there would pass for the
 /// change. It is said and not ended, because it is somebody else's program, or work that the
 /// person is just looking at.
-fn who_is_there(started: &Started, plan: &Plan) -> Option<String> {
+fn who_is_there(started: &Started, plan: &Plan) -> Option<NotStarted> {
     let other = started
         .by_folder
         .iter()
         .find(|(_, running)| !running.has_ended() && running.plan.port() == plan.port());
-    if let Some((folder, _)) = other {
-        return Some(format!(
-            "Another change is being tried at {} right now, the one in “{}”. Stop that one first",
-            plan.url,
-            folder.file_name().unwrap_or_default().to_string_lossy()
-        ));
+    if let Some((path, running)) = other {
+        return Some(NotStarted {
+            message: format!(
+                "Another change is being tried at {} right now, the one in “{}”. Stop that one first",
+                plan.url,
+                path.file_name().unwrap_or_default().to_string_lossy()
+            ),
+            other_folder: Some(running.folder.clone()),
+            taken_url: None,
+        });
     }
-    plan.answers().then(|| {
-        format!(
+    plan.answers().then(|| NotStarted {
+        message: format!(
             "Another program on this computer already uses {}. Close it and try again",
             plan.url
-        )
+        ),
+        other_folder: None,
+        taken_url: Some(plan.url.clone()),
     })
 }
 

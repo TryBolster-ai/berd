@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shows Bolster HQ as it is in this folder, at http://127.0.0.1:1540, so that a change can
-# be tried before anybody else gets it. "Try it" in HQ starts this (see .bolster/try.json).
+# be tried before anybody else gets it. "Show it" in HQ starts this (see .bolster/try.json),
+# and after that HQ starts it by itself when a change to HQ is opened, until somebody stops it.
 # It also works by hand: bash scripts/try-in-hq.sh, and Ctrl-C to end it.
 #
 # - When only the screens changed, they work with the real HQ, because that is where a
@@ -9,8 +10,8 @@
 #   this folder runs as well, with a company of its own that starts out empty. It is given
 #   none of the keys and addresses this computer knows, so it cannot reach anything real.
 #
-# It shows HQ in a browser. What only the desktop app has, such as coding on this computer,
-# cannot be tried this way.
+# It shows HQ as in a browser, also beside the conversation in HQ itself. What only the
+# desktop app has, such as coding on this computer, cannot be tried this way.
 #
 # It must run on macOS's own bash, which is 3.2.
 set -euo pipefail
@@ -94,8 +95,10 @@ start_server() {
   children+=("$!")
 }
 
+# VITE_HQ_TRIED: Google does not sign anybody in inside an app, so these screens send the
+# person to their own browser for it and wait.
 start_screens() {
-  VITE_HQ_SERVER="$1" VITE_PORT="$SCREENS_PORT" \
+  VITE_HQ_TRIED=1 VITE_HQ_SERVER="$1" VITE_PORT="$SCREENS_PORT" \
     node node_modules/vite/bin/vite.js --host 127.0.0.1 --strictPort &
   children+=("$!")
 }

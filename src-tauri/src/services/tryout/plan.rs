@@ -52,7 +52,8 @@ impl Plan {
             return Err("“run” names no program".to_string());
         }
         let url = Url::parse(&url).map_err(|error| format!("“url”: {error}"))?;
-        // It is opened in the person's browser as the change, so it cannot be anywhere else.
+        // It is shown as the change, beside the conversation or in the person's browser, so it
+        // cannot be anywhere else.
         let hosts: &[IpAddr] = match url.host_str() {
             _ if url.scheme() != "http" || !url.username().is_empty() => &[],
             Some("127.0.0.1") => &[IpAddr::V4(Ipv4Addr::LOCALHOST)],

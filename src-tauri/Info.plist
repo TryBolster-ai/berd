@@ -13,6 +13,14 @@
       </array>
     </dict>
   </array>
+  <!-- Pages beside the conversation may be plain http, such as a device in the office. macOS
+       keeps those empty otherwise, and only in the installed app. It counts for web views
+       alone. HQ's own screens still reach only what their content security policy names. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+  </dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Bolster HQ uses your microphone to capture voice input for dictation and voice conversations.</string>
 </dict>

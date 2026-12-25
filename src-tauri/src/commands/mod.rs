@@ -10,6 +10,7 @@ pub mod auto_routing;
 pub mod automations;
 pub mod avatars;
 pub mod bolster_hq;
+pub mod browser;
 #[cfg(feature = "block-builderbot")]
 pub mod builderbot;
 pub mod cache;

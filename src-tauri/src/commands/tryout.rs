@@ -2,7 +2,7 @@
 //! folder and nothing else: what is started is what the project in it says.
 
 use crate::services::path_env::home_env_vars_with_extended_path_and_prepended_dirs;
-use crate::services::tryout::{Tryout, Tryouts};
+use crate::services::tryout::{NotStarted, Tryout, Tryouts};
 use std::sync::Arc;
 use tauri::State;
 
@@ -14,7 +14,7 @@ pub fn has_tryout(path: String) -> bool {
 }
 
 #[tauri::command]
-pub async fn start_tryout(tryouts: AllTryouts<'_>, path: String) -> Result<Tryout, String> {
+pub async fn start_tryout(tryouts: AllTryouts<'_>, path: String) -> Result<Tryout, NotStarted> {
     tryouts
         .start(&path, || {
             home_env_vars_with_extended_path_and_prepended_dirs(&[])

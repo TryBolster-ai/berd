@@ -51,7 +51,7 @@ fn free_port() -> u16 {
     listener.local_addr().unwrap().port()
 }
 
-async fn start(tryouts: &Tryouts, project: &Project) -> Result<Tryout, String> {
+async fn start(tryouts: &Tryouts, project: &Project) -> Result<Tryout, NotStarted> {
     tryouts
         .start(project.folder(), || async { std::env::vars().collect() })
         .await
@@ -160,8 +160,8 @@ async fn quitting_ends_also_what_does_not_want_to() {
     assert!(before.elapsed() < QUIT_GRACE * 3);
     assert!(projects.iter().all(|project| !project.is_anything_left()));
 
-    let error = start(&tryouts, &projects[0]).await.unwrap_err();
-    assert!(error.contains("closing"), "{error}");
+    let refused = start(&tryouts, &projects[0]).await.unwrap_err();
+    assert_eq!(refused, "Bolster HQ is closing".to_string().into());
 }
 
 #[tokio::test]
@@ -186,9 +186,12 @@ async fn when_the_command_ends_it_is_over() {
 async fn leaves_another_program_at_its_address_alone() {
     let tryouts = Tryouts::default();
     let other = TcpListener::bind("127.0.0.1:0").unwrap();
-    let project = Project::new(SERVER, other.local_addr().unwrap().port());
-    let error = start(&tryouts, &project).await.unwrap_err();
-    assert!(error.contains("Another program"), "{error}");
+    let port = other.local_addr().unwrap().port();
+    let project = Project::new(SERVER, port);
+    let refused = start(&tryouts, &project).await.unwrap_err();
+    assert!(refused.message.contains("Another program"), "{refused:?}");
+    assert_eq!(refused.taken_url, Some(format!("http://127.0.0.1:{port}/")));
+    assert_eq!(refused.other_folder, None);
     assert!(project.lines("starts").is_empty());
     assert_eq!(tryouts.get(project.folder()), None);
     assert!(other.accept().is_ok());
@@ -200,13 +203,19 @@ async fn says_which_other_change_is_being_tried() {
     let port = free_port();
     let (first, second) = (Project::new(SERVER, port), Project::new(SERVER, port));
     let name = first.0.path().file_name().unwrap().to_str().unwrap();
-    start(&tryouts, &first).await.unwrap();
+    // As the screens write it, which need not be how the computer does: on a Mac the folder
+    // for tests is a link, and theirs may be too.
+    let written = format!("{}/.bolster/..", first.folder());
+    let started = tryouts.start(&written, || async { std::env::vars().collect() });
+    started.await.unwrap();
     // Also while nothing answers there yet.
-    let error = start(&tryouts, &second).await.unwrap_err();
-    assert!(error.contains(name), "{error}");
+    let refused = start(&tryouts, &second).await.unwrap_err();
+    assert!(refused.message.contains(name), "{refused:?}");
+    assert_eq!(refused.other_folder.as_deref(), Some(written.as_str()));
+    assert_eq!(refused.taken_url, None);
     until_it_is(&tryouts, &first, TryoutState::Running).await;
-    let error = start(&tryouts, &second).await.unwrap_err();
-    assert!(error.contains(name), "{error}");
+    let refused = start(&tryouts, &second).await.unwrap_err();
+    assert_eq!(refused.other_folder.as_deref(), Some(written.as_str()));
 
     tryouts.stop(first.folder()).await.unwrap();
     start(&tryouts, &second).await.unwrap();
@@ -222,17 +231,39 @@ async fn says_why_it_cannot_start() {
     assert!(!Tryouts::is_offered(path));
     assert!(!Tryouts::is_offered("somewhere"));
     let no_environment = || async { Vec::new() };
-    let error = tryouts.start(path, no_environment).await.unwrap_err();
-    assert!(error.contains("is missing"), "{error}");
-    let error = tryouts
+    let refused = tryouts.start(path, no_environment).await.unwrap_err();
+    assert!(refused.message.contains("is missing"), "{refused:?}");
+    let refused = tryouts
         .start("somewhere", no_environment)
         .await
         .unwrap_err();
-    assert!(error.contains("no folder"), "{error}");
+    assert!(refused.message.contains("no folder"), "{refused:?}");
 
     fs::create_dir(folder.path().join(".bolster")).unwrap();
     let plan = r#"{ "run": ["not-a-program-anywhere"], "url": "http://localhost:1" }"#;
     fs::write(folder.path().join(".bolster/try.json"), plan).unwrap();
-    let error = tryouts.start(path, no_environment).await.unwrap_err();
-    assert!(error.contains("not-a-program-anywhere"), "{error}");
+    let refused = tryouts.start(path, no_environment).await.unwrap_err();
+    assert!(
+        refused.message.contains("not-a-program-anywhere"),
+        "{refused:?}"
+    );
+    assert_eq!((refused.other_folder, refused.taken_url), (None, None));
+}
+
+/// The screens read these names, and a wrong one would only show while somebody uses it.
+#[test]
+fn the_screens_can_read_why_it_did_not_start() {
+    let refused = NotStarted {
+        message: "Something is there".to_string(),
+        other_folder: Some("/work".to_string()),
+        taken_url: Some("http://127.0.0.1:1540/".to_string()),
+    };
+    assert_eq!(
+        serde_json::to_value(refused).unwrap(),
+        serde_json::json!({
+            "message": "Something is there",
+            "otherFolder": "/work",
+            "takenUrl": "http://127.0.0.1:1540/",
+        })
+    );
 }

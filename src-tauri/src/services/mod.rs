@@ -4,6 +4,7 @@ pub(crate) mod ansi;
 pub(crate) mod app_data_migration;
 pub(crate) mod atomic_file;
 pub(crate) mod berdctl_discovery;
+pub(crate) mod browser;
 #[cfg(feature = "block-builderbot")]
 pub(crate) mod builderbot;
 pub mod bundled_agents;

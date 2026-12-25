@@ -191,6 +191,7 @@ pub fn run() {
     };
 
     builder
+        .on_page_load(commands::browser::on_page_load)
         .setup(|app| {
             // Register every command-backed state in the Tauri state map
             // before any blocking, async, or filesystem work below. The main
@@ -238,6 +239,7 @@ pub fn run() {
             app.manage(commands::automations::AutomationStreamState::default());
             app.manage(commands::terminal::TerminalState::default());
             app.manage(std::sync::Arc::new(services::tryout::Tryouts::default()));
+            app.manage(std::sync::Arc::new(services::browser::Browser::default()));
             app.manage(commands::window_session::WindowSessionRegistry::default());
             app.manage(commands::message_search::MessageSearchState::default());
             app.manage(commands::agent_setup::AgentSetupRegistry::default());
@@ -607,6 +609,14 @@ pub fn run() {
             commands::git_repair_worktree::git_repair_worktree,
             commands::git_send::get_git_origin_url,
             commands::git_send::git_send_branch,
+            commands::browser::connect_browser,
+            commands::browser::open_browser_page,
+            commands::browser::place_browser_page,
+            commands::browser::move_browser_page,
+            commands::browser::focus_browser_page,
+            commands::browser::take_picture,
+            commands::browser::close_browser_page,
+            commands::browser::clear_browser_data,
             commands::tryout::has_tryout,
             commands::tryout::start_tryout,
             commands::tryout::get_tryout,
@@ -787,6 +797,7 @@ pub fn run() {
                 app.state::<commands::global_shortcut::GlobalShortcutHandlerState>()
                     .stop();
                 app.state::<commands::terminal::TerminalState>().stop_all();
+                commands::browser::close_all(app);
                 app.state::<std::sync::Arc<services::tryout::Tryouts>>()
                     .stop_all();
                 app.state::<commands::native_voice::NativeVoiceState>()
@@ -835,6 +846,7 @@ fn attach_main_window_lifecycle(app: &tauri::App) {
     main.on_window_event(move |event| {
         if matches!(event, WindowEvent::Destroyed) {
             commands::native_voice::handle_voice_owner_window_destroyed(&app_handle, "main");
+            commands::browser::close_all(&app_handle);
             return;
         }
         if let WindowEvent::CloseRequested { api, .. } = event {
