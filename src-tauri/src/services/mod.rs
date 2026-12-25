@@ -4,6 +4,9 @@ pub(crate) mod ansi;
 pub(crate) mod app_data_migration;
 pub(crate) mod atomic_file;
 pub(crate) mod berdctl_discovery;
+// Only a Mac shows pages. Elsewhere its rules are held by tests alone, and the check for unused
+// code would refuse them there. On a Mac it still finds what nobody uses.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) mod browser;
 #[cfg(feature = "block-builderbot")]
 pub(crate) mod builderbot;
