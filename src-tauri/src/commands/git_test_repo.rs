@@ -3,6 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 use tempfile::{tempdir, TempDir};
 
 pub(super) struct TestRepo {
@@ -54,6 +55,18 @@ impl TestRepo {
         let path = self.path().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    /// Git finds the file as it was, and writes its new time into the index. That is when it
+    /// runs `post-index-change`. Without this it only writes when file and index are of the
+    /// same second, so whether that hook ran depended on when the test began.
+    pub fn change_only_the_time(&self, file: &str) {
+        let file = fs::File::options()
+            .write(true)
+            .open(self.path().join(file))
+            .unwrap();
+        let before = file.metadata().unwrap().modified().unwrap();
+        file.set_modified(before - Duration::from_secs(60)).unwrap();
     }
 
     pub fn commit(&self, message: &str) {

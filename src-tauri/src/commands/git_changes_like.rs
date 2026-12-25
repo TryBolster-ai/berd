@@ -563,12 +563,14 @@ mod tests {
     async fn runs_no_hook_where_the_app_asks_how_a_folder_stands() {
         let repo = TestRepo::new();
         repo.project_hooks(&["post-index-change"]);
+        repo.write("second.txt", "new\n");
+        repo.change_only_the_time("first.txt");
         repo.git(&["status"]);
         assert_eq!(repo.ran_hooks(), ["post-index-change"]);
-        repo.write("first.txt", "one\n");
+        repo.change_only_the_time("first.txt");
         get_git_state(repo.as_text()).await.unwrap();
         assert_eq!(repo.ran_hooks(), [""; 0]);
-        repo.write("first.txt", "two\n");
+        repo.change_only_the_time("first.txt");
         assert!(!get_changed_files(repo.as_text()).await.unwrap().is_empty());
         assert_eq!(repo.ran_hooks(), [""; 0]);
     }
