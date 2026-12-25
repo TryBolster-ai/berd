@@ -145,6 +145,20 @@ describe("what comes without being asked for", () => {
     expect(sideOf("c1").isOpen).toBe(true);
   });
 
+  it("does not bring back a file whose tab the person closed, until they open it", () => {
+    offerTab("c1", plan);
+    closeTab("c1", plan);
+    offerTab("c1", plan);
+    expect(sideOf("c1")).toMatchObject({ front: "preview", opened: [] });
+    offerTab("c1", fileTab("/w/Other.md"));
+    expect(sideOf("c1").front).toBe(fileTab("/w/Other.md"));
+    showTab("c1", plan);
+    expect(sideOf("c1").front).toBe(plan);
+    showTab("c1", "design");
+    offerTab("c1", plan);
+    expect(sideOf("c1").opened).toContain(plan);
+  });
+
   it("does not count as closed by the person when HQ made room for the message", () => {
     offerTab("c1", plan);
     closeSide("c1", "hq");

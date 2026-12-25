@@ -3,6 +3,7 @@ import { closePage, closePagesOf } from "../browser/pages";
 import { useBrowser } from "../browser/store";
 import { endMarking, markingOf } from "./marking";
 import { filePage, openedIn, type TabKey, tabOf } from "./tabs";
+import { liesOver } from "./usePanelSize";
 
 export type { TabKey } from "./tabs";
 
@@ -12,6 +13,9 @@ export interface Side {
   front: TabKey;
   /** The tabs with an ✕: pages and files, in the order they were opened. */
   opened: TabKey[];
+  /** Files whose tab the person closed. One that the agent goes on writing does not come back
+      by itself, as in the chat's own viewer, until the person opens it again. */
+  dismissed: TabKey[];
   /** What was in front, the latest at the end. Not what is gone. */
   seen: TabKey[];
   /** The person closed it. Nothing opens it by itself any more, until they open it again. */
@@ -24,6 +28,7 @@ const NEW: Side = {
   isOpen: false,
   front: "preview",
   opened: [],
+  dismissed: [],
   seen: [],
   wasClosed: false,
   isChosen: false,
@@ -68,6 +73,7 @@ export const leadToTab = (changeId: string) =>
 export function showTab(changeId: string, tab: TabKey) {
   change(changeId, (side) => ({
     ...inFront(side, tab),
+    dismissed: without(side.dismissed, tab),
     isOpen: true,
     isChosen: true,
     wasClosed: false,
@@ -76,16 +82,20 @@ export function showTab(changeId: string, tab: TabKey) {
 }
 
 /** Nobody asked: a document the agent wrote, or a preview that started by itself. It gets its
-    tab in any case. It comes to the front only when the panel is closed or shows nothing the
-    person chose, and never opens a panel that the person closed. The keyboard stays where it
-    is, because somebody may be writing. */
+    tab unless the person closed that one before. It comes to the front only when the panel is
+    closed or shows nothing the person chose, and never opens a panel that the person closed.
+    The keyboard stays where it is, because somebody may be writing.
+
+    In a narrow window it is only the first thing they see when they open the panel. It used
+    to open there too, over the message box and over what the agent asks. */
 export function offerTab(changeId: string, tab: TabKey) {
+  if (sideOf(changeId).dismissed.includes(tab)) return;
   change(changeId, (side) =>
     side.isOpen && side.isChosen
       ? { opened: withTab(side.opened, tab) }
       : {
           ...inFront(side, tab),
-          isOpen: !side.wasClosed,
+          isOpen: side.isOpen || !(side.wasClosed || liesOver()),
           isChosen: false,
         },
   );
@@ -96,6 +106,10 @@ export function closeTab(changeId: string, tab: TabKey) {
   const opened = openedIn(tab);
   if (!opened) return;
   takeAway(changeId, tab);
+  if ("file" in opened)
+    change(changeId, ({ dismissed }) => ({
+      dismissed: [...without(dismissed, tab), tab],
+    }));
   closePage("page" in opened ? opened.page : filePage(changeId, opened.file));
   leadToTab(changeId);
 }

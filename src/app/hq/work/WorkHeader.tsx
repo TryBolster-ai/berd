@@ -24,7 +24,9 @@ import { keepHow, type LocalWork } from "../localWork";
 import { BackToStart } from "../start/BackToStart";
 
 /** One line above the conversation: what it is, how it goes, and what can be done with it.
-    It stays one line, so that nothing below it moves. */
+    It stays one line, so that nothing below it moves. The narrower it gets, the more of its
+    words go, those first that an icon or a place below says too. The buttons stay: "Stop the
+    agent" used to be pushed out of the window. */
 export function WorkHeader({
   change,
   work,
@@ -61,7 +63,9 @@ export function WorkHeader({
         {change.title}
       </h2>
       {/* Why it did not start can be a whole sentence. It stands below in full. */}
-      <Muted className="shrink-0 max-w-1/2 truncate">{status}</Muted>
+      <Muted className="min-w-0 max-w-1/2 truncate">
+        <span title={status}>{status}</span>
+      </Muted>
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
         <Asks work={work} onError={onError} />
         {children}
@@ -150,13 +154,14 @@ export function StopButton({ onStop }: { onStop: () => Promise<unknown> }) {
     <Button
       kind="main"
       icon="stop"
+      title="Stop the agent"
       disabled={stopping}
       onClick={() => {
         setStopping(true);
         void onStop().finally(() => setStopping(false));
       }}
     >
-      Stop the agent
+      <span className="@max-3xl/work:sr-only">Stop the agent</span>
     </Button>
   );
 }

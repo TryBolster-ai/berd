@@ -178,6 +178,7 @@ export function DualSidePanel() {
         getStartWidth={() => sidePanelWidth}
         onResize={setSidePanelWidth}
         onReset={() => setSidePanelWidth(500)}
+        label="Width of the panel"
         title="Drag to resize side panel (double-click to reset)"
       />
       <aside

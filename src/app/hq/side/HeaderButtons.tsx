@@ -20,7 +20,11 @@ export function HeaderButtons({
     <>
       <Opens changeId={changeId} tab="changes">
         Changes
-        {files && files.length > 0 && <Lines files={files} />}
+        {files && files.length > 0 && (
+          <span className="contents @max-2xl/work:hidden">
+            <Lines files={files} />
+          </span>
+        )}
       </Opens>
       <Opens changeId={changeId} tab="preview" button={last}>
         Preview

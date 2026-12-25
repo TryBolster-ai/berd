@@ -221,13 +221,12 @@ describe("whether this app can show pages", () => {
     return import("../pages");
   }
 
-  it("is not known at first, and a click does not wait for it", async () => {
-    const { useHasBrowser, hasBrowser } = await fresh(async () => true);
-    expect(hasBrowser()).toBe(false);
+  it("is not known at first, and is asked once", async () => {
+    const { useHasBrowser } = await fresh(async () => true);
     const { result } = renderHook(() => useHasBrowser());
     expect(result.current).toBeUndefined();
     await waitFor(() => expect(result.current).toBe(true));
-    expect(hasBrowser()).toBe(true);
+    renderHook(() => useHasBrowser());
     // A second time would close every page.
     expect(connectBrowser).toHaveBeenCalledOnce();
   });
@@ -248,14 +247,15 @@ describe("whether this app can show pages", () => {
 
   it("is asked again after the asking itself went wrong", async () => {
     let isBroken = true;
-    const { hasBrowser } = await fresh(async () => {
+    const { useHasBrowser } = await fresh(async () => {
       if (isBroken) throw "The app did not answer";
       return true;
     });
-    expect(hasBrowser()).toBe(false);
+    const { result } = renderHook(() => useHasBrowser());
     await settle();
+    expect(result.current).toBe(false);
     isBroken = false;
-    hasBrowser();
-    await waitFor(() => expect(hasBrowser()).toBe(true));
+    renderHook(() => useHasBrowser());
+    await waitFor(() => expect(result.current).toBe(true));
   });
 });

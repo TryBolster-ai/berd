@@ -148,6 +148,11 @@ export function usePreview({
     !isStarting;
   /** Once for each time the change is opened. One that ended is not started over and over. */
   const hasBegun = useRef(false);
+  // One that runs already counts too. Stopped to take the change off this computer, it would
+  // otherwise start again in the folder that is being removed.
+  useEffect(() => {
+    if (run) hasBegun.current = true;
+  }, [run]);
   /** The panel opens for it only once it really starts. */
   const isToBeOffered = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: as soon as all of it is so

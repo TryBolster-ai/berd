@@ -28,8 +28,12 @@ export function usePreviewPage(changeId: string, url: string) {
       ? page.trouble
       : null;
   const isThere = Boolean(page?.address && !page.loading && !page.trouble);
+  // Only once it has stayed. With each new try it looks for a moment as if the page that was
+  // there before was back, and then it would be tried for ever and nobody be told why.
   useEffect(() => {
-    if (isThere) setTries(0);
+    if (!isThere) return;
+    const timer = setTimeout(() => setTries(0), 2 * TRY_EVERY);
+    return () => clearTimeout(timer);
   }, [isThere]);
   useEffect(() => {
     if (!trouble || tries >= MOST_TRIES) return;

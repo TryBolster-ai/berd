@@ -13,6 +13,7 @@ import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore
 import { ErrorText } from "@/features/bolster-hq/workflows/fields";
 import { hasConversationMessages } from "@/features/chat/lib/sessionReplayReplacement";
 import { stopSession } from "@/features/chat/lib/stopSession";
+import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChosenPermissionMode } from "@/features/chat/stores/permissionModeStore";
 import { pathExists } from "@/shared/api/system";
@@ -65,6 +66,11 @@ export function WorkPage({
   const talked = useChatStore((s) =>
     hasConversationMessages(s.messagesBySession[work.sessionId]),
   );
+  // One that is not on this computer any more has no message box. What was marked up for it
+  // used to vanish.
+  const hasConversation = useChatSessionStore((s) =>
+    s.sessions.some(({ id }) => id === work.sessionId),
+  );
   const [dialog, setDialog] = useState<
     "send" | "merge" | "drop" | "away" | null
   >(null);
@@ -93,6 +99,7 @@ export function WorkPage({
   const waits = preparing !== undefined || work.unsent !== undefined;
   const busy = asking || gettingReady || agent !== "idle";
   const isSent = Boolean(work.sent) && standing !== "here";
+  const sendLabel = isSent ? "Send again" : "Send";
   const maySend =
     !over &&
     standing !== "elsewhere" &&
@@ -153,12 +160,12 @@ export function WorkPage({
               disabled={!files?.length || !(isLookedAt || sending)}
               title={
                 isLookedAt || sending
-                  ? whyNotSend(files, cannotLook)
+                  ? (whyNotSend(files, cannotLook) ?? sendLabel)
                   : LOOK_FIRST
               }
               onClick={() => setDialog("send")}
             >
-              {isSent ? "Send again" : "Send"}
+              <span className="@max-3xl/work:sr-only">{sendLabel}</span>
             </Button>
           )
         )}
@@ -211,9 +218,12 @@ export function WorkPage({
 
       <LinkHostProvider host={links}>
         <div ref={row} className="relative flex-1 min-h-0 flex">
-          {/* The chat keeps a margin around itself, which should not show here. */}
+          {/* The chat keeps a margin around itself, which should not show here. Its layers
+              stay among themselves, or its buttons would show through a panel over it. */}
           <main
-            className="flex-1 min-w-0 h-full"
+            className="isolate flex-1 min-w-0 h-full"
+            // Under the panel nobody sees where they write.
+            inert={isPanelOpen && room.isOver}
             style={{ background: "var(--b-white)" }}
           >
             {waits && !talked ? (
@@ -235,9 +245,7 @@ export function WorkPage({
           </main>
           <SidePanel
             {...{ detail, change, work, preview, difference, room, hasFolder }}
-            takesWords={
-              !over && !gettingReady && isLookedAt && Boolean(work.sessionId)
-            }
+            takesWords={!over && !gettingReady && isLookedAt && hasConversation}
           />
         </div>
       </LinkHostProvider>

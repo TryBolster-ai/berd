@@ -9,8 +9,9 @@ import { agentName } from "../code/agents";
 import { CodeButton } from "../code/CodeButton";
 import { CodeTab } from "../code/CodeTab";
 import { ChangeStatusPill } from "../parts";
+import { ProductsView } from "../ProductsView";
 import type { Change, ProductRepo } from "../types";
-import { productApi, useProducts } from "../useProducts";
+import { openProduct, productApi, useProducts } from "../useProducts";
 import { stepsOf } from "../health/bugs";
 import { DropForm } from "../work/changeParts";
 import { codedByPeople, waitsFor, whyNotCoded } from "../work/changes";
@@ -181,6 +182,28 @@ describe("the Code tab", () => {
     expect(await screen.findByText(/with nothing open/)).toBeInTheDocument();
     rerender(<CodeTab detail={all} codingId="c1" />);
     expect(screen.getByText(/with c1 open/)).toBeInTheDocument();
+  });
+
+  it("has the conversation still open after a look at another page of HQ", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    const user = userEvent.setup();
+    const all = detail({ product: boats(), changes: [coding()] });
+    useProducts.setState({ details: { boats: all } });
+    server.mockResolvedValue(all);
+    openProduct("boats", { tab: "code", codingId: "c1" });
+    render(<ProductsView />);
+    expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
+    await user.click(button("Design"));
+    expect(screen.queryByText(/The desk/)).not.toBeInTheDocument();
+    await user.click(button("Code"));
+    expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
+    // As from the sidebar, after a channel.
+    act(() => useBolsterHqStore.getState().switchView("channel"));
+    act(() => openProduct("boats"));
+    expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
+    // Pressed where it is open already, the tab goes to everything being coded.
+    await user.click(button("Code"));
+    expect(await screen.findByText(/with nothing open/)).toBeInTheDocument();
   });
 
   it("says on a desktop too what is missing before somebody can code", async () => {

@@ -17,6 +17,7 @@ import { DesignSide } from "./DesignSide";
 import { FileTab } from "./FileTab";
 import { type InPanel, InPanelProvider, type Markable } from "./inPanel";
 import { MarkUpButton } from "./MarkUpButton";
+import { MarkUpHere } from "./MarkUpHere";
 import { NoFolder } from "./NoFolder";
 import { PageTab } from "./PageTab";
 import { PreviewTab } from "./PreviewTab";
@@ -80,15 +81,18 @@ function Open(props: SidePanelProps) {
           getStartWidth={() => width}
           onResize={wish}
           onReset={() => wish(null)}
+          label="Width of the panel"
           title="Drag to make the panel wider or narrower. Double-click for half of the room"
         />
       )}
       <aside
         ref={panel}
         aria-label="Beside the conversation"
+        // Over the conversation without a layer of its own: it comes after it, which is enough,
+        // and HQ's menu on a narrow window and the dialogs of the panel go over everything.
         className={
           isOver
-            ? "absolute inset-0 z-20 flex flex-col"
+            ? "absolute inset-0 flex flex-col"
             : "shrink-0 h-full flex flex-col"
         }
         style={{
@@ -128,8 +132,8 @@ function Open(props: SidePanelProps) {
           />
         </div>
         {problem && (
-          <PageLine icon="warning" onClose={() => setProblem("")}>
-            <span role="alert">{problem}</span>
+          <PageLine isWrong onClose={() => setProblem("")}>
+            {problem}
           </PageLine>
         )}
         <InPanelProvider value={inPanel}>
@@ -139,9 +143,13 @@ function Open(props: SidePanelProps) {
             role="tabpanel"
             id={PANEL_ID}
             aria-labelledby={tabId(front)}
-            className="flex-1 min-h-0 flex flex-col"
+            className="relative flex-1 min-h-0 flex flex-col"
           >
-            <InFront {...props} front={front} />
+            {/* What the picture was taken of can be gone: the app stopped, or its page did
+                not load again. The marks used to be out of reach until it came back. */}
+            <MarkUpHere isElsewhere={markable !== null}>
+              <InFront {...props} front={front} />
+            </MarkUpHere>
           </div>
         </InPanelProvider>
       </aside>

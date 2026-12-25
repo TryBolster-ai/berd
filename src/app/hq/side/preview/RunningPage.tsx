@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
-import { shortAddress } from "../../browser/address";
+import { nameForAgent } from "../../browser/address";
 import { BrowserBar } from "../../browser/BrowserBar";
 import { PageView } from "../../browser/PageView";
 import { hasNothingToShow } from "../../browser/page";
@@ -46,6 +46,7 @@ export function RunningPage({
       {failure !== null ? (
         <Message
           isWrong
+          inPlaceOf={id}
           title="It runs, but its page does not open"
           actions={
             <>
@@ -65,7 +66,7 @@ export function RunningPage({
       ) : page && hasNothingToShow(page) ? (
         <PageView id={id} />
       ) : (
-        <Markable of={shortAddress(page?.address || url)} pageId={id}>
+        <Markable of={nameForAgent(page?.address || url)} pageId={id}>
           <PageView id={id} />
         </Markable>
       )}

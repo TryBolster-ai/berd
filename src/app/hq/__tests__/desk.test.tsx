@@ -26,8 +26,9 @@ import CodingDesk from "../CodingDesk";
 import { changeWork, type LocalWork, useLocalWork } from "../localWork";
 import { ask, useQuestions } from "../mayStart";
 import { useParcels } from "../sendWork";
-import { forgetSide } from "../side/side";
+import { forgetSide, showTab } from "../side/side";
 import { useSideChoices } from "../side/sideChoices";
+import { useBrowser } from "../browser/store";
 import { usePreparing } from "../startWork";
 
 const {
@@ -260,6 +261,7 @@ beforeEach(() => {
   useParcels.setState({}, true);
   useQuestions.setState({}, true);
   forgetSide("c1");
+  useBrowser.setState({ has: false });
   useSideChoices.setState(useSideChoices.getInitialState(), true);
   useDrafts.setState(useDrafts.getInitialState(), true);
   usePermissionModeStore.setState({ chosenBySessionId: { s1: "edits" } });
@@ -670,11 +672,15 @@ describe("a change on this computer", () => {
     const changes = panel.getByRole("tabpanel", { name: /^Changes/ });
     expect(changes).toHaveTextContent("src/map.ts");
     expect(within(changes).getByText("+tide")).toBeVisible();
-    expect(screen.getByText("The conversation s1")).toBeVisible();
+    const conversation = screen.getByText("The conversation s1");
+    expect(conversation).toBeVisible();
+    // There is no room in a test page, so the panel lies over it.
+    expect(conversation.closest("[inert]")).not.toBeNull();
     await userEvent.click(
       panel.getByRole("button", { name: "Close the panel" }),
     );
     expect(screen.queryByRole("complementary")).toBeNull();
+    expect(conversation.closest("[inert]")).toBeNull();
   });
 
   it("opens a document from the changes, and code only by its lines", async () => {
@@ -927,12 +933,17 @@ describe("a change on this computer", () => {
         data: "Session not found: s1",
       }),
     );
+    act(() => {
+      showTab("c1", "changes");
+      useBrowser.setState({ has: true });
+    });
     showWork();
-    await userEvent.click(
-      await screen.findByRole("button", {
-        name: "Go on in a new conversation",
-      }),
-    );
+    const goOn = await screen.findByRole("button", {
+      name: "Go on in a new conversation",
+    });
+    // There is no message box that could take what somebody marks up.
+    expect(screen.queryByRole("button", { name: "Mark up" })).toBeNull();
+    await userEvent.click(goOn);
     expect(startWork).toHaveBeenCalledOnce();
   });
 

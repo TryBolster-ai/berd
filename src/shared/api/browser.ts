@@ -45,6 +45,9 @@ export type BrowserEvent =
       address: string;
       title: string;
       loading: boolean;
+      /** The address that was asked for is what loads. A page can put a load of its own in the
+          place of that one. */
+      onItsWay: boolean;
       canGoBack: boolean;
       canGoForward: boolean;
     }

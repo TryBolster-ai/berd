@@ -21,9 +21,23 @@ import type { Preview } from "./preview/usePreview";
 import { showAddress, showEmptyPage } from "./showPage";
 import { Words } from "./Words";
 
-/** The running app of the change, or why it does not run and what can be done about it. One
-    thing is asked of the person at a time, and each press says what it does. */
+/** The running app of the change, or why it does not run and what can be done about it. */
 export function PreviewTab({ preview }: { preview: Preview }) {
+  const hasPages = useHasBrowser();
+  return (
+    <>
+      {/* Everything else here is read out when it comes. The page of the app is not, and
+          whoever cannot see it would go on waiting. */}
+      <p aria-live="polite" className="sr-only">
+        {hasPages && preview.state.is === "running" && "The app runs"}
+      </p>
+      <Shown preview={preview} />
+    </>
+  );
+}
+
+/** One thing is asked of the person at a time, and each press says what it does. */
+function Shown({ preview }: { preview: Preview }) {
   const { state, start, stop, agree, takeOver } = preview;
   const { changeId } = useInPanel();
   const hasPages = useHasBrowser();

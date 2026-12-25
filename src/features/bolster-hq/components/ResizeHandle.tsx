@@ -10,6 +10,8 @@ interface ResizeHandleProps {
   onReset: () => void;
   direction?: "left" | "right";
   className?: string;
+  /** What it makes wider, for people who hear it. The title only says what a mouse does. */
+  label: string;
   title?: string;
 }
 
@@ -23,6 +25,7 @@ export function ResizeHandle({
   onReset,
   direction = "left",
   className = "",
+  label,
   title = "Drag to resize (double-click to reset)",
 }: ResizeHandleProps) {
   const [dragging, setDragging] = useState(false);
@@ -65,7 +68,7 @@ export function ResizeHandle({
   return (
     <hr
       aria-orientation="vertical"
-      aria-label={title}
+      aria-label={label}
       aria-valuenow={width}
       aria-valuetext={`${width} pixels wide`}
       tabIndex={0}

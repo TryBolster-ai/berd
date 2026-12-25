@@ -33,6 +33,9 @@ export function ProductTabs({
           tab: id,
           changeId: undefined,
           settings: false,
+          // Coming back to Code shows the conversation that was open there. Pressed while it
+          // is open, the tab goes to everything that is being coded, like its arrow.
+          ...(id === "code" && tab === "code" && { codingId: undefined }),
         })
       }
       tabs={tabs}

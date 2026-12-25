@@ -458,9 +458,13 @@
   box-shadow: none;
 }
 .b-resize-handle:hover::after,
-.b-resize-handle:focus-visible::after,
 .b-resize-handle[data-dragging="true"]::after {
   background: var(--b-yellow);
+}
+/* Yellow cannot be told from the white and the cream beside it, and with the keyboard there is
+   no pointer that shows where one is. */
+.b-resize-handle:focus-visible::after {
+  background: var(--b-focus);
 }
 
 .slack-msg-row {

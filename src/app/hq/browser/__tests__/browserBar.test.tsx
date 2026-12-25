@@ -123,6 +123,7 @@ describe("the address field", () => {
       "That is not an address",
     );
     expect(field()).toBeInvalid();
+    expect(field()).toHaveAccessibleDescription(/That is not an address/);
     expect(field()).toHaveValue("how to tie a bowline");
     expect(app.asked).toEqual([]);
     await userEvent.keyboard("x");
@@ -151,21 +152,36 @@ describe("the address field", () => {
 
   it("keeps what the person typed while it loads, and no longer", async () => {
     const id = await bar();
-    await userEvent.click(field());
-    await userEvent.keyboard("bank.example{Enter}");
-    await hear(changed(id, address, { loading: true }));
-    act(() => field().blur());
+    const going = { loading: true, onItsWay: true };
+    const goToTheBank = async () => {
+      await userEvent.click(field());
+      await userEvent.keyboard("bank.example{Enter}");
+      act(() => field().blur());
+      expect(field()).toHaveValue("bank.example");
+    };
+    await goToTheBank();
+    await hear(changed(id, address, going));
+    // The old page goes on meanwhile, and that ends nothing.
+    await hear(changed(id, "https://example.com/other", going));
     expect(field()).toHaveValue("bank.example");
-    // The old page names itself anew: it is still the one on screen.
-    await hear(changed(id, "https://example.com/other", { loading: true }));
-    expect(field()).toHaveValue("example.com/other");
+    await hear(changed(id, "https://bank.example/in"));
+    expect(field()).toHaveValue("bank.example/in");
 
+    // Stopped, so it stays where it is.
+    await goToTheBank();
+    await hear(changed(id, "https://bank.example/in"));
+    expect(field()).toHaveValue("bank.example/in");
+  });
+
+  it("does not stand over a page that put its own load in the place of the person's", async () => {
+    const id = await bar();
+    // Such a page never stops loading.
+    await hear(changed(id, address, { loading: true }));
     await userEvent.click(field());
     await userEvent.keyboard("bank.example{Enter}");
     act(() => field().blur());
-    // Stopped, so it stays where it is.
-    await hear(changed(id, "https://example.com/other"));
-    expect(field()).toHaveValue("example.com/other");
+    await hear(changed(id, address, { loading: true, title: "Your bank" }));
+    expect(field()).toHaveValue("example.com/plans");
   });
 
   it("names what did not open, and takes another address from there", async () => {

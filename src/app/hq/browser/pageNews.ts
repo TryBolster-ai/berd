@@ -32,6 +32,7 @@ function withNews(page: Page, event: BrowserEvent): Page {
       return {
         ...page,
         loading: false,
+        onItsWay: false,
         trouble: { is: "failed", address, words },
       };
     }
@@ -39,6 +40,7 @@ function withNews(page: Page, event: BrowserEvent): Page {
       return {
         ...page,
         loading: false,
+        onItsWay: false,
         trouble: { is: "cannotShow", address: event.address },
       };
     default:

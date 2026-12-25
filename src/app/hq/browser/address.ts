@@ -57,6 +57,15 @@ export function shortAddress(address: string): string {
     : short;
 }
 
+/** What the message to the agent calls a page. One that a website made itself (`blob:`) goes by
+    that website, and one without an address is "a web page". The title is no way out: the page
+    wrote it, and would then have a sentence of its own in what the person sends. */
+export function nameForAgent(address: string): string {
+  const url = read(address);
+  const from = url?.protocol === "blob:" ? url.origin : address;
+  return shortAddress(from) || "a web page";
+}
+
 /** Whether two addresses are the same page, so that a link to one that is open comes to the
     front instead of opening it twice. Apart from a slash at the end, and localhost is
     127.0.0.1. */

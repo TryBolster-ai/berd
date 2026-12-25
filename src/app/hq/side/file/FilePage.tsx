@@ -2,12 +2,12 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { useAction } from "@/features/bolster-hq/products/parts";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
-import { isWeb } from "../../browser/address";
+import { isWeb, nameForAgent } from "../../browser/address";
 import { OPEN_OUTSIDE } from "../../browser/OpenOutside";
 import { PageLine } from "../../browser/PageLine";
 import { PageView } from "../../browser/PageView";
 import { hasNothingToShow } from "../../browser/page";
-import { movePage, usePage } from "../../browser/pages";
+import { usePage } from "../../browser/pages";
 import { wordsOf } from "../../failure";
 import { useInPanel } from "../inPanel";
 import { Markable } from "../Markable";
@@ -31,7 +31,7 @@ export function FilePage({
   kind: "html" | "media";
 }) {
   const { changeId } = useInPanel();
-  const { id, shown, problem } = useFilePage(changeId, path, kind);
+  const { id, shown, problem, goBack } = useFilePage(changeId, path, kind);
   const page = usePage(id);
   const { error, run } = useAction();
   const openOutside = () =>
@@ -60,33 +60,33 @@ export function FilePage({
         <BusyLine>Opening the file</BusyLine>
       </div>
     );
+  const isNothingShown = hasNothingToShow(page);
+  /** The website a link in it led to, also when that did not open or is a download. */
+  const website = [
+    page.address,
+    isNothingShown ? page.trouble?.address : "",
+  ].find((address) => address && isWeb(address));
   return (
     <>
       <Bar name={name}>{outside}</Bar>
-      {error && (
-        <PageLine icon="warning">
-          <span role="alert">{error}</span>
-        </PageLine>
-      )}
-      {problem && <PageLine icon="warning">{problem.words}</PageLine>}
+      {error && <PageLine isWrong>{error}</PageLine>}
+      {problem && <PageLine>{problem.words}</PageLine>}
       {/* A link in it leads to a website, in the same place and without a bar to come back. */}
-      {isWeb(page.address) ? (
-        <PageLine
-          action={
-            <Button onClick={() => movePage(id, { to: page.target })}>
-              Back to the file
-            </Button>
-          }
-        >
+      {website ? (
+        <PageLine action={<Button onClick={goBack}>Back to the file</Button>}>
           This is not the file any more
         </PageLine>
       ) : (
         shown.lacks && <PageLine>{LACKS[shown.lacks]}</PageLine>
       )}
-      {hasNothingToShow(page) ? (
+      {isNothingShown ? (
         <PageView id={id} />
       ) : (
-        <Markable of={name} pageId={id}>
+        <Markable
+          // After a link it is not a picture of the file any more.
+          of={website ? nameForAgent(website) : name}
+          pageId={id}
+        >
           <PageView id={id} />
         </Markable>
       )}

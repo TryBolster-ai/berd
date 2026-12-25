@@ -49,7 +49,9 @@ export function useFilePage(
     words: string;
     isGone: boolean;
   } | null>(null);
+  const [again, setAgain] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: and when it is asked for again
   useEffect(() => {
     let isOver = false;
     let isLooking = false;
@@ -90,7 +92,13 @@ export function useFilePage(
       isOver = true;
       clearInterval(timer);
     };
-  }, [changeId, id, path, kind]);
+  }, [changeId, id, path, kind, again]);
 
-  return { id, shown, problem };
+  /** From where a link in it led. The file is read anew: the page may have slept since, or
+      tried an address once more, and then remembers only that. */
+  const goBack = () => {
+    shownIn.delete(id);
+    setAgain(again + 1);
+  };
+  return { id, shown, problem, goBack };
 }

@@ -13,6 +13,7 @@ import { useProducts } from "@/features/bolster-hq/products/useProducts";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import type { FileLike } from "@/shared/api/git";
 import { NotStarted, type Tryout } from "@/shared/api/tryout";
+import { changed } from "../../browser/__tests__/examples";
 import { asked, tell } from "../../browser/__tests__/fakeBrowser";
 import { useBrowser } from "../../browser/store";
 import { type LocalWork, useLocalWork } from "../../localWork";
@@ -201,6 +202,7 @@ describe("what Preview shows", () => {
     runs["/code/tide"] = running;
     show();
     const output = await screen.findByRole("button", { name: "Output" });
+    expect(screen.getByText("The app runs")).toHaveAttribute("aria-live");
     expect(asked[0]).toEqual(["open", "preview:c1", { url: URL_ }, "away"]);
     expect(screen.queryByText("Ready")).not.toBeInTheDocument();
     await userEvent.click(output);
@@ -436,7 +438,9 @@ describe("starting by itself", () => {
     turnOn();
     show();
     await screen.findByText("Installing");
-    expect(sideOf("c1")).toMatchObject({ isOpen: true, front: "preview" });
+    await waitFor(() =>
+      expect(sideOf("c1")).toMatchObject({ isOpen: true, front: "preview" }),
+    );
   });
 
   it.each<[string, Parameters<typeof Shown>[0], () => void]>([
@@ -514,6 +518,19 @@ describe("starting by itself", () => {
     expect(tryout.startTryout).toHaveBeenCalledOnce();
   });
 
+  it("does not begin again after one that ran already was ended to take the change away", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    turnOn();
+    runs["/code/tide"] = running;
+    show();
+    await screen.findByRole("button", { name: "Output" });
+    delete runs["/code/tide"];
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.getByRole("button", { name: "Show it" })).toBeVisible();
+    expect(tryout.startTryout).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
   it("ends one that is stopped while it is only being called", async () => {
     let called = (_run: Tryout) => {};
     tryout.startTryout.mockImplementation(
@@ -549,6 +566,26 @@ describe("a page that does not answer yet", () => {
     );
   const reloads = () =>
     asked.filter(([what, page]) => what === "move" && page === "preview:c1");
+
+  it("is not tried for ever when it was there before", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    runs["/code/tide"] = running;
+    show();
+    await screen.findByRole("button", { name: "Output" });
+    await act(async () => tell(changed("preview:c1", URL_)));
+    for (let i = 0; i < 10; i++) {
+      await fail();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+    }
+    act(() => tell({ type: "hasKeyboard", page: "preview:c1" }));
+    await fail();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "It runs, but its page does not open",
+    );
+    // The page had the keyboard and is not there any more.
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    vi.useRealTimers();
+  });
 
   it("is tried again ten times, and then says why", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

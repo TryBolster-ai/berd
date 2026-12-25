@@ -51,13 +51,6 @@ export function useHasBrowser(): boolean | undefined {
   return useBrowser(({ has }) => has);
 }
 
-/** For a click, which cannot wait. No while nobody knows, so that a link goes to the person's
-    own browser instead of nowhere. */
-export function hasBrowser(): boolean {
-  askWhetherItCan();
-  return useBrowser.getState().has === true;
-}
-
 /** Opens a page and gives its id. It loads out of sight until a `PageView` shows it. One that
     is open already gets the new target. An empty one (`about:blank`) waits for an address,
     and the cursor goes into its field. */
@@ -82,7 +75,11 @@ export function movePage(id: string, to: Move) {
   const page = pageOf(id);
   if (!page) return;
   if (typeof to === "object") {
-    changePage(id, { target: to.to, trouble: null });
+    changePage(id, {
+      target: to.to,
+      trouble: null,
+      onItsWay: "url" in to.to,
+    });
     // What was there before is not what it wakes up with.
     if (!page.isAwake) changePage(id, { address: "", title: "" });
   } else if (page.trouble?.is === "failed") {
@@ -150,6 +147,7 @@ function sayWhy(id: string, error: unknown) {
   const { target, address } = page;
   changePage(id, {
     loading: false,
+    onItsWay: false,
     trouble: {
       is: "failed",
       address: "url" in target ? target.url : address,
@@ -164,6 +162,7 @@ function letOthersSleep() {
     changePage(id, {
       isAwake: false,
       loading: false,
+      onItsWay: false,
       canGoBack: false,
       canGoForward: false,
     });

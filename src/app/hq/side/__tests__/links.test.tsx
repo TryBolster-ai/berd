@@ -7,7 +7,7 @@ import { changed } from "../../browser/__tests__/examples";
 import { asked, tell } from "../../browser/__tests__/fakeBrowser";
 import { useBrowser } from "../../browser/store";
 import { FileTab } from "../FileTab";
-import { InPanelProvider } from "../inPanel";
+import { InPanelProvider, type Markable } from "../inPanel";
 import { useLinksToPanel } from "../linksToPanel";
 import { runsAt } from "../preview/addressOfPreview";
 import { closeSide, forgetSide, showTab, sideOf } from "../side";
@@ -165,6 +165,7 @@ describe("a file in the conversation", () => {
 });
 
 describe("a file in the panel", () => {
+  const named = vi.fn<(it: Markable) => void>();
   function Shown({ path }: { path: string }) {
     return (
       <LinkHostProvider host={useLinksToPanel("c1")}>
@@ -174,7 +175,7 @@ describe("a file in the panel", () => {
             tab: `file:${path}`,
             agent: "claude-acp",
             takesWords: true,
-            onMarkable: () => {},
+            onMarkable: (it) => it && named(it),
           }}
         >
           <FileTab path={path} folder="/w" />
@@ -229,6 +230,19 @@ describe("a file in the panel", () => {
     vi.useRealTimers();
   });
 
+  it("is named by the website once a link in it led there", async () => {
+    named.mockClear();
+    show("/w/page.html", "<a href='https://example.com/a'>There</a>");
+    await screen.findByText("page.html");
+    const name = () => named.mock.lastCall?.[0]?.of;
+    await waitFor(() => expect(name()).toBe("page.html"));
+    await act(async () =>
+      tell(changed("file:c1:/w/page.html", "https://example.com/a")),
+    );
+    expect(screen.getByText("This is not the file any more")).toBeVisible();
+    expect(name()).toBe("example.com");
+  });
+
   it("does not load it again when the person comes back to it", async () => {
     const { unmount } = show("/w/clip.mov", "");
     await screen.findByText("clip.mov");
@@ -272,6 +286,38 @@ describe("a file in the panel", () => {
       id,
       { to: { html: "<a href='https://example.com/'>Out</a>" } },
     ]);
+  });
+
+  it.each([
+    [
+      "does not open",
+      {
+        type: "failed",
+        address: "http://localhost:3000/",
+        words: "Nothing answers there",
+      },
+    ],
+    [
+      "is only a download",
+      { type: "cannotShow", address: "https://example.com/all.zip" },
+    ],
+  ] as const)("leads back from a link that %s, also after it was tried again", async (_what, news) => {
+    const file = { html: "<a href='http://localhost:3000/'>Out</a>" };
+    show("/w/page.html", file.html);
+    await screen.findByText("page.html");
+    const id = "file:c1:/w/page.html";
+    // The text of the file has no address, so nothing of it is left to show.
+    await act(async () => tell({ ...news, page: id }));
+    expect(screen.getByText("This is not the file any more")).toBeVisible();
+    const again = screen.queryByRole("button", { name: "Try again" });
+    if (again) await userEvent.click(again);
+    await act(async () => tell({ ...news, page: id }));
+    asked.length = 0;
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to the file" }),
+    );
+    await waitFor(() => expect(asked[0]).toEqual(["move", id, { to: file }]));
+    expect(screen.queryByText("This is not the file any more")).toBeNull();
   });
 
   it("says why one that is not there does not open", async () => {

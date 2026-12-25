@@ -1,18 +1,16 @@
 import type { ReactNode } from "react";
-import {
-  FaIcon,
-  type FaIconName,
-} from "@/features/bolster-hq/components/FaIcon";
+import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 
 /** One line above a page: something the person should know about it, and the way on. The page
-    stays in use under it. */
+    stays in use under it.
+    @param isWrong something that the person did has failed, so it is read out at once */
 export function PageLine({
-  icon = "info",
+  isWrong = false,
   action,
   onClose,
   children,
 }: {
-  icon?: FaIconName;
+  isWrong?: boolean;
   action?: ReactNode;
   /** Missing where the line goes away by itself. */
   onClose?: () => void;
@@ -20,7 +18,7 @@ export function PageLine({
 }) {
   return (
     <div
-      role="status"
+      role={isWrong ? "alert" : "status"}
       className="shrink-0 flex flex-wrap items-center gap-x-3 gap-y-1.5 pl-3 pr-2 py-1.5 text-xs"
       style={{
         background: "var(--b-white)",
@@ -28,7 +26,10 @@ export function PageLine({
         color: "var(--b-pitch)",
       }}
     >
-      <FaIcon name={icon} className="w-3.5 h-3.5 shrink-0" />
+      <FaIcon
+        name={isWrong ? "warning" : "info"}
+        className="w-3.5 h-3.5 shrink-0"
+      />
       <p className="flex-1 min-w-24 leading-4">{children}</p>
       <div className="flex items-center gap-1 empty:hidden">
         {action}

@@ -30,6 +30,8 @@ interface MarkUpProps {
   of: string;
   /** Said when the agent is not given pictures. */
   onlyWords?: string;
+  /** Why it cannot go into the message now. The marks stay until it can. */
+  cannotPut?: string;
   /** Pressed "Put it in the message". The picture and its marks are gone afterwards. */
   onPut: (text: string, picture: File) => void;
   /** Pressed "Cancel", and only then. */
@@ -52,6 +54,7 @@ function Open({
   changeId,
   of,
   onlyWords,
+  cannotPut,
   onPut,
   onClose,
   picture,
@@ -167,7 +170,9 @@ function Open({
             message as it is.
           </Muted>
         )}
-        {onlyWords && <Muted className="block">{onlyWords}</Muted>}
+        {(cannotPut || onlyWords) && (
+          <Muted className="block">{cannotPut || onlyWords}</Muted>
+        )}
         <ErrorText>{error}</ErrorText>
         <div className="flex items-center justify-end gap-2">
           <Button
@@ -179,7 +184,11 @@ function Open({
           >
             Cancel
           </Button>
-          <Button kind="main" disabled={busy || !size} onClick={put}>
+          <Button
+            kind="main"
+            disabled={busy || !size || Boolean(cannotPut)}
+            onClick={put}
+          >
             Put it in the message
           </Button>
         </div>

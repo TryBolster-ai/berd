@@ -4,6 +4,7 @@ import {
   fullAddress,
   readableAddress,
   sameAddress,
+  nameForAgent,
   shortAddress,
 } from "../address";
 
@@ -76,6 +77,17 @@ describe("the short address in the message to the agent", () => {
     expect(shortAddress("https://localhost.example.com/reset/9f3c")).toBe(
       "localhost.example.com",
     );
+  });
+
+  it.each([
+    ["https://example.com/reset/9f3c", "example.com"],
+    ["blob:https://example.com/9f3c-77", "example.com"],
+    ["blob:http://localhost:5173/9f3c-77", "localhost:5173"],
+    ["about:blank", "a web page"],
+    ["blob:null/9f3c-77", "a web page"],
+    ["", "a web page"],
+  ])("of %s in the message is %s", (address, name) => {
+    expect(nameForAgent(address)).toBe(name);
   });
 
   it("is empty for what is no web page", () => {

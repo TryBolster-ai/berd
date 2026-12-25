@@ -1,7 +1,7 @@
-import { shortAddress } from "../browser/address";
+import { nameForAgent } from "../browser/address";
 import { BrowserBar } from "../browser/BrowserBar";
 import { PageView } from "../browser/PageView";
-import { hasNothingToShow, isEmpty, pageName } from "../browser/page";
+import { hasNothingToShow, isEmpty } from "../browser/page";
 import { usePage } from "../browser/pages";
 import { Markable } from "./Markable";
 import { OpenLinksHere } from "./OpenLinksHere";
@@ -16,7 +16,7 @@ export function PageTab({ id }: { id: string }) {
     <>
       <BrowserBar id={id} menu={<OpenLinksHere />} />
       {isShown ? (
-        <Markable of={shortAddress(page.address) || pageName(page)} pageId={id}>
+        <Markable of={nameForAgent(page.address)} pageId={id}>
           <PageView id={id} />
         </Markable>
       ) : (

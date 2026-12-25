@@ -8,7 +8,7 @@ function Edge({ direction }: { direction: "left" | "right" }) {
   const [width, setWidth] = useState(300);
   return (
     <ResizeHandle
-      title="Edge"
+      label="Edge"
       direction={direction}
       getStartWidth={() => width}
       onResize={setWidth}

@@ -246,6 +246,43 @@ describe("the keyboard", () => {
   });
 });
 
+describe("the keyboard of a page that did not open", () => {
+  const fail = (id: string) =>
+    act(async () =>
+      app.tell({
+        type: "failed",
+        page: id,
+        address: "https://down.example/",
+        words: "The server did not answer",
+      }),
+    );
+
+  it("goes to the words about it once the page is put away, and not before", async () => {
+    const { id } = await shown();
+    act(() => app.tell({ type: "hasKeyboard", page: id }));
+    let isAway = (_: undefined) => {};
+    app.placeBrowserPage.mockImplementationOnce(
+      () => new Promise((done) => (isAway = done)),
+    );
+    await fail(id);
+    await frames();
+    // The app takes it from the page only now, and would take it from HQ.
+    expect(screen.getByRole("alert")).not.toHaveFocus();
+    await act(async () => isAway(undefined));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    await userEvent.tab();
+    expect(screen.getByText("Try again").closest("button")).toHaveFocus();
+  });
+
+  it("stays with whoever writes somewhere else", async () => {
+    const { id } = await shown();
+    screen.getByRole("textbox", { name: "Message" }).focus();
+    await fail(id);
+    await frames();
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+  });
+});
+
 describe("what is said about a page", () => {
   it("says why it did not open and puts it away, and tries again", async () => {
     const { id } = await shown();

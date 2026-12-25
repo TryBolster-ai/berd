@@ -1,5 +1,6 @@
 import { Muted } from "@/features/bolster-hq/products/parts";
 import { Button } from "@/features/bolster-hq/products/setup/pieces";
+import { useKeyboardOf } from "./keyboard";
 import { OpenOutside } from "./OpenOutside";
 import { addressOutside, type Page } from "./page";
 import { movePage } from "./pages";
@@ -12,12 +13,18 @@ export const NO_DOWNLOADS = "HQ does not download files";
 export function PageTrouble({ page }: { page: Page }) {
   const { trouble } = page;
   const outside = addressOutside(page);
+  const words = useKeyboardOf(page.id);
   if (!trouble) return null;
   const hasFailed = trouble.is === "failed";
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll grid place-items-center p-6">
       <div className="max-w-sm space-y-4 text-center">
-        <div role="alert" className="space-y-1">
+        <div
+          ref={words}
+          tabIndex={-1}
+          role="alert"
+          className="space-y-1 focus-override outline-none [box-shadow:none]"
+        >
           <p
             className="text-sm font-medium"
             style={{ color: "var(--b-pitch)" }}

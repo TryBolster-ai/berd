@@ -16,6 +16,7 @@ export const changed = (
   more: Partial<{
     title: string;
     loading: boolean;
+    onItsWay: boolean;
     canGoBack: boolean;
     canGoForward: boolean;
   }> = {},
@@ -25,6 +26,7 @@ export const changed = (
   address,
   title: "",
   loading: false,
+  onItsWay: false,
   canGoBack: false,
   canGoForward: false,
   ...more,

@@ -103,8 +103,9 @@ export type ProductsPlace =
       /** A change opened in full, over the Work tab. */
       changeId?: string;
       /** A change opened on the Code tab, to be coded there. Without one that tab shows
-          how to begin and what is under way. Like the others it is forgotten when
-          another tab is opened. */
+          how to begin and what is under way. Unlike the others it stays while the person
+          looks at another tab or another part of HQ, because an agent may be at work in
+          it: whoever looked something up under Design used to come back to the start. */
       codingId?: string;
       /** A mock-up series selected on the canvas. */
       seriesId?: string;
@@ -182,7 +183,8 @@ const show = (place: ProductsPlace) => {
   useBolsterHqStore.getState().switchView("product");
 };
 
-/** Goes to a product, on the tab that was open there unless another is named. */
+/** Goes to a product, on the tab that was open there unless another is named, and with the
+    conversation that was open on the Code tab. */
 export function openProduct(
   productId: string,
   to: Partial<Omit<Extract<ProductsPlace, { page: "product" }>, "page">> = {},
@@ -194,6 +196,7 @@ export function openProduct(
     productId,
     tab: same ? place.tab : opensOn(productId),
     healthTab: same ? place.healthTab : "usage",
+    codingId: same ? place.codingId : undefined,
     ...to,
   });
 }

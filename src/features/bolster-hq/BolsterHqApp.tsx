@@ -687,6 +687,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               getStartWidth={() => sidebarWidth}
               onResize={setSidebarWidth}
               onReset={() => setSidebarWidth(240)}
+              label="Width of the sidebar"
               title="Drag to resize sidebar (double-click to reset)"
             />
           )}

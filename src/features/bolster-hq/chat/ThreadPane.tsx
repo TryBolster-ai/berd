@@ -48,6 +48,7 @@ export function ThreadPane({
         getStartWidth={() => threadWidth}
         onResize={setThreadWidth}
         onReset={() => setThreadWidth(340)}
+        label="Width of the thread"
         title="Drag to resize thread (double-click to reset)"
       />
       <div

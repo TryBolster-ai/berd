@@ -126,25 +126,17 @@ function markAll(e: MouseEvent<HTMLInputElement>) {
   e.currentTarget.focus();
 }
 
-/** What was typed stays until the page is there, did not open, or stopped loading. What
-    somebody is still typing is never taken away, whatever the page does meanwhile. */
-function useTyped({ address, trouble, loading }: Page) {
-  const [typed, setTyped] = useState<Typed | null>(null);
-  const forget = () => setTyped((now) => (now?.isSent ? null : now));
+/** What was typed stays while it is on its way, and only the app knows how long that is. It
+    used to stay until the page had another address, had failed or had stopped loading. But a
+    page can end the load of the person's and load itself again: then none of it happens, and
+    it stood under the address of the other site for as long as it liked.
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it has arrived
+    What somebody is still typing is never taken away, whatever the page does meanwhile. */
+function useTyped({ onItsWay }: Page) {
+  const [typed, setTyped] = useState<Typed | null>(null);
   useEffect(() => {
-    if (address) forget();
-  }, [address]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it did not open
-  useEffect(() => {
-    if (trouble) forget();
-  }, [trouble]);
-  const wasLoading = useRef(loading);
-  useEffect(() => {
-    if (wasLoading.current && !loading) forget();
-    wasLoading.current = loading;
-  });
+    if (!onItsWay && typed?.isSent) setTyped(null);
+  }, [onItsWay, typed]);
   return [typed, setTyped] as const;
 }
 

@@ -13,6 +13,8 @@ export interface Page {
   /** Written by the page itself, so it is shown as plain text and nothing is decided by it. */
   title: string;
   loading: boolean;
+  /** The address the person asked for is what loads, so it may stand there already. */
+  onItsWay: boolean;
   canGoBack: boolean;
   canGoForward: boolean;
   trouble:
@@ -37,6 +39,7 @@ export const newPage = (
   address: "",
   title: "",
   loading: false,
+  onItsWay: false,
   canGoBack: false,
   canGoForward: false,
   trouble: null,

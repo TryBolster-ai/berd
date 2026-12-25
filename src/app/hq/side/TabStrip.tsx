@@ -4,8 +4,8 @@ import {
   type FaIconName,
 } from "@/features/bolster-hq/components/FaIcon";
 import { cn } from "@/shared/lib/cn";
-import { isEmpty, type Page, pageName } from "../browser/page";
-import { pageOf } from "../browser/store";
+import { type Page, pageName } from "../browser/page";
+import { pageOf, useBrowser } from "../browser/store";
 import { usePages } from "../browser/pages";
 import {
   closeTab,
@@ -188,8 +188,8 @@ function useInView(tab: { current: HTMLElement | null }, front: TabKey) {
   }, [tab, front]);
 }
 
-/** Whoever asked for another tab goes on from there. On a new empty page the cursor is in the
-    address field already, and that is where they go on. */
+/** Whoever asked for another tab goes on from there. On a new empty page the cursor goes into
+    the address field, and that is where they go on. */
 function useKeyboardWhenAsked(
   changeId: string,
   front: TabKey,
@@ -201,6 +201,8 @@ function useKeyboardWhenAsked(
     useWantsKeyboard.setState({ changeId: null });
     const opened = openedIn(front);
     const page = opened && "page" in opened && pageOf(opened.page);
-    if (!page || !isEmpty(page)) tab.current?.focus({ preventScroll: true });
+    const isForItsAddress =
+      page && useBrowser.getState().wantsAddress === page.id;
+    if (!isForItsAddress) tab.current?.focus({ preventScroll: true });
   }, [isAsked, front, tab]);
 }
