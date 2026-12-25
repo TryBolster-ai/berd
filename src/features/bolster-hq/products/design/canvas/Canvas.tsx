@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { DrawingLayer } from "./DrawingLayer";
-import { MarkLayer } from "./MarkLayer";
-import type { Mark } from "./marks";
+import { DrawingLayer } from "../../../markup/DrawingLayer";
+import { MarkLayer } from "../../../markup/MarkLayer";
+import type { Mark } from "../../../markup/marks";
+import { World } from "../../../markup/World";
 import { markToolOf, type Tool, Toolbar } from "./Toolbar";
 import type { useCanvasView } from "./useCanvasView";
-import { World } from "./World";
 
 /** The canvas with its tools: what stands on it, the marks over that, and the toolbar in
     front, which does not move with it. */

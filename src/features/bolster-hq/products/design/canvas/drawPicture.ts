@@ -1,4 +1,6 @@
-import { type Box, gap, union } from "./geometry";
+import { drawMark, type Ink, newCanvas } from "../../../markup/drawMarks";
+import { type Box, gap, union } from "../../../markup/geometry";
+import { boundsOf, linesOf, type Mark } from "../../../markup/marks";
 import {
   DEVICES,
   type Device,
@@ -9,7 +11,6 @@ import {
   tilesOf,
   titleOf,
 } from "./layout";
-import { boundsOf, LINE, linesOf, type Mark, NOTE, noteLines } from "./marks";
 import { mockupDocument } from "./mockupDocument";
 
 /* The picture that goes with a drawing. It is drawn from the layout and not taken from
@@ -19,35 +20,6 @@ import { mockupDocument } from "./mockupDocument";
 /** Bigger costs more and AI providers scale it down again. */
 const LONGEST = 1600;
 
-/** HQ's own colours and font, read from the page so that dark looks dark here too. */
-export interface Ink {
-  page: string;
-  card: string;
-  line: string;
-  text: string;
-  muted: string;
-  mark: string;
-  note: string;
-  noteText: string;
-  font: string;
-}
-
-export function inkOf(element: Element): Ink {
-  const style = getComputedStyle(element);
-  const colour = (name: string) => style.getPropertyValue(name).trim();
-  return {
-    page: colour("--b-page"),
-    card: colour("--b-white"),
-    line: colour("--b-line-card"),
-    text: colour("--b-pitch"),
-    muted: colour("--b-pitch-600"),
-    mark: colour("--b-red"),
-    note: colour("--b-yellow"),
-    noteText: colour("--b-fixed-black"),
-    font: style.fontFamily,
-  };
-}
-
 export interface Scene {
   layout: Layout;
   marks: Mark[];
@@ -56,15 +28,6 @@ export interface Scene {
   cssOf: (systemId: string) => string;
   loadPicture: (id: string) => Promise<ImageBitmap>;
   ink: Ink;
-}
-
-function newCanvas(width: number, height: number) {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.round(width));
-  canvas.height = Math.max(1, Math.round(height));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("No canvas to draw on");
-  return { canvas, ctx };
 }
 
 /** Letters XML does not know, which would make the whole mock-up unreadable. */
@@ -161,44 +124,6 @@ function drawFrame(
   ctx.strokeStyle = ink.line;
   ctx.lineWidth = 1;
   ctx.stroke();
-}
-
-function drawMark(ctx: CanvasRenderingContext2D, ink: Ink, mark: Mark) {
-  ctx.save();
-  if (mark.kind === "note") {
-    const lines = noteLines(mark.text);
-    ctx.translate(mark.at.x, mark.at.y);
-    ctx.scale(mark.scale, mark.scale);
-    ctx.font = `500 ${NOTE.font}px ${ink.font}`;
-    const width = Math.max(...lines.map((l) => ctx.measureText(l).width));
-    ctx.beginPath();
-    ctx.roundRect(
-      0,
-      0,
-      width + NOTE.padX * 2,
-      lines.length * NOTE.line + NOTE.padY * 2,
-      NOTE.radius,
-    );
-    ctx.fillStyle = ink.note;
-    ctx.fill();
-    ctx.fillStyle = ink.noteText;
-    ctx.textBaseline = "middle";
-    lines.forEach((line, i) => {
-      ctx.fillText(line, NOTE.padX, NOTE.padY + (i + 0.5) * NOTE.line);
-    });
-  } else {
-    ctx.strokeStyle = ink.mark;
-    ctx.lineWidth = LINE * mark.scale;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    if (mark.kind === "box") {
-      const { x, y, width, height } = mark.box;
-      ctx.roundRect(x, y, width, height, NOTE.radius * mark.scale);
-    } else for (const { x, y } of mark.points) ctx.lineTo(x, y);
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 /** What the person sees on the canvas with their marks on it, as a PNG. When they moved

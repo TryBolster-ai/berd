@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { Box, Point } from "./geometry";
+import type { Box, Point } from "../../../markup/geometry";
 import {
   bringIntoView,
   fitTo,
@@ -15,7 +15,7 @@ import {
   type Size,
   type View,
   zoomAt,
-} from "./view";
+} from "../../../markup/view";
 
 /** What Safari, and so HQ's Mac app, sends for a pinch on a trackpad. */
 interface GestureEvent extends UIEvent {

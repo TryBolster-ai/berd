@@ -1,5 +1,5 @@
+import type { Box } from "../../../markup/geometry";
 import type { Mockup, Screen } from "../../types";
-import type { Box } from "./geometry";
 
 /* Where everything on the canvas stands. The page, the marks people draw and the
    picture that goes with a message all read it from here, so that what the product

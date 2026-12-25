@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { FaIcon } from "../../../components/FaIcon";
 import { Muted } from "../../parts";
-import type { Pointed } from "../canvas/marks";
+import type { Pointed } from "../canvas/describeMarks";
 
 /** What goes with the next message: the picture as it will be sent, and what HQ
     understood each mark to point at, so that a wrong guess is seen before it goes. */

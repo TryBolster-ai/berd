@@ -8,11 +8,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mark } from "../../markup/marks";
+import { toCanvas, zoomAt } from "../../markup/view";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { describeMarks, inWords } from "../design/canvas/describeMarks";
 import { drawPicture } from "../design/canvas/drawPicture";
 import { layOut } from "../design/canvas/layout";
-import { describeMarks, inWords, type Mark } from "../design/canvas/marks";
-import { toCanvas, zoomAt } from "../design/canvas/view";
 import { DesignTab } from "../design/DesignTab";
 import { editDraft, useDrafts } from "../drafts";
 import { SystemsPage } from "../design/SystemsPage";
@@ -38,7 +39,6 @@ vi.mock("../../platform/bridge", async (original) => ({
 // The test page has no canvas to draw on. What is on the picture is checked by eye.
 vi.mock("../design/canvas/drawPicture", () => ({
   drawPicture: vi.fn(),
-  inkOf: () => ({}),
 }));
 
 const values: SystemValues = {

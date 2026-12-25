@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react";
 import { FaIcon } from "../../../components/FaIcon";
+import { placed } from "../../../markup/World";
 import { ChangeStatusPill, day, Muted, Picture, Pill } from "../../parts";
 import type { Change, Screen } from "../../types";
 import {
@@ -13,7 +14,6 @@ import {
   type Tile,
 } from "./layout";
 import { MockupFrame } from "./MockupFrame";
-import { placed } from "./World";
 
 /** What people can do with what stands on the canvas. */
 export interface CanvasActions {

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Mark } from "./design/canvas/marks";
+import type { Mark } from "../markup/marks";
 
 /* What someone wrote and drew for a product manager and has not sent. It is kept outside
    the pages, so that looking something up on another tab loses none of it. Chat and
