@@ -68,6 +68,13 @@ define_class!(
             },));
         }
 
+        #[unsafe(method(webView:didStartProvisionalNavigation:))]
+        fn started(&self, _: &WKWebView, load: Option<&WKNavigation>) {
+            if let Some(page) = self.page() {
+                page.started(load);
+            }
+        }
+
         #[unsafe(method(webView:didCommitNavigation:))]
         fn arrived(&self, _: &WKWebView, load: Option<&WKNavigation>) {
             if let Some(page) = self.page() {
@@ -85,8 +92,10 @@ define_class!(
         /// Only before something has arrived. What breaks off later is on the screen as far as
         /// it came, and a message would take that away.
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
-        fn failed(&self, _: &WKWebView, _: Option<&WKNavigation>, error: &NSError) {
-            if let Some((page, trouble)) = self.page().zip(trouble_in(error)) {
+        fn failed(&self, _: &WKWebView, load: Option<&WKNavigation>, error: &NSError) {
+            let Some(page) = self.page() else { return };
+            page.ended(load);
+            if let Some(trouble) = trouble_in(error) {
                 page.has_trouble(trouble);
             }
         }
@@ -131,15 +140,8 @@ fn may_go(page: &Rc<Page>, action: &WKNavigationAction) -> bool {
     if is_main_frame && page.is_own_file(&url) {
         return true;
     }
-    match way_of_a_page(&address, is_main_frame) {
-        Way::Refuse => return false,
-        Way::Hand => {
-            if page.view.take_press() {
-                NSWorkspace::sharedWorkspace().openURL(&url);
-            }
-            return false;
-        }
-        Way::Open => {}
+    if !stays_in_hq(page, &url, &address, is_main_frame) {
+        return false;
     }
     if is_download {
         cannot_show(page, address);
@@ -164,6 +166,21 @@ fn may_go(page: &Rc<Page>, action: &WKNavigationAction) -> bool {
         return false;
     }
     true
+}
+
+/// Whether it is for a page of HQ's. What belongs to another program goes there on the way, if
+/// the person has pressed something in this page.
+pub fn stays_in_hq(page: &Page, url: &NSURL, address: &str, is_main_frame: bool) -> bool {
+    match way_of_a_page(address, is_main_frame) {
+        Way::Open => true,
+        Way::Refuse => false,
+        Way::Hand => {
+            if page.view.take_press() {
+                NSWorkspace::sharedWorkspace().openURL(url);
+            }
+            false
+        }
+    }
 }
 
 /// Cmd and a click, or the middle button. WebKit leaves this to the app.
@@ -223,14 +240,19 @@ fn cannot_show(page: &Page, address: String) {
     page.has_trouble(Trouble::CannotShow { address });
 }
 
-/// Nothing when it only ended because something else came. WebKit's own errors are left out
-/// too: they say that `may_show` said no, or that a video plays without a page around it.
+/// WebKit's own numbers for "`may_show` said no" and "a video plays without a page around it".
+const NOT_A_TROUBLE: [isize; 2] = [102, 204];
+
+/// Nothing when it only ended because something else came. All others are told, also WebKit's
+/// own, which used to be left out as a whole. One kind has no error at all: see
+/// `address::why_never_opened`.
 fn trouble_in(error: &NSError) -> Option<Trouble> {
     // SAFETY: names that the system defines.
     let (of_the_web, address) = unsafe { (NSURLErrorDomain, NSURLErrorFailingURLErrorKey) };
     let domain = error.domain();
     let is_cancelled = domain.isEqualToString(of_the_web) && error.code() == NSURLErrorCancelled;
-    if is_cancelled || domain.isEqualToString(ns_string!("WebKitErrorDomain")) {
+    let is_webkits = domain.isEqualToString(ns_string!("WebKitErrorDomain"));
+    if is_cancelled || (is_webkits && NOT_A_TROUBLE.contains(&error.code())) {
         return None;
     }
     let address = error

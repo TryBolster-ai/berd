@@ -497,6 +497,7 @@ fn tells_the_screens_in_their_own_words() {
         address: "b".to_string(),
         title: "c".to_string(),
         loading: true,
+        on_its_way: true,
         can_go_back: true,
         can_go_forward: false,
     };
@@ -516,7 +517,7 @@ fn tells_the_screens_in_their_own_words() {
     for (event, json) in [
         (
             changed,
-            r#"{"type":"changed","page":"a","address":"b","title":"c","loading":true,"canGoBack":true,"canGoForward":false}"#,
+            r#"{"type":"changed","page":"a","address":"b","title":"c","loading":true,"onItsWay":true,"canGoBack":true,"canGoForward":false}"#,
         ),
         (
             failed,

@@ -17,6 +17,9 @@ pub struct Now {
     pub address: String,
     pub title: String,
     pub loading: bool,
+    /// The address that the person asked for is what loads. The screens show it until then, so
+    /// they have to know when a page has put something else in its place.
+    pub on_its_way: bool,
     pub can_go_back: bool,
     pub can_go_forward: bool,
 }
@@ -66,6 +69,13 @@ impl News {
     /// Something else is on its way or has arrived, so what went wrong before is over.
     pub fn forget_trouble(&mut self) {
         self.trouble = None;
+    }
+
+    /// The person has asked for an address, and the screens show it already. So the next look is
+    /// told in any case: the page before can end that load within a moment, and then nothing
+    /// would be different from what was told last.
+    pub fn tell_in_any_case(&mut self) {
+        self.told = None;
     }
 
     pub fn look(&mut self, now: Now, at: Instant) -> Told {
@@ -130,6 +140,15 @@ mod tests {
         assert!(news.look(titled("a"), at).now.is_some());
         assert_eq!(news.look(titled("a"), at), Told::default());
         assert!(news.look(Now::default(), at).now.is_some());
+    }
+
+    #[test]
+    fn tells_that_an_address_is_not_on_its_way_even_when_nothing_else_changed() {
+        let (mut news, at) = (News::default(), Instant::now());
+        news.look(titled("a"), at);
+        news.tell_in_any_case();
+        assert_eq!(news.look(titled("a"), at).now, Some(titled("a")));
+        assert_eq!(news.look(titled("a"), at), Told::default());
     }
 
     #[test]

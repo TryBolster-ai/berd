@@ -27,6 +27,11 @@ impl Press {
         }
     }
 
+    /// When it was, however long ago.
+    pub fn last(&self) -> Option<f64> {
+        self.at.get()
+    }
+
     /// Whether the page may do one such thing now.
     pub fn take(&self, now: f64) -> bool {
         let is_good = self.at.get().is_some_and(|at| now - at <= GOOD_FOR);

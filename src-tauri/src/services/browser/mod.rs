@@ -147,6 +147,7 @@ pub enum BrowserEvent {
         address: String,
         title: String,
         loading: bool,
+        on_its_way: bool,
         can_go_back: bool,
         can_go_forward: bool,
     },

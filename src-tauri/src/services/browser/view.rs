@@ -1,5 +1,6 @@
 //! One page on a Mac: a plain WebKit view that lies over HQ's own web view.
 
+use super::address::why_never_opened;
 use super::ask::{Ask, Questions};
 use super::follow::Follow;
 use super::keys::{Heard, PageWebView};
@@ -11,8 +12,8 @@ use super::words::words;
 use super::{picture, settings, BrowserEvent, Content, Part, Place, Tell, View};
 use dispatch2::{DispatchQueue, DispatchTime, MainThreadBound};
 use objc2::rc::Retained;
-use objc2::runtime::ProtocolObject;
-use objc2::{available, MainThreadMarker};
+use objc2::runtime::{NSObjectProtocol, ProtocolObject};
+use objc2::{available, msg_send, sel, MainThreadMarker, Message};
 use objc2_app_kit::{NSApplication, NSAutoresizingMaskOptions, NSWindow, NSWindowOrderingMode};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString, NSURLRequest, NSURL};
 use objc2_web_kit::{
@@ -23,6 +24,7 @@ use std::path::Path;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 use tauri::webview::PlatformWebview;
+use url::Url;
 
 /// More than a tab ever shows.
 const LONGEST_TITLE: usize = 300;
@@ -57,6 +59,10 @@ pub struct Page {
     text: RefCell<Text>,
     /// The load that brings the text. Another empty page is not it.
     text_load: RefCell<Option<Retained<WKNavigation>>>,
+    /// The load of the address that the person asked for, until it arrived or ended.
+    asked_load: RefCell<Option<Retained<WKNavigation>>>,
+    /// The newest load that began, with where it goes.
+    begun_load: RefCell<Option<(Retained<WKNavigation>, String)>>,
     /// The file it was opened with, the only one it may show.
     file: RefCell<Option<Retained<NSURL>>>,
     crashed_at: Cell<Option<Instant>>,
@@ -117,7 +123,9 @@ impl View for PageView {
             Content::Address(address) => {
                 let url = NSURL::URLWithString(&NSString::from_str(address.as_str()))
                     .ok_or("That is not an address.")?;
-                page.load_address(&url);
+                page.asked_load.replace(page.load_address(&url));
+                page.news.borrow_mut().tell_in_any_case();
+                page.sign();
             }
             Content::Html(text) => {
                 page.text.borrow_mut().keep(text);
@@ -145,6 +153,7 @@ impl View for PageView {
     }
 
     fn stop(&self) {
+        self.page().forget_asked_load();
         // SAFETY: a plain call.
         unsafe { self.page().view.stopLoading() };
     }
@@ -259,6 +268,8 @@ impl Page {
                 news: RefCell::default(),
                 text: RefCell::default(),
                 text_load: RefCell::default(),
+                asked_load: RefCell::default(),
+                begun_load: RefCell::default(),
                 file: RefCell::default(),
                 crashed_at: Cell::new(None),
                 listeners: OnceCell::new(),
@@ -306,6 +317,7 @@ impl Page {
     fn begin(&self) {
         self.questions.begin();
         self.news.borrow_mut().forget_trouble();
+        self.forget_asked_load();
     }
 
     fn back(&self) {
@@ -346,12 +358,12 @@ impl Page {
         }
     }
 
-    pub fn load_address(&self, address: &NSURL) {
+    pub fn load_address(&self, address: &NSURL) -> Option<Retained<WKNavigation>> {
         // SAFETY: a plain load, and so are the two below.
         unsafe {
             self.view
                 .loadRequest(&NSURLRequest::requestWithURL(address))
-        };
+        }
     }
 
     /// Without an address of its own it belongs to no website and to no folder.
@@ -386,6 +398,7 @@ impl Page {
                 address: now.address,
                 title: now.title,
                 loading: now.loading,
+                on_its_way: now.on_its_way,
                 can_go_back: now.can_go_back,
                 can_go_forward: now.can_go_forward,
             });
@@ -405,8 +418,6 @@ impl Page {
         }
     }
 
-    /// The address is the one in WebKit's list, which is what has arrived. `URL` is already the
-    /// next one while the old page can still be seen and used.
     fn now(&self) -> Now {
         let text = self.text.borrow();
         let place = self.place_in_list();
@@ -419,20 +430,57 @@ impl Page {
                     .title()
                     .map_or_else(String::new, |title| words(&title, LONGEST_TITLE)),
                 loading: self.view.isLoading(),
+                on_its_way: self.asked_load.borrow().is_some() && self.view.isLoading(),
                 can_go_back: text.is_before(place) || (!text.is_shown() && self.view.canGoBack()),
                 can_go_forward: text.has_next() || (!text.is_shown() && self.view.canGoForward()),
             }
         }
     }
 
-    /// Empty as long as nothing has arrived.
+    /// Of what is on the screen. Empty as long as nothing has arrived.
     pub fn address(&self) -> String {
         if self.is_text() {
             return "about:blank".to_string();
         }
-        self.item()
-            .and_then(|item| address_of(&url_of(&item)))
+        self.arrived_at()
+            .and_then(|url| address_of(&url))
             .unwrap_or_default()
+    }
+
+    /// WebKit keeps this address but does not list it among what an app may ask for. The two
+    /// that it lists are where a page is going, while the old one can still be seen and used:
+    /// `URL` during every load, and the place in the list from the first moment of a step back.
+    /// The place in the list was what HQ showed before. A page could step back to the site
+    /// before it, break that off, and stand there under the address of the other site.
+    ///
+    /// On a macOS that does not have it any more, no address is shown while anything loads.
+    fn arrived_at(&self) -> Option<Retained<NSURL>> {
+        // SAFETY: getters that return an NSURL or nothing, and a plain one.
+        unsafe {
+            if self.view.respondsToSelector(sel!(_committedURL)) {
+                msg_send![&*self.view, _committedURL]
+            } else if self.view.isLoading() {
+                None
+            } else {
+                self.view.URL()
+            }
+        }
+    }
+
+    /// The site of the page, for a part of it that has no name of its own.
+    pub fn site(&self) -> Option<String> {
+        let url = Url::parse(&self.address()).ok()?;
+        let host = url.host_str()?;
+        Some(match url.port() {
+            Some(port) => format!("{host}:{port}"),
+            None => host.to_string(),
+        })
+    }
+
+    pub fn started(&self, load: Option<&WKNavigation>) {
+        // SAFETY: a plain getter. During a load it is where that goes.
+        let to = unsafe { self.view.URL() }.and_then(|url| address_of(&url));
+        self.begun_load.replace(load.map(Message::retain).zip(to));
     }
 
     /// Something else is on the screen now.
@@ -441,7 +489,31 @@ impl Page {
         let place = self.place_in_list();
         self.text.borrow_mut().arrived(is_text, place);
         self.news.borrow_mut().forget_trouble();
+        // Whatever it is that arrived, nothing else is on its way after it.
+        self.forget_asked_load();
+        let begun = self.begun_load.take();
+        let went_to = begun.filter(|(begun, _)| Some(&**begun) == load);
+        if let Some((_, address)) = went_to {
+            if let Some(words) = why_never_opened(&address, &self.address()) {
+                let trouble = Trouble::Failed { address, words };
+                self.news.borrow_mut().trouble(trouble);
+            }
+        }
         self.sign();
+    }
+
+    /// Before anything of it arrived. A page can do that to a load of the person's, by loading
+    /// something else itself.
+    pub fn ended(&self, load: Option<&WKNavigation>) {
+        if load.is_none() || self.asked_load.borrow().as_deref() == load {
+            self.forget_asked_load();
+        }
+    }
+
+    fn forget_asked_load(&self) {
+        if self.asked_load.take().is_some() {
+            self.sign();
+        }
     }
 
     pub fn has_trouble(&self, trouble: Trouble) {
@@ -594,4 +666,17 @@ fn file_url(path: &Path) -> Retained<NSURL> {
 
 fn on_main() -> MainThreadMarker {
     MainThreadMarker::new().expect("pages are used on the main thread only")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2::ClassType;
+
+    /// Without it the address field is empty during every load. Then it is time for another way.
+    #[test]
+    fn this_macos_still_says_where_a_page_is() {
+        let getter = sel!(_committedURL);
+        assert!(WKWebView::class().instance_method(getter).is_some());
+    }
 }

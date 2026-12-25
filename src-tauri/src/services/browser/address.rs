@@ -79,6 +79,21 @@ fn web_address(address: &str) -> Result<Url, String> {
         .ok_or_else(|| "HQ can only show web addresses.".to_string())
 }
 
+/// WebKit keeps some ports to itself, such as 6000, because other programs than websites listen
+/// there. It tells nobody: an empty page arrives in the place of the address. That was a white
+/// page without a word, and somebody whose app runs on such a port could not know why.
+/// `None` when what arrived is no such empty page.
+pub fn why_never_opened(went_to: &str, arrived_at: &str) -> Option<String> {
+    let url = Url::parse(went_to).ok()?;
+    if arrived_at != "about:blank" || !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    Some(match url.port() {
+        Some(port) => format!("Browsers do not open port {port}. The app needs another one."),
+        None => "It was blocked.".to_string(),
+    })
+}
+
 /// Links are refused, because they can lead to any other file.
 fn shown_file(path: &Path) -> Result<PathBuf, String> {
     let is_shown_kind = path
@@ -141,6 +156,20 @@ mod tests {
             assert_eq!(way_of_a_page(address, true), Way::Refuse, "{address}");
             assert_eq!(way_of_a_page(address, false), Way::Refuse, "{address}");
         }
+    }
+
+    #[test]
+    fn says_why_an_empty_page_came_instead() {
+        let blank = "about:blank";
+        let why = why_never_opened("http://localhost:6000/a", blank).unwrap();
+        assert!(why.contains("port 6000"), "{why}");
+        assert!(why_never_opened("https://example.com/", blank).is_some());
+        // It was asked for, or a server led somewhere else.
+        assert_eq!(why_never_opened(blank, blank), None);
+        assert_eq!(
+            why_never_opened("http://localhost:1/", "http://localhost:2/"),
+            None
+        );
     }
 
     #[test]

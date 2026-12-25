@@ -196,6 +196,11 @@ impl PageWebView {
         self.ivars().press.take(uptime())
     }
 
+    /// When the person last pressed something in the page.
+    pub fn last_press(&self) -> Option<f64> {
+        self.ivars().press.last()
+    }
+
     /// A key that is held down is one press.
     fn note_press(&self, event: &NSEvent) {
         if event.r#type() != NSEventType::KeyDown || !event.isARepeat() {

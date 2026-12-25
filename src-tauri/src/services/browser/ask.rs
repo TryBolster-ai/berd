@@ -7,7 +7,8 @@
 //!
 //! A question never brings HQ to the front, see `Page::when_in_front`.
 
-use super::view::{Page, PageView};
+use super::follow::stays_in_hq;
+use super::view::{address_of, Page, PageView};
 use super::words::words;
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, NSObjectProtocol};
@@ -26,10 +27,10 @@ use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
 
-/// A sheet grows with its text, and one that is larger than the screen has no buttons that
-/// could be reached.
 const LONGEST_TEXT: usize = 1_000;
-const MOST_LINES: usize = 12;
+/// A sheet grows with its text, and one that is larger than the screen has no buttons that
+/// could be reached. HQ's window is always higher than this.
+const HIGHEST_SHEET: f64 = 480.0;
 const LONGEST_SITE: usize = 255;
 
 type Give<T> = Box<dyn FnOnce(Option<T>)>;
@@ -61,6 +62,7 @@ pub struct Questions {
     /// Since the person asked for something in this page. That it loads itself again does not
     /// count, or it could ask for ever.
     asked: Cell<usize>,
+    microphone: Microphone,
     open: RefCell<Vec<Open>>,
     /// Until HQ is in front. Each holds its `Answer`, so dropping it is "cancel".
     waiting: RefCell<Vec<Box<dyn FnOnce()>>>,
@@ -74,6 +76,7 @@ struct Open {
 impl Questions {
     pub fn begin(&self) {
         self.asked.set(0);
+        self.microphone.begin();
     }
 
     /// First the answer, then the sheet: it goes with a movement, and nobody waits for that.
@@ -115,6 +118,29 @@ impl Questions {
     }
 }
 
+/// How often a page may ask for the microphone. WebKit's own question has no button to close the
+/// page, and a page that loads itself again could ask until the person gives in. So it may ask
+/// once, and then again after each press in the page: a site can ask in its lobby and once more
+/// when the person joins the call.
+#[derive(Default)]
+struct Microphone {
+    has_asked: Cell<bool>,
+    /// The last press before it asked.
+    press: Cell<Option<f64>>,
+}
+
+impl Microphone {
+    fn begin(&self) {
+        self.has_asked.set(false);
+    }
+
+    /// Whether it may ask now. That counts as having asked.
+    fn may_ask(&self, last_press: Option<f64>) -> bool {
+        let is_new_press = self.press.replace(last_press) != last_press;
+        !self.has_asked.replace(true) || is_new_press
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Button {
     Ok,
@@ -148,8 +174,8 @@ fn buttons(can_cancel: bool, asked: usize) -> Vec<Button> {
 /// The person is asked by WebKit, for each site. It is never granted here: macOS asks only once
 /// for all of HQ, and HQ has had that yes since somebody dictated something. The camera is
 /// refused, because HQ does not say anywhere that it uses one.
-fn microphone(wanted: WKMediaCaptureType, may_ask: bool) -> WKPermissionDecision {
-    if may_ask && wanted == WKMediaCaptureType::Microphone {
+fn microphone(wanted: WKMediaCaptureType, may_ask: impl FnOnce() -> bool) -> WKPermissionDecision {
+    if wanted == WKMediaCaptureType::Microphone && may_ask() {
         WKPermissionDecision::Prompt
     } else {
         WKPermissionDecision::Deny
@@ -172,10 +198,10 @@ define_class!(
             &self,
             _: &WKWebView,
             configuration: &WKWebViewConfiguration,
-            _: &WKNavigationAction,
+            action: &WKNavigationAction,
             _: &WKWindowFeatures,
         ) -> Option<Retained<WKWebView>> {
-            self.open_page(configuration)
+            self.open_page(configuration, action)
         }
 
         #[unsafe(method(webViewDidClose:))]
@@ -257,7 +283,7 @@ define_class!(
                 panel.setAllowsMultipleSelection(wanted.allowsMultipleSelection());
                 panel.setCanChooseDirectories(wanted.allowsDirectories());
             }
-            let why = format!("{} gets what you choose.", site_of(frame));
+            let why = format!("{} gets what you choose.", self.who_asks(frame));
             panel.setMessage(Some(&NSString::from_str(&why)));
             let chosen = panel.clone();
             let sheet: Retained<NSWindow> = panel.clone().into_super().into_super().into_super();
@@ -282,7 +308,9 @@ define_class!(
                 answer.call((decision.unwrap_or(WKPermissionDecision::Deny),));
             });
             let Some(page) = self.page() else { return };
-            let decision = microphone(wanted, page.may_ask());
+            let decision = microphone(wanted, || {
+                page.may_ask() && page.questions.microphone.may_ask(page.view.last_press())
+            });
             page.when_in_front(move || answer.give(Some(decision)));
         }
     }
@@ -328,12 +356,34 @@ impl Ask {
         self.ivars().upgrade()
     }
 
-    fn open_page(&self, configuration: &WKWebViewConfiguration) -> Option<Retained<WKWebView>> {
-        let page = self.page().filter(|page| page.view.take_press())?;
+    /// An address that no page of HQ's shows, such as `mailto:`, is dealt with here already.
+    /// WebKit asks about it only once the new page is there, and that would stay empty. A page
+    /// without an address yet is one that the other will write itself.
+    fn open_page(
+        &self,
+        configuration: &WKWebViewConfiguration,
+        action: &WKNavigationAction,
+    ) -> Option<Retained<WKWebView>> {
+        let page = self.page()?;
+        // SAFETY: a plain getter.
+        let url = unsafe { action.request().URL() };
+        let wanted = url.and_then(|url| Some((address_of(&url)?, url)));
+        if let Some((address, url)) = wanted.filter(|(address, _)| !address.is_empty()) {
+            if !stays_in_hq(&page, &url, &address, true) {
+                return None;
+            }
+        }
+        if !page.view.take_press() {
+            return None;
+        }
         let opened = page
             .owner
             .open_another(|hq, owner| PageView::with(hq, configuration, owner))?;
         Some(Retained::clone(&opened.page().view).into_super())
+    }
+
+    fn who_asks(&self, frame: &WKFrameInfo) -> String {
+        name_of(site_of(frame), self.page().and_then(|page| page.site()))
     }
 
     fn ask<T: 'static>(
@@ -348,8 +398,8 @@ impl Ask {
         let asked = self.page().map_or(0, |page| page.questions.count());
         let buttons = buttons(can_cancel, asked);
         let alert = NSAlert::new(self.mtm());
-        alert.setMessageText(&NSString::from_str(&format!("{} says", site_of(frame))));
-        alert.setInformativeText(&NSString::from_str(&short(&words(text, LONGEST_TEXT))));
+        let who = format!("{} says", self.who_asks(frame));
+        alert.setMessageText(&NSString::from_str(&who));
         for button in &buttons {
             alert.addButtonWithTitle(&NSString::from_str(button.name()));
         }
@@ -357,6 +407,12 @@ impl Ask {
             alert.setAccessoryView(Some(field));
             alert.window().setInitialFirstResponder(Some(field));
         }
+        // Last, because everything else in the sheet takes room too.
+        shorten(&words(text, LONGEST_TEXT), |text| {
+            alert.setInformativeText(&NSString::from_str(text));
+            alert.layout();
+            alert.window().frame().size.height <= HIGHEST_SHEET
+        });
         self.show(
             alert.window(),
             answer,
@@ -412,23 +468,37 @@ impl Ask {
     }
 }
 
-/// Who asks, as in the address: a page can hold parts of other sites. A text of HTML has none.
-fn site_of(frame: &WKFrameInfo) -> String {
+/// The name of a part of a page. A page can hold parts of other sites, and it can make one that
+/// belongs to no site.
+fn site_of(frame: &WKFrameInfo) -> Option<String> {
     // SAFETY: plain getters.
     let (host, port) = unsafe {
         let origin = frame.securityOrigin();
         (words(&origin.host(), LONGEST_SITE), origin.port())
     };
     match (host.is_empty(), port) {
-        (true, _) => "This page".to_string(),
-        (false, 0) => host,
-        (false, port) => format!("{host}:{port}"),
+        (true, _) => None,
+        (false, 0) => Some(host),
+        (false, port) => Some(format!("{host}:{port}")),
     }
 }
 
-fn short(text: &str) -> String {
-    let lines: Vec<_> = text.lines().take(MOST_LINES).collect();
-    lines.join("\n")
+/// `part` is the one that asks. One without a name stands under the name of the page, or a page
+/// could ask without its own being said. A text of HTML has none at all.
+fn name_of(part: Option<String>, page: Option<String>) -> String {
+    part.or_else(|| page.map(|site| format!("A part of {site}")))
+        .unwrap_or_else(|| "This page".to_string())
+}
+
+/// Puts in as much of the text as there is room for. It is tried and measured, not counted: a
+/// line can end with letters that no list of ours has, and a letter can be as wide as a word.
+fn shorten(text: &str, put_in: impl Fn(&str) -> bool) {
+    let mut length = text.chars().count();
+    let mut shown = text.to_string();
+    while !put_in(&shown) && length > 0 {
+        length /= 2;
+        shown = text.chars().take(length).chain(['…']).collect();
+    }
 }
 
 #[cfg(test)]
@@ -505,19 +575,59 @@ mod tests {
     fn the_microphone_is_asked_for_and_the_camera_refused() {
         use WKMediaCaptureType as Wanted;
         let ask = WKPermissionDecision::Prompt;
-        assert_eq!(microphone(Wanted::Microphone, true), ask);
+        assert_eq!(microphone(Wanted::Microphone, || true), ask);
         for (wanted, may_ask) in [
             (Wanted::Microphone, false),
             (Wanted::Camera, true),
             (Wanted::CameraAndMicrophone, true),
         ] {
-            assert_eq!(microphone(wanted, may_ask), WKPermissionDecision::Deny);
+            assert_eq!(microphone(wanted, || may_ask), WKPermissionDecision::Deny);
         }
     }
 
     #[test]
+    fn a_page_asks_for_the_microphone_again_only_after_a_press_in_it() {
+        let microphone = Microphone::default();
+        assert!(microphone.may_ask(None), "as it loads");
+        assert!(!microphone.may_ask(None), "it loaded itself again");
+        assert!(microphone.may_ask(Some(5.0)), "the person joined");
+        assert!(!microphone.may_ask(Some(5.0)));
+        assert!(microphone.may_ask(Some(9.0)));
+        microphone.begin();
+        assert!(microphone.may_ask(Some(9.0)), "the person loaded it again");
+        assert!(!microphone.may_ask(Some(9.0)));
+    }
+
+    #[test]
+    fn a_part_without_a_name_stands_under_the_name_of_the_page() {
+        let named = |name: &str| Some(name.to_string());
+        assert_eq!(
+            name_of(named("pay.example"), named("a.example")),
+            "pay.example"
+        );
+        assert_eq!(
+            name_of(None, named("a.example:81")),
+            "A part of a.example:81"
+        );
+        assert_eq!(name_of(None, None), "This page");
+    }
+
+    #[test]
     fn a_long_text_leaves_room_for_the_buttons() {
-        assert_eq!(short("a\nb"), "a\nb");
-        assert_eq!(short(&"a\n".repeat(500)).lines().count(), MOST_LINES);
+        let shown = |text: &str, room: usize| {
+            let last = RefCell::new(String::new());
+            shorten(text, |text| {
+                last.replace(text.to_string());
+                text.chars().count() <= room
+            });
+            last.into_inner()
+        };
+        assert_eq!(shown("a\nb", 3), "a\nb");
+        assert_eq!(
+            shown(&"\u{2028}".repeat(8), 5),
+            "\u{2028}\u{2028}\u{2028}\u{2028}…"
+        );
+        assert_eq!(shown("abc", 1), "…");
+        assert_eq!(shown("abc", 0), "…", "it ends when nothing helps");
     }
 }
