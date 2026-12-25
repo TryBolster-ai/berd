@@ -27,11 +27,7 @@ export function createReleases({ db, store, github }) {
 
   async function read(product, repo) {
     const client = await github.open(repo);
-    const pushes = (await client.pushes(repo.liveBranch)).filter((p) =>
-      ["push", "force_push", "pr_merge", "merge_queue_merge"].includes(
-        p.activity_type,
-      ),
-    );
+    const pushes = await client.pushes(repo.liveBranch);
     const known = new Set(
       (
         await db.queryAll(

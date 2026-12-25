@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { inChat, quoted, readBlocks } from "../products/blocks.mjs";
 import { branchOf } from "../products/branch.mjs";
+import { changedSince } from "../products/compared.mjs";
 import { cleanHtml } from "../products/design.mjs";
 import { createGitHub } from "../products/github.mjs";
 import { judge, mondayOf } from "../products/impact.mjs";
@@ -16,6 +17,7 @@ import {
 import { createOwnRelease, RELEASE, TESTS } from "../products/ownRelease.mjs";
 import { nextRun, readTime } from "../products/schedule.mjs";
 import { planDay, sortBug } from "../products/sorting.mjs";
+import { failingByItself } from "../products/testResults.mjs";
 
 test("what is off limits goes by the path, whatever a plan says", () => {
   const old = { isNew: false };
@@ -78,6 +80,40 @@ test("what a person may change all the same is named for whoever merges", () => 
   ]);
 });
 
+test("whether somebody changed a file goes by where its lines stand too", () => {
+  /** A file as GitHub compares it with the newest code, which was at `base` then. */
+  const look = (base, sha, patch) => ({
+    merge_base_commit: { sha: base },
+    files: [{ filename: "drop.ts", status: "modified", sha, patch }],
+  });
+  const names = (...looks) => changedSince(...looks).map((f) => f.filename);
+  const built =
+    "@@ -9,3 +9,4 @@ drop(id) {\n a\n+mayDrop(id);\n erase(id);\n b";
+  const late = "@@ -9,3 +9,4 @@ drop(id) {\n a\n erase(id);\n+mayDrop(id);\n b";
+  const first = look("m1", "s1", built);
+  assert.deepEqual(names(first, first), []);
+  assert.deepEqual(names(first, look("m1", "s2", late)), ["drop.ts"]);
+  // Down to where the same lines stand around it.
+  const further = built.replace("9,3 +9,4", "29,3 +29,4");
+  assert.deepEqual(names(first, look("m1", "s2", further)), ["drop.ts"]);
+
+  // Brought up to date with what others did further up in it, and that is all.
+  assert.deepEqual(names(first, look("m2", "s3", further)), []);
+  const lateToo = late.replace("9,3 +9,4", "29,3 +29,4");
+  assert.deepEqual(names(first, look("m2", "s3", lateToo)), ["drop.ts"]);
+  const elsewhere = built.replace("drop(id) {", "dropAll(ids) {");
+  assert.deepEqual(names(first, look("m2", "s3", elsewhere)), ["drop.ts"]);
+
+  // A picture has no lines.
+  const picture = look("m1", "p1");
+  assert.deepEqual(names(picture, look("m2", "p1")), []);
+  assert.deepEqual(names(picture, look("m2", "p2")), ["drop.ts"]);
+  // One that is as before again is named, or nobody would hear of it.
+  const none = { ...first, files: [] };
+  assert.deepEqual(names(first, none), ["drop.ts"]);
+  assert.deepEqual(names(none, first), ["drop.ts"]);
+});
+
 test("a key counts for a change only when that change adds it", () => {
   const key = `sk-ant-${"a1".repeat(12)}`;
   const files = (patch) => [
@@ -126,6 +162,70 @@ test("HQ's release is found by the names its workflows have", async () => {
     ).match(/^name: (.+)$/m)[1];
   assert.equal(await nameOf("ci.yml"), TESTS);
   assert.equal(await nameOf("deploy-bolster-hq.yml"), RELEASE);
+});
+
+test("which tests fail because of a change is asked once for the same tests", async () => {
+  const failed = (...names) => names.map((name) => ({ name, failed: true }));
+  let asked = 0;
+  const client = {
+    head: async () => {
+      asked += 1;
+      return "newest";
+    },
+    pushes: async () => [],
+    checks: async () => failed("Lint"),
+  };
+  const known = {
+    failed: [
+      { name: "Lint", isOwn: false },
+      { name: "Board", isOwn: true },
+    ],
+  };
+  const own = async (tests, said) =>
+    (await failingByItself(client, tests, "main", said)).map((c) => c.name);
+  assert.deepEqual(await own(failed("Board", "Lint"), known), ["Board"]);
+  assert.equal(asked, 0);
+  // Other ones, or a check from before HQ remembered it.
+  assert.deepEqual(await own(failed("Types", "Lint"), known), ["Types"]);
+  assert.deepEqual(await own(failed("Board"), known), ["Board"]);
+  assert.deepEqual(await own(failed("Board", "Lint"), { state: "problem" }), [
+    "Board",
+  ]);
+  assert.equal(asked, 3);
+});
+
+test("a test counts for a change by what it said last on the newest code", async () => {
+  const [passed, failed, running, cancelled] = [
+    { done: true, passed: true },
+    { done: true, failed: true },
+    { done: false },
+    { done: true },
+  ];
+  /** Whether Board counts against a change that it fails for. `said` is what it said on the
+      commits of main, the last one first. */
+  const isOwn = async (...said) => {
+    const client = {
+      head: async () => "0",
+      pushes: async () => said.map((_, i) => ({ after: `${i}` })),
+      checks: async (sha) => said[sha] ?? [],
+    };
+    const board = { ...failed, name: "CI: Board", run: "CI" };
+    return (await failingByItself(client, [board], "main")).length === 1;
+  };
+  // GitHub names the parts of a run only when one of them failed.
+  const whole = (how) => [{ ...how, name: "CI" }];
+  const board = [{ ...failed, name: "CI: Board", run: "CI" }];
+  const lint = [{ ...failed, name: "CI: Lint", run: "CI" }];
+  const other = [{ ...passed, name: "Docs" }];
+  assert.equal(await isOwn(board), false);
+  for (const newest of [[], whole(running), whole(cancelled), other]) {
+    assert.equal(await isOwn(newest, board, whole(passed)), false);
+    assert.equal(await isOwn(newest, newest, whole(passed), board), true);
+    assert.equal(await isOwn(newest, lint, board), true);
+  }
+  // It was never tested there, or so long ago that nobody looks.
+  assert.equal(await isOwn(), true);
+  assert.equal(await isOwn(...Array(10).fill([]), board), true);
 });
 
 test("only HQ's own repo waits for a release, and only where the server knows it", () => {

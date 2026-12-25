@@ -13,7 +13,7 @@ export const linesOf = (files) =>
       .map((f) => `--- ${f.filename}\n${f.patch ?? "(not shown)"}`)
       .join("\n\n"),
   );
-export const pullLines = async (client, number) =>
+const pullLines = async (client, number) =>
   linesOf(await client.pullFiles(number));
 
 /** What an agent is told that takes a change back by hand. */

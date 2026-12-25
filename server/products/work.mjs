@@ -1,4 +1,8 @@
-import { LONGEST, lacksManager } from "../shared/products/changes.mjs";
+import {
+  LONGEST,
+  lacksManager,
+  waitsForTests,
+} from "../shared/products/changes.mjs";
 import { readPicks } from "./agents.mjs";
 import { branchOf } from "./branch.mjs";
 import { ProductError, Stopped } from "./errors.mjs";
@@ -38,13 +42,9 @@ export const withTestsWaiting = (checks) => [
   { id: "tests", text: "Tests on GitHub", detail: "", state: "waiting" },
   ...checks.filter((c) => c.id !== "tests"),
 ];
-
-/** Built and on GitHub, and nothing is asked of anybody now. */
-export const waitsForTests = (change) =>
-  change.status === "building" &&
-  Boolean(change.sha) &&
-  !change.task &&
-  change.checks.some((c) => c.id === "tests" && c.state === "waiting");
+/** And while HQ's agent is at it, which `waitsForTests` tells from that by this. */
+const withoutTestsWaiting = (checks) =>
+  checks.filter((c) => c.id !== "tests" || c.state !== "waiting");
 
 /** Somebody pressed Merge, and GitHub has not answered yet. Only while the server that
     asked it can still be there, so that a restart in that moment blocks nobody for long. */
@@ -242,8 +242,9 @@ export function createWork({
       return true;
     },
 
-    /** From here on GitHub's tests decide, whoever wrote it. It stays in the same hands
-        until they are done, so that a person whose answer got lost can send it again. */
+    /** From here on GitHub's tests decide, whoever wrote it. It keeps its claim until they
+        are done, though nobody works on it now: whoever had it before may still be sending,
+        and `sent` tells by the claim that this one is not theirs. */
     waitForTests(change, checks) {
       return this.step(change, "GitHub runs the tests", {
         status: "building",
@@ -543,7 +544,11 @@ export function createWork({
     /** The next thing to build for a product, claimed so that no other server builds
         it as well. null when there is none, or something is being built. What a person
         coded and sent is not: it has its own branch and never comes back to HQ's agent. An
-        undo used to wait until the tests of whatever anybody had sent were through. */
+        undo used to wait until the tests of whatever anybody had sent were through.
+
+        One that was stopped while its tests ran still has a check that waits for them. It
+        is taken away here and not when the change is put in line, because a build that was
+        stopped can write one after that, see `sent`. */
     async claim(productId) {
       return db.transaction(async (tx) => {
         const rows = await tx.queryAll(
@@ -561,8 +566,13 @@ export function createWork({
           .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
         if (!next) return null;
         const row = await tx.queryOne(
-          "UPDATE pm_changes SET status = 'building', heartbeat_at = ?, claim = ?, updated_at = ? WHERE id = ? RETURNING *",
-          [...taken(), nowIso(), next.id],
+          "UPDATE pm_changes SET status = 'building', heartbeat_at = ?, claim = ?, checks_json = ?, updated_at = ? WHERE id = ? RETURNING *",
+          [
+            ...taken(),
+            JSON.stringify(withoutTestsWaiting(next.checks)),
+            nowIso(),
+            next.id,
+          ],
         );
         return toChange(row);
       });

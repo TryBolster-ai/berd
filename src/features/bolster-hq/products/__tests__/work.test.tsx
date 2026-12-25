@@ -651,6 +651,31 @@ describe("one change in full", () => {
     expect(sent()).toEqual([]);
   });
 
+  it("names each file that somebody should look at on a line of its own", () => {
+    const detailText =
+      "src/login.ts. It signs people in\nvite.config.ts. A check";
+    render(
+      <ReviewPage
+        detail={detail()}
+        change={change({
+          ...ready,
+          checks: [
+            {
+              id: "limits",
+              text: "Look at these files closely",
+              detail: detailText,
+              state: "unknown",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText(/It signs people in/).textContent).toBe(detailText);
+    expect(screen.getByText(/It signs people in/)).toHaveClass(
+      "whitespace-pre-line",
+    );
+  });
+
   it("sends it back with what should be different", async () => {
     const user = userEvent.setup();
     render(<ReviewPage detail={detail()} change={ready} />);

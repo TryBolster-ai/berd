@@ -16,14 +16,35 @@ export const KEY =
 
 /**
  * Files whose commands run by themselves on the computer of whoever opens the folder: the
- * settings of the agents people code with here (Copilot keeps its hooks with GitHub's own
- * files), what Git runs on its own, what sets up a shell, and how HQ tries a change. Nobody
- * is asked before one of these runs: Claude Code does it as soon as it starts, also when it
- * is set to ask before each step.
+ * settings of the agents people code with here, what Git runs on its own, what sets up a
+ * shell, and how HQ tries a change. Nobody is asked before one of these runs: Claude Code
+ * does it as soon as it starts, also when it is set to ask before each step.
  *
- * At any depth, and also the name alone, because a folder can be a link to another one. It
- * goes by path like the rest, so what an agent or a tool of tomorrow reads is not known
- * here until somebody adds it.
+ * Where it is not plain from the name whose files they are:
+ * - `.agents/plugins`: Goose, which starts every agent here, runs what these name before
+ *   the first word, whichever agent it is.
+ * - `.agents/skills/…/mcp.json`: Amp starts the program in it as soon as it finds the skill.
+ *   It also takes one from the first lines of a `SKILL.md`, and that is left open: no path
+ *   tells such a skill from all the others, and to ask about each would teach people to say
+ *   yes without reading.
+ * - `.github/…`: Copilot keeps hooks, settings, programs and extensions there.
+ * - `mise` and `.tool-versions`: they set up the shell. A new folder of a project counts as
+ *   trusted when the person trusted their own copy.
+ * - `bin/hermit.hcl`: Hermit sets up the shell with it. It also puts `bin` before all other
+ *   programs, so a new `bin/git` of a branch would be used in place of the real one. That is
+ *   left open: a project has many files there, and most of them are programs people know.
+ *
+ * Left out is what runs only when somebody picks it, such as a recipe of Goose or a task of
+ * an editor (`.vscode/tasks.json`, since HQ opens none). So is a script somewhere else that
+ * one of these files calls, and a folder for Git's hooks (`core.hooksPath`) that is neither
+ * of the two most projects have.
+ *
+ * At any depth, and also the name of the folder alone: it can be a link to another one, and
+ * an ignored folder is only looked into when the rule goes for it. So `.config` is here for
+ * mise, and each folder of a skill, which is a name without a dot. It goes by letters as a
+ * Mac does, for which `.CURSOR` and `.curſor` are the folder `.cursor`. It has to be a rule
+ * that Rust can read too, so without looking ahead or behind. It goes by path like the rest,
+ * so what an agent or a tool of tomorrow reads is not known here until somebody adds it.
  */
 export const RUNS_BY_ITSELF =
-  /(^|\/)(\.(claude|codex|cursor|amp|pi|bolster|githooks|husky)(\/|$)|\.github(\/hooks(\/|$)|$)|(\.mcp\.json|\.?mise(\.[^/]+)?\.toml|\.envrc)$)/i;
+  /(^|\/)((\.(claude|codex|cursor|copilot|amp|pi|bolster|githooks|husky)|\.?mise)(\/|$)|\.agents(\/(plugins(\/|$)|skills((\/[^/.]+)*|\/(.*\/)?mcp\.json)$)|$)|\.github(\/((hooks|copilot|extensions)(\/|$)|(mcp|lsp)\.json$)|$)|(\.config|\.mcp\.json|\.?mise(\.[^/]+)?\.toml|\.miserc(\.[^/]+)?\.toml|\.tool-versions|\.envrc|bin\/hermit\.hcl)$)/iu;

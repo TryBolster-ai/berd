@@ -7,6 +7,7 @@ import { LimitError, Stopped } from "../products/errors.mjs";
 import { createStore } from "../products/store.mjs";
 import { createWork } from "../products/work.mjs";
 import { ModelError } from "../services/modelGateway.mjs";
+import { waitsForTests } from "../shared/products/changes.mjs";
 import { startServer } from "./helpers.mjs";
 import { beginAgain, createProductCalls } from "./productCalls.mjs";
 
@@ -996,6 +997,40 @@ test("a change dropped while its pull request opens leaves none behind", async (
   assert.equal(github.pulls[0].state, "closed");
 });
 
+test("a change waits for tests only while nobody works on it, and people may go on", async () => {
+  const id = await working();
+  const { id: changeId } = await planned(id);
+  const now = async () => (await detail(id)).changes[0];
+  const start = [`/changes/${changeId}/code`, "ana", { harness: "claude-acp" }];
+  const opening = holdGitHub("POST /repos/example/app/pulls");
+  await ok("POST", `/changes/${changeId}/build`, "ana", {});
+  await opening.asked;
+  for (const isSent of [false, true]) {
+    await ok("POST", `/changes/${changeId}/stop`, "ana", {});
+    const agent = gate();
+    claude.asked.length = 0;
+    claude.answer = async (asked) => {
+      await agent.shut;
+      return louder(asked, isSent ? "day!" : "day");
+    };
+    await ok("POST", `/changes/${changeId}/revise`, "ana", { text: "Louder" });
+    // The first round is sent only now, after somebody asked for the second one.
+    opening.open();
+    await askedTimes(1);
+    const { head } = github.pulls[0];
+    github.check(head, "Board", "success");
+    await hq.server.products.tick();
+    // The agent is at it, and what the screens go by says the same as the server.
+    assert.equal((await now()).status, "building");
+    assert.equal(waitsForTests(await now()), false);
+    assert.match(await refused(409, "POST", ...start), /Stop it first/);
+    agent.open();
+    await idle();
+    assert.equal(waitsForTests(await now()), true);
+  }
+  await ok("POST", ...start);
+});
+
 test("what the tests said does not end the round that was asked for since", async () => {
   const id = await working();
   const change = await built(id);
@@ -1436,6 +1471,35 @@ test("a failing test sends it back once, and one that failed before does not", a
   const { changes } = await detail(id);
   assert.equal(changes[0].status, "ready");
   assert.equal(changes[0].checks[0].state, "problem");
+});
+
+test("a test that fails for everybody starts no agent right after somebody merged", async () => {
+  const id = await working();
+  await built(id);
+  /** Somebody puts something on main, and Board says this about it. */
+  const putOnMain = (conclusion) => {
+    const after = github.commit(
+      "main",
+      { "docs.md": conclusion ?? "" },
+      "Docs",
+    );
+    github.check("main", "Board", conclusion);
+    github.pushes.unshift({ after, activity_type: "pr_merge" });
+  };
+  putOnMain("failure");
+  putOnMain("cancelled");
+  putOnMain(null);
+  github.check(github.pulls[0].head, "Board", "failure");
+  const asked = claude.asked.length;
+  await hq.server.products.tick();
+  await idle();
+  const [change] = (await detail(id)).changes;
+  assert.equal(change.status, "ready");
+  assert.equal(
+    change.checks[0].detail,
+    "Failing, but also without this change: Board: job",
+  );
+  assert.equal(claude.asked.length, asked);
 });
 
 test("a person can stop it, let it go on, ask for more and drop it", async () => {
@@ -2006,6 +2070,148 @@ test("what a person changed is still named when the agent goes on with it", asyn
   assert.equal(change.status, "building", change.note);
   assert.equal(change.files.length, 3);
   assert.deepEqual(await limits(), named);
+  // The second agent saw one line of all that, and must not seem to have seen the rest.
+  assert.equal(change.checks.find((c) => c.id === "review").state, "ok");
+  assert.equal(change.checks.find((c) => c.id === "begun").state, "unknown");
+});
+
+/** Built by HQ's agent and finished. `again` has somebody push to its branch and then ask
+    for more, and gives the change after that. */
+async function builtAndPushed() {
+  const id = await working();
+  const { id: changeId } = await built(id);
+  const { head } = github.pulls[0];
+  const finish = async () => {
+    github.check(head, "Board", "success");
+    await hq.server.products.tick();
+  };
+  await finish();
+  const ask = async () => {
+    claude.asked.length = 0;
+    await ok("POST", `/changes/${changeId}/revise`, "ana", { text: "Louder" });
+    await idle();
+    return (await detail(id)).changes[0];
+  };
+  return { id, changeId, head, finish, ask };
+}
+const louder = (asked, before = "day") =>
+  isReview(asked)
+    ? FINE
+    : `<edit path="src/schedule/Board.tsx"><find>Week or ${before}</find><replace>Week or ${before}!</replace></edit>${DONE}`;
+const begunOf = (change) => change.checks.find((c) => c.id === "begun");
+
+test("what was pushed to a finished change is told to the agent, and to whoever merges", async () => {
+  const { changeId, head, finish, ask } = await builtAndPushed();
+  github.push(head, { "src/schedule/Month.tsx": "never sent to HQ\n" });
+  claude.answer = louder;
+  let change = await ask();
+  assert.equal(change.status, "building", change.note);
+  const [{ all }] = claude.asked.filter(isBuild);
+  assert.match(
+    all,
+    /asks: Louder[\s\S]*begun already[\s\S]*\+never sent to HQ/,
+  );
+  // What it built itself is nothing new to it.
+  assert.ok(!all.includes("--- src/schedule/Board.tsx"));
+  assert.equal(begunOf(change).state, "unknown");
+  await finish();
+  const merge = { sha: github.refs.get(head) };
+  assert.match(
+    await refused(409, "POST", `/changes/${changeId}/merge`, "ana", merge),
+    /What was there before HQ's agent went on/,
+  );
+
+  // Nobody looks at those lines in the next round either.
+  claude.answer = (asked) =>
+    isReview(asked)
+      ? FINE
+      : `<edit path="src/schedule/Board.tsx"><find>day!</find><replace>day</replace></edit>${DONE}`;
+  change = await ask();
+  assert.ok(!claude.asked.find(isBuild).all.includes("begun already"));
+  assert.equal(begunOf(change).state, "unknown");
+
+  // What somebody took out of it is a change as well.
+  await finish();
+  github.push(head, {
+    "src/schedule/Month.tsx": FILES["src/schedule/Month.tsx"],
+  });
+  claude.answer = louder;
+  await ask();
+  assert.match(
+    claude.asked.find(isBuild).all,
+    /Month\.tsx\n\(as it was before this change\)/,
+  );
+});
+
+test("a line that somebody moved on the branch is told as well", async () => {
+  const path = "src/schedule/erase.ts";
+  const guard = "  mustBeAllowed(id);\n";
+  github.commit("main", { [path]: "function drop(id) {\n  erase(id);\n}\n" });
+  const { changeId, head, finish, ask } = await builtAndPushed();
+  claude.answer = (asked) =>
+    isReview(asked)
+      ? FINE
+      : `<edit path="${path}"><find>  erase(id);</find><replace>${guard}  erase(id);</replace></edit>${DONE}`;
+  assert.equal(begunOf(await ask()), undefined);
+  await finish();
+  const right = `function drop(id) {\n${guard}  erase(id);\n}\n`;
+  assert.equal(github.filesOn(head).get(path), right);
+
+  github.push(head, {
+    [path]: `function drop(id) {\n  erase(id);\n${guard}}\n`,
+  });
+  claude.answer = louder;
+  assert.equal(begunOf(await ask()).state, "unknown");
+  assert.match(
+    claude.asked.find(isBuild).all,
+    /begun already[\s\S]*erase\(id\);\n\+ {2}mustBeAllowed/,
+  );
+  await finish();
+  await refused(409, "POST", `/changes/${changeId}/merge`, "ana", {
+    sha: github.refs.get(head),
+  });
+});
+
+test("a round on what HQ's agents built themselves leaves nothing unchecked", async () => {
+  const { head, ask } = await builtAndPushed();
+  // Somebody put the same lines on the newest code, and what others did there comes with
+  // it. A key among that is not this change's doing.
+  const mine = github.filesOn(head).get("src/schedule/Board.tsx");
+  const key = `export const key = "ghp_${"a1".repeat(18)}";\n`;
+  const newest = github.commit(
+    "main",
+    { "src/invoices/keys.ts": key },
+    "Other",
+  );
+  github.refs.set(head, newest);
+  github.push(head, { "src/schedule/Board.tsx": mine });
+  claude.answer = louder;
+  const change = await ask();
+  assert.equal(change.status, "building", change.note);
+  assert.ok(!claude.asked.find(isBuild).all.includes("begun already"));
+  assert.equal(begunOf(change), undefined);
+});
+
+test("a key that was pushed to a finished change stops HQ's agent before it begins", async () => {
+  const { id, head, ask } = await builtAndPushed();
+  const pushed = github.push(head, {
+    "src/schedule/keys.ts": `export const key = "ghp_${"a1".repeat(18)}";\n`,
+  });
+  const isRefused = (change) => {
+    assert.equal(change.status, "stuck");
+    assert.match(change.note, /key or password in src\/schedule\/keys\.ts/);
+    assert.equal(claude.asked.length, 0);
+    assert.equal(github.refs.get(head), pushed);
+  };
+  claude.answer = louder;
+  isRefused(await ask());
+  // Nor are its lines given to an agent that puts them into the newest code.
+  await setChange(
+    (await detail(id)).changes[0].id,
+    "checks_json",
+    JSON.stringify([{ id: "fits", text: "", detail: "", state: "problem" }]),
+  );
+  isRefused(await ask());
 });
 
 test("a test that fails when it is started again starts no agent", async (t) => {

@@ -19,6 +19,8 @@ const endOf = (conclusion) => ({
   failed: FAILED.includes(conclusion),
   leftOut: LEFT_OUT.includes(conclusion),
 });
+/** Of what GitHub lists of a branch, not that it was made or deleted. */
+const PUTS_THERE = ["push", "force_push", "pr_merge", "merge_queue_merge"];
 /** Files in one question. GitHub gives up on questions that take ten seconds. */
 const TEXTS_AT_ONCE = 60;
 
@@ -173,7 +175,7 @@ export function createGitHub({ connections }) {
       }
 
       /** The same as tests. One entry for a run that went well, and one for each part that
-          failed. */
+          failed, with the name of its `run`: that is all that a run which went well has. */
       async function actions(sha) {
         const all = await Promise.all(
           (await runs(sha)).map(async ({ id, ...run }) => {
@@ -195,6 +197,7 @@ export function createGitHub({ connections }) {
               ...whole,
               jobId: job.id,
               name: `${run.name}: ${job.name}`,
+              run: run.name,
               words: `Failed at: ${job.steps
                 .filter((s) => FAILED.includes(s.conclusion))
                 .map((s) => s.name)
@@ -412,11 +415,13 @@ export function createGitHub({ connections }) {
           return { ...first, commits };
         },
         /** What was put on a branch and when, newest first. */
-        pushes: (branch) =>
-          call(
-            "GET",
-            `${base}/activity?per_page=30&time_period=quarter&ref=${encodeURIComponent(`refs/heads/${branch}`)}`,
-          ),
+        pushes: async (branch) =>
+          (
+            await call(
+              "GET",
+              `${base}/activity?per_page=30&time_period=quarter&ref=${encodeURIComponent(`refs/heads/${branch}`)}`,
+            )
+          ).filter((p) => PUTS_THERE.includes(p.activity_type)),
         /** The commits that changed something in a folder, up to 1,000. */
         commitsIn: (branch, folder, since) =>
           pages(

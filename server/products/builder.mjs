@@ -1,8 +1,10 @@
+import { waitsForTests } from "../shared/products/changes.mjs";
 import { WRITE_HELP, lookHelp, work as runAgent } from "./agent.mjs";
 import { blockText, inChat, readBlocks } from "./blocks.mjs";
 import { branchOf } from "./branch.mjs";
 import { changedLines, createChecker } from "./checking.mjs";
 import { openCode } from "./code.mjs";
+import { changedSince, sameLines } from "./compared.mjs";
 import {
   RULES,
   describeMockup,
@@ -11,9 +13,9 @@ import {
 } from "./describe.mjs";
 import { ProductError, Stopped } from "./errors.mjs";
 import { addsKey } from "./offLimits.mjs";
-import { linesOf, pullLines, undoWords } from "./pull.mjs";
+import { linesOf, undoWords } from "./pull.mjs";
 import { mustBeChangeable } from "./repos.mjs";
-import { goneSince, waitsForTests } from "./work.mjs";
+import { goneSince } from "./work.mjs";
 
 const MOST_RESTARTS = 2;
 /** How often it is checked before a person gets it, whatever is still wrong. Each round
@@ -26,27 +28,20 @@ class GaveUp extends Error {
   statusCode = 409;
 }
 
-/** What a change does to each file: the lines it adds and takes away, without where they
-    stand. GitHub gives none for pictures, very large files and files that only moved, and
-    there it is what the file is afterwards. */
-const linesIn = (files) =>
-  files
-    .map(({ filename, previous_filename: old, status, sha, patch }) => [
-      filename,
-      old ?? "",
-      patch?.split("\n").filter((line) => /^[+-]/.test(line)) ?? [status, sha],
-    ])
-    .sort(([a], [b]) => (a < b ? -1 : 1));
-const sameLines = (a, b) =>
-  JSON.stringify(linesIn(a)) === JSON.stringify(linesIn(b));
-
-/** Whoever checks the agent's work sees only what it did itself. */
+/** Whoever checks the agent's work sees only what it did itself. Without this beside it,
+    "Checked by a second agent" would promise too much. */
 const NOT_LOOKED_AT = {
   id: "begun",
   text: "What was there before HQ's agent went on",
-  detail: "No agent checked those lines. Look at them closely",
+  detail: "HQ's agents did not check all of those lines. Look at them closely",
   state: "unknown",
 };
+/** Whether HQ's agents checked all of a change as it was sent last. What a person sent has
+    no check of theirs. Lines that one round did not look at are not looked at in a later
+    one either, so what was said about them stays. */
+const wasLookedAt = ({ checks }) =>
+  checks.some((c) => c.id.startsWith("review")) &&
+  !checks.some((c) => c.id === NOT_LOOKED_AT.id);
 
 const BUILD_RULES = `# Building
 You are building an approved change. Do what the plan says and nothing else: no tidying up, no renaming, no other fixes.
@@ -271,20 +266,31 @@ export function createBuilder({
     };
   }
 
-  /** The files somebody changed on the branch `sha` is on, for a change that never got a
-      pull request. */
-  async function begunOn(client, repo, sha) {
-    const { files } = await client.compare(repo.baseBranch, sha);
-    // Its agents may not open a file with a key in it, so none could take it out.
-    const leak = addsKey(files);
+  /** All that is different on the branch of a change, before HQ's agent goes on from
+      there. Anybody who may push to the repo can have put something in, and Send refuses a
+      key only for what is sent. So it is refused here as well: HQ's agents may not open a
+      file with a key in it, so none could take it out, and under a commit of theirs nobody
+      would see any more that it is there. */
+  async function filesOn(client, repo, sha) {
+    const found = await client.compare(repo.baseBranch, sha);
+    const leak = addsKey(found.files);
     if (leak)
       throw new ProductError(
         `There is a key or password in ${leak}, and it is on GitHub now. Replace it with a new one where it comes from. Then a person has to take it out of the file on their computer`,
       );
-    return files;
+    return found;
   }
+
+  /** The files that somebody changed since a change was sent last, or all of them when it
+      never was. `now` is what `filesOn` found on its branch. HQ used to look only while
+      there was no pull request, and what was pushed later went on to customers without a
+      word. */
+  const begunIn = async (client, repo, { sha }, now) =>
+    sha
+      ? changedSince(await client.compare(repo.baseBranch, sha), now)
+      : now.files;
   const begunTask = (change, files) =>
-    `${change.task}\n\nThis change was begun already, and you see the code with that in it. Go on from there. When nothing is missing, change nothing and say that you are done. These are its lines so far:\n${linesOf(files)}`;
+    `${change.task}\n\nThis change was begun already, and you see the code with that in it. Go on from there. When nothing is missing, change nothing and say that you are done. Somebody else changed these files of it, and this is what is different in them so far:\n${linesOf(files)}`;
 
   async function build(change) {
     const product = await store.get(change.productId);
@@ -325,8 +331,11 @@ export function createBuilder({
       folders: repo.folders,
     });
     await step(change, again ? "Changing it again" : "Reading the code");
-    const begun =
-      there && !again && !joins ? await begunOn(client, repo, there) : [];
+    // An undo begins with the newest code alone, so nothing on its branch gets into it.
+    const onBranch =
+      there && !isUndo ? await filesOn(client, repo, there) : { files: [] };
+    // What is joined is written into the newest code again, and all of it is checked.
+    const begun = joins ? [] : await begunIn(client, repo, change, onBranch);
 
     let files;
     let summary;
@@ -357,7 +366,7 @@ export function createBuilder({
       let task = change.task;
       if (isUndo)
         task = await undoWords(client, await store.change(change.undoes));
-      else if (joins) task = await joinTask(client, change);
+      else if (joins) task = joinTask(change, onBranch.files);
       else if (begun.length) task = begunTask(change, begun);
       const made = await writeAndCheck({
         product,
@@ -367,7 +376,8 @@ export function createBuilder({
         isBegun: begun.length > 0,
       });
       ({ summary, checks } = made);
-      if (begun.length) checks.push(NOT_LOOKED_AT);
+      if (begun.length || (again && !joins && !wasLookedAt(change)))
+        checks.push(NOT_LOOKED_AT);
       files = made.files.map((f) => ({
         path: f.path,
         mode: f.mode,
@@ -410,8 +420,8 @@ export function createBuilder({
     });
   }
 
-  const joinTask = async (client, change) =>
-    `${change.task}\n\nSomebody else changed the same lines since this change was written. You see the newest code, without this change in it. Put the change into it again, and keep what the others did. These were its lines:\n${await pullLines(client, change.prNumber)}`;
+  const joinTask = (change, files) =>
+    `${change.task}\n\nSomebody else changed the same lines since this change was written. You see the newest code, without this change in it. Put the change into it again, and keep what the others did. These were its lines:\n${linesOf(files)}`;
 
   return {
     /** Builds what was claimed, to the end or until it says why it stopped. */

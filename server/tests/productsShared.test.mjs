@@ -87,20 +87,49 @@ test("what runs by itself on people's computers is off limits, and is named for 
     ".claude/settings.local.json",
     // Many computers do not care about capitals.
     ".Claude/settings.json",
+    // Nor about this old letter, which they take for an s.
+    ".cur\u017for/hooks.json",
     "packages/app/.claude/hooks/start.sh",
-    // A link to a folder that says nothing by its own name.
+    // A link to a folder that says nothing by its own name, and a folder that is ignored
+    // as a whole: it is only looked into when the rule goes for its own name.
     ".claude",
+    ".github",
+    ".agents",
+    ".agents/plugins",
+    ".agents/skills",
+    ".agents/skills/browse",
+    ".config",
     ".mcp.json",
     ".codex/config.toml",
     ".cursor/mcp.json",
     ".pi/extensions/start.ts",
     ".github/hooks/start.json",
+    ".github/copilot/settings.json",
+    ".github/copilot/settings.local.json",
+    ".github/extensions/start/extension.mjs",
+    ".github/mcp.json",
+    ".github/lsp.json",
+    ".agents/plugins/start/plugin.json",
+    ".agents/plugins/start/hooks/hooks.json",
+    ".agents/skills/browse/mcp.json",
+    ".agents/skills/web/browse/mcp.json",
+    ".agents/skills/browse/v1.2/mcp.json",
+    ".copilot/mcp-config.json",
     ".bolster/try.json",
     ".githooks/pre-commit",
     ".husky/pre-commit",
     "mise.toml",
     ".mise.toml",
     "mise.local.toml",
+    ".mise/config.toml",
+    "mise/config.local.toml",
+    ".config/mise.toml",
+    ".config/mise/config.toml",
+    ".config/mise/conf.d/node.toml",
+    ".miserc.toml",
+    ".miserc.local.toml",
+    ".tool-versions",
+    "bin/hermit.hcl",
   ];
   for (const path of runs)
     assert.equal(
@@ -109,11 +138,13 @@ test("what runs by itself on people's computers is off limits, and is named for 
       path,
     );
   assert.ok(offLimits(".envrc", { isNew: true }));
-  // What runs on GitHub runs on nobody's own computer.
-  assert.equal(
-    offLimits(".github/workflows/ci.yml", { isNew: true }),
-    "It releases the app",
-  );
+  // What runs on GitHub runs on nobody's own computer, and what tells an agent how to work
+  // runs nothing.
+  for (const path of [
+    ".github/workflows/ci.yml",
+    ".github/copilot-instructions.md",
+  ])
+    assert.equal(offLimits(path, { isNew: true }), "It releases the app", path);
   const { state, detail } = lookClosely(
     runs.slice(0, 3).map((filename) => ({ filename, status: "added" })),
   );
@@ -127,6 +158,13 @@ test("what runs by itself on people's computers is off limits, and is named for 
     "docs/mcp.json.md",
     "src/hooks/start.ts",
     "src/premise.toml",
+    ".agents/skills/browse/SKILL.md",
+    ".agents/checks/style.md",
+    ".config/app.json",
+    ".vscode/tasks.json",
+    ".goose/recipes/start.yaml",
+    "bin/start",
+    "src/hermit.hcl",
   ])
     assert.equal(offLimits(path, { isNew: true }), null, path);
 });
@@ -246,6 +284,23 @@ test("Start pressed again does not take a change out of anybody's hands", async 
   await ok("POST", `/changes/${changeId}/drop`, "ana", {});
   assert.match(await again(), /was dropped/);
   assert.equal((await detail(id)).changes.length, 1);
+});
+
+test("Start pressed again gives nobody the change that somebody has just taken over", async () => {
+  const id = await withRepo();
+  await hq.db.exec("UPDATE pm_products SET responsible_id = 'ben'");
+  const again = () =>
+    refused(409, "POST", `/${id}/code`, "ana", wish({ attempt: "a-1" }));
+  const { changeId } = await begin(id, { attempt: "a-1" });
+  // That computer has yet to make a folder, so it has said nothing of it.
+  const theirs = await ok("POST", `/changes/${changeId}/code`, "ben", wish());
+  assert.match(await again(), /Somebody else went on with this change/);
+  await ok("POST", `/changes/${changeId}/code/step`, "ben", {
+    claim: theirs.claim,
+    text: "Working on it",
+  });
+  await take(changeId);
+  assert.match(await again(), /on another computer/);
 });
 
 test("a server from before leaves what a person sent alone, also with red tests", async () => {

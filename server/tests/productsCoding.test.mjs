@@ -454,6 +454,29 @@ test("the same sent twice is one pull request, whenever the second one comes", a
   );
 });
 
+test("what was still being sent does not replace what somebody else sent since", async () => {
+  const id = await withRepo();
+  await ok("PATCH", `/${id}`, "ana", { responsibleId: "ben" });
+  const start = await begin(id);
+  github.push(start.branch, DAY_VIEW);
+  const opening = hold("POST /repos/example/app/pulls");
+  const [method, path, as, body] = sent(start);
+  const slow = hq.call(method, `/products${path}`, { as, body });
+  await opening.asked;
+  const theirs = await take(start.changeId, "ben");
+  const newer = github.push(theirs.branch, { "src/Month.tsx": "new\n" });
+  const [, , , words] = sent(theirs);
+  await ok("POST", path, "ben", words);
+  opening.open();
+  const reply = await slow;
+  assert.equal(reply.status, 409);
+  assert.match(reply.body.error, /sent already/);
+  const change = await changeOf(id, start.changeId);
+  assert.equal(change.sha, newer);
+  assert.equal(change.files.length, 2);
+  assert.equal(github.pulls[0].state, "open");
+});
+
 test("when GitHub is away nothing is lost, and the same can be sent again", async () => {
   const id = await withRepo();
   const start = await begin(id);
@@ -743,6 +766,60 @@ test("a test that fails without the change as well stays so when main moves on",
   github.commit("main", { "src/Month.tsx": "right\n" }, "Put it right");
   await later();
   assert.equal(await tests(), words);
+});
+
+test("a test that was put right on main counts against a change that fails it", async () => {
+  const id = await withRepo();
+  for (const how of ["failure", "success", null]) {
+    const after = github.commit("main", { "docs.md": `${how}` }, "Docs");
+    github.check("main", "Board", how);
+    github.pushes.unshift({ after, activity_type: "push" });
+  }
+  const start = await finished(id, "failure");
+  const change = await changeOf(id, start.changeId);
+  assert.equal(checkOf(change, "tests").detail, "Failing: Board: job");
+});
+
+test("a test that fails because of the change stays the only one when main moves on", async (t) => {
+  const later = clock(t);
+  const id = await withRepo();
+  github.check("main", "Lint", "failure");
+  const start = await coded(id);
+  for (const name of ["Lint", "Board"])
+    github.check(start.branch, name, "failure", `${name} is wrong`);
+  await tick();
+  const tests = async () =>
+    checkOf(await changeOf(id, start.changeId), "tests").detail;
+  assert.equal(await tests(), "Failing: Board: job");
+  github.commit("main", { "src/Month.tsx": "more\n" }, "Not tested yet");
+  await later();
+  assert.equal(await tests(), "Failing: Board: job");
+  // A check from before HQ remembered that is asked once more, and then stays too.
+  const { checks } = await changeOf(id, start.changeId);
+  await setChange(start.changeId, "checks_json", JSON.stringify(checks));
+  github.check("main", "Lint", "failure");
+  await later();
+  github.commit("main", { "src/Month.tsx": "again\n" }, "Nor is this");
+  await later();
+  assert.equal(await tests(), "Failing: Board: job");
+  // It holds for these two. With another one it is found out again.
+  github.check("main", "Lint", "failure");
+  github.check(start.branch, "Types", "failure");
+  await later();
+  assert.equal(await tests(), "Failing: Types: job, Board: job");
+});
+
+test("whoever goes on is told only of the tests that fail because of the change", async () => {
+  const id = await withRepo();
+  github.check("main", "Lint", "failure");
+  const start = await coded(id);
+  for (const name of ["Lint", "Board"])
+    github.check(start.branch, name, "failure", `${name} is wrong`);
+  await tick();
+  github.commit("main", { "src/Month.tsx": "more\n" }, "Not tested yet");
+  const { brief } = await take(start.changeId);
+  assert.match(brief, /Board is wrong/);
+  assert.ok(!brief.includes("Lint is wrong"));
 });
 
 test("a run that GitHub gave up on says nothing against a change", async () => {

@@ -362,9 +362,11 @@ export function createFakeGitHub(repo, files) {
             commit: { message: commits.get(sha).message },
           }));
         const start = (Number(query.get("page") ?? 1) - 1) * 100;
+        const fork = forkOf(from, to);
         return ok({
           status: from === to ? "identical" : behind,
-          files: listed(forkOf(from, to), to),
+          merge_base_commit: { sha: fork },
+          files: listed(fork, to),
           total_commits: fresh.length,
           commits: fresh.slice(start, start + 100),
         });

@@ -1,4 +1,7 @@
-import { CODED_BY_PEOPLE } from "@hq-shared/products/changes.mjs";
+import {
+  CODED_BY_PEOPLE,
+  waitsForTests,
+} from "@hq-shared/products/changes.mjs";
 import { agentName } from "../code/agents";
 import { NOT_MEASURED, VERDICT } from "../health/words";
 import { day, plural } from "../parts";
@@ -21,13 +24,6 @@ export const mayMerge = (change: Change, product: Product) =>
   product.mayDecide &&
   change.sha !== null &&
   repoOf(change, product)?.access === "change";
-
-/** Built or sent, with only GitHub's tests still to come. The server's rule has the same
-    name. */
-const waitsForTests = ({ status, sha, checks }: Change) =>
-  status === "building" &&
-  sha !== null &&
-  checks.some((c) => c.id === "tests" && c.state === "waiting");
 
 /** Why nobody can take a change to their own computer at the moment, or null. The server
     decides it (`mayCode` in server/products/work.mjs) and says it too, but nobody should

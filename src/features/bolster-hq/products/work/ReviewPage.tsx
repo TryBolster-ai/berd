@@ -167,7 +167,10 @@ function Checks({ change }: { change: Change }) {
                   <CheckText check={check} />
                 </div>
                 {check.detail && (
-                  <Muted className="block mt-0.5">{check.detail}</Muted>
+                  // Some name one file on each line.
+                  <Muted className="block mt-0.5 whitespace-pre-line">
+                    {check.detail}
+                  </Muted>
                 )}
               </div>
             </li>

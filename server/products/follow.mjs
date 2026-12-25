@@ -1,8 +1,7 @@
-import { lacksManager } from "../shared/products/changes.mjs";
+import { lacksManager, waitsForTests } from "../shared/products/changes.mjs";
 import { inChat } from "./blocks.mjs";
 import { nowIso, toChange } from "./store.mjs";
 import { failingByItself, namesOf, wordsOfTests } from "./testResults.mjs";
-import { waitsForTests } from "./work.mjs";
 
 const MINUTE = 60_000;
 /** A repo without any tests says nothing at all, so waiting has to end somewhere. */
@@ -29,11 +28,14 @@ const NOTHING_ADDED = {
   detail:
     "Somebody pushed to its branch on GitHub. Go on with it on your computer and send it, so that all of it is checked",
 };
-const testsCheck = ({ state, detail }) => ({
+/** `failed` is there when tests failed: each by its name, and whether it is because of the
+    change. The words name only some of them, and what was found out has to stay with all. */
+const testsCheck = ({ state, detail, failed }) => ({
   id: "tests",
   text: "Tests on GitHub",
   state,
   detail,
+  failed,
 });
 
 const failing = (tests) => `Failing: ${namesOf(tests)}`;
@@ -96,15 +98,15 @@ export function createFollow({
       });
     const failed = checks.filter((c) => c.failed);
     if (failed.length) {
-      // While the same ones fail, what was said about them stays. The newest code moves on
-      // meanwhile, and whether they fail there now says nothing about this change.
       const known = change.checks.find((c) => c.id === "tests");
-      if ([failing(failed), failingAnyway(failed)].includes(known?.detail))
-        return found(known.state, known.detail);
-      const own = await failingByItself(client, failed, repo.baseBranch);
+      const own = await failingByItself(client, failed, repo.baseBranch, known);
+      const about = {
+        own,
+        failed: failed.map((c) => ({ name: c.name, isOwn: own.includes(c) })),
+      };
       return own.length
-        ? found("problem", failing(own), { own })
-        : found("unknown", failingAnyway(failed));
+        ? found("problem", failing(own), about)
+        : found("unknown", failingAnyway(failed), about);
     }
     const never = checks.filter((c) => !c.passed);
     return never.length
@@ -182,8 +184,7 @@ export function createFollow({
     if (isSame && before("tests")?.state !== "ok")
       found.tests = testsCheck(await testsOf(change, reached));
     const news = Object.entries(found).filter(
-      ([id, now]) =>
-        before(id)?.state !== now?.state || before(id)?.detail !== now?.detail,
+      ([id, now]) => JSON.stringify(before(id) ?? null) !== JSON.stringify(now),
     );
     if (news.length)
       await work.check(

@@ -1,5 +1,5 @@
 import { agentName } from "../shared/products/agents.mjs";
-import { LONGEST } from "../shared/products/changes.mjs";
+import { LONGEST, waitsForTests } from "../shared/products/changes.mjs";
 import { branchOf } from "./branch.mjs";
 import { writeBrief } from "./brief.mjs";
 import { ProductError, Stopped } from "./errors.mjs";
@@ -8,7 +8,6 @@ import { undoWords } from "./pull.mjs";
 import { mustBeChangeable } from "./repos.mjs";
 import { needed, neededLine, nowIso, text } from "./store.mjs";
 import { failingByItself, wordsOfTests } from "./testResults.mjs";
-import { waitsForTests } from "./work.mjs";
 
 /** Why it was changed, when nobody wrote a plan. The person's own words say what it does,
     and who they are is nobody's business: anybody may be able to read this on GitHub. */
@@ -122,7 +121,7 @@ export function createCoding({ store, work, design, github, pulls, look }) {
     if (tests?.state !== "problem") return "";
     try {
       const all = await client.checks(change.sha);
-      const own = await failingByItself(client, all, repo.baseBranch);
+      const own = await failingByItself(client, all, repo.baseBranch, tests);
       return (await wordsOfTests(client, own)) || tests.detail;
     } catch {
       // The names are enough to begin with. The tests can be run on that computer.
@@ -153,14 +152,15 @@ export function createCoding({ store, work, design, github, pulls, look }) {
     };
   }
 
-  /** The change an earlier try of the same press of Start made, or null. Only while nobody
-      ever got it: once a computer has said what it is doing there, the change is in its
-      hands, and giving it out again would make that two. */
+  /** The change an earlier try of the same press of Start made, or null. Only while nothing
+      has happened to it since: whoever took it on or is at it has it in their hands, and
+      giving it out again would make that two. It used to go by the steps alone. Those begin
+      again when somebody takes it over, so the first person got the claim of the second. */
   async function begunBefore(product, personId, attempt) {
     const change =
       attempt && (await store.begunBy(product.id, personId, attempt));
     if (!change) return null;
-    if (change.status !== "coding" || change.steps.length)
+    if (change.updatedAt !== change.createdAt)
       throw whyNotYours(change, personId);
     return change;
   }

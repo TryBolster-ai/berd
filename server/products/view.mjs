@@ -99,8 +99,9 @@ function waiting(product, { changes, keeps, setup }) {
   return items;
 }
 
-/** A change as people get it, without notes to the agent and without the claim: whoever
-    has that is taken for the one who has the change. */
+/** A change as people get it, without notes to the agent, without what HQ remembers of
+    each failed test, and without the claim: whoever has that is taken for the one who has
+    the change. */
 const shownChange = ({
   task: _t,
   claim: _c,
@@ -110,6 +111,7 @@ const shownChange = ({
   ...change
 }) => ({
   ...change,
+  checks: change.checks.map(({ failed: _f, ...check }) => check),
   // An app from before people could code here does not know `coding`, and its whole window
   // went down over it. To that one it is being built, with its steps and a Stop that works.
   // `seenAt` tells newer ones what it is, see `filled` in useProducts.ts.
