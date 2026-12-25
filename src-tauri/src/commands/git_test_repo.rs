@@ -30,6 +30,10 @@ impl TestRepo {
         ] {
             repo.git(&["config", name, value]);
         }
+        // A test commits there as well, as somebody else. Git on a build server knows no
+        // name to do that with.
+        repo.origin(&["config", "user.name", "Somebody else"]);
+        repo.origin(&["config", "user.email", "somebody@example.com"]);
         repo.git(&["remote", "add", "origin", "../origin.git"]);
         repo.write("first.txt", "one\ntwo\nthree\n");
         repo.commit("first");
