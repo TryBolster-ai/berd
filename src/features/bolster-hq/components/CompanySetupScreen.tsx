@@ -11,6 +11,7 @@ import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { UpdateButton } from "../updates/UpdateButton";
 import { HUMAN_GLOOPIE_OPTIONS } from "./DollArtwork";
 import { GloopieVideo } from "./GloopieVideo";
+import { HqMark } from "./HqMark";
 
 export function CompanySetupScreen() {
   const initializeRealCompanyWorkspace = useBolsterHqStore(
@@ -124,10 +125,10 @@ export function CompanySetupScreen() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
-              className="w-7 h-7 rounded-(--b-radius) inline-flex items-center justify-center font-bold text-sm"
-              style={{ background: "var(--b-yellow)", color: "#1c1a1b" }}
+              className="w-7 h-7 rounded-(--b-radius) inline-flex items-center justify-center shrink-0"
+              style={{ background: "var(--b-yellow)" }}
             >
-              B
+              <HqMark size={18} />
             </span>
             <div>
               <h1 className="b-h text-lg leading-tight">
