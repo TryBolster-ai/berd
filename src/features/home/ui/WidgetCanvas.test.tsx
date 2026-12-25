@@ -1050,10 +1050,10 @@ describe("WidgetCanvas", () => {
       onOpenAutomations,
     });
 
-    expect(screen.getByText("Welcome to Berd")).toBeInTheDocument();
+    expect(screen.getByText("Welcome to Bolster HQ")).toBeInTheDocument();
     expect(screen.getByText("Build an agent")).toBeInTheDocument();
     expect(screen.getByText("Start a project")).toBeInTheDocument();
-    expect(screen.getByText("Teach Berd a skill")).toBeInTheDocument();
+    expect(screen.getByText("Teach Bolster HQ a skill")).toBeInTheDocument();
     expect(screen.getByText("Make Home yours")).toBeInTheDocument();
     expect(screen.getByText("Manage automations")).toBeInTheDocument();
 

@@ -102,7 +102,7 @@ describe("RecommendationsStep", () => {
     renderStep({ runtime: { ready: false, failed: true, retry }, onKeep });
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Berd couldn’t finish starting, so agents can’t be added yet.",
+      "Bolster HQ couldn’t finish starting, so agents can’t be added yet.",
     );
     expect(screen.queryByRole("button", { name: "Keep ’em" })).toBeNull();
 

@@ -35,7 +35,7 @@ use crate::{StartOptions, TranscriptDestination};
 
 const NON_BLOCKING_REQUIRES_DELIVERY: &str =
     "non-blocking speech requires start --stream or --codex for delivery events";
-const CLEAN_STOP: &str = "Berd Call stopped after a stop request. This is a clean shutdown, not a crash. Do not restart it unless asked.";
+const CLEAN_STOP: &str = "Bolster HQ Call stopped after a stop request. This is a clean shutdown, not a crash. Do not restart it unless asked.";
 // How long a restart waits for speech to finish before cutting it off: longer than a typical spoken reply.
 const RESTART_SPEECH_WAIT: Duration = Duration::from_secs(60);
 const INPUT_FRAME_SAMPLES: usize = 960;
@@ -98,7 +98,7 @@ pub(crate) fn run(options: StartOptions) -> Result<(), String> {
     };
     match &outcome {
         Ok(()) => transcript.finish(CLEAN_STOP),
-        Err(message) => transcript.finish(&format!("Berd Call failed: {message}")),
+        Err(message) => transcript.finish(&format!("Bolster HQ Call failed: {message}")),
     }
     crate::telemetry::end(outcome.is_err());
     outcome
@@ -138,7 +138,7 @@ impl Transcript {
         match self {
             Self::Stdout => print_flushed("cursor\trole\ttext"),
             Self::Codex(_) => {
-                println!("Berd Call is delivering transcripts to this Codex task.");
+                println!("Bolster HQ Call is delivering transcripts to this Codex task.");
                 Ok(())
             }
             Self::Silent => Ok(()),

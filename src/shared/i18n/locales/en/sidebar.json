@@ -1,5 +1,5 @@
 {
-  "appName": "Berd",
+  "appName": "Bolster HQ",
   "actions": {
     "backToMainNavigation": "Back",
     "back": "Back",
@@ -58,7 +58,7 @@
     "automations": "Automations",
     "builderbot": "Builderbot",
     "connections": "Connections",
-    "gooseHome": "Berd home",
+    "gooseHome": "Bolster HQ home",
     "home": "Home",
     "main": "Main navigation",
     "sessionList": "Projects and chats",

@@ -105,7 +105,7 @@ pub(crate) fn migrate_legacy_app_data<R: Runtime>(app: &AppHandle<R>) {
 
     let summary = migrate_legacy_app_data_for_pairs(&pairs);
     log::info!(
-        "Berd app data migration complete: copied={}, skipped_missing={}, skipped_existing={}, skipped_invalid={}, failed={}",
+        "Bolster HQ app data migration complete: copied={}, skipped_missing={}, skipped_existing={}, skipped_invalid={}, failed={}",
         summary.copied,
         summary.skipped_missing,
         summary.skipped_existing,
@@ -280,7 +280,7 @@ fn migrate_layout_database(pair: &DirectoryPair, summary: &mut AppDataMigrationS
             .count();
         summary.skipped_existing += skipped.max(1);
         log::info!(
-            "Skipping legacy app data migration for layout_database: Berd database or sidecar already exists ({})",
+            "Skipping legacy app data migration for layout_database: Bolster HQ database or sidecar already exists ({})",
             current_db_path.display()
         );
         return;
@@ -502,7 +502,7 @@ fn migrate_candidate(candidate: &CopyCandidate, summary: &mut AppDataMigrationSu
         Ok(_) => {
             summary.skipped_existing += 1;
             log::info!(
-                "Skipping legacy app data migration for {}: Berd target already exists ({})",
+                "Skipping legacy app data migration for {}: Bolster HQ target already exists ({})",
                 candidate.label,
                 candidate.current_path.display()
             );

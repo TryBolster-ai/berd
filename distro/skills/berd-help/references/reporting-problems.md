@@ -39,6 +39,6 @@ When `berdctl feedback` exists:
   a user needs something the feedback flow does not cover, say what it does
   cover and stop there rather than proposing a workaround that bypasses
   redaction.
-- If the issue is about a specific harness's behavior (not the Berd app),
+- If the issue is about a specific harness's behavior (not the Bolster HQ app),
   say that it's out of scope for this flow and point them to the harness's
   own reporting channel if you know it — don't guess.

@@ -17,7 +17,7 @@ pub const PROTOCOL_VERSION: u32 = 6;
 /// Exact wording pinned by the implementation spec: the missing env var is the
 /// provenance signal that we are not running under the app.
 pub const NOT_UNDER_APP: &str =
-    "berdctl must run inside a Berd desktop app session (the app sets this up automatically)";
+    "berdctl must run inside a Bolster HQ desktop app session (the app sets this up automatically)";
 
 const REREAD_DELAY: Duration = Duration::from_millis(200);
 const CAPABILITY_HEX_LEN: usize = 64;
@@ -439,10 +439,10 @@ pub fn load_with_retry(path: &Path) -> Result<DiscoveryFile, Failure> {
         })
         .map_err(|err| {
             Failure::env(format!(
-                "the Berd desktop app's control endpoint is unavailable ({err}); \
+                "the Bolster HQ desktop app's control endpoint is unavailable ({err}); \
                  the app may not be running or app control may be disabled. \
-                 confirm Berd is running, app control is enabled, and this \
-                 command is running inside a Berd-started agent session."
+                 confirm Bolster HQ is running, app control is enabled, and this \
+                 command is running inside a Bolster HQ-started agent session."
             ))
         })
 }

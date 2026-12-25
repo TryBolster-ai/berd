@@ -289,7 +289,7 @@ pub(crate) fn delivery_prompt<'a>(
 pub(crate) fn guidance(executable: &Path, port: u16) -> String {
     let speak = format!("{} speak --port {port}", executable.display());
     format!(
-        "This is a live Berd Call. Treat USER records as live voice input: reply visibly, then run `{speak} --re CURSOR` with the same substantive reply. SPEECH_RESULT records report interruptions, failures, or newer user speech; LIFECYCLE records report call state. Do not start a second call."
+        "This is a live Bolster HQ Call. Treat USER records as live voice input: reply visibly, then run `{speak} --re CURSOR` with the same substantive reply. SPEECH_RESULT records report interruptions, failures, or newer user speech; LIFECYCLE records report call state. Do not start a second call."
     )
 }
 
@@ -477,11 +477,11 @@ mod tests {
         let records = [
             record(Some(3), "user", "Tell me a story."),
             record(Some(4), "user", "Explain the lifecycle."),
-            record(None, "lifecycle", "Berd Call stopped."),
+            record(None, "lifecycle", "Bolster HQ Call stopped."),
         ];
         assert_eq!(
             delivery_prompt(&records, Some("guidance")),
-            "[3 USER]\nTell me a story.\n\n[4 USER]\nExplain the lifecycle.\n\n[LIFECYCLE]\nBerd Call stopped.\n\nguidance"
+            "[3 USER]\nTell me a story.\n\n[4 USER]\nExplain the lifecycle.\n\n[LIFECYCLE]\nBolster HQ Call stopped.\n\nguidance"
         );
         assert_eq!(
             delivery_prompt(&records[..1], None),

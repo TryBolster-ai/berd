@@ -13,7 +13,7 @@
         "send": {
           "action": "send",
           "about": "Send a prompt into an existing chat session",
-          "afterHelp": "Example:\n  berdctl session send --session-id <session-id> \\\n    --prompt \"Check the latest CI failure\" --if-running queue \\\n    --from \"the Berd session handling CI\" --delivery-id <stable-id> --json\n\nResult:\n  {\"session_id\": \"...\", \"send_status\": \"dispatched\"|\"steered\"|\"queued\"|\"deduplicated\"}\n  The user's current view does not change."
+          "afterHelp": "Example:\n  berdctl session send --session-id <session-id> \\\n    --prompt \"Check the latest CI failure\" --if-running queue \\\n    --from \"the Bolster HQ session handling CI\" --delivery-id <stable-id> --json\n\nResult:\n  {\"session_id\": \"...\", \"send_status\": \"dispatched\"|\"steered\"|\"queued\"|\"deduplicated\"}\n  The user's current view does not change."
         },
         "notify": {
           "action": "notify",
@@ -74,7 +74,7 @@
         "attach": {
           "action": "attach",
           "about": "Attach a folder, repository, or worktree to a chat",
-          "afterHelp": "Use this after creating or adopting a folder inside a workspace root already authorized for the chat. Registered Git worktrees of an authorized repository are also allowed; select a new unrelated root in Berd first.\n\nExample:\n  berdctl folder attach --session-id <session-id> --path ~/src/repo-worktrees/feature\n\nResult:\n  {\"ok\": true, \"path\": \"...\", \"kind\": \"...\", \"branch\": \"...\"|null}"
+          "afterHelp": "Use this after creating or adopting a folder inside a workspace root already authorized for the chat. Registered Git worktrees of an authorized repository are also allowed; select a new unrelated root in Bolster HQ first.\n\nExample:\n  berdctl folder attach --session-id <session-id> --path ~/src/repo-worktrees/feature\n\nResult:\n  {\"ok\": true, \"path\": \"...\", \"kind\": \"...\", \"branch\": \"...\"|null}"
         },
         "detach": {
           "action": "detach",
@@ -94,7 +94,7 @@
         "list": {
           "action": "list",
           "about": "List folders attached to a chat and identify its cwd",
-          "afterHelp": "The top-level cwd is returned even when it is Berd's implicit default and is not an attached folder.\n\nExample:\n  berdctl folder list --session-id <session-id>\n\nResult:\n  {\"ok\": true, \"cwd\": \"...\", \"folders\": [{\"path\": \"...\", \"kind\": \"...\", \"branch\": \"...\"|null, \"cwd\": true|false}]}"
+          "afterHelp": "The top-level cwd is returned even when it is Bolster HQ's implicit default and is not an attached folder.\n\nExample:\n  berdctl folder list --session-id <session-id>\n\nResult:\n  {\"ok\": true, \"cwd\": \"...\", \"folders\": [{\"path\": \"...\", \"kind\": \"...\", \"branch\": \"...\"|null, \"cwd\": true|false}]}"
         }
       }
     },
@@ -178,7 +178,7 @@
     },
     "feedback": {
       "group": "feedback",
-      "about": "Open or submit an approved Berd feedback report",
+      "about": "Open or submit an approved Bolster HQ feedback report",
       "verbs": {
         "open": {
           "action": "open",
@@ -187,7 +187,7 @@
         },
         "submit": {
           "action": "submit",
-          "about": "Submit an approved report directly to the Berd team",
+          "about": "Submit an approved report directly to the team",
           "afterHelp": "Example:\n  berdctl feedback submit --title \"Composer loses draft\" \\\n    --description \"Steps to reproduce...\" --include-logs --json\n\nResult:\n  {\"submitted\":true,\"include_logs\":true,\"issue_url\":\"https://...\"}\n  issue_url is omitted when the feedback service does not return one."
         }
       }
@@ -209,7 +209,7 @@
         "context": {
           "action": "get_context",
           "about": "Read what the user is looking at in the app right now",
-          "afterHelp": "Example:\n  berdctl info context --json\n\nResult:\n  {\"view\": \"...\", \"active_session_id\": \"...\"|null,\n   \"active_project_id\": \"...\"|null, \"active_project_name\": \"...\"|null,\n   \"voice_session_active\": true|false, \"app_version\": \"...\"}\n\n\"active_project_id\" is a stable identifier that does not change when the\nproject is renamed; \"active_project_name\" is the project's current display\nname and may not match the id (e.g. \"goose-internal\" / \"Berd\")."
+          "afterHelp": "Example:\n  berdctl info context --json\n\nResult:\n  {\"view\": \"...\", \"active_session_id\": \"...\"|null,\n   \"active_project_id\": \"...\"|null, \"active_project_name\": \"...\"|null,\n   \"voice_session_active\": true|false, \"app_version\": \"...\"}\n\n\"active_project_id\" is a stable identifier that does not change when the\nproject is renamed; \"active_project_name\" is the project's current display\nname and may not match the id (e.g. \"goose-internal\" / \"Bolster HQ\")."
         }
       }
     }

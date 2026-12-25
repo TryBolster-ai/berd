@@ -1,14 +1,14 @@
 ---
 name: agent-builder
 description: >-
-  Create, edit, or inspect Berd agents/personas stored as Agent Markdown files with YAML frontmatter under ~/.agents/agents. Use when user needs to manage Berd agents or personas.
+  Create, edit, or inspect Bolster HQ agents/personas stored as Agent Markdown files with YAML frontmatter under ~/.agents/agents. Use when user needs to manage Bolster HQ agents or personas.
 metadata:
   berdBundled: true
 ---
 
 # Agent Builder
 
-Use this skill when managing Berd agents/personas in Agent Markdown format.
+Use this skill when managing Bolster HQ agents/personas in Agent Markdown format.
 
 ## Storage
 

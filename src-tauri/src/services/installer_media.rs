@@ -318,13 +318,15 @@ struct AlertCopy {
 /// trigger regardless of the version situation.
 fn location_note(location: RunLocation) -> &'static str {
     match location {
-        RunLocation::DiskImage => "\n\nYou're currently running Berd from a disk image.",
+        RunLocation::DiskImage => "\n\nYou're currently running Bolster HQ from a disk image.",
         RunLocation::Translocated => {
             "\n\nmacOS is running this copy from a temporary, read-only location."
         }
-        RunLocation::ReadOnlyVolume => "\n\nYou're currently running Berd from a read-only volume.",
+        RunLocation::ReadOnlyVolume => {
+            "\n\nYou're currently running Bolster HQ from a read-only volume."
+        }
         RunLocation::OtherNonInstalled => {
-            "\n\nYou're currently running Berd from outside your Applications folder."
+            "\n\nYou're currently running Bolster HQ from outside your Applications folder."
         }
         RunLocation::InstalledInApplications => "",
     }
@@ -339,32 +341,32 @@ fn alert_copy(scenario: &MoveScenario, location: RunLocation) -> AlertCopy {
         MoveScenario::FreshInstall => AlertCopy {
             message: "Move to Applications folder?".to_string(),
             informative: format!(
-                "Berd can move itself to your Applications folder and relaunch from there. \
+                "Bolster HQ can move itself to your Applications folder and relaunch from there. \
                  This keeps automatic updates working and avoids problems with running from \
                  installer media.{note}"
             ),
             primary_button: "Move to Applications Folder".to_string(),
         },
         MoveScenario::Upgrade { from, to } => AlertCopy {
-            message: "Upgrade Berd in your Applications folder?".to_string(),
+            message: "Upgrade Bolster HQ in your Applications folder?".to_string(),
             informative: format!(
-                "You have Berd {from} installed. This copy is the newer version {to}. \
-                 Berd can replace the installed copy and relaunch from it.{note}"
+                "You have Bolster HQ {from} installed. This copy is the newer version {to}. \
+                 Bolster HQ can replace the installed copy and relaunch from it.{note}"
             ),
             primary_button: "Upgrade and Relaunch".to_string(),
         },
         MoveScenario::Downgrade { from, to } => AlertCopy {
             message: "Replace the newer version in your Applications folder?".to_string(),
             informative: format!(
-                "You have Berd {from} installed, which is newer than this copy ({to}). \
-                 Berd can replace the installed copy and relaunch from it.{note}"
+                "You have Bolster HQ {from} installed, which is newer than this copy ({to}). \
+                 Bolster HQ can replace the installed copy and relaunch from it.{note}"
             ),
             primary_button: "Replace and Relaunch".to_string(),
         },
         MoveScenario::Reinstall { version } => AlertCopy {
-            message: format!("Reinstall Berd {version} in your Applications folder?"),
+            message: format!("Reinstall Bolster HQ {version} in your Applications folder?"),
             informative: format!(
-                "Berd {version} is already installed in your Applications folder. Berd can \
+                "Bolster HQ {version} is already installed in your Applications folder. Bolster HQ can \
                  replace the installed copy and relaunch from it.{note}"
             ),
             primary_button: "Reinstall and Relaunch".to_string(),
@@ -372,7 +374,7 @@ fn alert_copy(scenario: &MoveScenario, location: RunLocation) -> AlertCopy {
         MoveScenario::ExistingUnknown => AlertCopy {
             message: "Replace the copy in your Applications folder?".to_string(),
             informative: format!(
-                "Berd is already installed in your Applications folder. Berd can replace the \
+                "Bolster HQ is already installed in your Applications folder. Bolster HQ can replace the \
                  installed copy and relaunch from it.{note}"
             ),
             primary_button: "Replace and Relaunch".to_string(),
@@ -387,10 +389,10 @@ fn alert_copy(scenario: &MoveScenario, location: RunLocation) -> AlertCopy {
 /// wording stays testable alongside the rest of the dialog copy.
 fn move_failed_alert_copy(error: &str) -> (String, String) {
     (
-        "Couldn't move Berd to your Applications folder".to_string(),
+        "Couldn't move Bolster HQ to your Applications folder".to_string(),
         format!(
-            "Berd will keep running from its current location. You can move it yourself by \
-             dragging Berd into your Applications folder, then opening it from there.\n\n\
+            "Bolster HQ will keep running from its current location. You can move it yourself by \
+             dragging Bolster HQ into your Applications folder, then opening it from there.\n\n\
              Details: {error}"
         ),
     )
@@ -439,7 +441,7 @@ mod macos {
         let location = classify(&bundle_path, home.as_deref(), &volume);
         if !location.should_prompt_move() {
             if let Err(error) = maybe_migrate_legacy_installed_bundle(&bundle_path) {
-                log::warn!("Failed to migrate legacy Berd app bundle: {error}");
+                log::warn!("Failed to migrate legacy Bolster HQ app bundle: {error}");
             }
             return;
         }
@@ -465,7 +467,7 @@ mod macos {
         let scenario = scenario_for(target.exists(), running.as_ref(), installed.as_ref());
 
         log::info!(
-            "Berd appears to be running from installer media ({location:?}, {scenario:?}); \
+            "Bolster HQ appears to be running from installer media ({location:?}, {scenario:?}); \
              prompting to move to /Applications"
         );
 
@@ -488,11 +490,11 @@ mod macos {
 
         match move_to_applications_and_relaunch(&bundle_path, &volume, location) {
             Ok(()) => {
-                log::info!("Relaunching Berd from /Applications");
+                log::info!("Relaunching Bolster HQ from /Applications");
                 std::process::exit(0);
             }
             Err(error) => {
-                log::warn!("Failed to move Berd to /Applications: {error}");
+                log::warn!("Failed to move Bolster HQ to /Applications: {error}");
                 show_move_failed_alert(&error.to_string());
             }
         }
@@ -628,7 +630,7 @@ mod macos {
             LegacyMigrationAction::RelaunchCanonical => {
                 relaunch_after_exit(&target, None)?;
                 log::info!(
-                    "Relaunching canonical Berd app at {} instead of legacy bundle {}",
+                    "Relaunching canonical Bolster HQ app at {} instead of legacy bundle {}",
                     target.display(),
                     bundle_path.display()
                 );
@@ -636,7 +638,7 @@ mod macos {
             }
             LegacyMigrationAction::LeaveUnchanged => {
                 log::warn!(
-                    "Leaving legacy Berd app at {} because canonical app {} could not be safely \
+                    "Leaving legacy Bolster HQ app at {} because canonical app {} could not be safely \
                      replaced or launched",
                     bundle_path.display(),
                     target.display()
@@ -647,7 +649,7 @@ mod macos {
 
         relaunch_after_exit(&target, None)?;
         log::info!(
-            "Migrated legacy Berd app bundle from {} to {}; relaunching",
+            "Migrated legacy Bolster HQ app bundle from {} to {}; relaunching",
             bundle_path.display(),
             target.display()
         );
@@ -1306,7 +1308,7 @@ mod tests {
             },
             RunLocation::DiskImage,
         );
-        assert!(reinstall.message.contains("Reinstall Berd 0.5.0"));
+        assert!(reinstall.message.contains("Reinstall Bolster HQ 0.5.0"));
         assert!(reinstall.primary_button.contains("Reinstall and Relaunch"));
 
         let unknown = alert_copy(&MoveScenario::ExistingUnknown, RunLocation::DiskImage);
@@ -1343,10 +1345,10 @@ mod tests {
     #[test]
     fn move_failed_alert_copy_surfaces_error_and_manual_path() {
         let (message, informative) = move_failed_alert_copy("ditto exited with exit status: 1");
-        assert!(message.contains("Couldn't move Berd"));
+        assert!(message.contains("Couldn't move Bolster HQ"));
         // The user is told the app keeps working and how to move it by hand.
         assert!(informative.contains("keep running"));
-        assert!(informative.contains("dragging Berd"));
+        assert!(informative.contains("dragging Bolster HQ"));
         // The underlying error is included for support/debugging.
         assert!(informative.contains("ditto exited with exit status: 1"));
     }

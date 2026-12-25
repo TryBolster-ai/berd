@@ -1,13 +1,13 @@
 ---
 name: berd-orchestrator
 description: >-
-  Coordinate work across Berd sessions while keeping one conversation
+  Coordinate work across Bolster HQ sessions while keeping one conversation
   available to the user. Use for a long-lived orchestration session.
 metadata:
   berdBundled: true
 ---
 
-# Berd Orchestrator
+# Bolster HQ Orchestrator
 
 Keep this session available for conversation. Use `berdctl session list`,
 `get`, `create`, and `send` to delegate substantial work to other sessions

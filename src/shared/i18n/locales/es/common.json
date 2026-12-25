@@ -105,19 +105,19 @@
     "clipboardUnavailable": "La API del portapapeles no está disponible"
   },
   "rendererError": {
-    "description": "Berd tuvo un error del renderizador. Recarga la ventana para intentarlo de nuevo.",
+    "description": "Bolster HQ tuvo un error del renderizador. Recarga la ventana para intentarlo de nuevo.",
     "reload": "Recargar",
     "title": "Algo salió mal"
   },
   "startup": {
-    "loadingLabel": "Iniciando Berd",
+    "loadingLabel": "Iniciando Bolster HQ",
     "error": {
       "gooseServe": {
-        "title": "Berd no pudo iniciarse",
+        "title": "Bolster HQ no pudo iniciarse",
         "description": "El servicio local de Goose no se inició. Inténtalo de nuevo, o copia los detalles de inicio y abre la carpeta de logs para compartirlos con soporte."
       },
       "networkWarp": {
-        "title": "Berd no puede acceder a los servicios internos de Block",
+        "title": "Bolster HQ no puede acceder a los servicios internos de Block",
         "description": "Parece que no estás conectado a Cloudflare WARP.",
         "steps": {
           "connect": "Conéctate a WARP",
@@ -126,11 +126,11 @@
       },
       "runtimeConfig": {
         "title": "Configuración no disponible",
-        "description": "Berd no pudo cargar su configuración de tiempo de ejecución. Inténtalo de nuevo, o copia los detalles de inicio y compártelos con soporte."
+        "description": "Bolster HQ no pudo cargar su configuración de tiempo de ejecución. Inténtalo de nuevo, o copia los detalles de inicio y compártelos con soporte."
       },
       "unknown": {
-        "title": "Berd no pudo iniciarse",
-        "description": "Berd no pudo terminar de iniciarse. Inténtalo de nuevo, o copia los detalles de inicio y abre la carpeta de logs para compartirlos con soporte."
+        "title": "Bolster HQ no pudo iniciarse",
+        "description": "Bolster HQ no pudo terminar de iniciarse. Inténtalo de nuevo, o copia los detalles de inicio y abre la carpeta de logs para compartirlos con soporte."
       },
       "copyDetails": "Copiar detalles",
       "openLogsFolder": "Abrir carpeta de logs",
@@ -193,7 +193,7 @@
       "authentication": "Inicia sesión con GitHub CLI e inténtalo de nuevo.",
       "cliMissing": "Instala GitHub CLI para cargar las solicitudes.",
       "timeout": "GitHub tardó demasiado en responder. Inténtalo de nuevo.",
-      "database": "Berd no pudo asociar las solicitudes con proyectos. Inténtalo de nuevo.",
+      "database": "Bolster HQ no pudo asociar las solicitudes con proyectos. Inténtalo de nuevo.",
       "network": "Comprueba tu conexión e inténtalo de nuevo.",
       "rateLimited": "GitHub está limitando las solicitudes. La actualización automática se reintentará en unos minutos.",
       "unknown": "No se pudieron cargar las solicitudes. Inténtalo de nuevo."

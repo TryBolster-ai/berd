@@ -38,8 +38,12 @@ const APP_LOG_MAX_FILE_SIZE_BYTES: u128 = 10 * 1024 * 1024;
 /// would wipe the captured `goose serve` stderr (crash backtraces included)
 /// mid-incident.
 const APP_LOG_ARCHIVES_KEPT: usize = 2;
+/// What the app calls itself wherever a person reads it. It used to say "Berd", the app it
+/// is built on, beside a "Bolster HQ" icon. Names only the system reads keep "Berd": the
+/// executable, `berdctl`, the `berd://` links and the data folders, since changing those
+/// would lose people's settings and break installed links.
 #[cfg(target_os = "macos")]
-const APP_DISPLAY_NAME: &str = "Berd";
+const APP_DISPLAY_NAME: &str = "Bolster HQ";
 #[cfg(target_os = "macos")]
 const DEV_APP_NAME_ENV: &str = "BERD_DEV_APP_NAME";
 #[cfg(target_os = "macos")]
@@ -403,26 +407,26 @@ pub fn run() {
             attach_main_window_lifecycle(app);
 
             // Build a custom macOS application menu so that the app submenu,
-            // "About" item, and "Quit" item use the product name "Berd"
+            // "About" item, and "Quit" item use the product name "Bolster HQ"
             // instead of the Cargo binary name.
             #[cfg(target_os = "macos")]
             {
                 set_dev_dock_icon();
                 refresh_traffic_light_position_on_window_changes(app);
 
-                let app_menu = SubmenuBuilder::new(app, "Berd")
+                let app_menu = SubmenuBuilder::new(app, "Bolster HQ")
                     .about_with_text(
-                        "About Berd",
-                        Some(AboutMetadataBuilder::new().name(Some("Berd")).build()),
+                        "About Bolster HQ",
+                        Some(AboutMetadataBuilder::new().name(Some("Bolster HQ")).build()),
                     )
                     .separator()
                     .services()
                     .separator()
-                    .hide_with_text("Hide Berd")
+                    .hide_with_text("Hide Bolster HQ")
                     .hide_others()
                     .show_all()
                     .separator()
-                    .quit_with_text("Quit Berd")
+                    .quit_with_text("Quit Bolster HQ")
                     .build()?;
                 let edit_menu = SubmenuBuilder::new(app, "Edit")
                     .undo()

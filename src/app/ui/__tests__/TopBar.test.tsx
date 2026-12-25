@@ -18,11 +18,11 @@ function renderTopBar(props: Partial<Parameters<typeof TopBar>[0]> = {}) {
 }
 
 describe("TopBar", () => {
-  it("renders the Berd home logo and navigates home", async () => {
+  it("renders the Bolster HQ home logo and navigates home", async () => {
     const onHomeClick = vi.fn();
     renderTopBar({ onHomeClick });
 
-    const home = screen.getByRole("button", { name: /Berd home/i });
+    const home = screen.getByRole("button", { name: /Bolster HQ home/i });
     home.click();
     expect(onHomeClick).toHaveBeenCalledOnce();
   });

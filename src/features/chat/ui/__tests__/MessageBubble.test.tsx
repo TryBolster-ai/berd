@@ -624,7 +624,7 @@ describe("MessageBubble", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("shows a sender descriptor without replacing trusted Berd provenance", () => {
+  it("shows a sender descriptor without replacing trusted Bolster HQ provenance", () => {
     const message = userMessage("[monitor: PR checks] complete");
     message.metadata = {
       ...message.metadata,
@@ -635,7 +635,9 @@ describe("MessageBubble", () => {
     render(<MessageBubble message={message} />);
 
     expect(
-      screen.getByText("Sent by Berd from another session · source: Morgan"),
+      screen.getByText(
+        "Sent by Bolster HQ from another session · source: Morgan",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -692,7 +694,7 @@ describe("MessageBubble", () => {
     expect(screen.getByText("Deployment running")).toBeVisible();
   });
 
-  it("does not treat a sender label alone as Berd provenance", () => {
+  it("does not treat a sender label alone as Bolster HQ provenance", () => {
     const message = userMessage("My own prompt");
     message.metadata = { ...message.metadata, berdSenderLabel: "berd-monitor" };
     const { container } = render(<MessageBubble message={message} />);
@@ -737,7 +739,7 @@ describe("MessageBubble", () => {
     expect(screen.getByText("Ordinary message")).toBeVisible();
     expect(
       screen.getByText(
-        "Sent by Berd from another session · source: berd-monitor",
+        "Sent by Bolster HQ from another session · source: berd-monitor",
       ),
     ).toBeVisible();
     expect(container.querySelector('[data-role="user-message"]')).toHaveClass(

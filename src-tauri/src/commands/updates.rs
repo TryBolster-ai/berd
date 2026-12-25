@@ -499,7 +499,7 @@ fn reconcile_persisted_state(
         state.selected_feed = running_channel.to_string();
         state.pending_install = None;
         state.waiting_for_main = None;
-        notice = Some("The saved release choice is no longer available. Berd kept this build on its current release.".to_string());
+        notice = Some("The saved release choice is no longer available. Bolster HQ kept this build on its current release.".to_string());
     }
 
     if let Some(pending) = &state.pending_install {
@@ -890,7 +890,7 @@ pub async fn confirm_channel_switch(
         state.persist(&persisted)?;
         return Ok(ConfirmChannelSwitchResult {
             runtime: state.runtime_from(&persisted),
-            waiting_message: Some("One part of this release isn't in the target release yet. Berd will stop updates from the current release and finish the switch as soon as a compatible release ships — you don't need to do anything.".to_string()),
+            waiting_message: Some("One part of this release isn't in the target release yet. Bolster HQ will stop updates from the current release and finish the switch as soon as a compatible release ships — you don't need to do anything.".to_string()),
         });
     }
 

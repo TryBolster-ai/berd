@@ -1,7 +1,7 @@
 {
   "remoteSessionUnavailable": {
     "title": "Esta sesión ya no está disponible",
-    "description": "Este chat ya no está disponible en el servidor remoto. Los mensajes que siguen disponibles se muestran arriba, pero pueden desaparecer al reiniciar Berd. Guarda la información importante antes de cerrar la aplicación. Inicia un chat nuevo para continuar."
+    "description": "Este chat ya no está disponible en el servidor remoto. Los mensajes que siguen disponibles se muestran arriba, pero pueden desaparecer al reiniciar Bolster HQ. Guarda la información importante antes de cerrar la aplicación. Inicia un chat nuevo para continuar."
   },
   "attachments": {
     "alt": "Adjunto {{index}}",
@@ -80,7 +80,7 @@
     "voiceInputFailedTitle": "Falló el dictado por voz",
     "voiceInputNoMicrophoneDescription": "Conecta o selecciona un micrófono y vuelve a intentar el dictado por voz.",
     "voiceInputNoMicrophoneTitle": "No se encontró ningún micrófono",
-    "voiceInputPermissionDescription": "Permite el acceso al micrófono para Berd en Configuración del Sistema y vuelve a intentar el dictado por voz.",
+    "voiceInputPermissionDescription": "Permite el acceso al micrófono para Bolster HQ en Configuración del Sistema y vuelve a intentar el dictado por voz.",
     "voiceInputPermissionTitle": "El acceso al micrófono está bloqueado",
     "voiceInputUnavailableDescription": "Otra app puede estar usando tu micrófono, o macOS no pudo iniciar la grabación. Cierra otras apps de grabación y vuelve a intentarlo.",
     "voiceInputUnavailableTitle": "El micrófono no está disponible",
@@ -424,7 +424,7 @@
     "redactedThinking": "(pensamiento redactado)",
     "responseFeedbackGood": "Buena respuesta",
     "responseFeedbackBad": "Mala respuesta",
-    "sessionFeedbackQuestion": "¿Cómo va tu sesión de Berd?",
+    "sessionFeedbackQuestion": "¿Cómo va tu sesión de Bolster HQ?",
     "sessionFeedbackGood": "Bien",
     "sessionFeedbackFine": "Regular",
     "sessionFeedbackBad": "Mal",
@@ -434,8 +434,8 @@
     },
     "notificationLabel": "Actualización entrante",
     "notificationNamedLabel": "Actualización de {{sender}}",
-    "berdctlCrossSessionLabel": "Enviado por Berd desde otra sesión",
-    "berdctlCrossSessionNamedLabel": "Enviado por Berd desde otra sesión · fuente: {{sender}}",
+    "berdctlCrossSessionLabel": "Enviado por Bolster HQ desde otra sesión",
+    "berdctlCrossSessionNamedLabel": "Enviado por Bolster HQ desde otra sesión · fuente: {{sender}}",
     "steerLabel": "Guiado",
     "viewMore": "Ver más",
     "viewLess": "Ver menos",
@@ -623,7 +623,7 @@
         "muted": "Micrófono silenciado",
         "stopped": "La conversación de voz terminó",
         "userSpeaking": "Voz detectada",
-        "assistantSpeaking": "Berd está hablando",
+        "assistantSpeaking": "Bolster HQ está hablando",
         "errors": {
           "initialize": "No se pudieron iniciar los controles de voz. Abre la sesión de voz para intentarlo de nuevo.",
           "show": "No se pudieron mostrar los controles de voz. Abre la sesión de voz para continuar.",

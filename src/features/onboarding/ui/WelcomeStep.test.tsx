@@ -84,7 +84,7 @@ describe("WelcomeStep", () => {
     const { onStart, onRecordShareUsageData } = renderStep();
 
     const heading = screen.getByRole("heading", {
-      name: "Welcome to Berd. Your place for doing.",
+      name: "Welcome to Bolster HQ. Your place for doing.",
     });
     expect(heading).toBeInTheDocument();
     expect(heading).toHaveFocus();

@@ -172,7 +172,7 @@ fn build_controls_window(
     owner_window_label: &str,
 ) -> Result<WebviewWindow, String> {
     let builder = WebviewWindowBuilder::new(app, WINDOW_LABEL, WebviewUrl::App(url.into()))
-        .title("Berd voice conversation")
+        .title("Bolster HQ voice conversation")
         .inner_size(WINDOW_WIDTH, WINDOW_HEIGHT)
         .resizable(false)
         .maximizable(false)

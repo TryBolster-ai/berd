@@ -1,16 +1,16 @@
 ---
 name: berd-help
 description: >-
-  Help with Berd the desktop app: how-to, troubleshooting, settings, agents,
+  Help with Bolster HQ the desktop app: how-to, troubleshooting, settings, agents,
   skills, automations, projects, sessions, providers, connections, feedback,
   or berdctl. Use for app questions, not harness-specific behavior.
 metadata:
   berdBundled: true
 ---
 
-# Berd help
+# Bolster HQ help
 
-Use this skill to help users operate, troubleshoot, and script Berd — the
+Use this skill to help users operate, troubleshoot, and script Bolster HQ — the
 desktop app — from a normal chat. Topics below point to `references/` files;
 read the one relevant to the user's question rather than guessing, and read
 more than one if the question spans topics.
@@ -33,7 +33,7 @@ more than one if the question spans topics.
   problem needs a deeper diagnosis.
 - Do not claim access to private GitHub source unless it is actually
   available in the current environment.
-- Berd changes fast. Prefer naming *where to look* (a file, a command's
+- Bolster HQ changes fast. Prefer naming *where to look* (a file, a command's
   `--help`, a visible settings section) over naming specific section names,
   labels, flags, or IDs in this skill's own prose — those are exactly the
   details most likely to move. When a reference file below does name
@@ -42,11 +42,11 @@ more than one if the question spans topics.
 
 ## Scope
 
-This skill is about Berd the app — not about any one harness running inside
+This skill is about Bolster HQ the app — not about any one harness running inside
 a session (`goose`, `claude-acp`, `codex-acp`, `copilot-acp`, `amp-acp`,
 `cursor-agent`). A question about the app around the harness (where a
 setting lives, how a session started, how to export a chat, how to file a
-Berd bug) is in scope. A question about a specific harness's own behavior,
+Bolster HQ bug) is in scope. A question about a specific harness's own behavior,
 output, or errors is not — treat that as harness-specific and say so rather
 than guessing at harness internals.
 
@@ -106,7 +106,7 @@ be a provider problem needs both):
 ## Source Of Truth
 
 When source code is available, use it to verify behavior — the reference
-files above may lag actual behavior since Berd changes fast. Good places to
+files above may lag actual behavior since Bolster HQ changes fast. Good places to
 inspect include UI feature folders, Tauri commands, distro bundled skills,
 settings views, `berdctl` command modules
 (`src/features/berdctl/commands/impl/`), and tests. If source code is not

@@ -48,7 +48,7 @@ impl RunningMode {
 #[derive(Debug, Parser)]
 #[command(
     name = "berd-monitor",
-    about = "Run a long-lived command and wake its owning Berd session"
+    about = "Run a long-lived command and wake its owning Bolster HQ session"
 )]
 struct Cli {
     #[command(subcommand)]

@@ -260,7 +260,7 @@ fn collect_skill_roots(
             &mut seen_roots,
             app_skills_root.to_path_buf(),
             SkillRootScope::App,
-            "Berd app".to_string(),
+            "Bolster HQ app".to_string(),
             None,
         );
     }
@@ -424,7 +424,7 @@ pub async fn list_berd_app_skills(
     let app_data_dir = app
         .path()
         .app_data_dir()
-        .map_err(|err| format!("Failed to resolve Berd app data directory: {err}"))?;
+        .map_err(|err| format!("Failed to resolve Bolster HQ app data directory: {err}"))?;
     let app_skills_root = app_data_dir.join("skills");
     let include_home_aliases = app
         .try_state::<crate::services::e2e_mode::E2eMode>()
@@ -438,7 +438,7 @@ pub async fn list_berd_app_skills(
             &mut seen_roots,
             app_skills_root,
             SkillRootScope::App,
-            "Berd app".to_string(),
+            "Bolster HQ app".to_string(),
             None,
         );
         let mut skills = collect_skills_from_roots(roots, None);
@@ -451,7 +451,7 @@ pub async fn list_berd_app_skills(
         skills
     })
     .await
-    .map_err(|err| format!("Failed to list Berd app skills: {err}"))?;
+    .map_err(|err| format!("Failed to list Bolster HQ app skills: {err}"))?;
     Ok(ListAgentSkillsResponse { skills })
 }
 
@@ -495,7 +495,7 @@ pub async fn list_agent_skills(
     let app_data_dir = app
         .path()
         .app_data_dir()
-        .map_err(|err| format!("Failed to resolve Berd app data directory: {err}"))?;
+        .map_err(|err| format!("Failed to resolve Bolster HQ app data directory: {err}"))?;
     let app_skills_root = app_data_dir.join("skills");
     let e2e_skills_root = app
         .try_state::<crate::services::e2e_mode::E2eMode>()
@@ -552,12 +552,12 @@ mod tests {
     fn lists_berd_app_skills_with_distinct_ownership() {
         let tmp = TempDir::new().unwrap();
         let app_root = tmp.path().join(".berd").join("skills");
-        write_skill(&app_root, "goose-help", "Help with Berd");
+        write_skill(&app_root, "goose-help", "Help with Bolster HQ");
 
         let skills = collect_skills_from_roots(
             vec![SkillRoot {
                 path: app_root,
-                source_label: "Berd app".to_string(),
+                source_label: "Bolster HQ app".to_string(),
                 scope: SkillRootScope::App,
             }],
             None,
@@ -565,7 +565,7 @@ mod tests {
 
         assert_eq!(skills.len(), 1);
         assert_eq!(skills[0].source_kind, "app");
-        assert_eq!(skills[0].source_label, "Berd app");
+        assert_eq!(skills[0].source_label, "Bolster HQ app");
     }
 
     #[test]

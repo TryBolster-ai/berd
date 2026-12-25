@@ -1,7 +1,7 @@
 # AI Providers
 
-A provider connects a session's chosen model to Berd. After credentials are
-saved, Berd fetches the provider's live model list as a side effect — that
+A provider connects a session's chosen model to Bolster HQ. After credentials are
+saved, Bolster HQ fetches the provider's live model list as a side effect — that
 request doubles as connection verification (it validates the key, URL, and
 network in one shot). Raw provider errors are mapped to a stable set of
 actionable causes worth knowing directly, since this mapping is a

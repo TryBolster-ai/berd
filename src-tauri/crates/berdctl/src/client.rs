@@ -19,8 +19,8 @@ const PING_TIMEOUT: Duration = Duration::from_secs(2);
 /// structured 504 always arrives before this client-side timeout fires.
 const CALL_TIMEOUT: Duration = Duration::from_secs(910);
 
-const APP_UPDATED: &str = "app updated — restart Berd";
-const CONTROL_REMEDIATION: &str = "confirm Berd is running, app control is enabled, and this command is running inside a Berd-started agent session.";
+const APP_UPDATED: &str = "app updated — restart Bolster HQ";
+const CONTROL_REMEDIATION: &str = "confirm Bolster HQ is running, app control is enabled, and this command is running inside a Bolster HQ-started agent session.";
 
 #[derive(Debug)]
 pub struct Failure {
@@ -127,7 +127,7 @@ fn ping(port: u16, capability: &str) -> Result<PingResponse, PingFailure> {
     if status != 200 {
         return Err(PingFailure::status(
             format!(
-                "the listener on 127.0.0.1:{port} does not look like the Berd app \
+                "the listener on 127.0.0.1:{port} does not look like the Bolster HQ app \
                  control endpoint (ping returned status {status})"
             ),
             status,
@@ -139,7 +139,7 @@ fn ping(port: u16, capability: &str) -> Result<PingResponse, PingFailure> {
         .map_err(|err| {
             PingFailure::status(
                 format!(
-                    "the listener on 127.0.0.1:{port} does not look like the Berd app \
+                    "the listener on 127.0.0.1:{port} does not look like the Bolster HQ app \
                      control endpoint (unrecognized ping response: {err})"
                 ),
                 status,
@@ -167,21 +167,21 @@ pub fn handshake(lock_path: &Path) -> Result<Endpoint, Failure> {
                     // once, just as for the existing generation-mismatch path.
                     file = discovery::load(lock_path).map_err(|err| {
                         Failure::env(format!(
-                            "the Berd desktop app restarted its control endpoint and the new \
+                            "the Bolster HQ desktop app restarted its control endpoint and the new \
                              one could not be read ({err}); {CONTROL_REMEDIATION}"
                         ))
                     })?;
                     continue;
                 }
                 return Err(Failure::env(format!(
-                    "the Berd desktop app is not reachable: {}. The app may have \
+                    "the Bolster HQ desktop app is not reachable: {}. The app may have \
                      quit; {CONTROL_REMEDIATION}",
                     failure.detail
                 )));
             }
             Err(failure) => {
                 return Err(Failure::env(format!(
-                    "the Berd desktop app is not reachable: {}. The app may have \
+                    "the Bolster HQ desktop app is not reachable: {}. The app may have \
                      quit; {CONTROL_REMEDIATION}",
                     failure.detail
                 )));
@@ -199,16 +199,16 @@ pub fn handshake(lock_path: &Path) -> Result<Endpoint, Failure> {
         if attempt == 0 {
             file = discovery::load(lock_path).map_err(|err| {
                 Failure::env(format!(
-                    "the Berd desktop app restarted its control endpoint and the new \
+                    "the Bolster HQ desktop app restarted its control endpoint and the new \
                      one could not be read ({err}); {CONTROL_REMEDIATION}"
                 ))
             })?;
         }
     }
     Err(Failure::env(
-        "the Berd desktop app's control endpoint restarted while berdctl was \
-         connecting; retry the command, and confirm Berd is running, app control is \
-         enabled, and this command is running inside a Berd-started agent session if \
+        "the Bolster HQ desktop app's control endpoint restarted while berdctl was \
+         connecting; retry the command, and confirm Bolster HQ is running, app control is \
+         enabled, and this command is running inside a Bolster HQ-started agent session if \
          it keeps failing.",
     ))
 }
@@ -305,7 +305,7 @@ fn is_broker_auth_forbidden(status: u16, body: &str) -> bool {
 fn transport_error_failure(port: u16, err: &ureq::Error) -> Failure {
     if is_connection_refused(err) {
         Failure::env(format!(
-            "the Berd desktop app is not reachable on 127.0.0.1:{port} (connection \
+            "the Bolster HQ desktop app is not reachable on 127.0.0.1:{port} (connection \
              refused); the app may have quit. {CONTROL_REMEDIATION}"
         ))
     } else {

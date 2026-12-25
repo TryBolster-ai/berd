@@ -74,7 +74,7 @@ fn ensure_consent(dir: &Path) -> Result<(), String> {
 
 /// `berd-call telemetry [status|enable|disable]`.
 pub(crate) fn command(args: &[String]) -> Result<Value, String> {
-    let dir = berd_dir().ok_or("cannot locate Berd's settings: HOME is unset")?;
+    let dir = berd_dir().ok_or("cannot locate Bolster HQ's settings: HOME is unset")?;
     command_in(&dir, &args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 

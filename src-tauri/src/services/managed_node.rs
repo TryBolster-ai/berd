@@ -299,7 +299,7 @@ impl std::fmt::Display for ManagedNodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnsupportedTarget { os, arch } => {
-                write!(f, "Berd does not provide a managed Node.js runtime for {os}-{arch}")
+                write!(f, "Bolster HQ does not provide a managed Node.js runtime for {os}-{arch}")
             }
             Self::AppData(message) => {
                 write!(f, "failed to resolve the managed Node.js runtime directory: {message}")

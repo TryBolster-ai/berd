@@ -239,13 +239,13 @@ async fn resolve_pr_tracker_projects_inner(
         .max_connections(1)
         .connect(&db_url)
         .await
-        .map_err(|error| format!("Failed to open Berd chat database: {error}"))?;
+        .map_err(|error| format!("Failed to open Bolster HQ chat database: {error}"))?;
     let rows = sqlx::query(WORKSPACE_CANDIDATES_QUERY)
         .bind(MAX_MESSAGE_CANDIDATES)
         .bind(MAX_WORKSPACE_CANDIDATES as i64)
         .fetch_all(&pool)
         .await
-        .map_err(|error| format!("Failed to read Berd chat projects: {error}"))?;
+        .map_err(|error| format!("Failed to read Bolster HQ chat projects: {error}"))?;
 
     let mut session_workspaces = Vec::with_capacity(rows.len());
     let mut seen_working_dirs = std::collections::HashSet::new();
@@ -326,7 +326,7 @@ async fn resolve_pr_tracker_projects_inner(
         .bind(MAX_MESSAGE_CANDIDATES)
         .fetch_all(&pool)
         .await
-        .map_err(|error| format!("Failed to match pull requests to Berd chats: {error}"))?;
+        .map_err(|error| format!("Failed to match pull requests to Bolster HQ chats: {error}"))?;
         let mut cache = project_by_pr_url_cache()
             .lock()
             .map_err(|_| "PR project cache is unavailable".to_string())?;

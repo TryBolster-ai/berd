@@ -14,7 +14,7 @@ fn global_help_is_successful_and_lists_only_supported_commands() {
         assert!(output.status.success(), "{argument}");
         assert!(output.stderr.is_empty(), "{argument}");
         let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
-        assert!(stdout.starts_with("Berd Call\n"), "{argument}");
+        assert!(stdout.starts_with("Bolster HQ Call\n"), "{argument}");
         for command in [
             "start",
             "speak",

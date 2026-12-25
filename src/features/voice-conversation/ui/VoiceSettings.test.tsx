@@ -683,7 +683,7 @@ describe("VoiceSettings", () => {
 
     expect(
       await screen.findByText(
-        "Development configuration is overridden by the Berd process environment.",
+        "Development configuration is overridden by the Bolster HQ process environment.",
       ),
     ).toBeInTheDocument();
   });
@@ -699,7 +699,7 @@ describe("VoiceSettings", () => {
 
     expect(
       await screen.findByText(
-        "Development configuration is overridden by the Berd process environment.",
+        "Development configuration is overridden by the Bolster HQ process environment.",
       ),
     ).toBeInTheDocument();
   });
@@ -859,7 +859,7 @@ describe("VoiceSettings", () => {
     ).toHaveTextContent("Automatic");
     expect(
       screen.getByText(
-        "Allows interruptions on most audio devices. Berd pauses listening on built-in Mac speakers or when the device name contains “speaker” or “altavoces.”",
+        "Allows interruptions on most audio devices. Bolster HQ pauses listening on built-in Mac speakers or when the device name contains “speaker” or “altavoces.”",
       ),
     ).toBeInTheDocument();
 
@@ -892,7 +892,7 @@ describe("VoiceSettings", () => {
     renderWithProviders(<VoiceSettings />);
 
     expect(
-      screen.getByText(/Microphone access is turned off for Berd/),
+      screen.getByText(/Microphone access is turned off for Bolster HQ/),
     ).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Open Microphone Settings" }),

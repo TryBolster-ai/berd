@@ -432,7 +432,7 @@ impl std::fmt::Display for ManagedToolError {
                 )
             }
             Self::NotManaged(message) => {
-                write!(f, "not a Berd-managed ACP bridge: {message}")
+                write!(f, "not a Bolster HQ-managed ACP bridge: {message}")
             }
             Self::Node(error) => error.fmt(f),
             Self::NpmInstall(message) => write!(f, "npm install failed: {message}"),
@@ -474,7 +474,9 @@ pub async fn install_managed_tool(
     on_line: &InstallLineFn<'_>,
 ) -> Result<(), ManagedToolError> {
     let tool = managed_tool(provider_id).ok_or_else(|| {
-        ManagedToolError::NotManaged(format!("'{provider_id}' is not a Berd-managed ACP bridge"))
+        ManagedToolError::NotManaged(format!(
+            "'{provider_id}' is not a Bolster HQ-managed ACP bridge"
+        ))
     })?;
     let packages_root = managed_packages_root(app).ok_or_else(|| {
         ManagedToolError::AppData("app data directory is unavailable".to_string())
@@ -534,7 +536,7 @@ async fn install_npm_tool(
     })?;
 
     on_line(&format!(
-        "Installing {}@{} into Berd's app data from the checked-in lockfile",
+        "Installing {}@{} into Bolster HQ's app data from the checked-in lockfile",
         tool.package, tool.version
     ));
     let install_result = run_pinned_npm_install(
@@ -812,7 +814,7 @@ fn write_transaction_journal(
 
 fn journal_recovery_error(path: &Path, detail: impl std::fmt::Display) -> std::io::Error {
     std::io::Error::other(format!(
-        "cannot recover managed ACP transaction journal {}: {detail}. Preserve this file and any .berd-backup artifacts, restore access or repair/remove the journal after inspecting those backups, then restart Berd",
+        "cannot recover managed ACP transaction journal {}: {detail}. Preserve this file and any .berd-backup artifacts, restore access or repair/remove the journal after inspecting those backups, then restart Bolster HQ",
         path.display()
     ))
 }

@@ -6,7 +6,7 @@ export function BerdIcon({ className = "" }: { className?: string }) {
   return (
     <span
       role="img"
-      aria-label="Berd"
+      aria-label="Bolster HQ"
       className={cn("inline-block bg-current", className)}
       style={{
         WebkitMaskImage: `url(${berdIconMask})`,

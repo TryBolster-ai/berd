@@ -133,7 +133,7 @@ impl DoctorReport {
     /// (sensitive settings are reported as keys only, never values), so the
     /// output is safe to include verbatim.
     pub fn to_diagnostic_text(&self) -> String {
-        let mut out = String::from("Berd doctor report\n");
+        let mut out = String::from("Bolster HQ doctor report\n");
 
         let mut category_order: Vec<&str> = Vec::new();
         for check in &self.checks {
@@ -1078,17 +1078,17 @@ fn build_managed_node_runtime_check(
     let (status, message) = match state {
         ManagedNodeRuntimeState::Ready => (
             CheckStatus::Pass,
-            format!("Berd-managed Node.js {version} is installed"),
+            format!("Bolster HQ-managed Node.js {version} is installed"),
         ),
         ManagedNodeRuntimeState::Broken => (
             CheckStatus::Warn,
-            format!("Berd-managed Node.js {version} is damaged; run the fix to reinstall it"),
+            format!("Bolster HQ-managed Node.js {version} is damaged; run the fix to reinstall it"),
         ),
         ManagedNodeRuntimeState::Missing if npm_tools.is_empty() => return None,
         ManagedNodeRuntimeState::Missing => (
             CheckStatus::Warn,
             format!(
-                "Berd-managed Node.js {version} is not installed; Berd-installed agent tools require it"
+                "Bolster HQ-managed Node.js {version} is not installed; Bolster HQ-installed agent tools require it"
             ),
         ),
     };
@@ -1099,15 +1099,15 @@ fn build_managed_node_runtime_check(
         ManagedNodeRuntimeState::Missing => "missing",
     };
     let mut detail = vec![
-        "checked: Berd-managed Node.js runtime".to_string(),
+        "checked: Bolster HQ-managed Node.js runtime".to_string(),
         format!("pinned version: {version}"),
         format!("install dir: {}", install_dir.display()),
         format!("state: {state_label}"),
     ];
     if npm_tools.is_empty() {
-        detail.push("Berd-installed npm tools: none".to_string());
+        detail.push("Bolster HQ-installed npm tools: none".to_string());
     } else {
-        detail.push("Berd-installed npm tools:".to_string());
+        detail.push("Bolster HQ-installed npm tools:".to_string());
         detail.extend(npm_tools.iter().map(|name| format!("- {name}")));
     }
 
@@ -1132,7 +1132,7 @@ fn build_managed_node_runtime_check(
         // confirmation dialog displays, not a shell command.
         check.fix_type = Some(FixType::Command);
         check.fix_command = Some(format!(
-            "download and install Node.js {version} into Berd's app data"
+            "download and install Node.js {version} into Bolster HQ's app data"
         ));
     }
     Some(check)
@@ -1471,7 +1471,7 @@ fn doctor_timeout_report(timeout_duration: Duration) -> DoctorReport {
             path: None,
             bridge_path: None,
             raw_output: Some(format!(
-                "checked: app-side doctor timeout\ntimeout_seconds: {}\nmessage: Berd stopped waiting for Doctor checks so the page could render. The upstream doctor crate may still have an unbounded subprocess running.",
+                "checked: app-side doctor timeout\ntimeout_seconds: {}\nmessage: Bolster HQ stopped waiting for Doctor checks so the page could render. The upstream doctor crate may still have an unbounded subprocess running.",
                 timeout_duration.as_secs()
             )),
             auth_status: None,
@@ -2526,7 +2526,7 @@ mod tests {
         assert_eq!(
             check.message,
             format!(
-                "Berd-managed Node.js {} is installed",
+                "Bolster HQ-managed Node.js {} is installed",
                 pinned_node_version()
             )
         );

@@ -397,7 +397,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                       onClick={onSwitchToClassicBerd}
                       className="b-btn b-btn-secondary"
                     >
-                      Switch to classic Berd view
+                      Switch to classic view
                     </button>
                   )}
                 </div>

@@ -17,9 +17,9 @@ use crate::contract::{Contract, Field, Noun, Verb};
 const HELP_WIDTH: usize = 80;
 
 const TOP_LEVEL_LONG_ABOUT: &str = "\
-Control the Berd desktop app from the command line.
+Control the Bolster HQ desktop app from the command line.
 
-berdctl talks to the running Berd desktop app and acts on what the user
+berdctl talks to the running Bolster HQ desktop app and acts on what the user
 sees there:
 
   session   chat sessions        create, open, list, get, rename, move,
@@ -53,9 +53,9 @@ Examples:
 Exit codes:
   0  success — the JSON result is on stdout
   1  the app refused the command — stderr carries `code: message`
-  2  transport failure between berdctl and the app — confirm Berd is running,
-     app control is enabled, and this is a Berd-started agent session
-  3  not running inside a Berd desktop app session, the app is not running,
+  2  transport failure between berdctl and the app — confirm Bolster HQ is running,
+     app control is enabled, and this is a Bolster HQ-started agent session
+  3  not running inside a Bolster HQ desktop app session, the app is not running,
      or this berdctl no longer matches the app — stderr explains which";
 
 pub fn build_cli(contract: &Contract) -> Command {
@@ -68,7 +68,7 @@ pub fn build_cli(contract: &Contract) -> Command {
     let mut cmd = Command::new("berdctl")
         .bin_name("berdctl")
         .term_width(HELP_WIDTH)
-        .about("Control the Berd desktop app (sessions, projects, agents, skills) from the command line")
+        .about("Control the Bolster HQ desktop app (sessions, projects, agents, skills) from the command line")
         .long_about(TOP_LEVEL_LONG_ABOUT)
         .after_long_help(TOP_LEVEL_EXAMPLES)
         .subcommand_required(true)

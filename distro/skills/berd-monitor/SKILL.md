@@ -1,17 +1,17 @@
 ---
 name: berd-monitor
 description: >-
-  Run a long-lived command outside the current Berd turn and wake the owning
+  Run a long-lived command outside the current Bolster HQ turn and wake the owning
   session with actionable stdout. Use for builds, tests, reviews, deployments,
   polling, watchers, and other external waits.
 metadata:
   berdBundled: true
 ---
 
-# Berd Monitor
+# Bolster HQ Monitor
 
 Use `berd-monitor` when a command may outlive the current turn. It detaches the
-producer from Berd and the agent harness, buffers output across delivery
+producer from Bolster HQ and the agent harness, buffers output across delivery
 failures, and sends complete stdout lines to the exact originating session.
 
 Run short, bounded commands normally. Do not hold a turn open with `sleep`,

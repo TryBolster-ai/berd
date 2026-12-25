@@ -1,7 +1,7 @@
 {
   "remoteSessionUnavailable": {
     "title": "This session is no longer available",
-    "description": "This chat is no longer available on the remote host. Any messages still available are shown above, but may disappear when you restart Berd. Save any important information before closing the app. Start a new chat to continue."
+    "description": "This chat is no longer available on the remote host. Any messages still available are shown above, but may disappear when you restart Bolster HQ. Save any important information before closing the app. Start a new chat to continue."
   },
   "attachments": {
     "alt": "Attachment {{index}}",
@@ -81,7 +81,7 @@
     "voiceInputFailedTitle": "Voice dictation failed",
     "voiceInputNoMicrophoneDescription": "Connect or select a microphone, then try voice dictation again.",
     "voiceInputNoMicrophoneTitle": "No microphone found",
-    "voiceInputPermissionDescription": "Allow microphone access for Berd in System Settings, then try voice dictation again.",
+    "voiceInputPermissionDescription": "Allow microphone access for Bolster HQ in System Settings, then try voice dictation again.",
     "voiceInputPermissionTitle": "Microphone access is blocked",
     "voiceInputUnavailableDescription": "Another app may be using your microphone, or macOS could not start recording. Close other recording apps and try again.",
     "voiceInputUnavailableTitle": "Microphone is unavailable",
@@ -425,7 +425,7 @@
     "redactedThinking": "(thinking redacted)",
     "responseFeedbackGood": "Good response",
     "responseFeedbackBad": "Bad response",
-    "sessionFeedbackQuestion": "How is your Berd session going?",
+    "sessionFeedbackQuestion": "How is your Bolster HQ session going?",
     "sessionFeedbackGood": "Good",
     "sessionFeedbackFine": "Fine",
     "sessionFeedbackBad": "Bad",
@@ -435,8 +435,8 @@
     },
     "notificationLabel": "Incoming update",
     "notificationNamedLabel": "Update from {{sender}}",
-    "berdctlCrossSessionLabel": "Sent by Berd from another session",
-    "berdctlCrossSessionNamedLabel": "Sent by Berd from another session · source: {{sender}}",
+    "berdctlCrossSessionLabel": "Sent by Bolster HQ from another session",
+    "berdctlCrossSessionNamedLabel": "Sent by Bolster HQ from another session · source: {{sender}}",
     "steerLabel": "Steered",
     "viewMore": "View more",
     "viewLess": "View less",
@@ -638,7 +638,7 @@
         "muted": "Microphone muted",
         "stopped": "Voice conversation ended",
         "userSpeaking": "Speech detected",
-        "assistantSpeaking": "Berd is speaking",
+        "assistantSpeaking": "Bolster HQ is speaking",
         "errors": {
           "initialize": "Voice controls could not start. Open the voice session to try again.",
           "show": "Voice controls could not appear. Open the voice session to continue.",

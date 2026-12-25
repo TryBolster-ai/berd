@@ -588,7 +588,7 @@ pub(crate) fn require_success(output: &ScriptOutput) -> Result<(), RemoteBackend
                     "the remote host could not bind a port for goose serve".to_string()
                 }
                 RemoteBackendErrorKind::DaemonConflict => {
-                    "another Berd client is using this remote account with an incompatible Goose launch configuration"
+                    "another Bolster HQ client is using this remote account with an incompatible Goose launch configuration"
                         .to_string()
                 }
                 RemoteBackendErrorKind::DaemonChanged => {

@@ -754,7 +754,7 @@ mod tests {
             app_log_dir,
             goose_state_logs_dir: state_logs,
         };
-        let bytes = build_logs_zip(Some(&dirs), Some("Berd doctor report\n")).unwrap();
+        let bytes = build_logs_zip(Some(&dirs), Some("Bolster HQ doctor report\n")).unwrap();
 
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut names = Vec::new();
@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn build_logs_zip_includes_doctor_report_without_log_dirs() {
-        let bytes = build_logs_zip(None, Some("Berd doctor report\nall good"))
+        let bytes = build_logs_zip(None, Some("Bolster HQ doctor report\nall good"))
             .expect("doctor-only zip should build");
 
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();

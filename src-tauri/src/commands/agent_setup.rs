@@ -1034,7 +1034,7 @@ async fn ensure_managed_runtime(
         app,
         registry,
         provider_id,
-        &format!("Installing Berd-managed Node.js {version}"),
+        &format!("Installing Bolster HQ-managed Node.js {version}"),
     );
 
     let app_for_lines = app.clone();

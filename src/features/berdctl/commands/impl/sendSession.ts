@@ -57,7 +57,7 @@ export const sendSessionCommand = defineCommand({
   description:
     "Send a prompt into an existing chat session without opening or focusing it. " +
     "Idle sends are fire-and-forget and visibly add a user message marked as sent " +
-    "by Berd from another session. Running sessions are refused by default; use " +
+    "by Bolster HQ from another session. Running sessions are refused by default; use " +
     "--if-running steer to add context to the active run, or --if-running queue " +
     "to send one follow-up after the current run finishes. Use --from to give " +
     "the sending session or tool a concise visible label in the transcript. " +
@@ -65,7 +65,7 @@ export const sendSessionCommand = defineCommand({
   helpFooter: `Example:
   berdctl session send --session-id <session-id> \\
     --prompt "Check the latest CI failure" --if-running queue \\
-    --from "the Berd session handling CI" --delivery-id <stable-id> --json
+    --from "the Bolster HQ session handling CI" --delivery-id <stable-id> --json
 
 Result:
   {"session_id": "...", "send_status": "dispatched"|"steered"|"queued"|"deduplicated"}

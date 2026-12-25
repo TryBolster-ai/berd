@@ -140,7 +140,7 @@ export function WelcomeStep({
             <ProjectArtifactPreview
               input={{
                 projectId: "berd-welcome",
-                name: "Welcome to Berd",
+                name: "Welcome to Bolster HQ",
                 color: "olive",
                 artifact: {
                   seed: 18,

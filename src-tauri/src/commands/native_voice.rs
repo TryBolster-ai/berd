@@ -579,7 +579,7 @@ impl NativeVoiceState {
             .lock()
             .map_err(|_| "native voice state lock was poisoned".to_string())?;
         if runtime.voice_input_quarantined {
-            Err("Voice recognition did not stop safely. Restart Berd before starting another voice conversation.".to_string())
+            Err("Voice recognition did not stop safely. Restart Bolster HQ before starting another voice conversation.".to_string())
         } else {
             Ok(())
         }
@@ -595,7 +595,7 @@ impl NativeVoiceState {
             if let Ok(mut runtime) = self.runtime.lock() {
                 runtime.voice_input_quarantined = true;
             }
-            Some("Voice recognition did not stop safely. Restart Berd before starting another voice conversation.".to_string())
+            Some("Voice recognition did not stop safely. Restart Bolster HQ before starting another voice conversation.".to_string())
         } else {
             Some(error.to_string())
         }
@@ -1241,7 +1241,7 @@ where
     let (available, unavailable_reason) = if voice_input_quarantined {
         (
                 false,
-                Some("Voice recognition did not stop safely. Restart Berd before starting another voice conversation.".to_string()),
+                Some("Voice recognition did not stop safely. Restart Bolster HQ before starting another voice conversation.".to_string()),
             )
     } else if session_id.is_some() || parakeet_available || macos_available {
         (true, None)
@@ -1667,7 +1667,7 @@ pub async fn start_native_voice_conversation(
             .lock()
             .map_err(|_| "native voice state lock was poisoned".to_string())?;
         if runtime.voice_input_quarantined {
-            return Err("Voice recognition did not stop safely. Restart Berd before starting another voice conversation.".to_string());
+            return Err("Voice recognition did not stop safely. Restart Bolster HQ before starting another voice conversation.".to_string());
         }
         if runtime.session_id.is_some() {
             return Err("A native voice conversation is already active.".to_string());
@@ -3109,7 +3109,7 @@ mod tests {
                 timeout: Duration::from_millis(20),
             }))
             .expect("quarantine is terminal");
-        assert!(message.contains("Restart Berd"));
+        assert!(message.contains("Restart Bolster HQ"));
         assert!(state.ensure_voice_input_not_quarantined().is_err());
 
         let admission = BerdAdmissionCoordinator::default();
@@ -3137,7 +3137,7 @@ mod tests {
         assert!(status
             .unavailable_reason
             .as_deref()
-            .is_some_and(|reason| reason.contains("Restart Berd")));
+            .is_some_and(|reason| reason.contains("Restart Bolster HQ")));
     }
 
     #[test]

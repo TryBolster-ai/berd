@@ -48,7 +48,7 @@ Result:
 
 "active_project_id" is a stable identifier that does not change when the
 project is renamed; "active_project_name" is the project's current display
-name and may not match the id (e.g. "goose-internal" / "Berd").`,
+name and may not match the id (e.g. "goose-internal" / "Bolster HQ").`,
   schema: getContextSchema,
   execute: async (): Promise<GetContextResult> => {
     const [

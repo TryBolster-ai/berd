@@ -3671,7 +3671,7 @@ fn create_tts_slot(
         TtsBackendConfig::Siri {
             voice, language, ..
         } => format!(
-            "Siri TTS voice {voice:?} ({language}) is unavailable: {error}. Download it in Berd Voice settings or select another installed voice with --voice and --language"
+            "Siri TTS voice {voice:?} ({language}) is unavailable: {error}. Download it in Bolster HQ Voice settings or select another installed voice with --voice and --language"
         ),
         _ => error,
     })
@@ -3886,7 +3886,7 @@ fn create_input_runtime(
             {
                 let status = berd_call::mac_speech::mac_speech_status().map_err(|error| {
                     format!(
-                        "Could not check the default macOS speech recognition engine: {error}. Open Berd Voice settings to verify or install the current-locale model"
+                        "Could not check the default macOS speech recognition engine: {error}. Open Bolster HQ Voice settings to verify or install the current-locale model"
                     )
                 })?;
                 validate_macos_stt_status(&status)?;
@@ -3939,7 +3939,7 @@ fn create_input_runtime(
     })
     .map_err(|error| match config {
         SttBackendConfig::Macos => format!(
-            "Could not start the default macOS speech recognition engine: {error}. Open Berd Voice settings to verify or install the current-locale model"
+            "Could not start the default macOS speech recognition engine: {error}. Open Bolster HQ Voice settings to verify or install the current-locale model"
         ),
         _ => error,
     })
@@ -3965,9 +3965,9 @@ fn validate_macos_stt_status(
         );
     }
     let action = match status.model_status.as_str() {
-        "downloading" => "Wait for the download to finish in Berd Voice settings",
-        "available" => "Download the current-locale model in Berd Voice settings",
-        _ => "Open Berd Voice settings to verify or install the current-locale model",
+        "downloading" => "Wait for the download to finish in Bolster HQ Voice settings",
+        "available" => "Download the current-locale model in Bolster HQ Voice settings",
+        _ => "Open Bolster HQ Voice settings to verify or install the current-locale model",
     };
     Err(format!(
         "The default macOS SpeechTranscriber model is not ready (model status: {}). {action}, or explicitly select --stt-backend parakeet or --stt-backend openai",
@@ -4051,7 +4051,7 @@ fn public_tts_startup_error(config: &TtsBackendConfig) -> String {
                 .into()
         }
         TtsBackendConfig::Siri { .. } =>
-            "Siri TTS could not initialize; download the selected voice in Berd Voice settings or select another installed voice"
+            "Siri TTS could not initialize; download the selected voice in Bolster HQ Voice settings or select another installed voice"
                 .into(),
         TtsBackendConfig::Pocket { .. } =>
             "Pocket TTS could not initialize; verify the selected Pocket bundle and voice".into(),
@@ -4061,7 +4061,7 @@ fn public_tts_startup_error(config: &TtsBackendConfig) -> String {
 fn public_stt_startup_error(config: &SttBackendConfig) -> String {
     match config {
         SttBackendConfig::Macos => {
-            "macOS speech recognition could not initialize; verify SpeechTranscriber availability, locale support, and the installed model in Berd Voice settings"
+            "macOS speech recognition could not initialize; verify SpeechTranscriber availability, locale support, and the installed model in Bolster HQ Voice settings"
                 .into()
         }
         SttBackendConfig::Parakeet { .. } => {
@@ -6673,7 +6673,7 @@ mod tests {
         .err()
         .unwrap();
         assert!(unavailable_siri.contains("is unavailable"));
-        assert!(unavailable_siri.contains("Download it in Berd Voice settings"));
+        assert!(unavailable_siri.contains("Download it in Bolster HQ Voice settings"));
 
         let status = |supported: bool, locale_supported: bool, model_status: &str, ready: bool| {
             berd_call::mac_speech::MacSpeechEngineStatus {
