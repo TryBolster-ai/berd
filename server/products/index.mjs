@@ -339,9 +339,10 @@ export function createProducts({
     wakeTalk,
     appsChanged,
     /** Reads one pull request now. Somebody who comes back from GitHub has just merged
-        it, more often than not, and should not still be asked to. */
+        it, more often than not, and should not still be asked to. Nobody waits for it, and
+        two looks at the same change go one after the other. */
     lookAt(changeId) {
-      look(changeId).catch((err) => console.error("[products]", err.message));
+      jobs.add(`look:${changeId}`, () => look(changeId));
     },
     pictureExists: async (id) => Boolean(await readPicture(id)),
   };

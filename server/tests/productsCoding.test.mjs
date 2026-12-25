@@ -1054,7 +1054,7 @@ test("a change of HQ itself is live once this server has it", async () => {
 
   const now = async () => {
     await ok("POST", `/changes/${start.changeId}/look`, "ana", {});
-    await new Promise((r) => setTimeout(r, 60));
+    await idle();
     change = await changeOf(id, start.changeId);
     const release = checkOf(change, "release");
     return [change.status, release?.state, release?.text];
