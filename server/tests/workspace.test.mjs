@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { after, before, test } from "node:test";
+import { UnifiedDbAdapter } from "../db/adapter.mjs";
+import { createHqServer } from "../hq-server.mjs";
 import { splitSharedConversations } from "../workspace/directMessages.mjs";
 import { startServer } from "./helpers.mjs";
 
@@ -298,4 +303,36 @@ test("old shared conversations are split between the people in them", async () =
   // A name that matches nobody makes the rest unclear, so it stays with Cat.
   assert.equal(where.s6, "dm:person:cat:cat");
   assert.equal(where.s7, "dm:person:cat:cat");
+});
+
+test("a new, empty server can be set up", async () => {
+  const dataRoot = fs.mkdtempSync(path.join(os.tmpdir(), "hq-empty-"));
+  const db = new UnifiedDbAdapter({ sqlitePath: path.join(dataRoot, "hq.db") });
+  await db.init();
+  const server = createHqServer(db, {
+    dataRoot,
+    requireAuth: false,
+    disableScheduler: true,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const at = `http://127.0.0.1:${server.address().port}/api/v1/workspace`;
+  try {
+    const before = await fetch(at);
+    assert.equal(before.status, 200);
+    assert.equal((await before.json()).workspace, null);
+    const people = [{ id: "ana", name: "Ana", role: "Founder", email: "" }];
+    const setup = await fetch(`${at}/setup`, {
+      method: "POST",
+      body: JSON.stringify({ workspace: { people, currentUserId: "ana" } }),
+    });
+    assert.equal(setup.status, 200);
+    const { workspace } = await (await fetch(at)).json();
+    assert.equal(workspace.people[0].name, "Ana");
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await server.files.stop();
+    await db.close();
+    fs.rmSync(dataRoot, { recursive: true, force: true });
+  }
 });

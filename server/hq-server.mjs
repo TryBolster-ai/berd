@@ -1340,7 +1340,9 @@ export function createHqServer(adapter = db, options = {}) {
         userId: auth.userId,
         readBody: () => readJsonBody(req),
         catalog: modelCatalog,
-        visibleAgents: fullSnapshot.agents.filter((a) =>
+        // A server that is not set up yet has no workspace. Without this it failed here
+        // for every request, also for the one that sets it up.
+        visibleAgents: (fullSnapshot?.agents ?? []).filter((a) =>
           canUserAccessAgent(a, auth.userId),
         ),
       });
