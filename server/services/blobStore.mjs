@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { cleanKey } from "../apps/sendable.mjs";
+import { isDatabaseTrouble } from "../db/errors.mjs";
 
 function hmacSha256(key, data) {
   return crypto.createHmac("sha256", key).update(data).digest();
@@ -172,6 +173,7 @@ const NOBODYS_CHAT = "dm:files";
    were typed into the vault by hand, so those go on working. */
 const ACCESS_KEY = "vault://s3-access-key";
 const SECRET_KEY = "vault://s3-secret-key";
+export const STORAGE_KEYS = [ACCESS_KEY, SECRET_KEY];
 
 /** What the server was started with, which comes before what an admin saved. */
 const fromServer = (name) => (process.env[name] || "").trim();
@@ -268,6 +270,7 @@ export class BlobStoreService {
   async getPublicS3Status() {
     const place = await this.#place();
     const cfg = await this.getS3Config().catch((err) => {
+      if (isDatabaseTrouble(err)) throw err;
       console.error("[blobs] the keys of the bucket:", err.message);
       return { mode: "s3", s3Configured: false, keysUnreadable: true };
     });

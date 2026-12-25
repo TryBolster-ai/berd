@@ -279,14 +279,23 @@ export function containersOf(tree: StuffTree, id: string): string[] {
   return out;
 }
 
-/** The folder of Files that something is or is in, also through folders that were made
-    here. It decides who sees what is made there. */
-export const folderAround = (tree: StuffTree, id: string | null) =>
-  id === null
-    ? undefined
-    : [id, ...containersOf(tree, id)]
-        .map((at) => filesFolder(tree.files, at))
-        .find((folder) => folder !== undefined);
+/**
+ * The folder of Files that something is or is in, also through folders that were made
+ * here. It decides who sees what is made there.
+ *
+ * Not through a section: that is there for everyone, also with what is in it, wherever
+ * someone put it. A dialog said that only who can open the private folder around Channels
+ * sees the name of a new folder in there, and everybody did.
+ */
+export function folderAround(tree: StuffTree, id: string | null) {
+  if (id === null) return undefined;
+  for (const at of [id, ...containersOf(tree, id)]) {
+    if (isSection(at)) return undefined;
+    const folder = filesFolder(tree.files, at);
+    if (folder) return folder;
+  }
+  return undefined;
+}
 
 /** Whether something is there without anyone having put it there. */
 export const isHome = (
@@ -315,7 +324,7 @@ const ordered = (tree: StuffTree, parentId: string | null) =>
 /** A new place. `makesRoom` is one that only gets another order, because there was no room
     beside it. The server leaves it in its folder when it is in one: someone who does not
     see that folder has it at the top, and took it out by moving something else there. */
-export type Move = Omit<Place, "title"> & { makesRoom?: boolean };
+export type Move = Omit<Place, "title"> & { makesRoom: boolean };
 
 /**
  * The places that put things somewhere.
@@ -333,7 +342,7 @@ export function movesTo(
   return placesAt(beside, ids, at < 0 ? beside.length : at).map((p) => ({
     ...p,
     parentId,
-    ...(!ids.includes(p.id) && { makesRoom: true }),
+    makesRoom: !ids.includes(p.id),
   }));
 }
 

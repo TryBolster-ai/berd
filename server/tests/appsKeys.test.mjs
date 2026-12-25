@@ -212,6 +212,47 @@ test("a refused key that the server was started with is replaced there", async (
   );
 });
 
+test("a key that was just put in is not judged by the one before it", async () => {
+  await connect("anthropic");
+  await sync();
+  outside.lists[HOSTS.anthropic] = says(401);
+  await hq.server.modelCatalog.refresh("anthropic");
+  assert.equal((await connection("anthropic")).status, "broken");
+  // Whoever saved it reads the list again before HQ has fetched the models with it.
+  let answerNow;
+  const wait = new Promise((resolve) => {
+    answerNow = resolve;
+  });
+  let asked = 0;
+  outside.lists[HOSTS.anthropic] = async () => {
+    asked += 1;
+    if (asked > 1) await wait;
+    return Response.json({ data: [{ id: "claude-opus-5-6" }] });
+  };
+  const path = "/apps/anthropic/connections/key";
+  await call("PATCH", path, { secret: "good-again" });
+  assert.equal((await connection("anthropic")).status, "on");
+  answerNow();
+  await sync();
+  assert.equal((await connection("anthropic")).status, "on");
+});
+
+test("a database that is away for a moment does not make a good key unreadable", async (t) => {
+  t.mock.method(console, "error", () => {});
+  await connect("anthropic");
+  const { queryOne } = hq.db;
+  t.mock.method(hq.db, "queryOne", (sql, ...more) => {
+    if (sql.includes("FROM vault_secrets"))
+      throw new Error("Connection terminated unexpectedly");
+    return queryOne.call(hq.db, sql, ...more);
+  });
+  // Every open HQ keeps the list it has then.
+  for (const path of ["/apps", "/blobs/status"])
+    await call("GET", path, undefined, 503);
+  t.mock.restoreAll();
+  assert.equal((await connection("anthropic")).status, "on");
+});
+
 test("a saved key that cannot be read hides no other app, and can be replaced or removed", async (t) => {
   const logged = t.mock.method(console, "error", () => {});
   /** As after the vault's own key changed. */

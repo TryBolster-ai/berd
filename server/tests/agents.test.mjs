@@ -217,6 +217,9 @@ test("when the AI company refuses, whoever asked reads its reason", async () => 
     const noKey = (await ask("coo", { threadKey: "bugs", messageId })).at(-1);
     assert.match(noKey.error, /did not accept its key/);
     assert.doesNotMatch(noKey.error, /sk-ab/);
+    // HQ looks at the key again after that, and the answer does not wait for it. It is
+    // over once this one had its turn, or it would take an answer of the next test.
+    await hq.server.modelCatalog.recheck("anthropic");
   } finally {
     globalThis.fetch = realFetch;
   }

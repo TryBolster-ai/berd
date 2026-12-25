@@ -1,6 +1,7 @@
 import { AppError } from "../apps/index.mjs";
 import { cleanKey } from "../apps/sendable.mjs";
-import { VAULT_OWNERS } from "../services/vaultService.mjs";
+import { STORAGE_KEYS } from "../services/blobStore.mjs";
+import { mayGoTo, VAULT_OWNERS } from "../services/vaultService.mjs";
 import { KEY_REFUSED, PROVIDERS } from "./providers.mjs";
 
 /**
@@ -14,12 +15,25 @@ export function aiApps({ vault, catalog }) {
   const own = vault.ownedBy(VAULT_OWNERS.accounts);
 
   return PROVIDERS.map((provider) => {
-    const { id, label, about, keyHelp } = provider;
+    const { id, label, about, keyHelp, host } = provider;
     const handle = `vault://${VAULT_OWNERS.accounts}${id}`;
+    /**
+     * The keys of this account from before accounts were apps go, or one of them would be
+     * found again.
+     *
+     * Only those, because what is deleted here cannot be read back. The vault's form began
+     * with Anthropic chosen and had no choice for something else, so other secrets can
+     * have that name too: a token of another service, or the keys of the file storage. All
+     * of them used to go. They stay, without the name.
+     */
     const forgetOlder = async (userId) => {
-      for (const secret of await vault.listSecrets())
-        if (secret.provider === id)
-          await vault.deleteSecret(secret.handle, userId);
+      for (const secret of await vault.listSecrets()) {
+        if (secret.provider !== id) continue;
+        const isItsKey =
+          mayGoTo(secret, host) && !STORAGE_KEYS.includes(secret.handle);
+        if (isItsKey) await vault.deleteSecret(secret.handle, userId);
+        else await vault.leaveProvider(secret.handle, userId);
+      }
     };
     const mayChange = () => {
       if (catalog.isFixed(id))

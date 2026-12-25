@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { cleanKey } from "../apps/sendable.mjs";
+import { isDatabaseTrouble } from "../db/errors.mjs";
 import { VAULT_OWNERS } from "../services/vaultService.mjs";
 import { WorkflowError } from "./errors.mjs";
 
@@ -285,7 +286,10 @@ export function createConnections({
     async webhookPath({ id, connectorId }) {
       const path = `/api/v1/hooks/${id}`;
       if (!registry.get(connectorId).webhook?.unsigned) return path;
-      const token = await webhookSecretOf(id).catch(() => null);
+      const token = await webhookSecretOf(id).catch((err) => {
+        if (isDatabaseTrouble(err)) throw err;
+        return null;
+      });
       if (token === null) return null;
       return token ? `${path}/${token}` : path;
     },

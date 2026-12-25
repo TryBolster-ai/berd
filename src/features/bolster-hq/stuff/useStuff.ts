@@ -119,12 +119,15 @@ export const stuffActions = {
     const place = useStuff.getState().places.find((p) => p.id === id);
     void this.remove(id);
     return () => {
-      if (place) void this.put([place]);
+      if (place) void this.put([{ ...place, makesRoom: false }]);
     };
   },
 
   /** Gives its id, or null when it could not be made. */
-  async addFolder(title: string, { parentId, position }: Omit<Move, "id">) {
+  async addFolder(
+    title: string,
+    { parentId, position }: Pick<Place, "parentId" | "position">,
+  ) {
     const made = await change(
       (places) => places,
       () =>

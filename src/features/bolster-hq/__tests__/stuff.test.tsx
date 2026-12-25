@@ -33,7 +33,9 @@ vi.mock("../files/drive/useOuterRows", () => ({
 // The screen of a folder needs a browser that can scroll. What it is given shows alone.
 vi.mock("../files/later", async (original) => ({
   ...(await original<typeof import("../files/later")>()),
-  FilesView: ({ also }: { also?: ReactNode }) => also,
+  FilesView: ({ also }: { also?: ReactNode }) => (
+    <section aria-label="Files">{also}</section>
+  ),
 }));
 
 /** What the server keeps, and everything it was asked to do. */
@@ -823,6 +825,55 @@ describe("a folder that was made in a private folder of Files", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Plan" }));
     expect(hq()).toMatchObject({ view: "file", activeFileId: "plan" });
+  });
+});
+
+describe("the screen of Files with Stuff", () => {
+  it("is the same list from the top into a folder and back", () => {
+    useFiles.setState({
+      files: byId(fileWith({ id: "fin", title: "finance", kind: "folder" })),
+    });
+    turnOn();
+    startWith(place("channel:bugs", "file:fin"));
+    act(() => useBolsterHqStore.setState({ activeFileId: null }));
+    render(<FilesWithStuff />);
+    const list = screen.getByRole("region", { name: "Files" });
+    act(() => useBolsterHqStore.setState({ activeFileId: "fin" }));
+    expect(screen.getByRole("button", { name: "bugs" })).toBeVisible();
+    // Whoever uses the keyboard is still in it.
+    expect(screen.getByRole("region", { name: "Files" })).toBe(list);
+    act(() => useBolsterHqStore.setState({ activeFileId: null }));
+    expect(screen.queryByRole("button", { name: "bugs" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Files" })).toBe(list);
+  });
+});
+
+describe("choosing a folder among very many", () => {
+  it("always offers those that were made in Stuff", async () => {
+    useFiles.setState({
+      files: byId(
+        ...Array.from({ length: 230 }, (_, i) =>
+          fileWith({ id: `f${i}`, title: `Folder ${i}`, kind: "folder" }),
+        ),
+      ),
+    });
+    turnOn();
+    // After Files, as it is by itself.
+    startWith({ ...MARKETING, position: 6000 });
+    const user = userEvent.setup();
+    show();
+    await openMenu(user, "bugs");
+    await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("30 more. Search to find them."),
+    ).toBeVisible();
+    await choose(user, "Marketing");
+    await waitFor(() =>
+      expect(kept.find((p) => p.id === "channel:bugs")?.parentId).toBe(
+        "folder:mk",
+      ),
+    );
   });
 });
 

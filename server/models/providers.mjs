@@ -4,6 +4,7 @@
  * gateway treat them all the same, so adding one means adding an entry.
  *
  * `about` and `keyHelp` are what Apps shows where an admin connects the account.
+ * `host` is where its key goes, which tells it from other secrets of the vault.
  *
  * A model is described as:
  *   id, name    what to send, and what to show
@@ -114,6 +115,7 @@ const anthropic = {
     "Claude models for agents, product managers and Customize. The only one that can also search the web.",
   keyHelp:
     "Make one in the Claude Console, under API keys. Anthropic bills what HQ uses to that account.",
+  host: "api.anthropic.com",
   envKeys: ["ANTHROPIC_API_KEY"],
   /* What HQ uses until told otherwise. The first default,
      claude-sonnet-4-20250514, was retired on June 15, 2026, and every Claude call
@@ -265,6 +267,7 @@ const openai = {
   about: "GPT models for agents, product managers and Customize.",
   keyHelp:
     "Make one on the OpenAI Platform, under API keys. OpenAI bills what HQ uses to that account.",
+  host: "api.openai.com",
   envKeys: ["OPENAI_API_KEY"],
   // OpenAI's own replacement for gpt-4o-mini, which it shuts down in January 2027.
   standard: describe("gpt-6-luna", {
@@ -377,6 +380,7 @@ const google = {
   about: "Gemini models for agents, product managers and Customize.",
   keyHelp:
     "Make one in Google AI Studio. Google bills what HQ uses to that account.",
+  host: "generativelanguage.googleapis.com",
   envKeys: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
   // Google's own replacement for gemini-2.5-flash, shut down December 1, 2026.
   standard: describe("gemini-3.5-flash-lite", {

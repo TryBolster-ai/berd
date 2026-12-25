@@ -242,6 +242,47 @@ test("an AI account has one key, also when it was typed into the vault before", 
   assert.equal(await hq.server.modelCatalog.choose({}), null);
 });
 
+test("secrets that only have the name of an AI provider stay, without it", async () => {
+  // The vault's form began with Anthropic, and had no choice for something else.
+  const type = (handle, allowedDomains) =>
+    hq.call("POST", "/vault/secrets", {
+      as: "ana",
+      body: {
+        handle,
+        provider: "anthropic",
+        allowedDomains,
+        secretValue: `value-of-${handle}`,
+      },
+    });
+  const left = async () =>
+    (await secrets()).map((s) => [s.handle, s.provider]).sort();
+  await type("vault://anthropic-prod", ["api.anthropic.com"]);
+  await type("vault://gitlab-token", ["gitlab.com"]);
+  // Nothing looks at where the keys of the file storage may go.
+  await type("vault://s3-access-key", ["api.anthropic.com"]);
+
+  await ok("PATCH", "/anthropic/connections/key", { secret: "newer" });
+  const others = [
+    ["vault://gitlab-token", "custom"],
+    ["vault://s3-access-key", "custom"],
+  ];
+  assert.deepEqual(await left(), [
+    ["vault://accounts/anthropic", "anthropic"],
+    ...others,
+  ]);
+  // The same without a new one before it, and none of them is taken for the account then.
+  await type("vault://gitlab-token", ["gitlab.com"]);
+  await ok("DELETE", "/anthropic/connections/key");
+  assert.deepEqual(await left(), others);
+  assert.deepEqual((await app("anthropic")).connections, []);
+  const kept = await hq.db.queryAll("SELECT handle FROM vault_secrets");
+  assert.equal(kept.length, 2);
+  for (const [handle] of others)
+    await hq.call("DELETE", `/vault/secrets/${encodeURIComponent(handle)}`, {
+      as: "ana",
+    });
+});
+
 test("a key the server was started with shows, and is not changed here", async () => {
   process.env.OPENAI_API_KEY = "from-the-server";
   const [connection] = (await app("openai")).connections;

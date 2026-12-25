@@ -90,8 +90,17 @@ const toPlace = (row) => ({
  * @param seenBy by kind, `(userId)` gives a function that says of an id whether this
  *   person may see that. Only asked when there are places of that kind
  * @param filePlace `(id, tx)` gives the `kind` and `parent_id` of a file, null without one
+ * @param filesShownTo `(userId)` gives a function that says of the id of a file whether HQ
+ *   shows it to this person. An admin may see more than that
  */
-export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
+export function createStuff({
+  db,
+  may,
+  broadcast,
+  seenBy,
+  filePlace,
+  filesShownTo,
+}) {
   const rowsOf = async (tx) =>
     (await tx.queryAll("SELECT * FROM stuff_places ORDER BY position, id")).map(
       toPlace,
@@ -173,7 +182,8 @@ export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
    * Asked before the change, like all that is asked about a person: within it, it would
    * wait for a second connection.
    *
-   * @returns the ids of the places that they are not told of
+   * @returns says of an id whether it is somewhere that they do not see: its place is not
+   *   told to them, or it is a folder of Files that HQ does not show them
    */
   const mustSee = async (userId, ids, parentIds = []) => {
     const { told, places } = await toldTo(userId);
@@ -187,7 +197,11 @@ export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
     };
     await check(ids, gone);
     await check(parentIds.filter((id) => id != null).map(String), noFolder);
-    return new Set(places.map((p) => p.id).filter((id) => !toldIds.has(id)));
+    const untold = new Set(
+      places.map((p) => p.id).filter((id) => !toldIds.has(id)),
+    );
+    const isShown = await filesShownTo(userId);
+    return (id) => untold.has(id) || (isFile(id) && !isShown(refOf(id)));
   };
 
   const readParent = async (tx, places, value) => {
@@ -221,17 +235,28 @@ export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
    * a folder into one that is in it here. Nothing breaks then, see `stuffTree` in
    * src/features/bolster-hq/stuff/tree.ts.
    */
-  const isInItself = async (tx, places, id, unseen) => {
+  const isInItself = async (tx, places, id, isUnseen) => {
     const seenOnes = new Set();
     const up = [places.get(id).parentId];
     while (up.length) {
       const at = up.pop();
       if (at === id) return true;
-      if (!at || seenOnes.has(at) || unseen.has(at)) continue;
+      if (!at || seenOnes.has(at) || isUnseen(at)) continue;
       seenOnes.add(at);
       up.push(...(await around(tx, places, at)));
     }
     return false;
+  };
+
+  /** Whether it is in a folder of Files, also through folders that were made in one. */
+  const isInFiles = (places, id) => {
+    const passed = new Set();
+    let at = places.get(id)?.parentId;
+    while (at && isFolder(at) && !passed.has(at)) {
+      passed.add(at);
+      at = places.get(at)?.parentId;
+    }
+    return Boolean(at) && isFile(at);
   };
 
   return {
@@ -245,20 +270,24 @@ export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
         place, all or nothing. Several when there was no room between two others. Those that
         only make room do not leave the folder that they are in: to who does not see that
         folder they are at the top, and they were taken out of it by whoever moved
-        something else there */
+        something else there. An app from before does not say which those are, and has
+        everything that is in a folder of Files at the top or where it comes from. So of
+        several that it sends, those stay */
     async place(userId, moves) {
       if (!Array.isArray(moves) || !moves.length || moves.length > MAX_MOVES)
         throw new StuffError("Nothing to move");
       const ids = moves.map((m) => readId(m?.id));
       const parentIds = moves.map((m) => m.parentId);
-      const unseen = await mustSee(userId, ids, parentIds);
+      const isUnseen = await mustSee(userId, ids, parentIds);
       await change(userId, async (tx, places) => {
         for (const [i, id] of ids.entries()) {
           if (isFolder(id) && !places.has(id)) throw gone();
           const isElsewhere =
             places.has(id) &&
             places.get(id).parentId !== (parentIds[i] ?? null);
-          if (moves[i].makesRoom && isElsewhere) continue;
+          const makesRoom =
+            moves[i].makesRoom ?? (moves.length > 1 && isInFiles(places, id));
+          if (makesRoom && isElsewhere) continue;
           const place = {
             title: "",
             ...places.get(id),
@@ -269,7 +298,7 @@ export function createStuff({ db, may, broadcast, seenBy, filePlace }) {
           if (isFile(id) && place.parentId && isFile(place.parentId))
             throw new StuffError("Move it to that folder in Files");
           places.set(id, place);
-          if (await isInItself(tx, places, id, unseen))
+          if (await isInItself(tx, places, id, isUnseen))
             throw new StuffError("A folder cannot go inside itself");
           await put(tx, place);
         }

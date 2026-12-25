@@ -4,6 +4,7 @@ import {
   canGoBack,
   containers,
   countIn,
+  folderAround,
   isWithin,
   movesBy,
   type Move,
@@ -328,6 +329,18 @@ describe("a file that is put in a folder made in a folder of Files", () => {
       "Marketing",
       "  Holidays",
     ]);
+  });
+
+  it("is as open as the folder of Files around it, and not through a section", () => {
+    const around = (id: string, ...more: Place[]) =>
+      folderAround(stuffTree(THINGS, [...places, ...more], files), id)?.id;
+    expect(around("folder:hr")).toBe("handbook");
+    expect(around("file:handbook")).toBe("handbook");
+    // A section and what is in it are there for everyone, wherever it is.
+    const channels = place("section:channels", "folder:hr", 9);
+    const inChannels = place("folder:c", "section:channels", 1, "C");
+    expect(around("section:channels", channels)).toBeUndefined();
+    expect(around("folder:c", channels, inChannels)).toBeUndefined();
   });
 
   it("is on the screen of that folder only when Files does not have it there", () => {

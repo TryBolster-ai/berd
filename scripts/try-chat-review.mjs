@@ -26,7 +26,7 @@ await db.createTables();
 const vault = { findSecretByProviderInternal: async () => null };
 const catalog = createModelCatalog({ db, vault, broadcast() {} });
 await catalog.refreshAll();
-const gateway = new ModelGatewayService(db, vault, null, catalog);
+const gateway = new ModelGatewayService(db, catalog);
 
 const wrongIn = ({ saves, never, neverIn = {} }, notes) => [
   ...(saves === true && notes.length === 0 ? ["nothing was saved"] : []),

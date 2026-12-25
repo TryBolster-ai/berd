@@ -225,6 +225,59 @@ test("what only makes room does not leave a folder", async () => {
   );
 });
 
+test("an app from before takes nothing out of a folder of Files to make room", async () => {
+  const finance = await makeFile("ana", { kind: "folder" });
+  const q4 = await folder("Q4", `file:${finance}`);
+  await place("section:products", `file:${finance}`, 7);
+  await place("page:systems", q4, 8);
+  // It has both at the top, and does not say that they only make room.
+  const send = (moves) =>
+    hq.call("POST", "/stuff/places", { as: "ana", body: { moves } });
+  const all = ["channel:bugs", "section:products", "page:systems"];
+  const moves = all.map((id, i) => ({ id, parentId: null, position: i + 1 }));
+  assert.equal((await send(moves)).status, 200);
+  const isIn = async () =>
+    Object.fromEntries((await places()).map((p) => [p.id, p.parentId]));
+  const now = await isIn();
+  assert.equal(now["channel:bugs"], null);
+  assert.equal(now["section:products"], `file:${finance}`);
+  assert.equal(now["page:systems"], q4);
+  // One by itself was moved by a person.
+  assert.equal((await send([moves[1]])).status, 200);
+  assert.equal((await isIn())["section:products"], null);
+});
+
+test("a private folder of Files between two others is no reason to refuse", async () => {
+  const mine = await folder("Mine");
+  const shown = await makeFile("ana", { kind: "folder" });
+  const between = await makeFile("ana", {
+    kind: "folder",
+    parentId: shown,
+    access: "private",
+  });
+  const open = await makeFile("ana", {
+    kind: "folder",
+    parentId: between,
+    access: "public",
+  });
+  await place(`file:${shown}`, mine);
+  // Ben has it at the top of Files, so nothing tells him that it is in there.
+  await withBenArranging(async () => {
+    assert.equal((await place(mine, `file:${open}`, 1, "ben")).status, 200);
+  });
+  await hq.db.exec("DELETE FROM stuff_places WHERE id = ?", [mine]);
+  const again = await folder("Mine");
+  await place(`file:${shown}`, again);
+  assert.equal((await place(again, `file:${open}`)).status, 400);
+
+  // An admin may open what others keep to themselves, and HQ does not show it to them.
+  const bens = await makeFile("ben", { kind: "folder", access: "private" });
+  await withBenArranging(async () => {
+    await place("section:channels", `file:${bens}`, 1, "ben");
+  });
+  assert.equal((await place("section:files", "section:channels")).status, 200);
+});
+
 test("a way up that someone does not see is no reason to refuse", async () => {
   const pay = await makeFile("ana", { kind: "folder", access: "private" });
   await place("section:channels", `file:${pay}`);

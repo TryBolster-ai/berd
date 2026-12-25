@@ -307,7 +307,8 @@ const LINE =
 
 /** More would be slow to draw, and nobody reads that far. */
 const MOST = 60;
-/** Folders are read as a tree, so more of them make sense at once. */
+/** Folders are read as a tree, so more of them make sense at once. Only those of Files
+    count, which can be thousands and come before the ones that were made here. */
 const MOST_FOLDERS = 200;
 
 function TooMany({ count }: { count: number }) {
@@ -346,6 +347,8 @@ function PlaceDialog({
       !(isFileId(id) && isFileId(c.id)) &&
       c.title.toLowerCase().includes(wanted),
   );
+  const ofFiles = all.filter((c) => isFileId(c.id));
+  const tooMany = new Set(ofFiles.slice(MOST_FOLDERS));
   const place = (into: string | null) => {
     onClose();
     onPlace(into);
@@ -407,7 +410,7 @@ function PlaceDialog({
       <div className="mt-2 h-72 overflow-y-auto b-scroll">
         {!wanted && line(null, { title, depth: 0, path: "" })}
         {all
-          .slice(0, MOST_FOLDERS)
+          .filter((c) => !tooMany.has(c))
           .map((c) => line(c.id, { ...c, depth: c.depth + 1 }))}
         {all.length === 0 && wanted && (
           <p
@@ -417,7 +420,7 @@ function PlaceDialog({
             No folder has that name.
           </p>
         )}
-        <TooMany count={all.length - MOST_FOLDERS} />
+        <TooMany count={tooMany.size} />
       </div>
       <div className="flex gap-2 pt-3">
         <input

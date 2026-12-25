@@ -66,6 +66,10 @@ function hostMatchesDomain(hostname, allowed) {
   return host === pattern || host.endsWith(`.${pattern}`);
 }
 
+/** Whether a secret, as `listSecrets` gives it, may be sent to that host. */
+export const mayGoTo = ({ allowedDomains }, hostname) =>
+  allowedDomains.some((d) => hostMatchesDomain(hostname, d));
+
 /**
  * Handles that belong to one part of HQ, which has its own rules about who may
  * enter and use them: a folder, or one name.
@@ -316,6 +320,22 @@ export class VaultService {
       actorId,
       action: "delete_secret",
       detail: "Secret removed from Vault",
+    });
+    this.announceChange();
+  }
+
+  /** Keeps a secret, but no longer as one of its provider. */
+  async leaveProvider(handle, actorId = "system") {
+    const normHandle = this.handleFor(handle, null);
+    await this.db.exec(
+      "UPDATE vault_secrets SET provider = 'custom' WHERE handle = ?",
+      [normHandle],
+    );
+    await this.logAudit({
+      handle: normHandle,
+      actorId,
+      action: "set_secret",
+      detail: "Kept, and no longer counted as a key of its provider",
     });
     this.announceChange();
   }

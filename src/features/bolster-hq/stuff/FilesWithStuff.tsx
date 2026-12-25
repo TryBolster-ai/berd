@@ -19,18 +19,18 @@ export function FilesWithStuff() {
   const id = useBolsterHqStore((s) => s.activeFileId);
   const file = useFiles((s) => (id ? s.files[id] : undefined));
   const { hidden } = useStuffItem();
-  // Not around a file that is open, which would be drawn again with every message.
-  return file?.kind === "folder" && !hidden ? (
-    <FolderWithStuff folder={file} />
-  ) : (
-    <FilesView />
-  );
+  // Not around a file that is open, which would be drawn again with every message. But
+  // around all lists, also the one at the top that has nothing else in it: with another
+  // component there, going into a folder and back made a new list, and whoever uses the
+  // keyboard was no longer in it.
+  if (hidden || (id && file?.kind !== "folder")) return <FilesView />;
+  return <ListWithStuff folder={file} />;
 }
 
-function FolderWithStuff({ folder }: { folder: HqFile }) {
+function ListWithStuff({ folder }: { folder?: HqFile }) {
   const items = useSidebarItems().filter((i) => !ABOVE_STUFF.includes(i.id));
   const { tree } = useStuffTree(items);
-  const also = putIn(tree, folder);
+  const also = folder ? putIn(tree, folder) : [];
   return <FilesView also={also.length ? <Also entries={also} /> : undefined} />;
 }
 

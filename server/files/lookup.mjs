@@ -72,6 +72,18 @@ export function createLookup({ db, admins }) {
       return (id) => ids.has(id) && access.canSee(id)(userId);
     },
 
+    /** Says of an id whether HQ shows that file to this person. Of what is only for
+        others an admin may open everything, and has none of it in their own lists. */
+    async shownTo(userId) {
+      const { files, access } = await lookup.all();
+      const shown = files.filter(
+        ({ id }) =>
+          access.canSee(id)(userId) && !access.onlyAsAdmin(userId, id),
+      );
+      const ids = new Set(shown.map((f) => f.id));
+      return (id) => ids.has(id);
+    },
+
     /** Its kind, the folder it is in and whether it is in the trash itself, for "Stuff",
         which has files in one tree with everything else. Says nothing of who may know
         that. Null when it is gone. */

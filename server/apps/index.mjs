@@ -1,3 +1,5 @@
+import { isDatabaseTrouble } from "../db/errors.mjs";
+
 /** An error whose message is for the person. */
 export class AppError extends Error {
   constructor(message, statusCode = 400) {
@@ -73,11 +75,15 @@ export function createApps({ apps, may, broadcast }) {
    *
    * One such app used to take the whole list with it: Apps was empty for everybody, no
    * page said what it was missing, and nothing said which key it was.
+   *
+   * A database that is away for a moment is no such reason. The whole list fails then, and
+   * every open HQ keeps the one it has, instead of asking for a key that is fine.
    */
   const connectionsOf = async (app) => {
     try {
       return await app.connections();
     } catch (err) {
+      if (isDatabaseTrouble(err)) throw err;
       console.error(`[apps] ${app.id}:`, err.message);
       return [
         {

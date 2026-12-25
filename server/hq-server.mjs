@@ -848,6 +848,7 @@ export function createHqServer(adapter = db, options = {}) {
       },
     },
     filePlace: files.lookup.placeOf,
+    filesShownTo: files.lookup.shownTo,
   });
 
   const mcpCatalog = new BolsterMcpCatalog({

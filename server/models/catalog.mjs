@@ -177,12 +177,17 @@ export function createModelCatalog({ db, vault, broadcast }) {
 
   const catalog = {
     /** Who connected a provider's account and what is wrong with it, or null when there
-        is none. Without the key, so it may be shown. */
+        is none. Without the key, so it may be shown. What was wrong with the key before
+        this one does not count: right after a good one was saved, Apps said that it was
+        not accepted, until the list was fetched again. */
     async account(providerId) {
       const found = await findAccount(providerById(providerId));
       if (!found) return null;
-      const { key: _, ...account } = found;
-      return { ...account, error: (await readList(providerId)).error };
+      const { key, ...account } = found;
+      const triedWith = fetchedWith.get(providerId);
+      const isNew = triedWith && triedWith !== fingerprint(key);
+      const { error } = await readList(providerId);
+      return { ...account, error: isNew ? null : error };
     },
 
     /** Whether a provider's key is one the server was started with, which cannot be
