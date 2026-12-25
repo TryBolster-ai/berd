@@ -27,11 +27,14 @@ const ANTHROPIC_THINKING_HISTORY_PATTERN =
   /(?:thinking|redacted_thinking)[\s\S]*blocks in the latest assistant message cannot be modified/i;
 
 /**
- * What goose writes into the chat when an agent has no sign-in. The turn fails
+ * What goose writes into the chat when an agent could not sign in. The turn fails
  * with it as well, and that message has the button that leads to the sign-in.
  *
- * An account with a key is left alone on purpose: there goose adds what the
- * provider said, for example that the key is wrong, and that is worth reading.
+ * Claude Code says it the same way when its key is refused, so the words shown
+ * instead must be true for both. They used to say that nobody was signed in.
+ *
+ * What a provider says about a key itself is left as it is, because it is worth
+ * reading. Claude Code sends that as a text of its own just before.
  */
 const SIGN_IN_NEEDED_PATTERN =
   /^Ran into this error: (?:Authentication error: Authentication required\.|[\s\S]*"errorKind": "authentication_failed")/;

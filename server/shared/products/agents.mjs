@@ -2,7 +2,7 @@
     list with everything else about them comes with the desktop app, and neither a browser
     nor the server has that, so the names stand here again. A test checks that both say the
     same. */
-export const AGENT_NAMES = {
+const AGENT_NAMES = {
   goose: "Goose",
   "claude-acp": "Claude Code",
   "codex-acp": "Codex",

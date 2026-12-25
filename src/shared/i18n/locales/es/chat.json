@@ -432,7 +432,7 @@
     "sessionFeedbackDismiss": "Descartar",
     "providerError": {
       "anthropicThinkingHistory": "Este chat no puede continuar con un modelo Claude porque su historial de razonamiento previo ya no tiene una forma que Claude acepte. Inicia un chat nuevo o cambia este chat a un modelo que no sea Claude para continuar.",
-      "signInNeeded": "El agente no pudo responder porque no ha iniciado sesión."
+      "signInNeeded": "El agente no pudo responder porque no pudo iniciar sesión."
     },
     "notificationLabel": "Actualización entrante",
     "notificationNamedLabel": "Actualización de {{sender}}",

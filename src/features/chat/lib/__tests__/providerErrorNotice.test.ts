@@ -35,7 +35,9 @@ describe("detectProviderErrorNotice", () => {
   it.each([
     "Ran into this error: Authentication error: Authentication required.\n\nPlease retry if you think this is a transient or recoverable error.",
     'Ran into this error: Request failed: Internal error: Failed to authenticate: OAuth session expired and could not be refreshed: {\n  "errorKind": "authentication_failed"\n}.\n\nPlease retry if you think this is a transient or recoverable error.',
-  ])("recognizes an agent without a sign-in", (text) => {
+    // A refused key, as Claude Code reports it.
+    'Ran into this error: Request failed: Internal error: Invalid API key · Fix external API key: {\n  "errorKind": "authentication_failed"\n}.\n\nPlease retry if you think this is a transient or recoverable error.',
+  ])("recognizes an agent that could not sign in", (text) => {
     expect(detectProviderErrorNotice(text)).toBe("signInNeeded");
   });
 

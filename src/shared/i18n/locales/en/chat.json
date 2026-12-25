@@ -433,7 +433,7 @@
     "sessionFeedbackDismiss": "Dismiss",
     "providerError": {
       "anthropicThinkingHistory": "This chat can't continue with a Claude model because its earlier reasoning history is no longer in a form Claude will accept. Start a new chat, or switch this chat to a non-Claude model to keep going.",
-      "signInNeeded": "The agent could not answer, because it isn't signed in."
+      "signInNeeded": "The agent could not answer, because it could not sign in."
     },
     "notificationLabel": "Incoming update",
     "notificationNamedLabel": "Update from {{sender}}",
