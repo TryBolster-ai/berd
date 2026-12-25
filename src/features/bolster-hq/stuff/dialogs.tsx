@@ -4,6 +4,7 @@ import { newLink } from "../apps/newLink";
 import { FaIcon } from "../components/FaIcon";
 import { HqDialog } from "../components/HqDialog";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
+import { hasFileServer } from "../files/api";
 import { FileIcon } from "../files/FileIcon";
 import { canMoveTo } from "../files/drive/moves";
 import { tellProblem } from "../files/drive/tell";
@@ -19,23 +20,22 @@ import {
   type Container,
   allAround,
   containers,
-  FILES,
   filesFolder,
+  fileOf,
   fileThingId,
   folderAround,
   isFileId,
-  isHome,
-  isSection,
   isWithin,
   movesTo,
   type StuffTree,
   titleIn,
 } from "./tree";
+import { isNested } from "./moveTo";
+import { stuffActions } from "./useStuff";
 import type { ShownThing } from "./useThings";
-import { setOpen, stuffActions } from "./useStuff";
 
-/** What the menus of "Stuff" open. `into` is the folder or section something new goes
-    in, or null when it goes where it belongs by itself. */
+/** What the menus of "Stuff" open. `into` is the folder something new goes in, or
+    null for the top. */
 export type StuffDialog =
   | { kind: "folder"; into: string | null }
   | { kind: "rename"; id: string; title: string }
@@ -59,7 +59,7 @@ export function StuffDialogs({
   /** What the company calls Stuff. */
   title: string;
   items: SidebarItem[];
-  /** Puts something last in a folder or section, or at the top. */
+  /** Puts something last in a folder, or at the top. */
   put: (id: string, into: string | null, ready?: Promise<unknown>) => void;
   onClose: () => void;
 }) {
@@ -74,7 +74,7 @@ export function StuffDialogs({
           title="New folder"
           around={folderAround(tree, dialog.into)}
           onClose={onClose}
-          onName={(name) => void addFolder(tree, name, dialog.into)}
+          onName={(name) => void addFolder(tree, name, dialog.into, put)}
         />
       );
     case "rename":
@@ -95,6 +95,7 @@ export function StuffDialogs({
           title={title}
           tree={tree}
           onPlace={(into) => put(dialog.id, into)}
+          onPut={put}
           onClose={onClose}
         />
       );
@@ -131,7 +132,7 @@ export function StuffDialogs({
           onClose={onClose}
           onAdded={(list) => {
             onClose();
-            // It has no section of its own here, so it always gets a place.
+            // It is not loose by itself, so it always gets a place.
             put(`list:${list.id}`, dialog.into);
             useBolsterHqStore
               .getState()
@@ -154,19 +155,28 @@ export function StuffDialogs({
       return (
         <AddProductDialog
           onClose={onClose}
-          // A new one is not listed under Products until it has a product manager.
+          // A new one is not loose by itself until it has a product manager.
           onAdded={(id) => put(`product:${id}`, dialog.into)}
         />
       );
   }
 }
 
-/** Makes a folder, last in what it goes in. Gives its id, or null when it could not be
-    made. In Files and in its folders it is one of Files too, so that files can be in it as
-    they are in the one around it. */
-async function addFolder(tree: StuffTree, title: string, into: string | null) {
-  const folder = filesFolder(tree.files, into);
-  if (!folder && into !== FILES) {
+/**
+ * Makes a folder. Gives its id, or null when it could not be made.
+ *
+ * It is one of Files wherever it is made, so that there is one kind of folder: files in it
+ * are in it in "All files" too, it can be shared, and it can come back from the trash. At
+ * the top it used to be one that only the sidebar knew. Those that people have stay as
+ * they are, and without a server for files new ones are still like that.
+ */
+async function addFolder(
+  tree: StuffTree,
+  title: string,
+  into: string | null,
+  put: (id: string, into: string | null) => void,
+) {
+  if (!hasFileServer()) {
     const [{ position }] = movesTo(tree, ["new"], into).slice(-1);
     return stuffActions.addFolder(title, { parentId: into, position });
   }
@@ -174,10 +184,12 @@ async function addFolder(tree: StuffTree, title: string, into: string | null) {
     const made = await fileActions.create({
       kind: "folder",
       title,
-      parentId: folder?.id ?? null,
+      parentId: folderAround(tree, into)?.id ?? null,
     });
-    if (into) setOpen(into, true);
-    return fileThingId(made);
+    const id = fileThingId(made);
+    // In a folder of Files it is there already.
+    if (into && !filesFolder(tree.files, into)) put(id, into);
+    return id;
   } catch (err) {
     tellProblem(err);
     return null;
@@ -327,6 +339,7 @@ function PlaceDialog({
   title,
   tree,
   onPlace,
+  onPut,
   onClose,
 }: {
   id: string;
@@ -334,17 +347,25 @@ function PlaceDialog({
   title: string;
   tree: StuffTree;
   onPlace: (into: string | null) => void;
+  /** Puts something else somewhere. */
+  onPut: (id: string, into: string | null) => void;
   onClose: () => void;
 }) {
   const [folder, setFolder] = useState("");
   const [search, setSearch] = useState("");
   const now = tree.parentOf.get(id);
   const wanted = search.trim().toLowerCase();
-  // Files go to folders of Files with "Move to", which asks who can open them there.
+  const file = fileOf(tree.files, id);
+  /** Into a folder of Files, and out of one to the top, a file really moves. */
+  const mayGo = (into: string | null) => {
+    const folder = filesFolder(tree.files, into);
+    if (!file || (into ? !folder : !isNested(tree, file))) return true;
+    return canMoveTo(tree.files, [file], folder?.id ?? null);
+  };
   const all = containers(tree).filter(
     (c) =>
       !isWithin(tree, c.id, id) &&
-      !(isFileId(id) && isFileId(c.id)) &&
+      mayGo(c.id) &&
       c.title.toLowerCase().includes(wanted),
   );
   const ofFiles = all.filter((c) => isFileId(c.id));
@@ -356,7 +377,7 @@ function PlaceDialog({
   const addAndPlace = async () => {
     if (!folder.trim()) return;
     onClose();
-    const made = await addFolder(tree, folder.trim(), null);
+    const made = await addFolder(tree, folder.trim(), null, onPut);
     if (made) onPlace(made);
   };
   const line = (
@@ -366,15 +387,12 @@ function PlaceDialog({
     <button
       key={into ?? "top"}
       type="button"
-      disabled={now === into}
+      disabled={now === into || !mayGo(into)}
       onClick={() => place(into)}
       className={`${LINE} disabled:opacity-45`}
       style={{ paddingLeft: 10 + (wanted ? 0 : depth * 18) }}
     >
-      <FaIcon
-        name={into && !isSection(into) ? "folder" : "layers"}
-        className="w-4 h-4 shrink-0"
-      />
+      <FaIcon name={into ? "folder" : "layers"} className="w-4 h-4 shrink-0" />
       <span className="truncate">{label}</span>
       {filesFolder(tree.files, into)?.everyone === null && (
         <FaIcon
@@ -387,17 +405,16 @@ function PlaceDialog({
         className="ml-auto text-xs truncate max-w-1/2"
         style={{ color: "var(--b-pitch-500)" }}
       >
-        {/* For a file the folders of Files are left out, so what is in one of those
-            would be under nothing. */}
-        {now === into ? "It is here now" : (wanted || isFileId(id)) && path}
+        {now === into ? "It is here now" : wanted && path}
       </span>
     </button>
   );
   return (
     <HqDialog title={`Put “${name}” in a folder`} onClose={onClose}>
       <p className="text-sm mb-2" style={{ color: "var(--b-pitch-600)" }}>
-        It moves for everyone. Who can open it stays the same, and in a private
-        folder only those who can open that see it there.
+        {file
+          ? "It moves for everyone. HQ asks first when that changes who can open it."
+          : "It moves for everyone. Who can open it stays the same, and in a private folder only those who can open that see it there."}
       </p>
       <input
         type="search"
@@ -463,21 +480,27 @@ function ExistingDialog({
   const { files } = tree;
   const folder = filesFolder(files, into);
   const wanted = search.trim().toLowerCase();
+  /** To a folder of Files, and out of one to the top, they really move, so only those
+      that can. A file in the folder in Files is there already. */
+  const mayCome = (f: HqFile) => {
+    if (into ? !folder : !isNested(tree, f)) return true;
+    return (
+      f.parentId !== (folder?.id ?? null) &&
+      canMoveTo(files, [f], folder?.id ?? null)
+    );
+  };
   const itself = into ? allAround(tree, into).add(into) : new Set<string>();
   const all = [
-    ...[...tree.things.values()].filter((t) => !isSection(t.id) && !t.hidden),
+    ...[...tree.things.values()].filter(
+      // What is hidden at the top stays that, until it is shown under "Edit sidebar".
+      (t) => !t.hidden && !(into === null && t.onlyInFolders),
+    ),
     ...Object.values(files)
-      .filter(
-        (f) =>
-          isListed(files, f) &&
-          // To a folder of Files they really move, so only those that can.
-          (!folder ||
-            (f.parentId !== folder.id && canMoveTo(files, [f], folder.id))),
-      )
+      .filter((f) => isListed(files, f) && mayCome(f))
       .map((f) => ({
         id: fileThingId(f),
         title: titleOf(f),
-        kind: f.kind === "folder" ? "Folder in Files" : "File",
+        kind: f.kind === "folder" ? "Folder" : "File",
         icon: <FileIcon file={f} className="w-4 h-4" />,
       })),
   ].filter(
@@ -485,8 +508,6 @@ function ExistingDialog({
       tree.parentOf.get(t.id) !== into &&
       // What this folder is in cannot go into it.
       !itself.has(t.id) &&
-      // A file in a folder of Files is in Files already.
-      (!isHome(tree, t.id, into) || tree.places.has(t.id)) &&
       t.title.toLowerCase().includes(wanted),
   );
   const name = into ? titleIn(tree, into) : title;

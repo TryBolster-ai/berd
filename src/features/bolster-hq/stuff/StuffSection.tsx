@@ -4,7 +4,6 @@ import { FaIcon } from "../components/FaIcon";
 import { SidebarSection } from "../components/sidebar/SidebarSection";
 import { hasFileServer } from "../files/api";
 import { FilesLayer } from "../files/drive/FilesLayer";
-import { moveFiles } from "../files/drive/moves";
 import { SidebarInbox } from "../files/later";
 import { DropMenu } from "../files/ui/Menu";
 import { useMay } from "../lib/permissions";
@@ -12,15 +11,15 @@ import type { SidebarItem } from "../types";
 import { type StuffDialog, StuffDialogs } from "./dialogs";
 import { addEntries } from "./menus";
 import { StuffTree } from "./StuffTree";
-import { fileOf, filesFolder, isHome, movesTo } from "./tree";
-import { setOpen, stuffActions } from "./useStuff";
+import { moveTo } from "./moveTo";
 import { useStuffTree } from "./useStuffTree";
 
 /**
- * "Stuff": channels, products, files, pages, websites and lists in one tree, where every
- * folder holds all of them. It takes the place of their own sections, unless the company
- * turned it off under "Edit sidebar". Direct messages and stars are each person's own and
- * stay outside.
+ * "Stuff": one tree of folders with everything in them: channels, products, files, apps,
+ * websites and lists, side by side, as if they were all files. It takes the place of their
+ * own sections, unless the company turned it off under "Edit sidebar". Direct messages and
+ * stars are each person's own and stay
+ * outside.
  *
  * Everyone sees the same folders. Changing them needs the "sidebar" permission, and
  * opens nothing for anyone: what someone may not see is not there for them.
@@ -43,28 +42,8 @@ export function StuffSection({
   latest.current = tree;
 
   const put = useCallback(
-    (id: string, into: string | null, ready?: Promise<unknown>) => {
-      const tree = latest.current;
-      if (into) setOpen(into, true);
-      // Between folders of Files a file really moves, as when it is dragged there.
-      const file = fileOf(tree.files, id);
-      const folder = filesFolder(tree.files, into);
-      if (file && folder) {
-        const leave = () => stuffActions.takeOut(id);
-        const isHere = tree.places.has(id);
-        void moveFiles(
-          [file],
-          folder.id,
-          undefined,
-          isHere ? leave : undefined,
-        );
-        return;
-      }
-      // Where it belongs it needs no place, which would keep it from its own order.
-      if (into && isHome(tree, id, into)) {
-        if (tree.places.has(id)) void stuffActions.remove(id);
-      } else void stuffActions.put(movesTo(tree, [id], into), ready);
-    },
+    (id: string, into: string | null, ready?: Promise<unknown>) =>
+      moveTo(latest.current, [id], into, { ready }),
     [],
   );
   const menu = {

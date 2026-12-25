@@ -12,7 +12,8 @@ import { useMyChannels } from "./SidebarChannels";
 
    Files keep their folder order, and only the section as a whole moves. With "Stuff" on,
    what is in it is moved right there, by dragging it or from its menu, so here only its
-   name and whether it shows can be changed. */
+   name and whether it shows can be changed. Hiding Products, Channels or Files then keeps
+   those from the top of it, and what someone put in a folder still shows there. */
 export function SidebarEditor({
   items,
   stuff,
@@ -106,7 +107,7 @@ export function SidebarEditor({
             className="px-1 pt-1 text-xs"
             style={{ color: "var(--b-pitch-600)" }}
           >
-            One section with folders for channels, products, files and
+            One set of folders for channels, products, files, apps and
             everything else. Direct messages stay separate.
           </p>
         </div>

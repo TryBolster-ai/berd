@@ -2,24 +2,27 @@ import { type Files, isListed, listedIn, shownIn } from "../files/drive/tree";
 import { type HqFile, titleOf } from "../files/types";
 import { placesAt } from "../lib/sidebarLayout";
 
-/* "Stuff" as lines of a tree. The server keeps only where people put something, see
-   server/stuff/. Everything else is where it comes from: channels under Channels, files
-   under Files, pages and websites at the top. So what is new shows up by itself, and
-   putting something back is forgetting its place.
+/* "Stuff" as lines of one tree: folders in folders, with channels, products, files, pages,
+   apps, websites and lists side by side in them, as if they were all kinds of files.
 
-   Everything can be in every folder: those made here, HQ's own sections and the folders
-   of Files. The last used to hold only files, so that the channel of finance could not be
-   in the folder "finance", where the rest of finance was. Pages hold only pages, as in
-   Files, because what is in one shows on the page too.
+   There used to be the headings Products, Channels and Files in it, each with its own in
+   it. People had to know which kind of thing something was to find it, and what they had
+   put in a folder was apart from the rest of its kind. Now nothing is under its kind.
 
-   In a section and in a folder of Files comes first what people put there, then what
-   belongs there, in the order it has without Stuff. */
+   Everything is in it exactly once. The server keeps only where people put something, see
+   server/stuff/. What nobody put anywhere is loose: at the top, after what has a place
+   there. So what is new shows up by itself, and taking something out of a folder is
+   forgetting its place.
+
+   Folders of Files hold everything too, first what people put there and then the files
+   that Files has in it. Pages hold only pages, as in Files, because what is in one shows
+   on the page too. */
 
 /** Where someone put something. */
 export interface Place {
   /** Its kind and id, such as "channel:bugs". Folders are "folder:<id>". */
   id: string;
-  /** A folder, also "file:<id>" for one of Files, or a section. Null at the top. */
+  /** A folder, also "file:<id>" for one of Files. Null at the top. */
   parentId: string | null;
   position: number;
   /** Only folders have one. */
@@ -30,24 +33,24 @@ export interface Place {
 export interface Thing {
   id: string;
   title: string;
-  /** Where it is until someone puts it elsewhere. Without one it does not show by
-      itself: a list, for example, is in its channel. */
-  home?: string | null;
-  /** Among what else is at the top by itself. */
-  position?: number;
-  /** Someone hid it, so it is nowhere, with everything in it. Its place is kept for
-      when it shows again. */
+  /** Its order among what is loose at the top. Without one it shows only where someone
+      puts it: a list, for example, is in its channel. */
+  loose?: number;
+  /** Someone hid it, so it is nowhere. Its place is kept for when it shows again. */
   hidden?: boolean;
+  /** Someone hid all of its kind from the top, such as the channels. In a folder it still
+      shows: whoever put it there wanted it there. */
+  onlyInFolders?: boolean;
 }
 
 export interface Entry<T> {
   id: string;
   title: string;
-  /** Null for what is there by itself, whose order is not kept here. */
+  /** Null for what nobody gave a place: what is loose, and files in their own folder. */
   position: number | null;
   thing?: T;
   file?: HqFile;
-  /** In its folder in Files, so Files decides about its place and order. */
+  /** In its folder in Files, so Files decides about its order. */
   nested?: boolean;
 }
 
@@ -63,24 +66,21 @@ export interface StuffTree<T extends Thing = Thing> {
 }
 
 export interface StuffRow<T extends Thing = Thing> extends Entry<T> {
-  /** A file can be in a folder of Stuff and in its own folder in Files. */
   key: string;
   depth: number;
-  /** The folder, section or page around it. */
+  /** The folder or page around it. */
   inside: string | null;
   /** Null when there is nothing to open. */
   open: boolean | null;
 }
 
-export const FILES = "section:files";
-export const CHANNELS = "section:channels";
 export const isFolder = (id: string) => id.startsWith("folder:");
-export const isSection = (id: string) => id.startsWith("section:");
 export const isFileId = (id: string) => id.startsWith("file:");
 
+const refOf = (id: string) => id.slice(id.indexOf(":") + 1);
 export const fileThingId = (file: Pick<HqFile, "id">) => `file:${file.id}`;
 export const fileOf = (files: Files, id: string | null) =>
-  id && isFileId(id) ? files[id.slice("file:".length)] : undefined;
+  id && isFileId(id) ? files[refOf(id)] : undefined;
 
 /** The folder of Files that this is, if it is one that shows. */
 export function filesFolder(files: Files, id: string | null) {
@@ -90,12 +90,15 @@ export function filesFolder(files: Files, id: string | null) {
 
 /** Whether other things can be put in it. */
 export const holds = ({ files }: Pick<StuffTree, "files">, id: string) =>
-  isFolder(id) || isSection(id) || filesFolder(files, id) !== undefined;
+  isFolder(id) || filesFolder(files, id) !== undefined;
 
 /**
  * The places that count: not those in a folder of Files that is gone, in the trash or not
- * theirs to see. What was in it is back where it comes from, so that nothing is lost with
- * it, and there again once the folder is. Folders made in it go along with it.
+ * theirs to see. What was in it is loose again, so that nothing is lost with it, and there
+ * again once the folder is. Folders made in it go along with it.
+ *
+ * At the top a place is only an order. It does not take a file out of its folder in Files:
+ * somebody who then moved it into one there would still have it at the top as well.
  */
 function shownPlaces(places: Place[], files: Files): Map<string, Place> {
   const byId = new Map(places.map((p) => [p.id, p]));
@@ -107,9 +110,11 @@ function shownPlaces(places: Place[], files: Files): Map<string, Place> {
     shows.set(id, false);
     const folder = parentId && isFolder(parentId) ? byId.get(parentId) : null;
     const answer =
-      parentId === null ||
-      isSection(parentId) ||
-      (folder ? isShown(folder) : Boolean(filesFolder(files, parentId)));
+      parentId === null
+        ? !(fileOf(files, id) && shownIn(files, refOf(id)))
+        : folder
+          ? isShown(folder)
+          : Boolean(filesFolder(files, parentId));
     shows.set(id, answer);
     return answer;
   };
@@ -120,6 +125,8 @@ export function stuffTree<T extends Thing>(
   things: T[],
   places: Place[],
   files: Files,
+  /** Whether files show that nobody put in a folder. */
+  looseFiles = true,
 ): StuffTree<T> {
   const tree: StuffTree<T> = {
     inside: new Map(),
@@ -139,25 +146,30 @@ export function stuffTree<T extends Thing>(
     const thing = tree.things.get(id);
     if (isFolder(id)) add(parentId, { id, position, title });
     else if (thing?.hidden) continue;
+    else if (parentId === null && (file ? !looseFiles : thing?.onlyInFolders))
+      continue;
     else if (thing) add(parentId, { id, position, title: thing.title, thing });
     else if (file && isListed(files, file))
       add(parentId, { id, position, title: file.title, file });
   }
   for (const list of tree.inside.values()) list.sort(byPosition);
-  for (const thing of things)
-    if (thing.home !== undefined && !thing.hidden && !tree.places.has(thing.id))
-      add(thing.home, {
-        id: thing.id,
-        title: thing.title,
-        position: thing.home === null ? (thing.position ?? 0) : null,
-        thing,
-      });
-  tree.inside.get(null)?.sort(byPosition);
-  for (const file of listedIn(files, null)) {
-    const id = fileThingId(file);
-    if (!tree.places.has(id))
-      add(FILES, { id, title: file.title, position: null, file });
+  // Folders first, as people look for the folder before they look for what is in it.
+  const loose = looseFiles ? listedIn(files, null) : [];
+  const addFiles = (some: HqFile[]) => {
+    for (const file of some) {
+      const id = fileThingId(file);
+      if (!tree.places.has(id))
+        add(null, { id, title: file.title, position: null, file });
+    }
+  };
+  addFiles(loose.filter((f) => f.kind === "folder"));
+  const byOrder = (a: T, b: T) => (a.loose ?? 0) - (b.loose ?? 0);
+  for (const thing of things.toSorted(byOrder)) {
+    const { id, title } = thing;
+    if (isLoose(thing) && !tree.places.has(id))
+      add(null, { id, title, position: null, thing });
   }
+  addFiles(loose.filter((f) => f.kind !== "folder"));
 
   /* The server puts no folder in itself. But Files knows nothing of Stuff, and can move
      a folder into one that is in it here, or somebody does not see the folder between two
@@ -167,34 +179,29 @@ export function stuffTree<T extends Thing>(
     ({ id, parentId }) =>
       parentId &&
       isFileId(parentId) &&
-      (isFolder(id) || isSection(id)) &&
-      isWithin(tree, parentId, id),
+      isFolder(id) &&
+      containersOf(tree, parentId).includes(id),
   );
   if (!looped) return tree;
   return stuffTree(
     things,
     places.map((p) => (p.id === looped.id ? { ...p, parentId: null } : p)),
     files,
+    looseFiles,
   );
 }
+
+const isLoose = ({ loose, hidden, onlyInFolders }: Thing) =>
+  loose !== undefined && !hidden && !onlyInFolders;
 
 const byPosition = (a: Entry<Thing>, b: Entry<Thing>) =>
   (a.position ?? 0) - (b.position ?? 0) || (a.id < b.id ? -1 : 1);
 
-/**
- * Whether a file shows in its own folder in Files. One that people put in a folder that was
- * made in there does not: it was in the same folder twice, looked like a copy, and whoever
- * deleted that lost the file.
- *
- * Put anywhere else it shows in both, far from each other. At the top of Files it shows
- * only until it is put somewhere, see `stuffTree`.
- */
-export function showsInFiles(tree: StuffTree, file: HqFile): boolean {
-  const place = tree.places.get(fileThingId(file));
-  if (!place) return true;
-  const folder = shownIn(tree.files, file.id);
-  return folder !== null && !isWithin(tree, place.parentId, `file:${folder}`);
-}
+/** Whether a file shows in its own folder in Files. One that people put somewhere shows
+    only there. It showed in both, looked like a copy, and whoever deleted that lost the
+    file. On the screen of its folder and in "All files" it is always there. */
+export const showsInFiles = (tree: StuffTree, file: HqFile) =>
+  !tree.places.has(fileThingId(file));
 
 /** What shows in something: what people put there, and after that what Files has in it. */
 function childrenOf<T extends Thing>(
@@ -237,8 +244,8 @@ export function stuffRows<T extends Thing>(
   return rows;
 }
 
-/** What something is in, first where someone put it or where it belongs. A file that was
-    put somewhere is in its folder in Files as well. */
+/** What something is in, first where it shows. A file that was put somewhere is in its
+    folder in Files as well, and that must not be in it either. */
 function around(tree: StuffTree, id: string): string[] {
   const here = tree.parentOf.get(id);
   const file = fileOf(tree.files, id);
@@ -267,7 +274,7 @@ export const isWithin = (
   container: string,
 ) => id !== null && (id === container || allAround(tree, id).has(container));
 
-/** What it is in, from the inside out, where it shows first. */
+/** What it is in on the screen, from the inside out. */
 export function containersOf(tree: StuffTree, id: string): string[] {
   const out: string[] = [];
   for (
@@ -282,44 +289,36 @@ export function containersOf(tree: StuffTree, id: string): string[] {
 /**
  * The folder of Files that something is or is in, also through folders that were made
  * here. It decides who sees what is made there.
- *
- * Not through a section: that is there for everyone, also with what is in it, wherever
- * someone put it. A dialog said that only who can open the private folder around Channels
- * sees the name of a new folder in there, and everybody did.
  */
 export function folderAround(tree: StuffTree, id: string | null) {
   if (id === null) return undefined;
   for (const at of [id, ...containersOf(tree, id)]) {
-    if (isSection(at)) return undefined;
     const folder = filesFolder(tree.files, at);
     if (folder) return folder;
   }
   return undefined;
 }
 
-/** Whether something is there without anyone having put it there. */
-export const isHome = (
-  tree: StuffTree,
-  id: string,
-  container: string | null,
-) => {
-  if (isFileId(id)) return container === FILES;
-  // Also one that was just made and is not in the tree yet.
-  if (id.startsWith("channel:")) return container === CHANNELS;
-  return tree.things.get(id)?.home === container;
+/** Whether something is at the top by itself, so that it needs no place there. Not yet
+    known here is a channel that was just made. */
+export const comesBack = (tree: StuffTree, id: string) => {
+  if (isFileId(id) || id.startsWith("channel:")) return true;
+  const thing = tree.things.get(id);
+  return thing?.loose !== undefined || thing?.onlyInFolders === true;
 };
 
-/** Whether someone put it somewhere else than where it comes from, or in front of what
-    belongs there. A folder comes from nowhere, and at the top there is only an order. */
+/** Whether it can be taken out: of its folder, or off the top when only someone put it
+    there. A folder that was made here is deleted instead. */
 export const canGoBack = (tree: StuffTree, id: string) => {
   const place = tree.places.get(id);
   if (!place || isFolder(id)) return false;
-  return place.parentId !== null || !isHome(tree, id, null);
+  return place.parentId !== null || !comesBack(tree, id);
 };
 
-/** What has a place in the order there, so that something can go before or after it. */
+/** What something can go before or after there. Files in their own folder have the order of
+    Files, see `childrenOf`. */
 const ordered = (tree: StuffTree, parentId: string | null) =>
-  (tree.inside.get(parentId) ?? []).filter((e) => e.position !== null);
+  tree.inside.get(parentId) ?? [];
 
 /** A new place. `makesRoom` is one that only gets another order, because there was no room
     beside it. The server leaves it in its folder when it is in one: someone who does not
@@ -329,21 +328,29 @@ export type Move = Omit<Place, "title"> & { makesRoom: boolean };
 /**
  * The places that put things somewhere.
  *
- * @param before what they go in front of. Null puts them last
+ * What is loose comes after everything with a place. So for something to go behind that,
+ * all that is loose before it gets a place too, in the order it has.
+ *
+ * @param before what they go in front of. Null puts them behind everything, and leaving it
+ *   out behind what has a place
  */
 export function movesTo(
   tree: StuffTree,
   ids: string[],
   parentId: string | null,
-  before: string | null = null,
+  before?: string | null,
 ): Move[] {
   const beside = ordered(tree, parentId).filter((e) => !ids.includes(e.id));
-  const at = beside.findIndex((e) => e.id === before);
-  return placesAt(beside, ids, at < 0 ? beside.length : at).map((p) => ({
-    ...p,
-    parentId,
-    makesRoom: !ids.includes(p.id),
-  }));
+  const placed = beside.filter((e) => e.position !== null);
+  const found = beside.findIndex((e) => e.id === before);
+  const at =
+    before === undefined ? placed.length : found < 0 ? beside.length : found;
+  const settled = beside.slice(placed.length, at).map((e) => e.id);
+  return placesAt(
+    placed,
+    [...settled, ...ids],
+    Math.min(at, placed.length),
+  ).map((p) => ({ ...p, parentId, makesRoom: !ids.includes(p.id) }));
 }
 
 /** What comes after something in the order, once `moving` are gone from it. */
@@ -371,24 +378,23 @@ export interface Container {
   id: string;
   title: string;
   depth: number;
-  /** What it is in, such as "Files › finance". Empty at the top. */
+  /** What it is in, such as "company › finance". Empty at the top. */
   path: string;
 }
 
-/** Everything that things can be put in, as it is in each other. A folder that shows
-    twice is there once. */
+/** Every folder, as they are in each other. */
 export function containers(tree: StuffTree): Container[] {
-  const out = new Map<string, Container>();
+  const out: Container[] = [];
   const add = (parentId: string | null, depth: number, path: string) => {
     for (const { id, title, file } of childrenOf(tree, parentId)) {
-      if (!holds(tree, id) || out.has(id)) continue;
+      if (!holds(tree, id)) continue;
       const name = file ? titleOf(file) : title;
-      out.set(id, { id, title: name, depth, path });
+      out.push({ id, title: name, depth, path });
       add(id, depth + 1, path ? `${path} › ${name}` : name);
     }
   };
   add(null, 0, "");
-  return [...out.values()];
+  return out;
 }
 
 /** What it is called, also when it was only just made. */
@@ -399,15 +405,15 @@ export function titleIn(tree: StuffTree, id: string): string {
 }
 
 /** What people put in a folder of Files, for its own screen, which has only what Files has
-    in there. For what has no screen itself, folders that were made here and Channels, it is
-    what is in those. */
+    in there. For folders that were made here, which have no screen, it is what is in
+    those. */
 export function putIn<T extends Thing>(
   tree: StuffTree<T>,
   folder: HqFile,
 ): Entry<T>[] {
   const from = (id: string): Entry<T>[] =>
     (tree.inside.get(id) ?? []).flatMap((e) => {
-      if (isFolder(e.id) || e.id === CHANNELS) return from(e.id);
+      if (isFolder(e.id)) return from(e.id);
       return e.file?.parentId === folder.id ? [] : [e];
     });
   return from(fileThingId(folder));
@@ -423,7 +429,7 @@ export function countIn<T extends Thing>(
   for (const thing of tree.things.values()) {
     const count = tree.parentOf.has(thing.id) ? of(thing) : 0;
     if (count)
-      for (const id of allAround(tree, thing.id))
+      for (const id of containersOf(tree, thing.id))
         counts.set(id, (counts.get(id) ?? 0) + count);
   }
   return counts;

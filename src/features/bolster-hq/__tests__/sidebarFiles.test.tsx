@@ -32,33 +32,31 @@ const reset = async () => {
   });
 };
 
-describe("sidebar sections", () => {
-  beforeEach(reset);
-
-  /** "Close" while it is open, "Open" while it is closed. */
-  const fold = (name: string) => screen.findByRole("button", { name });
-
-  it("starts with Files closed and the other sections open", async () => {
-    useFiles.setState({
-      loaded: true,
-      files: byId(fileWith({ id: "plan", title: "Plan" })),
-    });
-    render(<BolsterHqApp />);
-    expect(await fold("Close Channels")).toBeInTheDocument();
-    expect(await fold("Open Files")).toBeInTheDocument();
-    expect(await fold("Direct messages")).toHaveAttribute(
-      "aria-expanded",
-      "true",
+describe("sidebar sections, for a company that turned Stuff off", () => {
+  beforeEach(async () => {
+    await reset();
+    act(() =>
+      useBolsterHqStore.setState({
+        sidebarItems: [{ id: "stuff", kind: "builtin", hidden: true }],
+      }),
     );
+  });
+  const section = (name: string) => screen.getByRole("button", { name });
+
+  it("starts with Files closed and the other sections open", () => {
+    render(<BolsterHqApp />);
+    expect(section("Channels")).toHaveAttribute("aria-expanded", "true");
+    expect(section("Direct messages")).toHaveAttribute("aria-expanded", "true");
+    expect(section("Files")).toHaveAttribute("aria-expanded", "false");
   });
 
   it("remembers a closed section", async () => {
     const user = userEvent.setup();
     const first = render(<BolsterHqApp />);
-    await user.click(await fold("Close Channels"));
+    await user.click(section("Channels"));
     first.unmount();
     render(<BolsterHqApp />);
-    expect(await fold("Open Channels")).toBeInTheDocument();
+    expect(section("Channels")).toHaveAttribute("aria-expanded", "false");
   });
 });
 

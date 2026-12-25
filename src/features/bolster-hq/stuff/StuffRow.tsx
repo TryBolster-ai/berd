@@ -5,7 +5,7 @@ import { DropMenu, type MenuEntry } from "../files/ui/Menu";
 import { isTauriRuntime } from "../platform/bridge";
 import type { StuffSpot } from "./drag";
 import { AddButton } from "../files/drive/AddButton";
-import { isFolder, isSection, type StuffRow as Row } from "./tree";
+import { isFolder, type StuffRow as Row } from "./tree";
 import type { ShownThing } from "./useThings";
 
 const INDENT_PX = 14;
@@ -54,9 +54,7 @@ export function StuffRow({
           thing?.icon
         )}
       </span>
-      <span
-        className={`truncate ${isFolder(row.id) || isSection(row.id) ? "font-medium" : ""}`}
-      >
+      <span className={`truncate ${isFolder(row.id) ? "font-medium" : ""}`}>
         {title}
       </span>
       {(thing?.end || count > 0) && (

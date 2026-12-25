@@ -7,8 +7,8 @@
  * left would then show to whoever may open the new one, with the names of folders that
  * people made while the old one was private.
  *
- * What was in a folder of Files goes back to where it comes from, and the folders that
- * were made in it are gone with it. What people put in a section stays there.
+ * What was in a folder of Files goes to the top, and the folders that were made in it are
+ * gone with it.
  *
  * @param ids such as "channel:bugs"
  */

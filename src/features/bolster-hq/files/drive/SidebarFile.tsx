@@ -36,6 +36,7 @@ export const SidebarFile = memo(function SidebarFile({
   unread = 0,
   add,
   more,
+  ownMove,
   leave,
 }: {
   id?: string;
@@ -57,6 +58,8 @@ export const SidebarFile = memo(function SidebarFile({
   add?: MenuEntry[];
   /** What else its menu has here. */
   more?: (file: HqFile) => MenuEntry[];
+  /** See `MenuPlace`. */
+  ownMove?: boolean;
   /** See `startDrag`. */
   leave?: () => () => void;
 }) {
@@ -148,6 +151,7 @@ export const SidebarFile = memo(function SidebarFile({
           small
           addInside={holdsFiles(file)}
           more={more?.(file)}
+          ownMove={ownMove}
         />
         {add && <AddButton title={titleOf(file)} entries={add} />}
         {!add && mayAdd && inTree && (

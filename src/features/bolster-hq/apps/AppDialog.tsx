@@ -7,6 +7,7 @@ import { openExternalUrl } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { SettingsSectionId } from "../types";
 import { AppLogo } from "./AppLogo";
+import { useAddingTo } from "./addingTo";
 import { AppsUnread } from "./AppNeeds";
 import { ConnectForm } from "./ConnectForm";
 import { ConnectionCard, OnceOnly } from "./ConnectionCard";
@@ -308,7 +309,8 @@ function Website({
   );
 }
 
-/** Puts a website in the sidebar of the whole company. */
+/** Puts a website in the sidebar of the whole company, in the folder that the marketplace
+    was opened from when there is one. */
 export function useAddToSidebar() {
   const items = useSidebarItems();
   const change = useBolsterHqStore((s) => s.changeSidebar);
@@ -326,6 +328,12 @@ export function useAddToSidebar() {
       items,
     );
     change([{ item: link, patch: {} }]);
-    toast.success(`${name} is in everyone's sidebar`);
+    const { folder } = useAddingTo.getState();
+    folder?.put(link.id);
+    toast.success(
+      folder
+        ? `${name} is in “${folder.title}” for everyone`
+        : `${name} is in everyone's sidebar`,
+    );
   };
 }

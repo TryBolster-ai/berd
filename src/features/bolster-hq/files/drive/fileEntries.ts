@@ -34,6 +34,8 @@ export interface MenuPlace {
   addInside?: boolean;
   /** Names the keys that do the same. Only the list of files listens to them. */
   hasKeys?: boolean;
+  /** This place has its own way to put them in a folder, so two would be one too many. */
+  ownMove?: boolean;
   /** What only this place can do with them. Comes last. */
   more?: MenuEntry[];
 }
@@ -71,7 +73,7 @@ export function fileEntries(
 
 function allEntries(
   files: HqFile[],
-  { onRename, onPreview, addInside = false }: MenuPlace,
+  { onRename, onPreview, addInside = false, ownMove = false }: MenuPlace,
 ): MenuEntry[] {
   const [first] = files;
   if (!first) return [];
@@ -187,6 +189,7 @@ function allEntries(
         onSelect: () => void starFiles(files, !starred),
       },
       mayAll("editor") &&
+        !ownMove &&
         !isTemplate && {
           label: "Move to",
           icon: "move",

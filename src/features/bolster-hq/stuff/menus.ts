@@ -1,3 +1,4 @@
+import { addAppsTo } from "../apps/addingTo";
 import { hasFileServer } from "../files/api";
 import { ask } from "../files/drive/dialogs";
 import { newEntries } from "../files/drive/NewMenu";
@@ -7,16 +8,17 @@ import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { StuffDialog } from "./dialogs";
 import {
   canGoBack,
-  FILES,
   filesFolder,
   folderAround,
+  fileOf,
   fileThingId,
   holds,
-  isFileId,
   isFolder,
   movesBy,
   type StuffTree,
+  titleIn,
 } from "./tree";
+import { isNested } from "./moveTo";
 import { stuffActions } from "./useStuff";
 
 /** What the menus work with. */
@@ -25,7 +27,7 @@ export interface StuffMenu {
   /** What the company calls Stuff. */
   title: string;
   /** Whether this person may change the sidebar. Everyone else can still make things,
-      which then are where they belong by themselves. */
+      which then are loose at the top. */
   mayArrange: boolean;
   mayAddProducts: boolean;
   openDialog: (dialog: StuffDialog) => void;
@@ -36,8 +38,8 @@ const LINE = "line" as const;
 const when = (is: boolean, ...entries: MenuEntry[]) => (is ? entries : []);
 
 /**
- * Everything new, in a folder or section, or where it belongs when `into` is null. In a
- * folder of Files, files and folders are made there in Files, for who may do that.
+ * Everything new, in a folder, or loose at the top when `into` is null. In a folder of
+ * Files, files and folders are made there in Files, for who may do that.
  *
  * Files are also made there from a folder that was made in one of Files. At the top of
  * Files everyone could open them, while they showed inside a private folder.
@@ -52,7 +54,7 @@ export function addEntries(
   const open = (kind: StuffDialog["kind"]) =>
     afterMenu(() => openDialog({ kind, into } as StuffDialog));
   return [
-    ...when(mayArrange && (!folder || mayAddFiles), {
+    ...when(hasFileServer() ? mayAddFiles : mayArrange, {
       label: "Folder",
       icon: "folderPlus",
       onSelect: open("folder"),
@@ -67,17 +69,26 @@ export function addEntries(
           into && !folder ? (file) => put(fileThingId(file), into) : undefined,
       }),
     }),
-    // Without a place it would only be in its channel, where it can be made as well.
+    // Without a place a list would only be in its channel, where it can be made as well.
     ...when(
       mayArrange,
       { label: "List", icon: "listCheck", onSelect: open("list") },
       { label: "Website", icon: "globe", onSelect: open("website") },
     ),
-    // The marketplace puts what is added there at the end, whatever was right-clicked.
-    ...when(mayArrange && into === null, {
+    ...when(mayArrange, {
       label: "App",
       icon: "grid",
-      onSelect: () => useBolsterHqStore.getState().switchView("apps"),
+      onSelect: () => {
+        useBolsterHqStore.getState().switchView("apps");
+        addAppsTo(
+          into === null
+            ? null
+            : {
+                title: titleIn(tree, into),
+                put: (id) => put(`link:${id}`, into),
+              },
+        );
+      },
     }),
     ...when(mayArrange && mayAddProducts, {
       label: "Product",
@@ -93,7 +104,7 @@ export function addEntries(
 }
 
 /** Where something can go, for a right click on it. For files these follow what Files
-    itself offers. */
+    itself offers, without its "Move to": this one does that too, see `moveTo`. */
 export function placeEntries(
   { id, title: name }: { id: string; title: string },
   place: StuffMenu,
@@ -115,15 +126,17 @@ export function placeEntries(
       items: addEntries(id, place),
     }),
     {
-      // Files has "Move to" for its own folders.
-      label: isFileId(id) ? `Put in a ${title} folder` : "Put in a folder",
+      label: "Put in a folder",
       icon: "folder",
       onSelect: afterMenu(() => openDialog({ kind: "place", id, title: name })),
     },
     ...step("Move up", -1),
     ...step("Move down", 1),
     ...when(canGoBack(tree, id), {
-      label: backLabel(tree, id, title),
+      // At the top only what is not there by itself can be taken out.
+      label: tree.places.get(id)?.parentId
+        ? "Take out of the folder"
+        : `Take out of ${title}`,
       icon: "undo",
       onSelect: () => void stuffActions.remove(id),
     }),
@@ -147,19 +160,16 @@ export function placeEntries(
   ];
 }
 
-/** Says where it goes, because it does not go away. */
-function backLabel(tree: StuffTree, id: string, title: string) {
-  const home = isFileId(id) ? FILES : tree.things.get(id)?.home;
-  if (home === undefined) return `Take out of ${title}`;
-  if (home === null) return "Take out of the folder";
-  return `Put back in ${tree.things.get(home)?.title ?? title}`;
-}
-
 export async function deleteFolder(tree: StuffTree, id: string, name: string) {
   const inside = tree.inside.get(id);
-  // Files says what is in its folders, so files do not move up into one.
-  const leaves =
-    isFileId(tree.parentOf.get(id) ?? "") && inside?.some((e) => e.file);
+  // Files says what is in its folders. So files that are in one there go back to it, and
+  // none moves up into the one that this is in.
+  const around = tree.parentOf.get(id) ?? null;
+  const leaves = inside?.some(
+    ({ file }) =>
+      file &&
+      (fileOf(tree.files, around) || (around === null && isNested(tree, file))),
+  );
   const agreed =
     !inside ||
     (await ask({

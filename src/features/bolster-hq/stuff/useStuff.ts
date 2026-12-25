@@ -24,7 +24,7 @@ interface StuffState {
 }
 
 /* Where people put things in "Stuff", from the server. Not kept offline: without the
-   server everything is in the section it comes from, and can still be opened there. */
+   server everything is loose, and can still be opened. */
 export const useStuff = create<StuffState>(() => ({
   places: [],
   settled: false,
@@ -94,7 +94,7 @@ export const stuffActions = {
     );
   },
 
-  /** Puts something back where it comes from. A folder is deleted, and what is in it
+  /** Forgets where something was put, so that it is loose. A folder is deleted, and what is in it
       takes its place. Not the files, when that is in a folder of Files: which files are in
       there is up to Files, where they still are. */
   async remove(id: string) {
@@ -150,8 +150,8 @@ export const stuffActions = {
 };
 
 /** This is everyone's sidebar, so a server that is slow to answer must not keep people
-    from their channels. After this they show where they come from, and move when the
-    answer is there. */
+    from their channels. After this everything shows loose, and moves when the answer is
+    there. */
 const WAIT_MS = 2_000;
 
 /** Many files can come to someone at once, and one question is enough for all. */
@@ -189,15 +189,11 @@ export function connectStuff() {
 }
 
 /* Which folders are open is each person's own, and kept with those of Files, by the id
-   that a file has there. Products and Channels start open, as they do without Stuff, so
-   of them it is kept that someone closed them. */
-const OPEN_AT_FIRST = ["section:products", "section:channels"];
+   that a file has there. */
 const keptAs = (id: string) => (isFileId(id) ? id.slice("file:".length) : id);
 
 export const isOpenIn = (kept: ReadonlySet<string>) => (id: string) =>
-  OPEN_AT_FIRST.includes(id) ? !kept.has(`closed:${id}`) : kept.has(keptAs(id));
+  kept.has(keptAs(id));
 
 export const setOpen = (id: string, open: boolean) =>
-  OPEN_AT_FIRST.includes(id)
-    ? setFoldersOpen([`closed:${id}`], !open)
-    : setFoldersOpen([keptAs(id)], open);
+  setFoldersOpen([keptAs(id)], open);

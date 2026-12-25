@@ -1,9 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
 import { useMay } from "../lib/permissions";
 import { useMods } from "../mods/useMods";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { AddLinkDialog } from "./AddLinkDialog";
+import { addAppsTo, useAddingTo } from "./addingTo";
 import { AppCard, ModCard } from "./AppCard";
 import { useAddToSidebar } from "./AppDialog";
 import { AppsUnread } from "./AppNeeds";
@@ -26,6 +27,8 @@ export function AppsView() {
   const [adding, setAdding] = useState(false);
   const mayEdit = useMay("sidebar");
   const add = useAddToSidebar();
+  const folder = useAddingTo((s) => s.folder);
+  useEffect(() => () => addAppsTo(null), []);
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const mods = useMods((s) => s.mods).filter((m) => m.live);
   const apps = useMarket();
@@ -65,8 +68,9 @@ export function AppsView() {
           <div className="mr-auto">
             <h1 className="b-h text-2xl">Apps</h1>
             <p className="text-sm" style={{ color: "var(--b-pitch-500)" }}>
-              Everything HQ is connected to, and the websites in everyone's
-              sidebar.
+              {folder
+                ? `What you add goes in the folder “${folder.title}”.`
+                : "Everything HQ is connected to, and the websites in everyone's sidebar."}
             </p>
           </div>
           {mayEdit && (

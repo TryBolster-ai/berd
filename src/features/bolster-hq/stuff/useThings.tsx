@@ -39,11 +39,23 @@ const icon = (name: FaIconName) => (
 
 const NOTHING: never[] = [];
 
+/* Their ids are from when they were headings with everything of a kind in them, so that
+   they stay where people put those. */
+const ALL_PRODUCTS = "section:products";
+const ALL_FILES = "section:files";
+
+/** After every page and website, whose order is that of the sidebar. */
+const AFTER_PAGES = 1e9;
+
 /**
  * Everything of HQ that can be in "Stuff", other than files.
  *
- * @param items the company's sidebar, without what stays above Stuff. What someone hid
- *   there does not show here either
+ * Products, Channels and Files are items of the sidebar, and were headings in here too. Now
+ * they only say in what order those come while they are loose, and hiding one keeps those
+ * from the top. "All products" and "All files" are pages like any other, for what the
+ * headings opened.
+ *
+ * @param items the company's sidebar, without what stays above Stuff
  */
 export function useThings(items: SidebarItem[]): ShownThing[] {
   const channels = useMyChannels();
@@ -56,86 +68,101 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
   const lists = useWorkflows((s) => s.lists);
   const dashboards = useBolsterHqStore((s) => s.dashboards) ?? NOTHING;
 
+  const section = (id: string) => items.find((i) => i.id === id);
+  const orderOf = (id: string) => AFTER_PAGES + (section(id)?.position ?? 0);
+  const ofSection = {
+    products: orderOf("products"),
+    channels: orderOf("channels"),
+  };
+  const hides = {
+    products: section("products")?.hidden ?? false,
+    channels: section("channels")?.hidden ?? false,
+  };
+
   const own = useMemo(() => {
     const { openChannel, setActiveDashboardId, openSettings } =
       useBolsterHqStore.getState();
-    const sections = {
-      products: { icon: icon("box"), open: openAllProducts },
-      channels: { icon: icon("hash"), open: undefined },
-      files: { icon: icon("layers"), open: () => driveActions.show("all") },
-    };
-    return {
-      sections,
-      things: [
-        ...(home
-          ? [
-              ...home.products.map(
-                (p): ShownThing => ({
-                  id: `product:${p.id}`,
-                  kind: "Product",
-                  title: p.name,
-                  // The others are a long list, and one click away under Products.
-                  home:
-                    p.stage !== "off" || p.id === shownId
-                      ? "section:products"
-                      : undefined,
-                  icon: icon("box"),
-                  end: <YouCount count={p.needsYou} />,
-                  open: () => openProduct(p.id),
-                }),
-              ),
-              {
-                id: "page:systems",
-                kind: "Page",
-                title: "Design systems",
-                home: "section:products",
-                icon: icon("brush"),
-                open: () => openSystems(),
-              } satisfies ShownThing,
-            ]
-          : []),
-        ...channels.map(
-          (c): ShownThing => ({
-            id: `channel:${c.id}`,
-            kind: "Channel",
-            title: c.name,
-            home: "section:channels",
-            icon: icon(c.private ? "lock" : "hash"),
-            unread: c.unread,
-            open: () => openChannel(c.id, "chat"),
-          }),
-        ),
-        ...lists.map(
-          (l): ShownThing => ({
-            id: `list:${l.id}`,
-            kind: "List",
-            title: l.name,
-            icon: icon("listCheck"),
-            open: () => openChannel(l.channelId, `list:${l.id}`),
-          }),
-        ),
-        ...dashboards.map(
-          (d): ShownThing => ({
-            id: `dashboard:${d.id}`,
-            kind: "Dashboard",
-            title: d.name,
-            icon: icon("timeline"),
-            open: () => {
-              setActiveDashboardId(d.id);
-              openSettings("artifacts");
-            },
-          }),
-        ),
-      ],
-    };
-  }, [home, shownId, channels, lists, dashboards]);
+    return [
+      ...(home
+        ? [
+            ...home.products.map(
+              (p): ShownThing => ({
+                id: `product:${p.id}`,
+                kind: "Product",
+                title: p.name,
+                // The others are a long list, and one click away in "All products".
+                loose:
+                  p.stage !== "off" || p.id === shownId
+                    ? ofSection.products
+                    : undefined,
+                onlyInFolders: hides.products,
+                icon: icon("box"),
+                end: <YouCount count={p.needsYou} />,
+                open: () => openProduct(p.id),
+              }),
+            ),
+            {
+              id: "page:systems",
+              kind: "Page",
+              title: "Design systems",
+              loose: ofSection.products,
+              onlyInFolders: hides.products,
+              icon: icon("brush"),
+              open: () => openSystems(),
+            } satisfies ShownThing,
+          ]
+        : []),
+      ...channels.map(
+        (c): ShownThing => ({
+          id: `channel:${c.id}`,
+          kind: "Channel",
+          title: c.name,
+          loose: ofSection.channels,
+          onlyInFolders: hides.channels,
+          icon: icon(c.private ? "lock" : "hash"),
+          unread: c.unread,
+          open: () => openChannel(c.id, "chat"),
+        }),
+      ),
+      ...lists.map(
+        (l): ShownThing => ({
+          id: `list:${l.id}`,
+          kind: "List",
+          title: l.name,
+          icon: icon("listCheck"),
+          open: () => openChannel(l.channelId, `list:${l.id}`),
+        }),
+      ),
+      ...dashboards.map(
+        (d): ShownThing => ({
+          id: `dashboard:${d.id}`,
+          kind: "Dashboard",
+          title: d.name,
+          icon: icon("timeline"),
+          open: () => {
+            setActiveDashboardId(d.id);
+            openSettings("artifacts");
+          },
+        }),
+      ),
+    ];
+  }, [
+    home,
+    shownId,
+    channels,
+    lists,
+    dashboards,
+    ofSection.products,
+    ofSection.channels,
+    hides.products,
+    hides.channels,
+  ]);
 
   const fromSidebar = items.flatMap((item): ShownThing[] => {
     const at = {
       title: item.title,
-      home: null,
+      loose: item.position,
       hidden: item.hidden,
-      position: item.position,
     };
     if (item.kind === "link") {
       const url = webAddress(item.url ?? "");
@@ -164,24 +191,33 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
         },
       ];
     }
-    const section = own.sections[item.id as keyof typeof own.sections];
+    if (item.id === "files")
+      return [
+        {
+          ...at,
+          id: ALL_FILES,
+          kind: "Page",
+          title: "All files",
+          icon: icon("layers"),
+          open: () => driveActions.show("all"),
+        },
+      ];
     // Without the server there are no products, as without Stuff.
-    if (!section || (item.id === "products" && !home)) return [];
+    if (item.id !== "products" || !home) return [];
     return [
       {
         ...at,
-        ...section,
-        id: `section:${item.id}`,
-        kind: "Section",
-        end:
-          // What waits on a product that is not listed, such as unsorted bugs.
-          item.id === "products" ? (
-            <YouCount count={home?.unsorted.length ?? 0} />
-          ) : undefined,
+        id: ALL_PRODUCTS,
+        kind: "Page",
+        title: "All products",
+        icon: icon("box"),
+        // What waits on a product that is not listed, such as unsorted bugs.
+        end: <YouCount count={home.unsorted.length} />,
+        open: openAllProducts,
       },
     ];
   });
-  return [...fromSidebar, ...own.things];
+  return [...fromSidebar, ...own];
 }
 
 /** What of it is on the screen, the closest first: a list is in a channel too. Files
@@ -195,7 +231,7 @@ export function useOpenThings(): string[] {
       case "mod":
         return `mod:${s.activeModPage}`;
       case "file":
-        return s.activeFileId ? `file:${s.activeFileId}` : "section:files";
+        return s.activeFileId ? `file:${s.activeFileId}` : ALL_FILES;
       case "settings":
         return s.settingsSection === "artifacts"
           ? `dashboard:${s.activeDashboardId}`
@@ -207,7 +243,7 @@ export function useOpenThings(): string[] {
     }
   });
   if (open !== "product") return open.split(" ").filter(Boolean);
-  if (place.page === "all") return ["section:products"];
+  if (place.page === "all") return [ALL_PRODUCTS];
   return [
     place.page === "product" ? `product:${place.productId}` : "page:systems",
   ];

@@ -3,6 +3,7 @@ import { type Point, pointerDrag } from "../../lib/pointerDrag";
 import type { HqFile } from "../types";
 import { useFiles } from "../useFiles";
 import { canMoveTo, moveFiles } from "./moves";
+import { setFoldersOpen } from "./openFolders";
 import { type Files, listedIn, shownIn } from "./tree";
 
 /* Dragging files between the list, the path above it and the sidebar.
@@ -97,7 +98,11 @@ export function spotAt(
 }
 
 function drop(chosen: HqFile[], spot: DropSpot, along?: () => () => void) {
-  if (spot.kind === "into") return moveFiles(chosen, spot.id, undefined, along);
+  if (spot.kind === "into") {
+    // In the sidebar what was let go on a closed folder seemed to be gone.
+    if (spot.id && !spot.inDrive) setFoldersOpen([spot.id], true);
+    return moveFiles(chosen, spot.id, undefined, along);
+  }
   const { files } = useFiles.getState();
   const parentId = shownIn(files, spot.id);
   if (spot.kind === "before")

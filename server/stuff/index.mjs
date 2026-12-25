@@ -24,10 +24,10 @@ const KINDS = new Map([
   ["dashboard", null],
   ["link", null],
 ]);
-/** HQ has these itself. Things can be put in them, in the folders that are made here and
-    in the folders of Files. */
-const FILES = "section:files";
-const SECTIONS = ["section:products", "section:channels", FILES];
+/** Pages of HQ itself: all products and all files. They were headings that things could be
+    put in, and Channels was one too. Now everything is in one tree of folders, so what was
+    in one is at the top. An app from before that still puts things in them. */
+const SECTIONS = ["section:products", "section:channels", "section:files"];
 const MAX_MOVES = 1_000;
 const MAX_TITLE = 60;
 /** What was in a folder that is deleted goes in its place, this far apart. */
@@ -36,6 +36,7 @@ const STEP = 0.001;
 const kindOf = (id) => id.slice(0, id.indexOf(":"));
 const refOf = (id) => id.slice(id.indexOf(":") + 1);
 const isFolder = (id) => kindOf(id) === "folder";
+const isSection = (id) => kindOf(id) === "section";
 const isFile = (id) => kindOf(id) === "file";
 const gone = () => new StuffError("That is no longer there", 404);
 const noFolder = () => new StuffError("That folder is no longer there", 404);
@@ -61,7 +62,7 @@ const readTitle = (value) => {
 };
 const toPlace = (row) => ({
   id: row.id,
-  parentId: row.parent_id ?? null,
+  parentId: isSection(row.parent_id ?? "") ? null : (row.parent_id ?? null),
   position: Number(row.position),
   title: row.title,
 });
@@ -71,8 +72,8 @@ const toPlace = (row) => ({
  * else, in folders, the same for the whole company. Whether it shows at all is an item
  * of the sidebar itself, see src/features/bolster-hq/lib/sidebarLayout.ts.
  *
- * Only where something was put is kept here. What nobody moved is in the section it
- * comes from, so new things show up by themselves. A place opens nothing: who may see a
+ * Only where something was put is kept here. What nobody moved is at the top, after what
+ * has a place there, so new things show up by themselves. A place opens nothing: who may see a
  * channel or file is decided where it always is, and turning Stuff off brings back the
  * sidebar as it was.
  *
@@ -84,7 +85,7 @@ const toPlace = (row) => ({
  *
  * Places are handed out per person and not as one list of the workspace, because the id
  * of a private channel is its name. Someone who may not open a folder of Files is not told
- * what is in it: for them that is where it comes from, and folders made in it are nowhere.
+ * what is in it: for them that is at the top, and folders made in it are nowhere.
  *
  * @param may `(userId, permission)`. Changing it needs "sidebar"
  * @param seenBy by kind, `(userId)` gives a function that says of an id whether this
@@ -165,7 +166,6 @@ export function createStuff({
         !parentId ||
         (maySee.has(parentId) &&
           (inFiles || !isFile(parentId)) &&
-          // A section is always there, also when its own place is not told.
           (!isFolder(parentId) || (byId.has(parentId) && isTold(parentId))));
       told.set(id, isInSeen && maySee.has(id));
       return told.get(id);
@@ -207,24 +207,24 @@ export function createStuff({
   const readParent = async (tx, places, value) => {
     if (value == null) return null;
     const id = String(value);
+    if (SECTIONS.includes(id)) return null;
     const isThere = isFile(id)
       ? (await filePlace(refOf(id), tx))?.kind === "folder"
-      : SECTIONS.includes(id) || (isFolder(id) && places.has(id));
+      : isFolder(id) && places.has(id);
     if (!isThere) throw noFolder();
     return id;
   };
 
   /** What something is in. A file can be in two: in its folder in Files, and wherever
-      someone put it here. In the trash it is in nothing: what is in it counts as put back
-      where it comes from, until it is restored. */
+      someone put it here. In the trash it is in nothing: what is in it counts as at the
+      top, until it is restored. */
   const around = async (tx, places, id) => {
     const place = places.get(id);
     const here = place ? [place.parentId] : [];
     if (!isFile(id)) return here;
     const file = await filePlace(refOf(id), tx);
     if (file?.trashed_at) return [];
-    if (file?.parent_id) return [...here, `file:${file.parent_id}`];
-    return place ? here : [FILES];
+    return file?.parent_id ? [...here, `file:${file.parent_id}`] : here;
   };
 
   /**
@@ -330,8 +330,7 @@ export function createStuff({
       });
     },
 
-    /** Puts something back where it comes from, a section with all that people put in
-        it. A folder is deleted, and what is in it takes its place: that can be something
+    /** Forgets where something was put. A folder is deleted, and what is in it takes its place: that can be something
         this person does not see. */
     async remove(userId, id) {
       await mustSee(userId, [readId(id)]);

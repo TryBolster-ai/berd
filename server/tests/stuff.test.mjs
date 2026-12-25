@@ -155,11 +155,9 @@ test("what is in a private folder of Files is not told to who may not open it", 
   await place("channel:bugs", `file:${pay}`);
   await place("page:systems", layoffs);
   await place("section:channels", layoffs);
-  const deep = await folder("Deep", "section:channels");
-  assert.equal((await ids("ana")).length, 5);
-  // Not the folders in it either. What everyone knows is where it comes from for him,
-  // and what is in a section stays with that.
-  assert.deepEqual(await ids("ben"), [deep]);
+  assert.equal((await ids("ana")).length, 4);
+  // Not the folders in it either. What everyone knows is at the top for him.
+  assert.deepEqual(await ids("ben"), []);
   assert.doesNotMatch(JSON.stringify(await places("ben")), /Layoffs|file:/);
 
   await withBenArranging(async () => {
@@ -279,18 +277,25 @@ test("a private folder of Files between two others is no reason to refuse", asyn
 });
 
 test("a way up that someone does not see is no reason to refuse", async () => {
+  // The one folder is in the other only by way of a private one.
   const pay = await makeFile("ana", { kind: "folder", access: "private" });
-  await place("section:channels", `file:${pay}`);
+  const plans = `file:${await makeFile("ana", { kind: "folder" })}`;
+  const company = await folder("Company");
+  const setUp = async () => {
+    await place(`file:${pay}`, company);
+    await place(plans, await folder("Rounds", `file:${pay}`));
+  };
+  await setUp();
+  assert.equal((await place(company, plans)).status, 400);
   await withBenArranging(async () => {
-    const put = await place("section:files", "section:channels", 1, "ben");
-    assert.equal(put.status, 200);
+    assert.equal((await place(company, plans, 1, "ben")).status, 200);
   });
   // Nor is a folder that is in the trash.
-  await hq.db.exec("DELETE FROM stuff_places");
-  await place("section:channels", `file:${pay}`);
-  assert.equal((await place("section:files", "section:channels")).status, 400);
+  await place(company, null);
+  await setUp();
+  assert.equal((await place(company, plans)).status, 400);
   await hq.call("POST", `/files/${pay}/trash`, { as: "ana", body: {} });
-  assert.equal((await place("section:files", "section:channels")).status, 200);
+  assert.equal((await place(company, plans)).status, 200);
 });
 
 test("a folder of Files that is deleted for good leaves nothing behind", async () => {
@@ -300,7 +305,7 @@ test("a folder of Files that is deleted for good leaves nothing behind", async (
   await folder("January", layoffs);
   await place("section:channels", `file:${pay}`);
   await place(`file:${pay}`, null);
-  const kept = await folder("Kept", "section:channels");
+  const kept = await folder("Kept");
   await hq.call("POST", `/files/${pay}/trash`, { as: "ana", body: {} });
   const gone = await hq.call("DELETE", `/files/${pay}`, { as: "ana" });
   assert.equal(gone.status, 200);
@@ -345,13 +350,10 @@ test("a folder cannot go inside itself through Files either", async () => {
     parentId: outer,
   });
   const mine = await folder("Mine", `file:${inner}`);
-  // By the folder in Files, and by the section that a file at the top is in.
-  for (const id of [`file:${outer}`, `file:${inner}`, "section:files"])
+  for (const id of [`file:${outer}`, `file:${inner}`])
     assert.equal((await place(id, mine)).status, 400, id);
-  // Once it is elsewhere here, the section can go in it.
-  assert.equal((await place(`file:${outer}`)).status, 200);
+  // "All files" is a page like any other, and nothing is in it.
   assert.equal((await place("section:files", mine)).status, 200);
-  assert.equal((await place(`file:${outer}`, "section:files")).status, 400);
 });
 
 test("deleting a folder in a folder of Files leaves the files to Files", async () => {
@@ -372,8 +374,6 @@ test("a folder cannot go inside itself, however it is tried", async () => {
   const inner = await folder("Inner", outer);
   assert.equal((await place(outer, inner)).status, 400);
   assert.equal((await place(outer, outer)).status, 400);
-  await place("section:files", inner);
-  assert.equal((await place(outer, "section:files")).status, 400);
   // All or nothing.
   const both = await hq.call("POST", "/stuff/places", {
     as: "ana",
@@ -411,12 +411,21 @@ test("deleting a folder leaves what was in it in its place", async () => {
   assert.ok((await places()).every((p) => p.parentId === null));
 });
 
-test("a section that is put back keeps what people put in it", async () => {
-  const clients = await folder("Clients", "section:channels");
-  await place("section:channels", await folder("Work"));
-  assert.equal((await remove("section:channels")).status, 200);
-  const found = (await places()).find((p) => p.id === clients);
-  assert.equal(found.parentId, "section:channels");
+test("what was put under a heading, when there were those, is at the top", async () => {
+  const work = await folder("Work");
+  // As it was kept then, and as an app from then still asks for it.
+  await hq.db.exec("UPDATE stuff_places SET parent_id = ? WHERE id = ?", [
+    "section:channels",
+    work,
+  ]);
+  assert.equal((await place("channel:bugs", "section:files")).status, 200);
+  assert.deepEqual(
+    (await places()).map((p) => [p.id, p.parentId]).sort(),
+    [
+      ["channel:bugs", null],
+      [work, null],
+    ].sort(),
+  );
 });
 
 test("only what HQ knows can be put there, and only in folders", async () => {

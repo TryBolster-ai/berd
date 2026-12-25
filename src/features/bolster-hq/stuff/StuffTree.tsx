@@ -33,11 +33,9 @@ import {
   canGoBack,
   containersOf,
   countIn,
-  FILES,
   fileThingId,
   holds,
   isFolder,
-  isSection,
   movesBy,
   showsInFiles,
   type StuffRow as Row,
@@ -59,12 +57,12 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
   const unread = countIn(tree, (t) => t.unread ?? 0);
   const list = useRef<HTMLDivElement>(null);
   const { height, lines, show } = useOuterRows(list, rows.length, ROW_PX);
-  const { drag, land, reorderChannel } = useArranging(tree, mayArrange);
+  const { drag, land } = useArranging(tree, mayArrange);
   const over = useStuffDrag((s) => s.over);
   const held = useStuffDrag((s) => s.thing);
   const drops = useFileDrops(null);
-  /** Files let go on Files go to its top, as on "All files". */
-  const overFiles = useDrag((s) => isOver(s.over, null));
+  /** Files let go on something at the top go there, as on "All files". */
+  const overTop = useDrag((s) => isOver(s.over, null));
   const openNow = useOpenThings();
   const activeId = openNow.find((id) => rows.some((r) => r.id === id));
   useShowActive();
@@ -88,14 +86,11 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
     open: openRow,
     toggle,
     reorder: (row, by) => {
-      // In Files the order is that of Files.
-      if (row.file && row.position === null)
+      // In a folder of Files the order is that of Files, and what is loose has it as long
+      // as nobody who may change the sidebar gives it another.
+      if (row.file && (row.nested || (!mayArrange && row.position === null)))
         return void moveFileBy(row.file, by, (f) => showsInFiles(tree, f));
-      if (!mayArrange) return;
-      const moves = movesBy(tree, row.id, by);
-      if (moves) void stuffActions.put(moves);
-      else if (row.position === null && row.id.startsWith("channel:"))
-        reorderChannel(row.id, by);
+      if (mayArrange) void stuffActions.put(movesBy(tree, row.id, by) ?? []);
     },
     rename: ({ id, title: name, file }) => {
       if (file) {
@@ -134,6 +129,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
           ? fileEntries([chosen.file], {
               addInside: holdsFiles(chosen.file),
               more: more(chosen.file),
+              ownMove: mayArrange,
             })
           : chosen
             ? placeEntries(chosen, menu)
@@ -156,19 +152,16 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
           aria-label={title}
           {...keys.tree}
           {...drops.handlers}
-          className="relative outline-none [box-shadow:none]"
-          style={{ height }}
+          className="relative outline-none rounded-(--b-radius)"
+          style={{
+            height,
+            boxShadow: overTop ? "inset 0 0 0 1.5px var(--b-focus)" : "none",
+          }}
         >
           {lines.map(({ index, top }) => {
             const row = rows[index];
             const isIn = over?.kind === "into" && over.id === row.id;
-            const at =
-              isIn || (row.id === FILES && overFiles)
-                ? "into"
-                : // Of one that is here twice, only the line that has an order here.
-                  over?.id === row.id && !row.nested
-                  ? over.kind
-                  : null;
+            const at = over?.id === row.id ? over.kind : null;
             const shared = {
               id: keys.lineId(index),
               current: index === keys.at,
@@ -181,7 +174,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
                 data-line={row.key}
                 data-stuff={row.id}
                 data-stuff-in={row.inside ?? ""}
-                data-stuff-order={row.position === null ? undefined : ""}
+                data-stuff-order={row.nested ? undefined : ""}
                 data-drop-into={
                   row.file ? undefined : filesFolderAt(tree, row.id, row.inside)
                 }
@@ -199,6 +192,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
                     // Beside one that was put here is not beside it in Files.
                     inOrder={row.position === null}
                     more={more}
+                    ownMove={mayArrange}
                     leave={
                       mayArrange && row.position !== null
                         ? () => stuffActions.takeOut(row.id)
@@ -231,14 +225,9 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
   );
 }
 
-/** Opens the folders around what someone went to, once each time. Not the sections,
-    which stay closed for who closed them, as without Stuff. */
+/** Opens the folders around what someone went to, once each time. */
 function useShowThing(id: string | undefined, tree: Tree) {
-  const folders = id
-    ? containersOf(tree, id)
-        .filter((up) => !isSection(up))
-        .join(" ")
-    : "";
+  const folders = id ? containersOf(tree, id).join(" ") : "";
   const done = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (done.current === id || !folders) return;

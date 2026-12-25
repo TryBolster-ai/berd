@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppsView } from "../apps/AppsView";
 import { WorkspaceSidebar } from "../components/sidebar/WorkspaceSidebar";
 import { byId, fileWith } from "../files/__tests__/driveFiles";
 import { forgetUndo, undoLast } from "../files/drive/undo";
@@ -117,6 +118,7 @@ beforeEach(async () => {
       hydrated: true,
       view: "canvas",
       serverAuthenticated: false,
+      sidebarItems: [],
     });
     const [first, second] = hq().channels;
     useBolsterHqStore.setState({
@@ -131,7 +133,6 @@ beforeEach(async () => {
       files: byId(fileWith({ id: "plan", title: "Plan" })),
     });
     useStuff.setState({ places: [], settled: true });
-    setOpen("section:files", true);
   });
 });
 
@@ -215,7 +216,8 @@ describe("Stuff in the sidebar", () => {
       await user.click(screen.getByRole("switch", { name: "Stuff" }));
       await user.click(screen.getByRole("button", { name: "Done" }));
     };
-    expect(lines()).toEqual(["Channels", "general", "bugs", "Files", "Plan"]);
+    // Side by side, and not under a heading for each kind.
+    expect(lines()).toEqual(["All files", "general", "bugs", "Plan"]);
     // One's own things are not part of it.
     expect(
       screen.getByRole("button", { name: "Direct messages" }),
@@ -227,7 +229,7 @@ describe("Stuff in the sidebar", () => {
     expect(screen.getByRole("button", { name: "Channels" })).toBeVisible();
 
     await flip();
-    expect(lines()).toContain("Channels");
+    expect(lines()).toContain("general");
     // Said outright, because a server takes what it is not told for "not hidden".
     expect(hq().sidebarItems).toContainEqual({
       id: "stuff",
@@ -252,19 +254,24 @@ describe("Stuff in the sidebar", () => {
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
     await choose(user, "Marketing");
     expect(lines()).toEqual([
-      "Channels",
-      "general",
-      "Files",
-      "Plan",
       "Marketing",
       "bugs",
+      "All files",
+      "general",
+      "Plan",
     ]);
     await openMenu(user, "bugs");
     await user.click(
-      screen.getByRole("menuitem", { name: "Put back in Channels" }),
+      screen.getByRole("menuitem", { name: "Take out of the folder" }),
     );
     await waitFor(() =>
-      expect(lines().slice(0, 3)).toEqual(["Channels", "general", "bugs"]),
+      expect(lines()).toEqual([
+        "Marketing",
+        "All files",
+        "general",
+        "bugs",
+        "Plan",
+      ]),
     );
   });
 
@@ -303,10 +310,9 @@ describe("Stuff in the sidebar", () => {
     await waitFor(() =>
       expect(lines()).toEqual([
         "Marketing",
-        "Channels",
+        "All files",
         "general",
         "bugs",
-        "Files",
         "Plan",
       ]),
     );
@@ -334,7 +340,7 @@ describe("Stuff in the sidebar", () => {
     expect(hq()).toMatchObject({ view: "channel", activeChannelId: "bugs" });
   });
 
-  it("shows everything where it comes from when the server is slow to answer", async () => {
+  it("shows everything loose when the server is slow to answer", async () => {
     vi.useFakeTimers();
     const disconnect = connectStuff();
     useStuff.setState({ settled: false });
@@ -350,7 +356,7 @@ describe("Stuff in the sidebar", () => {
     turnOn();
     const disconnect = connectStuff();
     show();
-    await waitFor(() => expect(lines().slice(0, 1)).toEqual(["Channels"]));
+    await waitFor(() => expect(lines()[0]).toBe("All files"));
     kept = [
       { id: "folder:mk", title: "Marketing", parentId: null, position: 9 },
       { id: "channel:bugs", title: "", parentId: "folder:mk", position: 1 },
@@ -358,7 +364,7 @@ describe("Stuff in the sidebar", () => {
     act(() => setOpen("folder:mk", true));
     act(() => emitRealtime("workspace_refresh", "{}"));
     await waitFor(() =>
-      expect(lines().slice(0, 3)).toEqual(["Marketing", "bugs", "Channels"]),
+      expect(lines().slice(0, 3)).toEqual(["Marketing", "bugs", "All files"]),
     );
     disconnect();
   });
@@ -377,7 +383,7 @@ describe("Stuff in the sidebar", () => {
     await waitFor(() =>
       expect(lines().slice(0, 4)).toEqual([
         "Marketing",
-        "Channels",
+        "All files",
         "general",
         "bugs",
       ]),
@@ -385,23 +391,56 @@ describe("Stuff in the sidebar", () => {
     disconnect();
   });
 
-  it("forgets the place of a channel that goes to Channels, to keep its order there", async () => {
+  it("forgets the place of what goes from a folder to the top", async () => {
     const user = userEvent.setup();
     turnOn();
     startWith(MARKETING, place("channel:bugs", "folder:mk"));
     show();
     await openMenu(user, "bugs");
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
-    await choose(user, "Channels");
+    await choose(user, "Stuff");
     await waitFor(() => expect(asked.map((a) => a.method)).toEqual(["DELETE"]));
     expect(lines()).toEqual([
       "Marketing",
-      "Channels",
+      "All files",
       "general",
       "bugs",
-      "Files",
       "Plan",
     ]);
+  });
+
+  it("puts things of any kind before and after each other at the top", async () => {
+    turnOn();
+    show();
+    await drag(line("Plan"), line("general"), 0.1);
+    await waitFor(() =>
+      expect(lines()).toEqual(["All files", "Plan", "general", "bugs"]),
+    );
+    await drag(line("All files"), line("bugs"), 0.9);
+    await waitFor(() =>
+      expect(lines()).toEqual(["Plan", "general", "bugs", "All files"]),
+    );
+  });
+
+  it("keeps channels from the top when someone hid those, and not from folders", () => {
+    turnOn();
+    act(() =>
+      hq().changeSidebar([
+        {
+          item: {
+            id: "channels",
+            kind: "builtin",
+            title: "Channels",
+            position: 4000,
+            hidden: false,
+          },
+          patch: { hidden: true },
+        },
+      ]),
+    );
+    startWith(MARKETING, place("channel:bugs", "folder:mk"));
+    show();
+    expect(lines()).toEqual(["Marketing", "bugs", "All files", "Plan"]);
   });
 
   it("does not drag a line when someone presses on an entry of its menu", async () => {
@@ -412,7 +451,7 @@ describe("Stuff in the sidebar", () => {
     await openMenu(user, "Marketing");
     await drag(
       screen.getByRole("menuitem", { name: "Delete folder" }),
-      line("Channels"),
+      line("general"),
     );
     expect(asked).toEqual([]);
   });
@@ -458,20 +497,15 @@ describe("Stuff in the sidebar", () => {
     expect(line("bugs")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("moves a channel past the next one on the screen, not past one in a folder", async () => {
+  it("moves a channel past what is next to it on the screen, whatever that is", async () => {
     const user = userEvent.setup();
     turnOn();
-    act(() =>
-      useBolsterHqStore.setState((s) => ({
-        channels: [...s.channels, { ...s.channels[0], id: "ops", name: "ops" }],
-      })),
-    );
     startWith(MARKETING, place("channel:bugs", "folder:mk"));
     show();
     act(() => screen.getByRole("tree", { name: "Stuff" }).focus());
     await user.keyboard("{Home}{ArrowDown}{ArrowDown}{ArrowDown}");
     await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    expect(lines().slice(2, 5)).toEqual(["Channels", "ops", "general"]);
+    expect(lines().slice(2)).toEqual(["All files", "Plan", "general"]);
   });
 });
 
@@ -507,24 +541,54 @@ describe("dragging files in Stuff", () => {
     expect(lines()).toEqual([
       "Marketing",
       "Spec",
-      "Channels",
+      "A",
+      "B",
+      "All files",
       "general",
       "bugs",
-      "Files",
-      "A",
-      "Spec",
-      "B",
     ]);
   });
 
-  it("keeps it here when it moves within Files", async () => {
+  it("really moves one out of a folder of Files that goes to the top, between others", async () => {
+    show();
+    await drag(line("Spec"), line("general"), 0.1);
+    await waitFor(() => expect(moved).toEqual([["spec", { parentId: null }]]));
+    await waitFor(() =>
+      expect(lines()).toEqual([
+        "A",
+        "B",
+        "All files",
+        "Spec",
+        "general",
+        "bugs",
+      ]),
+    );
+    act(() => void undoLast());
+    await waitFor(() =>
+      expect(useFiles.getState().files.spec.parentId).toBe("a"),
+    );
+    await waitFor(() => expect(lines().slice(0, 2)).toEqual(["A", "Spec"]));
+  });
+
+  it("is put in a folder of Files from the menu, and moves there", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Actions for Spec" }));
+    // One way to do it, and not that of Files as well.
+    expect(screen.queryByRole("menuitem", { name: "Move to" })).toBeNull();
+    await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
+    await choose(user, "B");
+    await waitFor(() => expect(moved).toEqual([["spec", { parentId: "b" }]]));
+    expect(asked).toEqual([]);
+  });
+
+  it("keeps it here when its folder moves in Files", async () => {
     startWith(MARKETING, place("file:spec", "folder:mk"));
     show();
-    await drag(line("Spec", 1), line("B"));
-    expect(moved).toEqual([["spec", { parentId: "b" }]]);
+    await drag(line("A"), line("B"));
+    expect(moved).toEqual([["a", { parentId: "b" }]]);
     expect(inMarketing()).toBe(true);
-    await drag(line("B"), line("Files"));
-    expect(inMarketing()).toBe(true);
+    expect(lines().filter((l) => l === "Spec")).toHaveLength(1);
   });
 
   it("takes it away here when it goes from here to a folder of Files, and Undo puts it back", async () => {
@@ -597,13 +661,12 @@ describe("folders of Files in Stuff", () => {
     await drag(line("bugs"), line("finance"));
     await waitFor(() => expect(inFinance()).toEqual(["channel:bugs"]));
     expect(lines()).toEqual([
-      "Channels",
-      "general",
-      "Files",
       "company",
       "finance",
       "bugs",
       "Runway",
+      "All files",
+      "general",
       "plan",
     ]);
     // On what is in the folder it goes there as well, and next to what was put there.
@@ -612,16 +675,20 @@ describe("folders of Files in Stuff", () => {
       expect(inFinance()).toEqual(["channel:bugs", "channel:general"]),
     );
     await drag(line("general"), line("bugs"), 0.1);
-    await waitFor(() => expect(lines()[4]).toBe("general"));
+    await waitFor(() => expect(lines()[2]).toBe("general"));
   });
 
-  it("take folders of Stuff, and not the section that they are in themselves", async () => {
+  it("take folders of Stuff and pages, and not what they are in themselves", async () => {
     startWith(MARKETING);
     show();
-    await drag(line("Files"), line("finance"));
+    await drag(line("company"), line("finance"));
     expect(asked).toEqual([]);
     await drag(line("Marketing"), line("finance"));
     await waitFor(() => expect(inFinance()).toEqual(["folder:mk"]));
+    await drag(line("All files"), line("finance"));
+    await waitFor(() =>
+      expect(inFinance()).toEqual(["folder:mk", "section:files"]),
+    );
   });
 
   it("get files for real that are let go on a channel in them", async () => {
@@ -674,13 +741,57 @@ describe("folders of Files in Stuff", () => {
     expect(inFinance()).toEqual(["dashboard:ads"]);
   });
 
+  it("get apps from the marketplace that was opened from them", async () => {
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole("button", { name: "Add to finance" }));
+    await user.click(screen.getByRole("menuitem", { name: "App" }));
+    expect(hq().view).toBe("apps");
+    const market = render(
+      <div className="bolster-hq-root">
+        <AppsView />
+      </div>,
+    );
+    expect(
+      screen.getByText("What you add goes in the folder “finance”."),
+    ).toBeVisible();
+    const add = async (title: string) => {
+      await user.click(screen.getByRole("button", { name: "Add a website" }));
+      const dialog = await screen.findByRole("dialog");
+      const [url, name] = within(dialog).getAllByRole("textbox");
+      await user.clear(name);
+      await user.type(name, title);
+      await user.clear(url);
+      await user.type(url, "https://bank.example");
+      await user.keyboard("{Enter}");
+    };
+    await add("Bank");
+    await waitFor(() => expect(inFinance()).toHaveLength(1));
+    expect(lines().slice(0, 3)).toEqual([
+      "company",
+      "finance",
+      // With the letters that stand for its logo.
+      "BABank",
+    ]);
+    // Opened again from elsewhere, it adds at the top.
+    market.unmount();
+    render(
+      <div className="bolster-hq-root">
+        <AppsView />
+      </div>,
+    );
+    await add("Payroll");
+    await waitFor(() => expect(lines()).toContain("PAPayroll"));
+    expect(inFinance()).toHaveLength(1);
+  });
+
   it("are offered for a channel, found by name", async () => {
     const user = userEvent.setup();
     show();
     await openMenu(user, "bugs");
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
     await user.type(await screen.findByLabelText("Search folders"), "fin");
-    await choose(user, "finance Files › company");
+    await choose(user, "finance company");
     await waitFor(() => expect(inFinance()).toEqual(["channel:bugs"]));
   });
 
@@ -698,11 +809,9 @@ describe("folders of Files in Stuff", () => {
 
   it("open for a channel in them that someone goes to", async () => {
     startWith(place("channel:bugs", "file:fin"));
-    for (const id of ["file:co", "file:fin", "section:files"])
-      setOpen(id, false);
+    for (const id of ["file:co", "file:fin"]) setOpen(id, false);
     show();
     act(() => hq().openChannel("bugs", "tasks"));
-    act(() => setOpen("section:files", true));
     await waitFor(() => expect(lines()).toContain("bugs"));
   });
 
@@ -810,7 +919,6 @@ describe("a folder that was made in a private folder of Files", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("button", { name: /Offer/ })).toBeVisible();
     expect(within(dialog).queryByRole("button", { name: /^Pay/ })).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: /^Files/ })).toBeNull();
   });
 
   it("is said to be there on the screen of the private one, with its files", async () => {
@@ -874,11 +982,12 @@ describe("choosing a folder among very many", () => {
         "folder:mk",
       ),
     );
-  });
+    // Two hundred lines take long to look through here, more so beside other tests.
+  }, 20_000);
 });
 
-describe("a new folder on Files itself", () => {
-  it("is one of Files", async () => {
+describe("a new folder at the top", () => {
+  it("is one of Files, so there is one kind of folder", async () => {
     const create = vi
       .spyOn(fileActions, "create")
       .mockResolvedValue(fileWith({ id: "q4", kind: "folder" }));
@@ -888,7 +997,7 @@ describe("a new folder on Files itself", () => {
     turnOn();
     const user = userEvent.setup();
     show();
-    await user.click(screen.getByRole("button", { name: "Add to Files" }));
+    await user.click(screen.getByRole("button", { name: "Add to Stuff" }));
     await user.click(screen.getByRole("menuitem", { name: "Folder" }));
     await user.type(
       await screen.findByRole("textbox", { name: /^Name/ }),
@@ -923,8 +1032,7 @@ describe("Stuff with the keyboard", () => {
     await waitFor(() => expect(lines()[1]).toBe("general"));
   });
 
-  it("changes the order of files, past those that are in a folder here", async () => {
-    const update = vi.spyOn(fileActions, "update").mockResolvedValue();
+  it("changes the order at the top with what is next to it", async () => {
     useFiles.setState({
       files: byId(
         ...["a", "b", "c"].map((id, i) =>
@@ -938,10 +1046,7 @@ describe("Stuff with the keyboard", () => {
     const user = userEvent.setup();
     act(() => screen.getByRole("tree", { name: "Stuff" }).focus());
     await user.keyboard("{End}{Alt>}{ArrowUp}{/Alt}");
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    const [id, change] = update.mock.calls[0];
-    expect(id).toBe("c");
-    expect(change.position).toBeLessThan(1);
+    await waitFor(() => expect(lines().slice(-2)).toEqual(["c", "a"]));
   });
 
   it("goes through it with the keyboard", async () => {
@@ -949,14 +1054,9 @@ describe("Stuff with the keyboard", () => {
     turnOn();
     show();
     act(() => screen.getByRole("tree", { name: "Stuff" }).focus());
-    // Channels, closed and opened again, then general, then bugs.
-    await user.keyboard("{ArrowLeft}");
-    expect(lines()).toEqual(["Channels", "Files", "Plan"]);
-    await user.keyboard("{ArrowRight}{ArrowRight}{ArrowDown}{Enter}");
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     expect(hq().activeChannelId).toBe("bugs");
-    // Its own order, the same one as without Stuff.
     await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
-    expect(lines()).toEqual(["Channels", "bugs", "general", "Files", "Plan"]);
-    expect(asked).toEqual([]);
+    expect(lines()).toEqual(["All files", "bugs", "general", "Plan"]);
   });
 });

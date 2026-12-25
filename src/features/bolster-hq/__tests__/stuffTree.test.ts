@@ -19,12 +19,11 @@ import {
 } from "../stuff/tree";
 
 const THINGS: Thing[] = [
-  { id: "section:products", title: "Products", home: null, position: 3500 },
-  { id: "section:channels", title: "Channels", home: null, position: 4000 },
-  { id: "section:files", title: "Files", home: null, position: 5000 },
-  { id: "mod:m/board", title: "Board", home: null, position: 3000 },
-  { id: "channel:general", title: "general", home: "section:channels" },
-  { id: "channel:bugs", title: "bugs", home: "section:channels" },
+  { id: "section:products", title: "All products", loose: 3500 },
+  { id: "section:files", title: "All files", loose: 5000 },
+  { id: "mod:m/board", title: "Board", loose: 3000 },
+  { id: "channel:general", title: "general", loose: 9000 },
+  { id: "channel:bugs", title: "bugs", loose: 9000 },
   { id: "list:leads", title: "Leads" },
 ];
 const FILES = byId(
@@ -48,22 +47,20 @@ const lines = (places: Place[] = [], closed: string[] = [], files = FILES) =>
   );
 
 describe("the lines of Stuff", () => {
-  it("has everything where it comes from until someone puts it elsewhere", () => {
+  it("has everything at the top, under no heading, until someone puts it in a folder", () => {
     expect(lines()).toEqual([
+      "Handbook",
+      "  Holidays",
       "Board",
-      // Without anything in it.
-      "Products",
-      "Channels",
-      "  general",
-      "  bugs",
-      "Files",
-      "  Handbook",
-      "    Holidays",
-      "  Plan",
+      "All products",
+      "All files",
+      "general",
+      "bugs",
+      "Plan",
     ]);
   });
 
-  it("puts channels, files, lists and pages together in a folder", () => {
+  it("puts channels, files, lists, pages and folders together in a folder", () => {
     expect(
       lines([
         MARKETING,
@@ -71,13 +68,10 @@ describe("the lines of Stuff", () => {
         place("channel:bugs", "folder:mk", 1),
         place("file:handbook", "folder:mk", 2),
         place("mod:m/board", "folder:mk", 4),
+        place("folder:ads", "folder:mk", 5, "Ads"),
+        place("section:files", "folder:ads", 1),
       ]),
     ).toEqual([
-      "Products",
-      "Channels",
-      "  general",
-      "Files",
-      "  Plan",
       "Marketing",
       "  bugs",
       // With what is in it in Files.
@@ -85,21 +79,22 @@ describe("the lines of Stuff", () => {
       "    Holidays",
       "  Leads",
       "  Board",
+      "  Ads",
+      "    All files",
+      "All products",
+      "general",
+      "Plan",
     ]);
   });
 
-  it("keeps a file from a folder of Files there as well", () => {
+  it("shows a file once, where someone put it", () => {
     const shown = lines([MARKETING, place("file:holidays", "folder:mk", 1)]);
-    expect(shown.filter((l) => l.trim() === "Holidays")).toHaveLength(2);
+    expect(shown.filter((l) => l.trim() === "Holidays")).toHaveLength(1);
+    expect(shown.slice(0, 3)).toEqual(["Marketing", "  Holidays", "Handbook"]);
   });
 
-  it("puts what people added to a section before what belongs there", () => {
-    expect(
-      lines(
-        [place("channel:bugs", "section:files", 1)],
-        ["file:handbook"],
-      ).slice(4),
-    ).toEqual(["Files", "  bugs", "  Handbook", "  Plan"]);
+  it("leaves a file in its folder that only has an order at the top", () => {
+    expect(lines([place("file:holidays", null, 1)])).toEqual(lines());
   });
 
   it("leaves out places of what is gone, in the trash or not known here", () => {
@@ -120,28 +115,46 @@ describe("the lines of Stuff", () => {
     expect(stuffRows(tree, () => true)).toEqual([]);
   });
 
-  it("hides what someone hid, with all in it, wherever it was put", () => {
+  it("hides what someone hid, wherever it was put", () => {
     const things = THINGS.map((t) =>
-      ["section:channels", "mod:m/board"].includes(t.id)
-        ? { ...t, hidden: true }
-        : t,
+      t.id === "mod:m/board" ? { ...t, hidden: true } : t,
+    );
+    const tree = stuffTree(
+      things,
+      [MARKETING, place("mod:m/board", "folder:mk", 1)],
+      {},
+    );
+    expect(stuffRows(tree, () => true).map((r) => r.title)).not.toContain(
+      "Board",
+    );
+  });
+
+  it("keeps a kind that someone hid from the top, and shows it in folders", () => {
+    const things = THINGS.map((t) =>
+      t.id.startsWith("channel:") ? { ...t, onlyInFolders: true } : t,
     );
     const places = [
       MARKETING,
-      place("section:channels", "folder:mk", 1),
-      place("mod:m/board", null, 1),
+      place("channel:bugs", "folder:mk", 1),
+      place("channel:general", null, 1),
+      place("file:plan", null, 2),
     ];
-    const tree = stuffTree(things, places, {});
+    const tree = stuffTree(things, places, FILES, false);
     expect(stuffRows(tree, () => true).map((r) => r.title)).toEqual([
-      "Products",
-      "Files",
       "Marketing",
+      "bugs",
+      "Board",
+      "All products",
+      "All files",
     ]);
   });
 
   it("shows only the name of a closed folder", () => {
     const places = [MARKETING, place("channel:bugs", "folder:mk", 1)];
-    expect(lines(places, ["folder:mk"]).at(-1)).toBe("Marketing");
+    expect(lines(places, ["folder:mk"]).slice(0, 2)).toEqual([
+      "Marketing",
+      "Handbook",
+    ]);
   });
 });
 
@@ -155,17 +168,16 @@ describe("folders of Files in Stuff", () => {
         place("file:plan", "folder:q4", 2),
       ]),
     ).toEqual([
+      "Handbook",
+      "  Q4",
+      "    Leads",
+      "    Plan",
+      "  bugs",
+      "  Holidays",
       "Board",
-      "Products",
-      "Channels",
-      "  general",
-      "Files",
-      "  Handbook",
-      "    Q4",
-      "      Leads",
-      "      Plan",
-      "    bugs",
-      "    Holidays",
+      "All products",
+      "All files",
+      "general",
     ]);
   });
 
@@ -185,18 +197,16 @@ describe("folders of Files in Stuff", () => {
       // The folder that was made in it is gone with it.
     ).toEqual([
       "Board",
-      "Products",
-      "Channels",
-      "  general",
-      "  bugs",
-      "Files",
-      "  Plan",
+      "All products",
+      "All files",
+      "general",
+      "bugs",
+      "Plan",
     ]);
   });
 
   it("hold nothing but pages when they are pages", () => {
-    const shown = lines([place("channel:bugs", "file:plan", 1)]);
-    expect(shown.slice(2, 5)).toEqual(["Channels", "  general", "  bugs"]);
+    expect(lines([place("channel:bugs", "file:plan", 1)])).toEqual(lines());
   });
 
   it("lose nothing when Files moved one into what is in it here", () => {
@@ -207,12 +217,11 @@ describe("folders of Files in Stuff", () => {
       place("file:inner", "folder:mk", 1),
       place("channel:bugs", "folder:mk", 2),
     ];
-    expect(lines(places, [], byId(outer, inner)).slice(-5)).toEqual([
-      "Files",
-      "  Outer",
-      "    Marketing",
-      "      Inner",
-      "      bugs",
+    expect(lines(places, [], byId(outer, inner)).slice(0, 4)).toEqual([
+      "Outer",
+      "  Marketing",
+      "    Inner",
+      "    bugs",
     ]);
     const moved = byId({ ...outer, parentId: "inner" }, inner);
     expect(lines(places, [], moved)).toEqual([
@@ -221,10 +230,9 @@ describe("folders of Files in Stuff", () => {
       "    Outer",
       "  bugs",
       "Board",
-      "Products",
-      "Channels",
-      "  general",
-      "Files",
+      "All products",
+      "All files",
+      "general",
     ]);
   });
 
@@ -234,17 +242,19 @@ describe("folders of Files in Stuff", () => {
       fileWith({ id: "it", title: "IT", kind: "folder", parentId: "handbook" }),
       FILES.plan,
     );
-    const tree = stuffTree(THINGS, [place("file:it", null, 9000)], files);
+    const tree = stuffTree(
+      THINGS,
+      [MARKETING, place("file:it", "folder:mk", 9000)],
+      files,
+    );
     expect(containers(tree).map((c) => [c.title, c.depth, c.path])).toEqual([
-      ["Products", 0, ""],
-      ["Channels", 0, ""],
-      ["Files", 0, ""],
-      ["Handbook", 1, "Files"],
-      ["IT", 2, "Files › Handbook"],
+      ["Marketing", 0, ""],
+      ["IT", 1, "Marketing"],
+      ["Handbook", 0, ""],
     ]);
-    // In both of its places.
+    // Neither can go in it: where it shows, and its folder in Files.
+    expect(isWithin(tree, "file:it", "folder:mk")).toBe(true);
     expect(isWithin(tree, "file:it", HANDBOOK)).toBe(true);
-    expect(isWithin(tree, "file:it", "section:files")).toBe(true);
     expect(isWithin(tree, HANDBOOK, "file:it")).toBe(false);
   });
 
@@ -270,7 +280,6 @@ describe("folders of Files in Stuff", () => {
       "folder:q4": 3,
       "file:it": 3,
       [HANDBOOK]: 3,
-      "section:files": 3,
     });
   });
 });
@@ -294,53 +303,23 @@ describe("a file that is put in a folder made in a folder of Files", () => {
   ];
 
   it("shows there and not a second time beside it", () => {
-    expect(lines(places, [], files)).toEqual([
-      "Board",
-      "Products",
-      "Channels",
-      "  general",
-      "  bugs",
-      "Files",
-      "  Handbook",
-      "    HR",
-      "      Holidays",
-      "      Plan",
-      "    Rules",
+    expect(lines(places, [], files).slice(0, 5)).toEqual([
+      "Handbook",
+      "  HR",
+      "    Holidays",
+      "    Plan",
+      "  Rules",
     ]);
     const tree = stuffTree(THINGS, places, files);
     expect(showsInFiles(tree, files.holidays)).toBe(false);
     expect(showsInFiles(tree, files.rules)).toBe(true);
   });
 
-  it("shows in both when it is put somewhere else", () => {
-    expect(
-      lines([MARKETING, place("file:holidays", "folder:mk", 1)], [], files),
-    ).toEqual([
-      "Board",
-      "Products",
-      "Channels",
-      "  general",
-      "  bugs",
-      "Files",
-      "  Handbook",
-      "    Holidays",
-      "    Rules",
-      "  Plan",
-      "Marketing",
-      "  Holidays",
-    ]);
-  });
-
-  it("is as open as the folder of Files around it, and not through a section", () => {
-    const around = (id: string, ...more: Place[]) =>
-      folderAround(stuffTree(THINGS, [...places, ...more], files), id)?.id;
-    expect(around("folder:hr")).toBe("handbook");
-    expect(around("file:handbook")).toBe("handbook");
-    // A section and what is in it are there for everyone, wherever it is.
-    const channels = place("section:channels", "folder:hr", 9);
-    const inChannels = place("folder:c", "section:channels", 1, "C");
-    expect(around("section:channels", channels)).toBeUndefined();
-    expect(around("folder:c", channels, inChannels)).toBeUndefined();
+  it("is as open as the folder of Files around it", () => {
+    const tree = stuffTree(THINGS, places, files);
+    expect(folderAround(tree, "folder:hr")?.id).toBe("handbook");
+    expect(folderAround(tree, HANDBOOK)?.id).toBe("handbook");
+    expect(folderAround(tree, "channel:bugs")).toBeUndefined();
   });
 
   it("is on the screen of that folder only when Files does not have it there", () => {
@@ -374,17 +353,25 @@ describe("moving things in Stuff", () => {
   });
 
   it("says which only make room, when there is none beside it", () => {
-    // Nothing at the top has a place that somebody gave it, but these two are as good as
-    // on each other.
     const full = stuffTree(
-      THINGS,
+      [],
       [place("folder:a", null, 1, "A"), place("folder:b", null, 1, "B")],
       {},
     );
     const moves = movesTo(full, ["channel:bugs"], null, "folder:b");
-    expect(moves.length).toBeGreaterThan(2);
+    expect(moves).toHaveLength(3);
     expect(moves.filter((m) => !m.makesRoom).map((m) => m.id)).toEqual([
       "channel:bugs",
+    ]);
+  });
+
+  it("puts something new after what has a place, before what is loose", () => {
+    const moves = movesTo(tree, ["list:leads"], null);
+    expect(moves).toHaveLength(1);
+    expect(titlesAfter(moves, null)?.slice(0, 3)).toEqual([
+      "Marketing",
+      "Leads",
+      "Handbook",
     ]);
   });
 
@@ -403,23 +390,36 @@ describe("moving things in Stuff", () => {
     ]);
   });
 
-  it("orders what is at the top by itself with what was put there", () => {
-    const moves = movesTo(tree, ["folder:mk"], null, "section:channels");
-    expect(moves).toHaveLength(1);
-    expect(titlesAfter(moves, null)).toEqual([
-      "Board",
-      "Products",
-      "Marketing",
-      "Channels",
-      "Files",
+  it("puts something between what is loose, and all before it stays before it", () => {
+    const moves = movesTo(tree, ["folder:mk"], null, "section:files");
+    expect(moves.map((m) => [m.id, m.makesRoom])).toEqual([
+      [HANDBOOK, true],
+      ["mod:m/board", true],
+      ["section:products", true],
+      ["folder:mk", false],
     ]);
+    expect(titlesAfter(moves, null)).toEqual([
+      "Handbook",
+      "Board",
+      "All products",
+      "Marketing",
+      "All files",
+      "general",
+      "Plan",
+    ]);
+  });
+
+  it("puts something behind everything", () => {
+    const moves = movesTo(tree, ["folder:mk"], null, null);
+    expect(titlesAfter(moves, null)?.at(-1)).toBe("Marketing");
   });
 
   it("moves one up or down, and not past the ends", () => {
     expect(movesBy(tree, "folder:ads", -1)).toBeNull();
     expect(movesBy(tree, "channel:bugs", 1)).toBeNull();
-    // The order of channels in their own section is not kept here.
-    expect(movesBy(tree, "channel:general", 1)).toBeNull();
+    expect(movesBy(tree, "file:plan", 1)).toBeNull();
+    const up = movesBy(tree, "file:plan", -1) ?? [];
+    expect(titlesAfter(up, null)?.slice(-2)).toEqual(["Plan", "general"]);
     const down = movesBy(tree, "folder:ads", 1) ?? [];
     expect(titlesAfter(down, "folder:mk")).toEqual(["bugs", "Ads"]);
   });
@@ -429,36 +429,35 @@ describe("moving things in Stuff", () => {
     expect(nextTo(tree, "folder:ads", ["channel:bugs"])).toBeNull();
   });
 
-  it("offers to put back only what is somewhere else", () => {
+  it("offers to take out only what someone put somewhere", () => {
     const tree = stuffTree(
       THINGS,
       [
         ...places,
         place("section:files", null, 1),
-        place("section:channels", "folder:mk", 1),
+        place("section:products", "folder:mk", 1),
       ],
       FILES,
     );
     const can = (id: string) => canGoBack(tree, id);
     expect(can("channel:bugs")).toBe(true);
-    expect(can("list:leads")).toBe(true);
-    expect(can("section:channels")).toBe(true);
+    expect(can("section:products")).toBe(true);
     // Only in another order, or nowhere else to be.
     expect(can("section:files")).toBe(false);
     expect(can("folder:ads")).toBe(false);
     expect(can("channel:general")).toBe(false);
+    // At the top only because someone put it there.
+    const top = stuffTree(THINGS, [place("list:leads", null, 1)], FILES);
+    expect(canGoBack(top, "list:leads")).toBe(true);
   });
 
   it("knows what a folder is in", () => {
     expect(isWithin(tree, "folder:ads", "folder:mk")).toBe(true);
     expect(isWithin(tree, "folder:mk", "folder:ads")).toBe(false);
     expect(containers(tree).map((c) => [c.title, c.depth])).toEqual([
-      ["Products", 0],
-      ["Channels", 0],
-      ["Files", 0],
-      ["Handbook", 1],
       ["Marketing", 0],
       ["Ads", 1],
+      ["Handbook", 0],
     ]);
   });
 });
