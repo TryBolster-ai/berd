@@ -23,8 +23,10 @@ const STUFF: SidebarItem = {
   kind: "builtin",
   title: "Stuff",
   position: 0,
-  // Off until someone turns it on, for everyone. HQ used to have only the sections.
-  hidden: true,
+  // On from the start, for everyone. It used to be off until someone found it under
+  // "Edit sidebar", so most people never saw it. A company that turned it off itself
+  // keeps the sections: what is stored counts more than this.
+  hidden: false,
 };
 /** What stays above "Stuff" when it is on: where everyone starts their day. */
 export const ABOVE_STUFF = ["canvas", "myday"];

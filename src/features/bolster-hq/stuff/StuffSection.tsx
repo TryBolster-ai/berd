@@ -18,8 +18,8 @@ import { useThings } from "./useThings";
 
 /**
  * "Stuff": channels, products, files, pages, websites and lists in one tree with
- * folders, for the company that turned it on under "Edit sidebar". It takes the place
- * of their own sections. Direct messages and stars are each person's own and stay
+ * folders. It takes the place of their own sections, unless the company turned it off
+ * under "Edit sidebar". Direct messages and stars are each person's own and stay
  * outside.
  *
  * Everyone sees the same folders. Changing them needs the "sidebar" permission, and

@@ -17,8 +17,9 @@ const call = <T>(method: string, path: string, body?: unknown) =>
 interface StuffState {
   /** Only those of things this person may see. */
   places: Place[];
-  /** False until the server has answered, or could not. Before that nothing shows, or
-      everything would be in one place for a moment and then jump to another. */
+  /** False until the server has answered, or could not, or took longer than WAIT_MS.
+      Before that nothing shows, or everything would be in one place for a moment and
+      then jump to another. */
   settled: boolean;
 }
 
@@ -141,6 +142,11 @@ export const stuffActions = {
   },
 };
 
+/** This is everyone's sidebar, so a server that is slow to answer must not keep people
+    from their channels. After this they show where they come from, and move when the
+    answer is there. */
+const WAIT_MS = 2_000;
+
 /** Many files can come to someone at once, and one question is enough for all. */
 const GATHER_MS = 300;
 
@@ -155,6 +161,10 @@ export function connectStuff() {
     }, GATHER_MS);
   };
   void refresh();
+  const longEnough = setTimeout(
+    () => useStuff.setState({ settled: true }),
+    WAIT_MS,
+  );
   const stops = [
     onRealtime("connected", () => void refresh()),
     onRealtime("stuff_changed", () => void refresh()),
@@ -166,6 +176,7 @@ export function connectStuff() {
   ];
   return () => {
     clearTimeout(waiting);
+    clearTimeout(longEnough);
     for (const stop of stops) stop();
   };
 }

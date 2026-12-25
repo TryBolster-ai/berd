@@ -190,34 +190,34 @@ const drag = async (from: Element, to: Element, part = 0.5) => {
 };
 
 describe("Stuff in the sidebar", () => {
-  it("is off until someone turns it on, and off again gives the sections back", async () => {
+  it("is there until someone turns it off, which gives the sections back", async () => {
     const user = userEvent.setup();
     show();
-    expect(screen.queryByRole("tree", { name: "Stuff" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Channels" })).toBeVisible();
 
     const flip = async () => {
       await user.click(screen.getByRole("button", { name: "Edit sidebar" }));
       await user.click(screen.getByRole("switch", { name: "Stuff" }));
       await user.click(screen.getByRole("button", { name: "Done" }));
     };
-    await flip();
     expect(lines()).toEqual(["Channels", "general", "bugs", "Files", "Plan"]);
     // One's own things are not part of it.
     expect(
       screen.getByRole("button", { name: "Direct messages" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: /^HQ canvas/ })).toBeVisible();
+
+    await flip();
+    expect(screen.queryByRole("tree", { name: "Stuff" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Channels" })).toBeVisible();
+
+    await flip();
+    expect(lines()).toContain("Channels");
     // Said outright, because a server takes what it is not told for "not hidden".
     expect(hq().sidebarItems).toContainEqual({
       id: "stuff",
       kind: "builtin",
       hidden: false,
     });
-
-    await flip();
-    expect(screen.queryByRole("tree", { name: "Stuff" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Channels" })).toBeVisible();
   });
 
   it("makes a folder and puts a channel in it", async () => {
@@ -316,6 +316,18 @@ describe("Stuff in the sidebar", () => {
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "bugs" }));
     expect(hq()).toMatchObject({ view: "channel", activeChannelId: "bugs" });
+  });
+
+  it("shows everything where it comes from when the server is slow to answer", async () => {
+    vi.useFakeTimers();
+    const disconnect = connectStuff();
+    useStuff.setState({ settled: false });
+    show();
+    expect(screen.queryByRole("tree", { name: "Stuff" })).toBeNull();
+    act(() => vi.advanceTimersByTime(2_000));
+    vi.useRealTimers();
+    disconnect();
+    expect(lines()).toContain("general");
   });
 
   it("shows where things are to someone who just got to see them", async () => {

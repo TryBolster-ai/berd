@@ -10,6 +10,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BolsterHqApp } from "../BolsterHqApp";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 
+/* Nothing has a size here, so a list that draws only what is on the screen would
+   draw nothing. That is tried in a browser. */
+vi.mock("../files/drive/useOuterRows", () => ({
+  useOuterRows: (_list: unknown, count: number) => ({
+    height: 0,
+    show: () => {},
+    lines: Array.from({ length: count }, (_, index) => ({ index, top: 0 })),
+  }),
+}));
+
 vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
@@ -66,7 +76,7 @@ describe("Bolster HQ workspace", () => {
 
     // Navigate to #q1-checkout-launch
     await user.click(
-      screen.getByRole("button", { name: /q1-checkout-launch/i }),
+      await screen.findByRole("button", { name: /^q1-checkout-launch/i }),
     );
 
     // Go offline
@@ -117,7 +127,7 @@ describe("Bolster HQ workspace", () => {
 
     // Sarah (owner) sees #finance-private and @finance
     expect(
-      screen.getByRole("button", { name: /finance-private/i }),
+      await screen.findByRole("treeitem", { name: /finance-private/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /@finance/i }),
@@ -129,7 +139,7 @@ describe("Bolster HQ workspace", () => {
     });
 
     expect(
-      screen.queryByRole("button", { name: /finance-private/i }),
+      screen.queryByRole("treeitem", { name: /finance-private/i }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /@finance/i }),
@@ -175,7 +185,7 @@ describe("Bolster HQ workspace", () => {
     render(<BolsterHqApp />);
 
     await user.click(
-      screen.getByRole("button", { name: /q1-checkout-launch/i }),
+      await screen.findByRole("button", { name: /^q1-checkout-launch/i }),
     );
     await user.click(screen.getByRole("button", { name: /Side panel/i }));
 
