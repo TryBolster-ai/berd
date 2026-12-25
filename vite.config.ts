@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { bolsterBrand } from "./scripts/brand/vite-plugin.mjs";
 
 const host = process.env.TAURI_DEV_HOST;
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
@@ -91,7 +92,7 @@ export default defineConfig(async ({ command }) => {
   }
 
   return {
-    plugins: [react()],
+    plugins: [react(), bolsterBrand()],
     define,
     resolve: {
       alias: [

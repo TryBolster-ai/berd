@@ -2,7 +2,7 @@
 
 # Bolster's licensed fonts and icons, which this public repository leaves out. Empty
 # here. The release puts the private image in its place, with a build context named
-# "brand". Without it HQ shows its free ones, or those `pnpm brand:assets` put here.
+# "brand". Without it HQ shows its free ones, or those a build here put in place.
 # A real folder, because Docker's cache takes copying from an image with nothing in it
 # for the same as copying from the private one.
 FROM node:24-alpine AS brand

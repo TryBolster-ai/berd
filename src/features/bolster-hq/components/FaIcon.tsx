@@ -287,9 +287,9 @@ const FREE_ICONS = {
 export type FaIconName = keyof typeof FREE_ICONS;
 
 /* Bolster uses Font Awesome Pro light everywhere and never solid. Those icons are
-   licensed and this repository is public, so `pnpm brand:assets` generates them
-   and they are never committed. import.meta.glob gives an empty result when the
-   file is absent, and HQ then shows the free set above. Company logos have no
+   licensed and this repository is public, so starting or building HQ brings them in
+   (scripts/brand) and they are never committed. import.meta.glob gives an empty result
+   when the file is absent, and HQ then shows the free set above. Company logos have no
    light version and always come from the free set. */
 const lightIcons: Partial<Record<FaIconName, IconDefinition>> =
   Object.values(
