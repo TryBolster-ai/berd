@@ -10,6 +10,7 @@ import {
   shouldAutoOpenArtifact,
   type AutoOpenRoots,
 } from "@/features/chat/lib/artifactAutoOpenPolicy";
+import { useLinkHost } from "@/shared/ui/LinkHost";
 
 /**
  * Auto-opens the viewer when the agent produces a document worth surfacing
@@ -45,6 +46,10 @@ import {
  *    are left unconsumed (not absorbed) while no root is known yet. They are
  *    re-evaluated on the pass where a root arrives, instead of being silently
  *    rejected by a policy that could not yet say yes.
+ *
+ * With a LinkHost the document is offered there instead of taking the viewer. Which document,
+ * and one per run, is still decided here. Whether it may come to the front is the host's to
+ * say, because it knows what the person closed and what they chose to look at.
  */
 export function useArtifactAutoOpen(
   sessionId: string | null | undefined,
@@ -55,6 +60,7 @@ export function useArtifactAutoOpen(
   const artifacts = useSessionArtifacts();
   const { enabled } = useArtifactAutoOpenPreference();
   const open = useArtifactViewerStore((s) => s.open);
+  const linkHost = useLinkHost();
   // Run identity scopes the "at most one auto-open" cap. Reading it from the
   // store keeps the cap keyed to the actual agent run rather than to wall
   // time or artifact counts.
@@ -178,6 +184,7 @@ export function useArtifactAutoOpen(
     if (!currentlyOpen && lastClosed === candidate.resolvedPath) return;
 
     watch.autoOpenedRunKey = activeRunId;
+    if (linkHost?.openFile(candidate.resolvedPath, false)) return;
     open(sessionId, {
       resolvedPath: candidate.resolvedPath,
       filename: candidate.filename,
@@ -188,6 +195,7 @@ export function useArtifactAutoOpen(
     enabled,
     artifacts,
     open,
+    linkHost,
     sessionCwd,
     artifactRoot,
     activeRunId,

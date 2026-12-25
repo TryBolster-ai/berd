@@ -10,9 +10,11 @@ import { parseSessionDeepLink } from "@/features/sessions/lib/sessionDeepLink";
 import { isExternalHref } from "@/shared/lib/isExternalHref";
 import { isUrlTrusted } from "@/shared/lib/trustedDomains";
 import { LinkSafetyModal } from "@/shared/ui/ai-elements/link-safety-modal";
+import { useLinkHost, useLinkPress, useLinkProps } from "@/shared/ui/LinkHost";
 import { cn } from "@/shared/lib/cn";
 import { useVirtualLayoutPendingForStreamdown } from "@/features/chat/transcript/measurement";
 import { useStreamdownTableScrollbarSizing } from "@/shared/ui/ai-elements/streamdown-table-scrollbar";
+import { linkAddressesInCode } from "@/shared/ui/ai-elements/message-code-addresses";
 import { prepareMessageMath } from "@/shared/ui/ai-elements/message-math";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
@@ -398,7 +400,9 @@ const LinkSafetyContext = createContext<OpenLinkSafetyModal | null>(null);
 
 /**
  * Custom link component that splits behavior by link type:
- * - External links → <a> with preventDefault that opens a LinkSafetyModal via context
+ * - External links → <a> with preventDefault that asks the LinkHost first, which shows the
+ *   page beside the conversation. Without one, or when it does not, a LinkSafetyModal via
+ *   context as before
  * - Internal links → plain <a> so useArtifactLinkHandler can intercept via closest("a")
  *
  * Both render as <a> elements. useArtifactLinkHandler has an early return for external
@@ -415,6 +419,8 @@ const MarkdownLink = memo(
     ...rest
   }: ComponentProps<"a"> & { node?: unknown }) => {
     const openModal = useContext(LinkSafetyContext);
+    const pressLink = useLinkPress();
+    const linkProps = useLinkProps();
 
     if (isExternalHref(href)) {
       return (
@@ -425,6 +431,7 @@ const MarkdownLink = memo(
           rel="noreferrer"
           onClick={(e) => {
             e.preventDefault();
+            if (pressLink(href ?? "", e)) return;
             if (isUrlTrusted(href ?? "")) {
               void import("@tauri-apps/plugin-opener")
                 .then(({ openUrl }) => openUrl(href ?? ""))
@@ -436,6 +443,7 @@ const MarkdownLink = memo(
             }
           }}
           {...rest}
+          {...linkProps(href ?? "")}
         >
           {children}
         </a>
@@ -484,6 +492,7 @@ const MarkdownLink = memo(
         href={href}
         rel="noreferrer"
         {...rest}
+        {...linkProps(href ?? "")}
       >
         {children}
       </a>
@@ -738,6 +747,13 @@ const berdRehypePlugins: NonNullable<
   restoreBerdMarkdownDestinations,
 ];
 
+/** Beside a LinkHost an address in backticks can be pressed. Without one, code stays as it was:
+    there it could only leave for the browser, and nobody asked for that. */
+const linkHostRehypePlugins: typeof berdRehypePlugins = [
+  ...berdRehypePlugins,
+  linkAddressesInCode,
+];
+
 const decodedEntityCache = new Map<string, string | null>();
 
 function decodeHtmlEntity(entity: string): string | null {
@@ -984,14 +1000,16 @@ export const MessageResponse = memo(
       () => buildStreamdownComponents(imageRenderer, strikethroughLabel),
       [imageRenderer, strikethroughLabel],
     );
+    const hasLinkHost = useLinkHost() !== null;
+    const linkPlugins = hasLinkHost ? linkHostRehypePlugins : berdRehypePlugins;
     const rehypePlugins = useMemo<
       NonNullable<ComponentProps<typeof Streamdown>["rehypePlugins"]>
     >(
       () =>
         strikethroughFrom === undefined
-          ? berdRehypePlugins
+          ? linkPlugins
           : [
-              ...berdRehypePlugins,
+              ...linkPlugins,
               [
                 strikethroughFromPlugin,
                 normalized.remapCutoff(strikethroughFrom),
@@ -999,8 +1017,16 @@ export const MessageResponse = memo(
                 normalized.content,
               ],
             ],
-      [normalized, strikethroughFrom, strikethroughLabel],
+      [linkPlugins, normalized, strikethroughFrom, strikethroughLabel],
     );
+    // Streamdown does not look at its plugins again, so other plugins need another key. That
+    // draws the messages anew, which is rare: when the app has found out that it can show
+    // pages, and when the person switches it on or off.
+    const streamdownKey =
+      (hasLinkHost ? "linkHost:" : "") +
+      (strikethroughFrom === undefined
+        ? "normal"
+        : `${strikethroughFrom}:${strikethroughLabel}`);
     const streamdownRootRef = useRef<HTMLDivElement>(null);
     const streamdownLayoutPending = useVirtualLayoutPendingForStreamdown({
       contentKey: children,
@@ -1058,11 +1084,7 @@ export const MessageResponse = memo(
           {...streamdownLayoutPending.layoutPendingAttributes}
         >
           <Streamdown
-            key={
-              strikethroughFrom === undefined
-                ? "normal"
-                : `${strikethroughFrom}:${strikethroughLabel}`
-            }
+            key={streamdownKey}
             className={cn(
               "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
               className,

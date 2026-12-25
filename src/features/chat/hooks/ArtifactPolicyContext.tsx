@@ -28,6 +28,7 @@ import {
   toComparablePath,
   toIdentityKey,
 } from "@/shared/lib/pathIdentity";
+import { useLinkHost } from "@/shared/ui/LinkHost";
 
 export interface ArtifactLinkCandidate {
   resolvedPath: string;
@@ -60,11 +61,17 @@ export interface SessionArtifact {
 export interface ArtifactPolicyContextValue {
   resolveMarkdownHref: (href: string) => ArtifactLinkCandidate | null;
   pathExists: (path: string) => Promise<boolean>;
+  /**
+   * Hands the file to the person's own program, always. "Open in editor" and
+   * its like call this, so a LinkHost is not asked here: with one in between
+   * nobody could reach their own program any more.
+   */
   openResolvedPath: (path: string) => Promise<void>;
   /**
-   * Primary "open this file" action for UI surfaces: viewable files
-   * (markdown, images) open in the in-app viewer; everything else opens
-   * externally. Resolves the path against the session cwd first.
+   * Primary "open this file" action for UI surfaces, for whoever wants to see
+   * it: a LinkHost shows it beside the conversation if it can. Otherwise
+   * viewable files (markdown, images) open in the in-app viewer; everything
+   * else opens externally. Resolves the path against the session cwd first.
    */
   openInApp: (path: string, filename?: string) => Promise<void>;
   /**
@@ -309,6 +316,7 @@ export function ArtifactPolicyProvider({
 }) {
   const { t } = useTranslation("chat");
   const openInViewer = useArtifactViewerStore((s) => s.open);
+  const linkHost = useLinkHost();
   const remoteHost = useChatSessionStore((s) => {
     if (!sessionId) return null;
     const session = s.sessions.find((candidate) => candidate.id === sessionId);
@@ -470,6 +478,7 @@ export function ArtifactPolicyProvider({
         return;
       }
       const resolvedTarget = await resolveOpenTarget(path);
+      if (resolvedTarget && linkHost?.openFile(resolvedTarget, true)) return;
       // Viewable + resolvable + we know the session: open in the viewer.
       if (resolvedTarget && sessionId && isViewableArtifact(resolvedTarget)) {
         openInViewer(sessionId, {
@@ -483,6 +492,7 @@ export function ArtifactPolicyProvider({
     },
     [
       filesAreRemote,
+      linkHost,
       normalizedSessionCwd,
       remoteHost,
       resolveOpenTarget,

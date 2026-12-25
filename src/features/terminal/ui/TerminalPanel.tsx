@@ -19,6 +19,7 @@ import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
+import { useLinkPress } from "@/shared/ui/LinkHost";
 import { cn } from "@/shared/lib/cn";
 import { perfLog } from "@/shared/lib/perfLog";
 import { scheduleAfterNextPaint } from "@/app/lib/scheduleAfterNextPaint";
@@ -253,6 +254,7 @@ export function TerminalPanel({
     }),
     [t],
   );
+  const pressLink = useLinkPress();
   const subscribeStatus = useCallback(
     (onStoreChange: () => void) =>
       subscribeTerminalSessionStatus(sessionKey, onStoreChange),
@@ -284,6 +286,7 @@ export function TerminalPanel({
       key: sessionKey,
       cwd,
       labels,
+      pressLink,
       theme: resolveTerminalTheme(resolvedTheme),
       fontFamily: terminalFontFamily(),
     });
@@ -308,7 +311,7 @@ export function TerminalPanel({
         sessionRef.current = null;
       }
     };
-  }, [cwd, labels, resolvedTheme, sessionKey]);
+  }, [cwd, labels, pressLink, resolvedTheme, sessionKey]);
 
   const handleRestart = useCallback(() => {
     sessionRef.current?.restart();

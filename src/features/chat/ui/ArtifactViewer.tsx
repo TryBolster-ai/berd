@@ -49,7 +49,13 @@ const revealLabelKey =
 
 interface ArtifactViewerProps {
   artifact: OpenArtifact;
-  onClose: () => void;
+  onClose?: () => void;
+  /**
+   * The viewer is the content of a tab, which has its own way to close. Then
+   * the viewer has no ✕, and Escape does nothing: it would close the tab under
+   * somebody who only wanted to leave a field elsewhere on the page.
+   */
+  inTab?: boolean;
   /**
    * SSH host carrying the session's files, when the session is remote. The
    * viewer then renders a compact placeholder (file name + host chip) instead
@@ -139,8 +145,10 @@ function sameFingerprint(
 export function ArtifactViewer({
   artifact,
   onClose,
+  inTab = false,
   remoteHost = null,
 }: ArtifactViewerProps) {
+  const close = inTab ? undefined : onClose;
   const { t } = useTranslation(["chat", "common"]);
   const { openResolvedPath } = useArtifactActionsContext();
   const viewMode = useMemo(
@@ -223,14 +231,15 @@ export function ArtifactViewer({
   // Escape closes the viewer — but only when nothing closer to the event
   // already handled it (open menus, dialogs, transcript search, etc.).
   useEffect(() => {
+    if (!close) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       event.preventDefault();
-      onClose();
+      close();
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+  }, [close]);
 
   // Establish both the rendered content and the disk fingerprint. Re-reads of
   // the same path retain last-good content while loading so tool-triggered and
@@ -633,12 +642,14 @@ export function ArtifactViewer({
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}
-          <ArtifactAction
-            icon={XIcon}
-            tooltip={t("artifactViewer.close")}
-            label={t("artifactViewer.close")}
-            onClick={onClose}
-          />
+          {close ? (
+            <ArtifactAction
+              icon={XIcon}
+              tooltip={t("artifactViewer.close")}
+              label={t("artifactViewer.close")}
+              onClick={close}
+            />
+          ) : null}
         </ArtifactActions>
       </ArtifactHeader>
 

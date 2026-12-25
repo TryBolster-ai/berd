@@ -1,6 +1,7 @@
 import { Fragment, memo, useCallback, useMemo } from "react";
 import { linkifyText } from "@/shared/lib/linkify";
 import { cn } from "@/shared/lib/cn";
+import { useLinkPress, useLinkProps } from "@/shared/ui/LinkHost";
 
 export interface LinkifiedTextProps {
   /** Raw text that may contain bare http(s) URLs. */
@@ -20,7 +21,8 @@ export interface LinkifiedTextProps {
  * Intended for user-authored text (e.g. chat messages the user typed or
  * pasted). Because the user is the source of these URLs, links open directly
  * without the LinkSafetyModal confirmation — that guard is reserved for
- * agent-generated Markdown links, where the URL may be untrusted.
+ * agent-generated Markdown links, where the URL may be untrusted. They open beside
+ * the conversation when a LinkHost shows them there, and in the browser otherwise.
  */
 export const LinkifiedText = memo(function LinkifiedText({
   text,
@@ -50,16 +52,19 @@ export const LinkifiedText = memo(function LinkifiedText({
     return visibleSegments;
   }, [endOffset, text]);
 
+  const pressLink = useLinkPress();
+  const linkProps = useLinkProps();
   const handleLinkClick = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
       event.preventDefault();
+      if (pressLink(href, event)) return;
       void import("@tauri-apps/plugin-opener")
         .then(({ openUrl }) => openUrl(href))
         .catch((error: unknown) => {
           console.error("[linkifiedText] openUrl failed:", error);
         });
     },
-    [],
+    [pressLink],
   );
 
   return (
@@ -73,6 +78,7 @@ export const LinkifiedText = memo(function LinkifiedText({
               href={segment.href}
               rel="noreferrer"
               onClick={(event) => handleLinkClick(event, segment.href)}
+              {...linkProps(segment.href)}
             >
               {segment.value}
             </a>

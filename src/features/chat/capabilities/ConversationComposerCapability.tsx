@@ -252,8 +252,20 @@ export function ConversationComposerCapability({
           ...(handoffActive ? { autoFocus: false } : {}),
         }
       : undefined;
+  const isDisabled = isPendingConversation
+    ? controller.projectMetadataPending
+    : admissionBlocked ||
+      controller.projectMetadataPending ||
+      controller.isCompactingContext;
+  // Only what the person could type themselves is added for them, so not to a conversation
+  // that can only be read, to a box that is switched off, or to one that is still sliding
+  // into place. A new chat has no conversation yet that anything could be meant for.
+  const canBeWrittenIn = !isReadOnly && !isDisabled && !handoffActive;
   return (
     <ChatInput
+      sessionId={
+        !isPendingConversation && canBeWrittenIn ? target.sessionId : undefined
+      }
       className={securityConfirmationPending ? "hidden" : undefined}
       surface={renderingPolicy.presentation.surface}
       innerBareSurface={renderingPolicy.presentation.innerBareSurface}
@@ -302,11 +314,7 @@ export function ConversationComposerCapability({
           : controller.steerQueuedMessage,
         canSteerQueuedMessage:
           !admissionBlocked && controller.canSteerQueuedMessage,
-        disabled: isPendingConversation
-          ? controller.projectMetadataPending
-          : admissionBlocked ||
-            controller.projectMetadataPending ||
-            controller.isCompactingContext,
+        disabled: isDisabled,
         sendDisabled: isPendingConversation
           ? remoteDirMissing || undefined
           : admissionBlocked ||

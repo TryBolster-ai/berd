@@ -2056,10 +2056,28 @@ export const designSystemComponentManifest = [
     sourceTokenClasses: [],
   },
   {
+    name: "Link Host Provider",
+    source: "src/shared/ui/LinkHost.tsx",
+    description:
+      "Whoever can show a page or a file beside what a link stands in, such as Bolster HQ's panel\nbeside a coding conversation. Links used to leave for the person's own browser from each\nplace in its own way. Now each place asks here first, and what it did before is what happens\nwhen nobody is here or the answer is no. Classic Berd has no host, so nothing changes there.",
+    exports: [
+      "LinkHost",
+      "LinkHostProvider",
+      "useLinkHost",
+      "useLinkPress",
+      "useLinkProps",
+    ],
+    slots: [],
+    cva: [],
+    tokenClasses: [],
+    stateClasses: [],
+    sourceTokenClasses: [],
+  },
+  {
     name: "Linkified Text",
     source: "src/shared/ui/LinkifiedText.tsx",
     description:
-      "Renders plain text while turning bare http(s) URLs into real links.\n\nIntended for user-authored text (e.g. chat messages the user typed or\npasted). Because the user is the source of these URLs, links open directly\nwithout the LinkSafetyModal confirmation — that guard is reserved for\nagent-generated Markdown links, where the URL may be untrusted.",
+      "Renders plain text while turning bare http(s) URLs into real links.\n\nIntended for user-authored text (e.g. chat messages the user typed or\npasted). Because the user is the source of these URLs, links open directly\nwithout the LinkSafetyModal confirmation — that guard is reserved for\nagent-generated Markdown links, where the URL may be untrusted. They open beside\nthe conversation when a LinkHost shows them there, and in the browser otherwise.",
     exports: ["LinkifiedText", "LinkifiedTextProps"],
     slots: [],
     cva: [],

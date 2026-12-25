@@ -60,6 +60,7 @@ import { useChatInputFilePicker } from "../hooks/useChatInputFilePicker";
 import { ChatInputAttachments } from "./ChatInputAttachments";
 import { ChatInputSelectionChips } from "./ChatInputSelectionChips";
 import { useChatInputSubmit } from "../hooks/useChatInputSubmit";
+import { useComposerAdditions } from "../hooks/useComposerAdditions";
 import { useVoiceDictation } from "../hooks/useVoiceDictation";
 import { resolveDisplayModelLabel } from "../lib/modelDisplayLabel";
 import {
@@ -273,6 +274,7 @@ function useVisibleQueuedMessageIds(
 }
 
 export function ChatInput({
+  sessionId,
   composerActions,
   initialValue = "",
   initialAttachments,
@@ -464,6 +466,10 @@ export function ChatInput({
       setAttachmentWorkCount((count) => Math.max(0, count - 1));
     }
   }, []);
+  const addBrowserFilesWithPending = useCallback(
+    (files: File[]) => runAttachmentWork(() => addBrowserFiles(files)),
+    [addBrowserFiles, runAttachmentWork],
+  );
   const addPathAttachmentsWithPending = useCallback(
     (paths: string[]) => runAttachmentWork(() => addPathAttachments(paths)),
     [addPathAttachments, runAttachmentWork],
@@ -1373,10 +1379,20 @@ export function ChatInput({
 
       pendingAggregateAgentToolsTipRef.current = false;
       event.preventDefault();
-      void runAttachmentWork(() => addBrowserFiles(files));
+      void addBrowserFilesWithPending(files);
     },
-    [addBrowserFiles, runAttachmentWork, scopedControls.attachments],
+    [addBrowserFilesWithPending, scopedControls.attachments],
   );
+  useComposerAdditions({
+    sessionId,
+    isEditingQueued: editingQueuedRecordId !== null,
+    textareaRef,
+    textRef,
+    setTextWithCursorAtEnd,
+    addFiles: scopedControls.attachments
+      ? addBrowserFilesWithPending
+      : undefined,
+  });
 
   const {
     isAttachmentDragOver,
@@ -1389,7 +1405,7 @@ export function ChatInput({
     targetRef: effectiveAttachmentDropTargetRef,
     bindTargetEvents: usesExternalAttachmentDropTarget,
     onDropFiles: (files) => {
-      void runAttachmentWork(() => addBrowserFiles(files));
+      void addBrowserFilesWithPending(files);
     },
     onDropPaths: (paths) => {
       void addPathAttachmentsWithPending(paths);

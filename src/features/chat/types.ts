@@ -229,6 +229,11 @@ export interface ChatInputControls {
 }
 
 export interface ChatInputProps {
+  /**
+   * The conversation this box belongs to, for what other parts of the app add to it
+   * (`addToComposer`). Left out while nobody can write in the box: what is added then waits.
+   */
+  sessionId?: string;
   composerActions: ChatInputComposerActions;
   initialValue?: string;
   initialAttachments?: ChatAttachmentDraft[];

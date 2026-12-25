@@ -70,6 +70,7 @@ import type {
 } from "@/shared/types/messages";
 import { Button } from "@/shared/ui/button";
 import { LinkifiedText } from "@/shared/ui/LinkifiedText";
+import { useLinkPress } from "@/shared/ui/LinkHost";
 import { useProfileCapability } from "@/shared/profile/capabilities";
 import { useRuntimeConfigStore } from "@/shared/runtime-config/runtimeConfigStore";
 import { SessionNotificationDisclosure } from "./SessionNotificationDisclosure";
@@ -196,6 +197,7 @@ function MessageAttachmentTile({
   onViewImage: (item: MessageAttachmentPreviewItem) => void;
 }) {
   const { t } = useTranslation("chat");
+  const pressLink = useLinkPress();
   const { attachment, imageSrc } = item;
   const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
   const displayedImageSrc =
@@ -215,7 +217,7 @@ function MessageAttachmentTile({
     <button
       type="button"
       data-role="message-attachment-tile"
-      onClick={() => {
+      onClick={(event) => {
         if (displayedImageSrc) {
           onViewImage(item);
           return;
@@ -224,7 +226,7 @@ function MessageAttachmentTile({
           void openPath(attachment.path);
           return;
         }
-        if (attachment.url) {
+        if (attachment.url && !pressLink(attachment.url, event)) {
           void openUrl(attachment.url);
         }
       }}

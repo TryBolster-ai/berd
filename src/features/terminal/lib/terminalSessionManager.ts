@@ -19,10 +19,19 @@ export interface TerminalSessionLabels {
   exitedWithSignal: (signal: string) => string;
 }
 
+/** Whether something in the app dealt with a pressed address, as `useLinkPress` does. */
+export type TerminalLinkPress = (address: string, event: MouseEvent) => boolean;
+
 interface TerminalSessionOptions {
   key: string;
   cwd: string;
   labels: TerminalSessionLabels;
+  /**
+   * Asked first when an address in the output is pressed. The terminal lives outside React and
+   * outlasts the panel that shows it, so the panel hands over what it knows of its
+   * surroundings each time it shows one. When it says no, the browser opens as before.
+   */
+  pressLink?: TerminalLinkPress;
   theme: ITheme;
   fontFamily: string;
 }
@@ -109,13 +118,6 @@ function clearQueuedCommands(sessionKey: string): void {
   queuedCommands.delete(sessionKey);
 }
 
-function openTerminalLink(event: MouseEvent, uri: string): void {
-  event.preventDefault();
-  void openUrl(uri).catch((error) => {
-    console.warn("Failed to open terminal link", error);
-  });
-}
-
 function formatCommandInput(command: string): string {
   const trimmedCommand = command.trimEnd();
   if (!trimmedCommand) {
@@ -186,6 +188,7 @@ export class TerminalSession {
 
   private terminalId: string | null = null;
   private labels: TerminalSessionLabels;
+  private pressLink: TerminalLinkPress | undefined;
   private statusValue: TerminalStatus = "starting";
   private startupToken: symbol | null = null;
   private inputSubscription: IDisposable | null = null;
@@ -206,10 +209,18 @@ export class TerminalSession {
   private disposed = false;
   private listeners = new Set<TerminalSessionListener>();
 
-  constructor({ key, cwd, labels, theme, fontFamily }: TerminalSessionOptions) {
+  constructor({
+    key,
+    cwd,
+    labels,
+    pressLink,
+    theme,
+    fontFamily,
+  }: TerminalSessionOptions) {
     this.key = key;
     this.cwd = cwd;
     this.labels = labels;
+    this.pressLink = pressLink;
     this.fitAddon = new FitAddon();
     this.terminal = new Terminal({
       allowTransparency: false,
@@ -222,7 +233,9 @@ export class TerminalSession {
       theme,
     });
     this.terminal.loadAddon(this.fitAddon);
-    this.terminal.loadAddon(new WebLinksAddon(openTerminalLink));
+    this.terminal.loadAddon(
+      new WebLinksAddon((event, uri) => this.openLink(event, uri)),
+    );
     this.inputSubscription = this.terminal.onData((data) => {
       if (!this.terminalId) {
         return;
@@ -241,6 +254,10 @@ export class TerminalSession {
 
   updateLabels(labels: TerminalSessionLabels): void {
     this.labels = labels;
+  }
+
+  updateLinkPress(pressLink: TerminalLinkPress | undefined): void {
+    this.pressLink = pressLink;
   }
 
   updateAppearance(theme: ITheme, fontFamily: string): void {
@@ -430,6 +447,17 @@ export class TerminalSession {
     this.terminal.dispose();
     this.setStatus("exited", "client-stop");
     this.listeners.clear();
+  }
+
+  private openLink(event: MouseEvent, uri: string): void {
+    event.preventDefault();
+    if (this.pressLink?.(uri, event)) {
+      return;
+    }
+
+    void openUrl(uri).catch((error) => {
+      console.warn("Failed to open terminal link", error);
+    });
   }
 
   private start(): void {
@@ -816,6 +844,7 @@ export function getOrCreateTerminalSession(
   const existing = sessions.get(options.key);
   if (existing && existing.cwd === options.cwd) {
     existing.updateLabels(options.labels);
+    existing.updateLinkPress(options.pressLink);
     existing.updateAppearance(options.theme, options.fontFamily);
     return existing;
   }
