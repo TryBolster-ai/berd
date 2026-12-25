@@ -48,6 +48,8 @@ import { connectMods, useMods } from "./mods/useMods";
 import { connectProducts } from "./products/useProducts";
 import { FilesWithStuff } from "./stuff/FilesWithStuff";
 import { connectStuff } from "./stuff/useStuff";
+import { UpdateButton } from "./updates/UpdateButton";
+import { connectUpdates, screensCameUp } from "./updates/useUpdates";
 import { connectWorkflows } from "./workflows/useWorkflows";
 import "./bolster-hq.css";
 
@@ -103,6 +105,10 @@ class BolsterHqErrorBoundary extends Component<
             >
               Recover workspace
             </button>
+            {/* The next release may be the one that mends it. */}
+            <div>
+              <UpdateButton />
+            </div>
           </div>
         </div>
       );
@@ -153,6 +159,7 @@ const SETTINGS_NAV: Array<{
 function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const companyName = useBolsterHqStore((s) => s.companyName);
   const opening = useBolsterHqStore(isOpening);
+  const hydrated = useBolsterHqStore((s) => s.hydrated);
   const needsCompanySetup = useBolsterHqStore((s) => s.needsCompanySetup);
   const theme = useBolsterHqStore((s) => s.theme);
   const view = useBolsterHqStore((s) => s.view);
@@ -279,6 +286,13 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       window.removeEventListener("offline", onOffline);
     };
   }, [connectRealtimeEvents, hydrate, setNetworkOnline]);
+
+  // Only now, with what the server says on screen, or the sign-in screen, or this device's
+  // copy when the server cannot be reached. That copy is on screen before, but a release
+  // that fails on newer data would then count as one that works, and the app would keep it.
+  useEffect(() => {
+    if (hydrated) screensCameUp();
+  }, [hydrated]);
 
   useFileLinks();
 
@@ -433,6 +447,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
           {/* Right Status Pills */}
           <div className="flex items-center gap-2 shrink-0">
+            <UpdateButton />
             <ModSlot name="topbar.actions" />
             {view !== "settings" && (
               <button
@@ -744,6 +759,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 }
 
 export function BolsterHqApp(props: BolsterHqAppProps) {
+  // Outside of what can fail, and so are the updates.
+  useEffect(connectUpdates, []);
   return (
     <BolsterHqErrorBoundary>
       <BolsterHqShell {...props} />

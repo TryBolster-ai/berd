@@ -256,6 +256,7 @@ _tauri-test-unix:
     just _tauri-cargo-unix test --lib services::acp::goose_serve::tests::storage_identity_guard
     just _tauri-cargo-unix test --lib services::goose_config::tests
     just _tauri-cargo-unix test --lib commands::message_search::tests
+    just _tauri-cargo-unix test --lib services::hq_release::tests
     just _tauri-cargo-unix test --lib telemetry
     just _tauri-cargo-unix test --lib --features block-telemetry-enforced telemetry
     just _tauri-test-skill-marketplace
@@ -271,6 +272,7 @@ _tauri-test-windows:
     just _tauri-cargo-windows test --lib services::acp::goose_serve::tests::storage_identity_guard
     just _tauri-cargo-windows test --lib services::goose_config::tests
     just _tauri-cargo-windows test --lib commands::message_search::tests
+    just _tauri-cargo-windows test --lib services::hq_release::tests
     just _tauri-cargo-windows test --lib telemetry
     just _tauri-cargo-windows test --lib --features block-telemetry-enforced telemetry
     just _tauri-test-skill-marketplace
@@ -729,3 +731,8 @@ reset-migration:
     if [[ $removed -eq 0 ]]; then
         echo "No migration marker found under $base/com.squareup.berd{,.dev}/."
     fi
+
+# Make the key that HQ's releases are signed with, so that installed apps take them.
+[unix]
+hq-update-key *ARGS:
+    ./scripts/release/client/new-key.sh {{ ARGS }}

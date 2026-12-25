@@ -11,6 +11,7 @@ import {
   withChange,
 } from "../sync/changes";
 import type { PersistedHqData } from "../types";
+import { whenSaved } from "../updates/whenSaved";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), message: vi.fn(), error: vi.fn() },
@@ -218,6 +219,30 @@ describe("a shared workspace", () => {
       expect(hq().channels.some((c) => c.id === "taken")).toBe(false),
     );
     expect(hq().activeChannelId).not.toBe("taken");
+  });
+
+  it("loses nothing when an update restarts HQ", async () => {
+    const [task] = hq().tasks;
+    hq().renameTask(task.id, "Renamed just now");
+    expect(await whenSaved()).toBe(true);
+    expect(server.tasks.find((t) => t.id === task.id)?.title).toBe(
+      "Renamed just now",
+    );
+
+    let arrive = () => {};
+    const answer = vi.mocked(fetch).getMockImplementation();
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/api/v1/messages"))
+        await new Promise<void>((done) => {
+          arrive = done;
+        });
+      return answer?.(url, init) ?? Response.error();
+    });
+    void hq().sendText("engineering", "On its way");
+    expect(await whenSaved(300)).toBe(false);
+    arrive();
+    expect(await whenSaved()).toBe(true);
+    expect(posts.map((p) => p.message.text)).toEqual(["On its way"]);
   });
 
   it("sends a new channel before the first message in it", async () => {

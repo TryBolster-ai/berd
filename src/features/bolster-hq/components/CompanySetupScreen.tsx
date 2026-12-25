@@ -8,6 +8,7 @@ import {
 } from "../platform/bridge";
 import { signInFromDesktop } from "../platform/desktopSignIn";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { UpdateButton } from "../updates/UpdateButton";
 import { HUMAN_GLOOPIE_OPTIONS } from "./DollArtwork";
 import { GloopieVideo } from "./GloopieVideo";
 
@@ -111,6 +112,11 @@ export function CompanySetupScreen() {
         className="fixed inset-x-0 top-0 h-[52px] z-30 select-none"
         data-tauri-drag-region="deep"
       />
+      {/* Here too, or a release that breaks signing in could not be followed by one that
+          mends it. */}
+      <div className="fixed right-4 top-3 z-40">
+        <UpdateButton />
+      </div>
       <div
         className="w-full max-w-2xl b-card p-6 sm:p-8 space-y-6"
         style={{ boxShadow: "var(--b-shadow-md)" }}

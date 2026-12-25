@@ -13,6 +13,7 @@ import { StartupLoadingView } from "@/app/ui/StartupLoadingView";
 import { useAuthGate } from "@/features/auth/hooks/useAuthGate";
 import { BolsterHqApp } from "@/features/bolster-hq/BolsterHqApp";
 import { HqToaster } from "@/features/bolster-hq/components/HqToaster";
+import { reportScreensCameUp } from "@/features/bolster-hq/updates/appRelease";
 import { GlobalShortcutBridge } from "@/features/global-shortcut/GlobalShortcutBridge";
 import { LoginView } from "@/features/auth/ui/LoginView";
 import { getBuildFeatureState } from "@/shared/profile/buildProfile";
@@ -33,6 +34,11 @@ export function App() {
   };
 
   usePreventFileNavigation();
+
+  // HQ does this itself, once it is on screen. The app may also start with Berd's own screens.
+  useEffect(() => {
+    if (shellMode === "classic") reportScreensCameUp();
+  }, [shellMode]);
 
   useEffect(() => {
     // Dynamic import to avoid crash in non-Tauri environments (e.g., Playwright E2E)

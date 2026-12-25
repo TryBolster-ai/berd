@@ -46,12 +46,15 @@ describe("Bolster HQ in a browser", () => {
       "editors/",
       "previews/",
     ];
-    // Small. The icons of files, and what sees that a preview has to be drawn.
+    // Small. The icons of files, what sees that a preview has to be drawn, and what
+    // someone was asking about a file, which an update keeps.
     const allowed = [
       "previews/connect.ts",
       "previews/kinds.ts",
       "editors/media/address.ts",
       "editors/page/features/inline/common/",
+      "panels/agent/drafts.ts",
+      "panels/agent/whose.ts",
     ];
     expect(
       inFiles.filter(
@@ -64,10 +67,12 @@ describe("Bolster HQ in a browser", () => {
 
   it("downloads the pages of a product only when someone opens one", () => {
     const start = "features/bolster-hq/products/";
-    // What the sidebar needs, which lists the products.
+    // What the sidebar needs, which lists the products. And the drafts, which an update
+    // keeps: at that moment the server may no longer have the rest of this version.
     expect(files.filter((file) => file.startsWith(start)).sort()).toEqual([
       `${start}AddProductDialog.tsx`,
       `${start}SidebarProducts.tsx`,
+      `${start}drafts.ts`,
       `${start}parts.tsx`,
       `${start}useProducts.ts`,
     ]);

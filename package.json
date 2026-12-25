@@ -16,7 +16,7 @@
     "design-system:manifest-check": "node ./scripts/design-system-manifest.mjs --check",
     "generate:berdctl-contract": "node ./scripts/generate-berdctl-contract.mjs",
     "design-system:tokens": "node ./scripts/design-system-tokens.mjs",
-    "build": "tsc && vite build && node scripts/third-party-notices.mjs dist/third-party-notices.txt",
+    "build": "tsc && vite build && node scripts/third-party-notices.mjs dist/third-party-notices.txt && node scripts/release/client/describe.mjs dist",
     "cap:sync": "pnpm build && cap sync",
     "cap:ios": "pnpm build && cap sync ios && cap open ios",
     "cap:android": "pnpm build && cap sync android && cap open android",

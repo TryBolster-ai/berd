@@ -105,7 +105,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     set_process_name();
 
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     let e2e_mode = services::e2e_mode::E2eMode::from_process_env(&context.config().identifier)
         .unwrap_or_else(|error| panic!("invalid isolated E2E configuration: {error}"));
     if let Some(mode) = &e2e_mode {
@@ -113,7 +113,10 @@ pub fn run() {
             .unwrap_or_else(|error| panic!("failed to initialize isolated E2E mode: {error}"));
     }
 
-    let builder = tauri::Builder::default();
+    // After the isolated mode, which decides where the app keeps its data.
+    let hq_releases = services::hq_release::use_releases(&mut context);
+
+    let builder = tauri::Builder::default().manage(hq_releases);
 
     // Single-instance enforcement: on Windows, a second launch exits early
     // and focuses the existing window instead of starting a duplicate app
@@ -556,6 +559,10 @@ pub fn run() {
             commands::telemetry::get_telemetry_settings,
             commands::telemetry::set_telemetry_enabled,
             commands::whoami::whoami,
+            commands::hq_release::look_at_hq_release,
+            commands::hq_release::add_hq_release_file,
+            commands::hq_release::install_hq_release,
+            commands::hq_release::hq_release_came_up,
             commands::bolster_hq::bolster_hq_load_workspace,
             commands::bolster_hq::bolster_hq_save_workspace,
             commands::bolster_hq::bolster_hq_brain_remember,

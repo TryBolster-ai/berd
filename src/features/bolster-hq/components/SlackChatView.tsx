@@ -21,6 +21,7 @@ import {
   addFiles,
   discardEdit,
   editDraftKey,
+  readDraft,
   writeDraft,
 } from "../chat/drafts";
 import { FileDrop } from "../chat/FileDrop";
@@ -184,7 +185,10 @@ export function SlackChatView({
   const startEdit = (msg: ChatMessage) => {
     if (editing?.id === msg.id) return;
     if (editing) discardEdit(editDraftKey(editing.id), editing.text);
-    writeDraft(editDraftKey(msg.id), msg.text);
+    // Words that are there already are from an edit that something interrupted, such as an
+    // update of HQ. They used to be written over.
+    if (!readDraft(editDraftKey(msg.id)))
+      writeDraft(editDraftKey(msg.id), msg.text);
     setEditing(msg);
   };
   const endEdit = () => {

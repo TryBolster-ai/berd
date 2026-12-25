@@ -27,6 +27,8 @@ COPY distro ./distro
 COPY scripts ./scripts
 COPY tests ./tests
 COPY src-tauri/crates/berdctl/api-surface.json src-tauri/crates/berdctl/cli-surface.json ./src-tauri/crates/berdctl/
+# What an installed app must offer for these screens, and which key it trusts.
+COPY src-tauri/shell-offers.json src-tauri/hq-update-key.pub ./src-tauri/
 COPY src ./src
 # What the browser and the server must agree on: what a page and a database can hold,
 # and what an agent can do in a file.
@@ -39,7 +41,22 @@ COPY public ./public
 COPY --from=brand /brand ./
 RUN node ./scripts/check-brand-assets.mjs
 
-RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build && node ./scripts/compress-dist.mjs
+RUN pnpm --filter @aaif/goose-sdk build:ts && pnpm build
+
+# Described once more, now with when its commit was made, which the build above does not
+# know. Only here, or no release could use that build again from the cache. Then signed for
+# the installed apps, apart from the build so that nothing in it can read the key. Without
+# a key, as in a build on one's own computer, nothing is signed.
+#
+# HQ_RELEASE_RUN is there so that this runs each time. A changed key alone does not count
+# as a change for Docker, and a release run again after the key was put right stayed unsigned.
+ARG HQ_COMMITTED_AT
+ARG HQ_RELEASE_RUN
+RUN --mount=type=secret,id=hq_update_key \
+  HQ_COMMITTED_AT="$HQ_COMMITTED_AT" node ./scripts/release/client/describe.mjs dist \
+  && HQ_UPDATE_KEY="$(cat /run/secrets/hq_update_key 2>/dev/null || true)" \
+  node ./scripts/release/client/sign.mjs dist \
+  && node ./scripts/compress-dist.mjs
 
 # =============================================================================
 # Stage 2: The editors for documents, spreadsheets and slides

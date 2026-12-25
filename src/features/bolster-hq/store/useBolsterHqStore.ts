@@ -396,6 +396,12 @@ function extractPersistedData(s: BolsterHqState): PersistedHqData {
 
 /* Messages and replies on their way to the server, by id. */
 const inFlight = new Set<string>();
+/* They are kept on this device only after sending failed, so until then they would be lost
+   with the page. Closing it asks first. */
+if (typeof window !== "undefined")
+  window.addEventListener("beforeunload", (e) => {
+    if (inFlight.size > 0) e.preventDefault();
+  });
 
 /* Messages deleted here. One can be on its way at that moment, when neither the
    queue nor the server has it yet. */

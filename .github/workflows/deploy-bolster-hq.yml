@@ -64,6 +64,11 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Which of two releases is the newer one, see scripts/release/client/describe.mjs.
+      - name: Look up when this commit was made
+        id: commit
+        run: echo "at=$(git log -1 --format=%ct)" >>"$GITHUB_OUTPUT"
+
       - name: Build and push linux/amd64 image to ECR
         uses: docker/build-push-action@v6
         with:
@@ -73,9 +78,16 @@ jobs:
           tags: |
             ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
             ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+          build-args: |
+            HQ_COMMITTED_AT=${{ steps.commit.outputs.at }}
+            HQ_RELEASE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
           # The licensed fonts and icons, see scripts/publish-brand-assets.sh.
           build-contexts: |
             brand=docker-image://${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:brand-assets
+          # Installed apps take only releases signed with it, see
+          # scripts/release/client/new-key.sh. HQ is released without it as well.
+          secrets: |
+            hq_update_key=${{ secrets.HQ_UPDATE_KEY }}
           # In the private registry. GitHub's own cache can be read from pull requests
           # of anyone, and the licensed files are in there.
           cache-from: type=registry,ref=${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:buildcache
@@ -93,3 +105,5 @@ jobs:
             --services "$ECS_SERVICE" \
             --region "$AWS_REGION"
           curl -fsSL https://hq.bolsterbuilt.com/api/v1/health
+          curl -fsSL https://hq.bolsterbuilt.com/release.json | grep '"signed":true' ||
+            echo "::warning::Installed apps are not offered this release, because it is not signed. See scripts/release/client/new-key.sh."

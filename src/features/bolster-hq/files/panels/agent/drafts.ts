@@ -11,7 +11,8 @@ export interface Draft {
 const EMPTY: Draft = { text: "", files: [] };
 
 interface Drafts {
-  /** What one was typing for each file, by person and file. Kept until HQ is closed. */
+  /** What one was typing for each file, by person and file. Kept until HQ is closed,
+      and over the restart of an update. */
   written: Record<string, Draft>;
   /** The agent they chose last, or null for the one for files. */
   agentId: string | null;

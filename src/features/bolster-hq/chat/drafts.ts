@@ -6,7 +6,8 @@ import { deleteStoredFile, storeFile } from "./storedFiles";
 
 /* Drafts and the files on their way to them. Both are kept by draft and outside
    the text box, so looking at another channel during an upload neither loses the
-   file nor lets the message go without it. Closing the page loses them. */
+   file nor lets the message go without it. Closing the page loses them. The restart
+   of an update keeps the drafts and waits for the files. */
 
 /** Each thread keeps its own draft. They used to share one, so text written for
     one thread could be sent to another. */
@@ -27,6 +28,12 @@ export interface Upload {
 
 export const useUploads = create<Record<string, Upload[]>>(() => ({}));
 let nextKey = 0;
+
+/* A file on its way is lost with the page, so closing it asks first. */
+window.addEventListener("beforeunload", (e) => {
+  const all = Object.values(useUploads.getState()).flat();
+  if (all.some((upload) => !upload.error)) e.preventDefault();
+});
 
 const setUploads = (draftKey: string, change: (all: Upload[]) => Upload[]) =>
   useUploads.setState((s) => ({ [draftKey]: change(s[draftKey] ?? []) }));

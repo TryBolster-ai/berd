@@ -4,7 +4,7 @@ import type { Mark } from "./design/canvas/marks";
 /* What someone wrote and drew for a product manager and has not sent. It is kept outside
    the pages, so that looking something up on another tab loses none of it. Chat and
    Design keep one each, because a drawing can only go from the canvas it is on. Closing
-   HQ loses them, as it does HQ's other drafts. */
+   HQ loses them, as it does HQ's other drafts, but the restart of an update does not. */
 
 export interface Draft {
   text: string;
