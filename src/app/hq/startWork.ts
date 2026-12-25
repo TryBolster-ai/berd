@@ -177,6 +177,7 @@ async function ask(wish: Wish): Promise<CodingStart> {
     claim: start.claim,
     repo: start.repo,
     branch: start.branch,
+    baseBranch: start.baseBranch,
     // Another agent begins a conversation of its own.
     sessionId: before?.harness === how.harness ? before.sessionId : "",
     harness: how.harness,
@@ -209,7 +210,9 @@ async function prepare(start: CodingStart, wish: Wish): Promise<boolean> {
     await fetchRepo(at("fetching").repoFolder);
     changeWork(changeId, { folder: await folderFor(at("folder"), start) });
     // Each time, also in a folder that was there: the agent can have written such a file.
-    await mustBeLookedAt(at("folder"), start.baseBranch);
+    // Every start is looked at once more on its way (mayStart.ts). Here the person sees the
+    // files on the page they are on, and before anything is called.
+    await mustBeLookedAt(at("folder"));
     const title = wish.change?.title ?? titleFrom(words);
     const sessionId = await conversationFor(at("agent"), title);
     changeWork(changeId, { sessionId });
@@ -269,10 +272,10 @@ async function conversationFor(
  * what it says and asks. And not for a folder that is gone, where no agent starts. When Git
  * cannot say what is in the folder it stays shut, because then nobody knows.
  */
-export async function mayBeOpened(work: LocalWork, baseBranch: string) {
+export async function mayBeOpened(work: LocalWork) {
   const { messagesBySession } = useChatStore.getState();
   if (hasConversationMessages(messagesBySession[work.sessionId])) return;
-  if (await pathExists(work.folder)) await mustBeLookedAt(work, baseBranch);
+  if (await pathExists(work.folder)) await mustBeLookedAt(work);
 }
 
 /** Brings a conversation back, with its agent in the folder of its change. Files that run

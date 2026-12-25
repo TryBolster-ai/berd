@@ -10,9 +10,12 @@ import type { TryingOut } from "./useTryout";
     stopped. */
 export function TryPanel({
   trying: { tryout, error, start, stop },
+  isLookedAt,
   onClose,
 }: {
   trying: TryingOut;
+  /** The person saw the files that run by themselves. One of them says how it is tried. */
+  isLookedAt: boolean;
   onClose: () => void;
 }) {
   return (
@@ -41,7 +44,12 @@ export function TryPanel({
             </Button>
           )}
           {(!tryout || tryout.state === "stopped") && (
-            <Button kind="main" icon="play" onClick={() => void start()}>
+            <Button
+              kind="main"
+              icon="play"
+              disabled={!isLookedAt}
+              onClick={() => void start()}
+            >
               {tryout || error ? "Try again" : "Start"}
             </Button>
           )}

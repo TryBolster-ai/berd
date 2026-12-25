@@ -38,7 +38,13 @@ vi.mock("@/features/bolster-hq/products/useProducts", async (original) => ({
   ...(await original<object>()),
   productApi: server,
 }));
-vi.mock("@/shared/api/git", () => ({ removeWorktree }));
+vi.mock("@/shared/api/git", () => ({
+  removeWorktree,
+  getGitState: async () => ({ worktrees: knownFolders }),
+  repairWorktree: async () => {
+    throw "error: unable to locate repository; .git file broken";
+  },
+}));
 vi.mock("@/shared/api/system", () => ({ pathExists }));
 vi.mock("@/shared/api/tryout", () => ({ stopTryout }));
 vi.mock("@/features/chat/lib/stopSession", () => ({ stopSession }));
@@ -49,6 +55,9 @@ vi.mock("../startWork", () => ({
   stopShowing: vi.fn(),
   whenPrepared: vi.fn(async () => void done.push("ready")),
 }));
+
+/** The folders that the person's copy of the repo knows. */
+let knownFolders: { path: string }[] = [];
 
 const work: LocalWork = {
   productId: "boats",
@@ -81,6 +90,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   done.length = 0;
   pathExists.mockResolvedValue(true);
+  knownFolders = [{ path: work.repoFolder }, { path: work.folder }];
   useBolsterHqStore.setState({ currentUserId: "ada" });
   useLocalWork.setState({ repoFolders: {}, work: {} });
   keepWork("c1", work);
@@ -133,6 +143,14 @@ it("forgets a change whose copy of the repo is gone, and says which folder is le
   );
 });
 
+it("does the same when that copy was deleted, and cloned again in its place", async () => {
+  knownFolders = [{ path: work.repoFolder }];
+  await cleanUp("c1");
+  expect(removeWorktree).not.toHaveBeenCalled();
+  expect(workOn("c1")).toBeUndefined();
+  expect(toast.message).toHaveBeenCalledOnce();
+});
+
 describe("a change that is still coded here", () => {
   beforeEach(() => inHq({}));
 
@@ -153,6 +171,15 @@ describe("a change that is still coded here", () => {
     server.stop.mockRejectedValueOnce(new Error("No connection"));
     await expect(cleanUp("c1")).rejects.toThrow("No connection");
     expect(done).toEqual(["ready", "still mine?"]);
+    expect(workOn("c1")).toEqual(work);
+  });
+
+  it("stays as it is when nobody is signed in any more", async () => {
+    server.codeStep.mockRejectedValueOnce(
+      new HqServerError("Sign in again", 401),
+    );
+    await expect(cleanUp("c1")).rejects.toThrow("Sign in again");
+    expect(done).toEqual(["ready"]);
     expect(workOn("c1")).toEqual(work);
   });
 

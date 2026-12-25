@@ -27,6 +27,14 @@ import {
   registerSessionBackend,
 } from "./acpSessionBackends";
 import {
+  agentMoves,
+  agentRuns,
+  type AgentStartPass,
+  agentStops,
+  beforeAgentMoves,
+  beforeAgentStarts,
+} from "./agentStartGuard";
+import {
   applySessionConfigOptionsSnapshot,
   readSessionConfigOptionsSnapshots,
   type AcpSessionConfigSnapshotContext,
@@ -255,6 +263,9 @@ export async function importSession(json: string): Promise<AcpSessionInfo> {
 
 export interface AcpForkSessionOptions {
   conversationBefore?: number;
+  /** Throws when nobody waits for the fork any more. Runs before it is made, when a person
+      was asked first whether its agent may start, which can take minutes. */
+  assertWanted?: () => void;
 }
 
 function isValidConversationBefore(value: number | undefined): value is number {
@@ -267,6 +278,8 @@ export async function forkSession(
   options: AcpForkSessionOptions = {},
 ): Promise<AcpSessionInfo> {
   const backendId = getSessionBackend(sessionId);
+  if (await beforeAgentStarts({ workingDir, backendId }))
+    options.assertWanted?.();
   const client = await getBackendClient(backendId);
   const params: ForkSessionRequest = {
     sessionId: getWireSessionId(sessionId),
@@ -282,6 +295,7 @@ export async function forkSession(
   // composite of that backend and the returned wire id.
   const forkedSessionId = compositeSessionId(backendId, response.sessionId);
   registerSessionBackend(forkedSessionId, backendId, response.sessionId);
+  agentRuns(forkedSessionId, workingDir);
   return {
     sessionId: forkedSessionId,
     title: null,
@@ -307,10 +321,12 @@ export async function setModel(
     providerId?: string;
     requestId?: string;
     assertActive?: () => void;
+    pass?: AgentStartPass;
   } = {},
 ): Promise<AcpSessionConfigSnapshots> {
-  const { assertActive, ...snapshotContext } = context;
+  const { assertActive, pass, ...snapshotContext } = context;
   const sid = sessionId.slice(0, 8);
+  await beforeAgentStarts({ sessionId, pass });
   const tClient = performance.now();
   const client = await getClientForSession(sessionId);
   // A queued mutation may time out while client setup or the wire call awaits.
@@ -322,6 +338,7 @@ export async function setModel(
     configId: "model",
     value: modelId,
   });
+  agentRuns(sessionId);
   assertActive?.();
   const snapshots = readSessionConfigOptionsSnapshots(response);
   logReasoningEffortInfo("setModel response", {
@@ -350,10 +367,12 @@ export async function setSessionConfigOption(
   value: string,
   context: Omit<AcpSessionConfigSnapshotContext, "origin"> & {
     assertActive?: () => void;
+    pass?: AgentStartPass;
   } = {},
 ): Promise<AcpSessionConfigSnapshots> {
-  const { assertActive, ...snapshotContext } = context;
+  const { assertActive, pass, ...snapshotContext } = context;
   const sid = sessionId.slice(0, 8);
+  await beforeAgentStarts({ sessionId, pass });
   const tClient = performance.now();
   const client = await getClientForSession(sessionId);
   // A queued mutation may time out while client setup or the wire call awaits.
@@ -365,6 +384,7 @@ export async function setSessionConfigOption(
     configId,
     value,
   });
+  agentRuns(sessionId);
   assertActive?.();
   const snapshots = readSessionConfigOptionsSnapshots(response);
   logReasoningEffortInfo("setSessionConfigOption response", {
@@ -390,22 +410,29 @@ export async function setSessionConfigOption(
 export async function setProvider(
   sessionId: string,
   providerId: string,
-  context: { requestId?: string; assertActive?: () => void } = {},
+  context: {
+    requestId?: string;
+    assertActive?: () => void;
+    pass?: AgentStartPass;
+  } = {},
 ): Promise<AcpSessionConfigSnapshots> {
-  const { assertActive, ...snapshotContext } = context;
+  const { assertActive, pass, ...snapshotContext } = context;
   const sid = sessionId.slice(0, 8);
+  await beforeAgentStarts({ sessionId, startsAnew: true, pass });
   const tClient = performance.now();
   const client = await getClientForSession(sessionId);
   // A queued mutation may time out while client setup or the wire call awaits.
   // Never send more work or publish a response after its owner abandons it.
   assertActive?.();
   const wireProvider = toWireProviderId(providerId);
+  agentStops(sessionId);
   const tCall = performance.now();
   const response = await client.setSessionConfigOption({
     sessionId: getWireSessionId(sessionId),
     configId: "provider",
     value: wireProvider,
   });
+  agentRuns(sessionId);
   assertActive?.();
   const snapshots = readSessionConfigOptionsSnapshots(response);
   logReasoningEffortInfo("setProvider response", {
@@ -434,16 +461,20 @@ export async function updateWorkingDir(
   sessionId: string,
   workingDir: string,
   beforeUpdate?: () => void,
+  pass?: AgentStartPass,
 ): Promise<void> {
+  if (!pass) await beforeAgentMoves(sessionId, workingDir);
   const client = await getClientForSession(sessionId);
   // Run guards after the asynchronous client lookup and synchronously before
   // dispatching the mutation. This lets callers close local state races
   // without exposing the ACP client or duplicating the wire operation.
   beforeUpdate?.();
+  agentMoves(sessionId);
   await client.goose.GooseUnstableSessionWorkingDirUpdate({
     sessionId: getWireSessionId(sessionId),
     workingDir,
   });
+  agentRuns(sessionId, workingDir);
 }
 
 export async function setSessionSystemPrompt(
@@ -520,11 +551,13 @@ export async function setSessionMode(
   sessionId: string,
   modeId: string,
 ): Promise<void> {
+  await beforeAgentStarts({ sessionId });
   const client = await getClientForSession(sessionId);
   await client.setSessionMode({
     sessionId: getWireSessionId(sessionId),
     modeId,
   });
+  agentRuns(sessionId);
 }
 
 export async function cancelSession(sessionId: string): Promise<void> {
@@ -538,14 +571,20 @@ export interface NewSessionOptions {
   personaId?: string;
   hidden?: boolean;
   backendId?: AcpBackendId;
+  pass?: AgentStartPass;
+  /** Throws when nobody waits for the session any more. Runs before it is made, when a
+      person was asked first whether its agent may start, which can take minutes. */
+  assertWanted?: () => void;
 }
 
 export async function newSession(
   workingDir: string,
   options: NewSessionOptions = {},
 ): Promise<NewSessionResponse> {
-  const { providerId, projectId, personaId, hidden } = options;
+  const { providerId, projectId, personaId, hidden, pass } = options;
   const backendId = options.backendId ?? LOCAL_BACKEND_ID;
+  if (await beforeAgentStarts({ workingDir, backendId, pass }))
+    options.assertWanted?.();
   const tClient = performance.now();
   const client = await getBackendClient(backendId);
   const request: Parameters<typeof client.newSession>[0] = {
@@ -567,6 +606,7 @@ export async function newSession(
   // the wire id for outbound translation.
   const sessionId = compositeSessionId(backendId, response.sessionId);
   registerSessionBackend(sessionId, backendId, response.sessionId);
+  agentRuns(sessionId, workingDir);
   const sid = sessionId.slice(0, 8);
   perfLog(
     `[perf:api] ${sid} newSession getClient=${(tCall - tClient).toFixed(1)}ms wire=${(performance.now() - tCall).toFixed(1)}ms`,
@@ -578,17 +618,21 @@ export async function loadSession(
   sessionId: string,
   workingDir: string,
   assertActive?: () => void,
+  pass?: AgentStartPass,
 ): Promise<LoadSessionResponse> {
   const sid = sessionId.slice(0, 8);
+  const starts = await beforeAgentStarts({ sessionId, workingDir, pass });
   const tClient = performance.now();
   const client = await getClientForSession(sessionId);
   assertActive?.();
+  if (starts) agentMoves(sessionId);
   const tCall = performance.now();
   const response = await client.loadSession({
     sessionId: getWireSessionId(sessionId),
     cwd: workingDir,
     mcpServers: [],
   });
+  agentRuns(sessionId, workingDir);
   assertActive?.();
   const snapshots = readSessionConfigOptionsSnapshots(response);
   logReasoningEffortInfo("loadSession response", {
@@ -614,6 +658,7 @@ export async function prompt(
     onPromptDispatched?: () => void;
   } = {},
 ): Promise<PromptResponse> {
+  await beforeAgentStarts({ sessionId });
   const client = await getClientForSession(sessionId);
   callbacks.onPromptDispatching?.();
   const promptPromise = client.prompt({
@@ -621,6 +666,7 @@ export async function prompt(
     prompt: content,
     _meta: meta,
   });
+  agentRuns(sessionId);
   callbacks.onPromptDispatched?.();
   return promptPromise;
 }

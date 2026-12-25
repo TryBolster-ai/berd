@@ -591,6 +591,7 @@ pub fn run() {
             commands::feedback_survey::claim_session_feedback_survey_cooldown,
             commands::git::get_git_state,
             commands::git_changes::get_changed_files,
+            commands::git_changes_like::get_git_changes_like,
             commands::git_changes_since::get_git_changes_since,
             commands::git::git_switch_branch,
             commands::git::git_stash,

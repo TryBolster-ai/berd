@@ -45,17 +45,19 @@ Result:
     const { refuseRunningTarget } = await import("../runtime/sessions");
     refuseRunningTarget(args.session_id, "fork");
   },
-  execute: async (args): Promise<ForkSessionResult> => {
+  execute: async (args, ctx): Promise<ForkSessionResult> => {
     const [
       { acpDuplicateSession },
       { acpSessionToChatSession },
       { useChatSessionStore },
       { loadSessionForBerdctl, requireSession },
+      { refusePastDeadline },
     ] = await Promise.all([
       import("@/shared/api/acp"),
       import("@/features/chat/lib/acpSessionMapping"),
       import("@/features/chat/stores/chatSessionStore"),
       import("../runtime/sessions"),
+      import("../runtime/deadline"),
     ]);
     await loadSessionForBerdctl(args.session_id);
     const source = requireSession(args.session_id);
@@ -63,6 +65,13 @@ Result:
       args.session_id,
       source.workingDir ?? "~",
       args.title,
+      {
+        // The person may be asked first whether an agent may start in this folder. An
+        // answer after the deadline makes no fork: the caller was told that it failed.
+        // Once they agreed, the same command goes through.
+        assertWanted: () =>
+          refusePastDeadline(ctx, "the session was not forked"),
+      },
     );
     const chatSession = acpSessionToChatSession(forked);
     useChatSessionStore.getState().addSession(chatSession);

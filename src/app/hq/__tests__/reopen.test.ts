@@ -37,7 +37,7 @@ vi.mock("@/shared/api/git", () => ({
     gone.clear();
     return { path: "/repos/app-worktrees/tide", branch: "hq/boats/tide" };
   },
-  getChangesSince: async () => [],
+  getChangesLike: async () => [],
 }));
 vi.mock("@/shared/api/system", async (original) => ({
   ...(await original<object>()),

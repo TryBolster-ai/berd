@@ -21,6 +21,7 @@ import {
 import { PermissionModeError } from "@/features/chat/lib/applyPermissionMode";
 import { acpSendMessage } from "@/shared/api/acp";
 import { formatAcpErrorMessage, isAuthRequired } from "@/shared/api/acpErrors";
+import { isAgentStartRefused } from "@/shared/api/agentStartGuard";
 import { i18n } from "@/shared/i18n";
 import {
   formatAttachmentsTooLargeMessage,
@@ -508,9 +509,12 @@ export async function dispatchPrompt(
       }
 
       // A failure before the prompt went out used to be silent always: the text
-      // is still in the composer, and a queue tries again. These two need the
+      // is still in the composer, and a queue tries again. These three need the
       // person, so they are said, but not once more for every try.
-      const needsPerson = needsSignIn || err instanceof PermissionModeError;
+      const needsPerson =
+        needsSignIn ||
+        err instanceof PermissionModeError ||
+        isAgentStartRefused(err);
       if (
         userMessageCommitted ||
         (needsPerson && !isLastNotice(sessionId, errorMessage))

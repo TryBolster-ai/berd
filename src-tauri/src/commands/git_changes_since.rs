@@ -5,11 +5,9 @@
 //! Looking changes nothing. New files are only compared by Git once they are in an index, so
 //! they go into a copy of it that is thrown away.
 
-use super::git::{
-    resolve_repo_path, run_git_success_async, trim_to_option, EnvSource, GIT_READ_COMMAND_TIMEOUT,
-};
+use super::git::{resolve_repo_path, trim_to_option, EnvSource};
 use super::git_new_files::new_files;
-use super::git_run::{repo_root, GitRun};
+use super::git_run::{ask_git, repo_root, GitRun, NO_HOOKS};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -42,6 +40,9 @@ pub struct FileChange {
     /// From the first `@@` on, as GitHub gives it. Empty when there are no lines to show (a
     /// binary file, only another name) or too many.
     pub patch: String,
+    /// Git's name for exactly this content, also when there are no lines to show. Empty when
+    /// the content is not what changed, and when Git did not get to it any more.
+    pub id: String,
 }
 
 /// @param base what the work was started from, such as `origin/main`. What others added
@@ -49,21 +50,41 @@ pub struct FileChange {
 #[tauri::command]
 pub async fn get_git_changes_since(path: String, base: String) -> Result<Vec<FileChange>, String> {
     let root = repo_root(&resolve_repo_path(&path)?).await?;
-    let start = where_they_parted(&root, &base).await?;
-    let index = copy_of_index(&root).await?;
+    let new = new_files(&root, EnvSource::Lite).await?;
+    read_changes(&root, &base, &new, None).await
+}
+
+/// Which files are asked for, by their path from the top folder on.
+pub(super) type Wanted<'a> = &'a (dyn Fn(&str) -> bool + Sync);
+
+/// @param there files of the folder that Git reads whatever its index says: new ones, which
+///   are not in it.
+/// @param only the files that are asked for, if not all. Then each stands under its own path:
+///   of a renamed one there would be no lines, and who asks for a few files wants to read
+///   them. So the lines are also there when the project tells Git to show none
+///   (`.gitattributes`), which would hide a script. Its numbers stay 0 then. The price is
+///   that a picture comes as text that nobody can read, and that Git reads a big file as a
+///   whole. One above 1 GB is too much for it, and is an error.
+pub(super) async fn read_changes(
+    root: &Path,
+    base: &str,
+    there: &[Vec<u8>],
+    only: Option<Wanted<'_>>,
+) -> Result<Vec<FileChange>, String> {
+    let start = where_they_parted(root, base).await?;
+    let index = copy_of_index(root).await?;
     let index_file = index.path().join("index");
     let env = [
         ("GIT_INDEX_FILE", index_file.as_os_str()),
         ("GIT_OPTIONAL_LOCKS", OsStr::new("0")),
     ];
 
-    let new = new_files(&root, EnvSource::Lite).await?;
-    if !new.is_empty() {
+    if !there.is_empty() {
         let announced = GitRun {
-            path: &root,
-            args: &["update-index", "-z", "--index-info"],
+            path: root,
+            args: &[&NO_HOOKS[..], &["update-index", "-z", "--index-info"]].concat(),
             env: &env,
-            input: &announcements(&new, &start),
+            input: &announcements(there, &start),
             env_source: EnvSource::Lite,
             limit: LIMIT,
         }
@@ -74,33 +95,42 @@ pub async fn get_git_changes_since(path: String, base: String) -> Result<Vec<Fil
         }
     }
 
+    let kind: &[&str] = match only {
+        Some(_) => &["--no-renames", "--text"],
+        None => &["--find-renames"],
+    };
     let diff = GitRun {
-        path: &root,
+        path: root,
         // What people set for their own `git diff` must not change what is read here.
         args: &[
-            "-c",
-            BIG_FILE,
-            "-c",
-            "diff.autoRefreshIndex=true",
-            "diff",
-            "--raw",
-            "--numstat",
-            "--patch",
-            "-z",
-            "--find-renames",
-            "--no-relative",
-            "--no-color",
-            "--no-ext-diff",
-            "--no-textconv",
-            "--submodule=short",
-            &start,
-        ],
+            &NO_HOOKS[..],
+            &[
+                "-c",
+                BIG_FILE,
+                "-c",
+                "diff.autoRefreshIndex=true",
+                "diff",
+                "--raw",
+                "--numstat",
+                "--patch",
+                "-z",
+                "--full-index",
+                "--no-relative",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--submodule=short",
+            ],
+            kind,
+            &[start.as_str()],
+        ]
+        .concat(),
         env: &env,
         input: &[],
         env_source: EnvSource::Lite,
         limit: LIMIT,
     }
-    .read_with(read_diff)
+    .read_with(|output| read_diff(output, only))
     .await?;
     if diff.read.is_whole && !diff.status.success() {
         return Err(cannot_show(&diff.said));
@@ -127,38 +157,22 @@ pub(super) async fn where_they_parted(root: &Path, base: &str) -> Result<String,
     } else {
         ""
     };
-    let base = run_git_success_async(
-        root,
-        &[
-            "rev-parse",
-            "--verify",
-            &format!("{place}{base}^{{commit}}"),
-        ],
-        GIT_READ_COMMAND_TIMEOUT,
-    )
-    .await
-    .map_err(|error| {
-        log::info!("{error}");
-        unknown()
-    })?;
-    run_git_success_async(
-        root,
-        &["merge-base", base.trim(), "HEAD"],
-        GIT_READ_COMMAND_TIMEOUT,
-    )
-    .await
-    .ok()
-    .and_then(trim_to_option)
-    .ok_or_else(|| "This folder has nothing in common with where it should have started".into())
+    let commit = format!("{place}{base}^{{commit}}");
+    let base = ask_git(root, &["rev-parse", "--verify", &commit])
+        .await
+        .map_err(|error| {
+            log::info!("{error}");
+            unknown()
+        })?;
+    ask_git(root, &["merge-base", base.trim(), "HEAD"])
+        .await
+        .ok()
+        .and_then(trim_to_option)
+        .ok_or_else(|| "This folder has nothing in common with where it should have started".into())
 }
 
 async fn copy_of_index(root: &Path) -> Result<TempDir, String> {
-    let index = run_git_success_async(
-        root,
-        &["rev-parse", "--git-path", "index"],
-        GIT_READ_COMMAND_TIMEOUT,
-    )
-    .await?;
+    let index = ask_git(root, &["rev-parse", "--git-path", "index"]).await?;
     let index = root.join(index.trim_end_matches(['\r', '\n']));
     copy_with_time(&index)
         .map_err(|error| format!("The changes cannot be shown: the index was not copied: {error}"))
@@ -178,9 +192,10 @@ fn copy_with_time(index: &Path) -> io::Result<TempDir> {
     Ok(directory)
 }
 
-/// Lines for `update-index --index-info` that say that these files exist. Their content is
-/// not read here, and nothing is stored. With no size or time known Git looks at the file
-/// itself, so it never asks for the content that an entry must name. Any id will do.
+/// Lines for `update-index --index-info` that say that these files exist, in place of what the
+/// index says about them. Their content is not read here, and nothing is stored. With no size
+/// or time known Git looks at the file itself, so it never asks for the content that an entry
+/// must name. Any id will do.
 fn announcements(files: &[Vec<u8>], any_id: &str) -> Vec<u8> {
     let mut lines = Vec::new();
     for file in files {
@@ -200,11 +215,17 @@ struct Diff {
 /// Reads `git diff --raw --numstat --patch -z`: a record for each file, then one with its
 /// numbers, an empty one, and then the patches in the same order. All of one run, since an
 /// agent may be writing meanwhile and a second one would not fit to the first.
-async fn read_diff(mut output: impl AsyncBufRead + Unpin) -> io::Result<Diff> {
+///
+/// A path that is not asked for is passed over. For those that are, Git is always read to
+/// the end, because who asks for them goes by the `id` of each.
+async fn read_diff(
+    mut output: impl AsyncBufRead + Unpin,
+    only: Option<Wanted<'_>>,
+) -> io::Result<Diff> {
     let mut files: Vec<FileChange> = Vec::new();
     let mut places: HashMap<Vec<u8>, usize> = HashMap::new();
-    // To which file each patch belongs.
-    let mut owners: Vec<usize> = Vec::new();
+    // To which file each patch belongs, if to one that is asked for.
+    let mut owners: Vec<Option<usize>> = Vec::new();
     while let Some(record) = next_record(&mut output).await? {
         if record.is_empty() {
             break;
@@ -219,13 +240,18 @@ async fn read_diff(mut output: impl AsyncBufRead + Unpin) -> io::Result<Diff> {
             if matches!(status, b'R' | b'C') {
                 path = next_record(&mut output).await?.unwrap_or_default();
             }
-            let place = files.len();
-            files.push(FileChange {
-                path: String::from_utf8_lossy(&path).into_owned(),
-                is_deleted: status == b'D',
-                ..FileChange::default()
-            });
-            places.insert(path, place);
+            let name = String::from_utf8_lossy(&path).into_owned();
+            let place = only
+                .is_none_or(|is_wanted| is_wanted(&name))
+                .then_some(files.len());
+            if let Some(place) = place {
+                files.push(FileChange {
+                    path: name,
+                    is_deleted: status == b'D',
+                    ..FileChange::default()
+                });
+                places.insert(path, place);
+            }
             // A file that became a link, or the other way round, is shown as deleted and new.
             owners.extend(std::iter::repeat_n(
                 place,
@@ -251,23 +277,29 @@ async fn read_diff(mut output: impl AsyncBufRead + Unpin) -> io::Result<Diff> {
     let mut owner = None;
     let mut are_lines = false;
     let mut line = Vec::new();
+    let mut is_whole = true;
     while output.read_until(b'\n', &mut line).await? > 0 {
         // Lines of a file always start with a space, a plus or a minus, so these two are
         // never one. What is between them only names the file, which is known.
         if line.starts_with(b"diff --git ") {
-            owner = owners.next();
+            owner = owners.next().flatten();
             are_lines = false;
+        }
+        if let Some(owner) = owner.filter(|_| !are_lines) {
+            if let Some(id) = id_after(&line) {
+                files[owner].id = id;
+            }
         }
         are_lines |= line.starts_with(b"@@ ");
         if let Some(owner) = owner.filter(|_| are_lines) {
             patches.add(owner, &line);
         }
         line.clear();
-        if patches.are_too_many() {
+        if only.is_none() && patches.are_too_many() {
+            is_whole = false;
             break;
         }
     }
-    let is_whole = !patches.are_too_many();
     for (file, patch) in files.iter_mut().zip(patches.into_texts()) {
         file.patch = patch;
     }
@@ -283,6 +315,14 @@ async fn next_record(output: &mut (impl AsyncBufRead + Unpin)) -> io::Result<Opt
         record.pop();
     }
     Ok(Some(record))
+}
+
+/// From `index <before>..<after> <mode>`. Of a file that is gone it is all zeros.
+fn id_after(line: &[u8]) -> Option<String> {
+    let line = std::str::from_utf8(line).ok()?;
+    let (_, after) = line.strip_prefix("index ")?.split_once("..")?;
+    let id = after.split_whitespace().next()?;
+    (!id.bytes().all(|byte| byte == b'0')).then(|| id.to_string())
 }
 
 /// A binary file has a dash instead of a number.
@@ -316,11 +356,11 @@ impl Patches {
     }
 
     fn add(&mut self, file: usize, line: &[u8]) {
-        let patch = &mut self.of[file];
-        self.last = file;
-        if patch.is_too_long {
+        if self.of[file].is_too_long || self.are_too_many() {
             return;
         }
+        let patch = &mut self.of[file];
+        self.last = file;
         if patch.text.len() + line.len() > MAX_PATCH_BYTES {
             self.kept -= patch.text.len();
             *patch = Patch {
@@ -356,7 +396,16 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::time::{SystemTime, UNIX_EPOCH};
 
+    /// Without their ids, which one test of its own looks at.
     async fn changes(repo: &TestRepo) -> Vec<FileChange> {
+        let mut files = with_ids(repo).await;
+        for file in &mut files {
+            file.id.clear();
+        }
+        files
+    }
+
+    async fn with_ids(repo: &TestRepo) -> Vec<FileChange> {
         get_git_changes_since(repo.as_text(), "origin/main".to_string())
             .await
             .unwrap()
@@ -369,6 +418,7 @@ mod tests {
             removed,
             is_deleted: false,
             patch: patch.to_string(),
+            id: String::new(),
         }
     }
 
@@ -403,7 +453,7 @@ mod tests {
         repo.write("inside/a.txt", "a\n");
         let inside = format!("{}/inside", repo.as_text());
         let from_inside = get_git_changes_since(inside, "origin/main".to_string()).await;
-        assert_eq!(from_inside.unwrap(), changes(&repo).await);
+        assert_eq!(from_inside.unwrap(), with_ids(&repo).await);
     }
 
     #[tokio::test]
@@ -496,6 +546,26 @@ mod tests {
         ];
         wanted.sort_by(|a, b| a.path.cmp(&b.path));
         assert_eq!(found, wanted);
+    }
+
+    #[tokio::test]
+    async fn names_the_content_also_where_no_lines_are_shown() {
+        let repo = TestRepo::new();
+        fs::remove_file(repo.path().join("first.txt")).unwrap();
+        repo.write("huge.txt", "0123456789\n".repeat(500_000));
+        repo.write("index.txt", "index 1..2\n");
+        repo.write("picture.bin", [0_u8, 1, 2]);
+        let ids: Vec<_> = with_ids(&repo).await.into_iter().map(|c| c.id).collect();
+        let id = |file| repo.git(&["hash-object", file]);
+        assert_eq!(
+            ids,
+            [
+                String::new(),
+                id("huge.txt"),
+                id("index.txt"),
+                id("picture.bin"),
+            ]
+        );
     }
 
     #[tokio::test]

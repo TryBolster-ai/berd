@@ -14,6 +14,7 @@ import type { FileChange } from "@/shared/api/git";
 import { leakIn, oftenSecret } from "../leak";
 import { changeWork, type LocalWork, type Words } from "../localWork";
 import { type SendStep, sendWork, useParcels } from "../sendWork";
+import { useIsLookedAt } from "../useLook";
 import { Lines } from "./Lines";
 import { lastSummary } from "./lastSummary";
 
@@ -46,6 +47,8 @@ export function SendDialog({
   onAskAgent: (words: string) => void;
 }) {
   const parcel = useParcels((s) => s[change.id]);
+  // Sending runs the project's own Git hooks.
+  const isLookedAt = useIsLookedAt(change.id);
   const [suggested] = useState<Words>(() => ({
     title: change.title,
     what: lastSummary(
@@ -94,7 +97,7 @@ export function SendDialog({
           <Button
             kind="main"
             icon="send"
-            disabled={Boolean(step) || !ready}
+            disabled={Boolean(step) || !ready || !isLookedAt}
             onClick={() => void send()}
           >
             {failure ? "Send it again" : "Send"}

@@ -10,6 +10,7 @@ import { usePermissionQuestionStore } from "@/features/chat/stores/permissionQue
 import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
 import HqCodingHost from "../HqCodingHost";
 import { type LocalWork, useLocalWork } from "../localWork";
+import { ask as askBeforeStart, useQuestions } from "../mayStart";
 import { useParcels } from "../sendWork";
 
 const { appWindow, hooks, still } = vi.hoisted(() => ({
@@ -84,6 +85,56 @@ beforeEach(() => {
     sessions: [{ id: "s1", title: "Show the tide" }] as never,
   });
   useProducts.setState({ home: home(), place: { page: "all" } });
+});
+
+describe("an agent that is about to start beside files that run by themselves", () => {
+  const hook = {
+    path: ".claude/settings.local.json",
+    added: 1,
+    removed: 0,
+    isDeleted: false,
+    patch: "@@ -0,0 +1 @@\n+a hook",
+    id: "1a2b",
+    isUntracked: true,
+  };
+  const asked = async () => {
+    const { unmount } = render(<HqCodingHost />);
+    let answer = Promise.resolve(false);
+    act(() => {
+      answer = askBeforeStart("c1", [hook]);
+    });
+    const dialog = screen.getByRole("dialog", {
+      name: "Before the agent starts",
+    });
+    expect(dialog).toHaveTextContent("Show the tide");
+    expect(dialog).toHaveTextContent(hook.path);
+    expect(dialog).toHaveTextContent("+a hook");
+    return { answer, unmount };
+  };
+  beforeEach(() => useQuestions.setState({}, true));
+
+  it("waits for the person on whatever page they are, and for their yes", async () => {
+    const { answer } = await asked();
+    await userEvent.click(
+      screen.getByRole("button", { name: "I looked, go on" }),
+    );
+    expect(await answer).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(useLocalWork.getState().work.c1.agreedTo).toHaveLength(1);
+  });
+
+  it("does not start after “Not now”, nor when the question is only closed", async () => {
+    const { answer, unmount } = await asked();
+    await userEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(await answer).toBe(false);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(useLocalWork.getState().work.c1.agreedTo).toBeUndefined();
+    unmount();
+
+    const next = await asked();
+    await userEvent.keyboard("{Escape}");
+    expect(await next.answer).toBe(false);
+  });
 });
 
 describe("a question of an agent", () => {

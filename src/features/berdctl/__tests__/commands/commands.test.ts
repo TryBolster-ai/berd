@@ -3386,6 +3386,7 @@ describe("sessions.fork", () => {
       "session-1",
       "/projects/one",
       "Alternate approach",
+      { assertWanted: expect.any(Function) },
     );
     expect(result).toEqual({
       session_id: "session-fork",

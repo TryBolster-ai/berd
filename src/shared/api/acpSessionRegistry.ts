@@ -1,6 +1,11 @@
 import * as acpApi from "./acpApi";
 import { captureBackendConnectionGeneration } from "./acpConnection";
 import { getSessionBackend } from "./acpSessionBackends";
+import {
+  type AgentStartPass,
+  beforeAgentMoves,
+  beforeAgentStarts,
+} from "./agentStartGuard";
 import { LOCAL_BACKEND_ID } from "@/shared/api/acpBackendId";
 import { resolvePath } from "@/shared/api/pathResolver";
 import {
@@ -120,8 +125,20 @@ async function runBoundedSessionMutation<T>(
 
 function serializeSessionMutation<T>(
   sessionId: string,
-  mutation: (isLatest: () => boolean, assertActive: () => void) => Promise<T>,
-  bounded = true,
+  mutation: (
+    isLatest: () => boolean,
+    assertActive: () => void,
+    pass?: AgentStartPass,
+  ) => Promise<T>,
+  {
+    bounded = true,
+    mayStart = () => beforeAgentStarts({ sessionId }),
+  }: {
+    bounded?: boolean;
+    /** What the guard is asked, once it is this mutation's turn. By itself it is about
+        something that only needs an agent and starts it where none runs. */
+    mayStart?: () => Promise<AgentStartPass | undefined>;
+  } = {},
 ): Promise<T> {
   let queue = mutationQueues.get(sessionId);
   if (!queue) {
@@ -131,11 +148,16 @@ function serializeSessionMutation<T>(
 
   const sequence = nextMutationSequence++;
   queue.latestSequence = sequence;
-  const execute = (assertActive = () => {}) =>
-    mutation(() => queue?.latestSequence === sequence, assertActive);
-  const result = queue.tail.then(() =>
-    bounded ? runBoundedSessionMutation(sessionId, execute) : execute(),
-  );
+  const isLatest = () => queue?.latestSequence === sequence;
+  const result = queue.tail.then(async () => {
+    if (!bounded) return mutation(isLatest, () => {});
+    // Asked here and not by the calls to Goose below, because a person may need minutes to
+    // answer and those have one. What waits meanwhile needs this very agent.
+    const pass = await mayStart();
+    return runBoundedSessionMutation(sessionId, (assertActive) =>
+      mutation(isLatest, assertActive, pass),
+    );
+  });
   const tail = result.then(
     () => undefined,
     () => undefined,
@@ -155,9 +177,40 @@ export async function prepareSession(
   workingDir: string,
   options: SessionConfigMutationOptions = {},
 ): Promise<AcpSessionConfigSnapshots | undefined> {
-  return serializeSessionMutation(sessionId, (_, assertActive) =>
-    prepareSessionNow(sessionId, providerId, workingDir, options, assertActive),
+  return serializeSessionMutation(
+    sessionId,
+    (_, assertActive, pass) =>
+      prepareSessionNow(
+        sessionId,
+        providerId,
+        workingDir,
+        options,
+        assertActive,
+        pass,
+      ),
+    { mayStart: mayPrepare(sessionId, providerId, workingDir, options) },
   );
+}
+
+/** Preparing starts the agent anew, except where it is what it should be already. */
+function mayPrepare(
+  sessionId: string,
+  providerId: string,
+  workingDir: string,
+  { forceConfigRefresh = false }: SessionConfigMutationOptions,
+) {
+  return () => {
+    const existing = prepared.get(sessionId);
+    if (existing && existing.workingDir !== workingDir)
+      return beforeAgentMoves(sessionId, workingDir);
+    return beforeAgentStarts({
+      sessionId,
+      workingDir,
+      startsAnew:
+        existing?.executionSelection?.providerId !== providerId ||
+        forceConfigRefresh,
+    });
+  };
 }
 
 async function prepareSessionNow(
@@ -166,6 +219,7 @@ async function prepareSessionNow(
   workingDir: string,
   options: SessionConfigMutationOptions,
   assertActive: () => void,
+  pass?: AgentStartPass,
 ): Promise<AcpSessionConfigSnapshots | undefined> {
   assertActive();
   const sid = sessionId.slice(0, 8);
@@ -184,7 +238,7 @@ async function prepareSessionNow(
       cachedModelId: existing.executionSelection?.modelId ?? null,
     });
     if (existing.workingDir !== workingDir) {
-      await acpApi.updateWorkingDir(sessionId, workingDir, assertActive);
+      await acpApi.updateWorkingDir(sessionId, workingDir, assertActive, pass);
       assertActive();
       existing.workingDir = workingDir;
       changed = true;
@@ -195,6 +249,7 @@ async function prepareSessionNow(
         snapshots = await acpApi.setProvider(sessionId, providerId, {
           requestId: options.requestId,
           assertActive,
+          pass,
         });
         assertActive();
       } catch (error) {
@@ -226,7 +281,7 @@ async function prepareSessionNow(
     sessionId: shortLogId(sessionId),
     providerId,
   });
-  await acpApi.loadSession(sessionId, workingDir, assertActive);
+  await acpApi.loadSession(sessionId, workingDir, assertActive, pass);
   assertActive();
   perfLog(
     `[perf:prepare] ${sid} registry loadSession ok in ${(performance.now() - tLoad).toFixed(1)}ms`,
@@ -236,6 +291,7 @@ async function prepareSessionNow(
   const snapshots = await acpApi.setProvider(sessionId, providerId, {
     requestId: options.requestId,
     assertActive,
+    pass,
   });
   assertActive();
   perfLog(
@@ -270,8 +326,14 @@ export async function applySessionModel(
   if (!concreteModelId) {
     throw new Error(`Invalid model id: ${modelId}`);
   }
-  return serializeSessionMutation(sessionId, (_, assertActive) =>
-    applySessionModelNow(sessionId, concreteModelId, options, assertActive),
+  return serializeSessionMutation(sessionId, (_, assertActive, pass) =>
+    applySessionModelNow(
+      sessionId,
+      concreteModelId,
+      options,
+      assertActive,
+      pass,
+    ),
   );
 }
 
@@ -280,6 +342,7 @@ async function applySessionModelNow(
   modelId: string,
   options: SessionConfigMutationOptions,
   assertActive: () => void,
+  pass?: AgentStartPass,
 ): Promise<AcpSessionConfigSnapshots | undefined> {
   assertActive();
   const sid = sessionId.slice(0, 8);
@@ -311,6 +374,7 @@ async function applySessionModelNow(
       providerId: executionSelection.providerId,
       requestId: options.requestId,
       assertActive,
+      pass,
     });
     assertActive();
   } catch (error) {
@@ -353,26 +417,35 @@ export async function configureSession(
   if (modelId && !concreteModelId) {
     throw new Error(`Invalid model id: ${modelId}`);
   }
-  return serializeSessionMutation(sessionId, async (_, assertActive) => {
-    let snapshots = await prepareSessionNow(
-      sessionId,
-      providerId,
-      workingDir,
-      concreteModelId ? {} : options,
-      assertActive,
-    );
-    assertActive();
-    if (concreteModelId) {
-      snapshots =
-        (await applySessionModelNow(
-          sessionId,
-          concreteModelId,
-          options,
-          assertActive,
-        )) ?? snapshots;
-    }
-    return snapshots;
-  });
+  const prepareOptions = concreteModelId ? {} : options;
+  return serializeSessionMutation(
+    sessionId,
+    async (_, assertActive, pass) => {
+      let snapshots = await prepareSessionNow(
+        sessionId,
+        providerId,
+        workingDir,
+        prepareOptions,
+        assertActive,
+        pass,
+      );
+      assertActive();
+      if (concreteModelId) {
+        snapshots =
+          (await applySessionModelNow(
+            sessionId,
+            concreteModelId,
+            options,
+            assertActive,
+            pass,
+          )) ?? snapshots;
+      }
+      return snapshots;
+    },
+    {
+      mayStart: mayPrepare(sessionId, providerId, workingDir, prepareOptions),
+    },
+  );
 }
 
 export function applySessionConfigOption(
@@ -381,10 +454,11 @@ export function applySessionConfigOption(
   value: string,
   context: Omit<AcpSessionConfigSnapshotContext, "origin"> = {},
 ): Promise<AcpSessionConfigSnapshots> {
-  return serializeSessionMutation(sessionId, (_, assertActive) =>
+  return serializeSessionMutation(sessionId, (_, assertActive, pass) =>
     acpApi.setSessionConfigOption(sessionId, configId, value, {
       ...context,
       assertActive,
+      pass,
     }),
   );
 }
@@ -424,7 +498,7 @@ export function runPreparedSessionPrompt<T>(
   return serializeSessionMutation(
     sessionId,
     () => prompt(requireSessionInvocationSelection(sessionId).providerId),
-    false,
+    { bounded: false },
   );
 }
 
@@ -451,9 +525,9 @@ export async function loadSession(
       // Replay can legitimately take longer than a config mutation, but it
       // still belongs to one transport. Capture after entering the queue so
       // a prior timed-out mutation can reconnect before this load starts.
-      const generation = captureBackendConnectionGeneration(
-        getSessionBackend(sessionId),
-      );
+      const captureGeneration = () =>
+        captureBackendConnectionGeneration(getSessionBackend(sessionId));
+      let generation = captureGeneration();
       const assertActive = () => {
         if (!generation.isCurrent()) {
           throw new Error(
@@ -494,10 +568,18 @@ export async function loadSession(
         assertActive();
         effectiveWorkingDir = home + effectiveWorkingDir.slice(1);
       }
+      // A person may need minutes to answer, and the connection can have been
+      // made anew since. The load belongs to the one there is then.
+      const pass = await beforeAgentStarts({
+        sessionId,
+        workingDir: effectiveWorkingDir,
+      });
+      if (pass) generation = captureGeneration();
       const response = await acpApi.loadSession(
         sessionId,
         effectiveWorkingDir,
         assertActive,
+        pass,
       );
       assertActive();
       const isCurrentResult = isLatest();
@@ -513,7 +595,7 @@ export async function loadSession(
         executionSelection: executionSnapshot ?? undefined,
       };
     },
-    false,
+    { bounded: false },
   );
 }
 

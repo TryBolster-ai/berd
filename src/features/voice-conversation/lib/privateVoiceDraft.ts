@@ -57,6 +57,12 @@ export function startPrivateVoiceDraft(
       hidden: true,
       providerId: source.providerId,
       backendId: getSessionBackend(sourceSessionId),
+      // Where the person is asked first whether an agent may start in this folder,
+      // their answer comes too late for a draft. It does not wait for it, and no
+      // agent starts for it afterwards. The turn itself goes to the agent that runs.
+      assertWanted: () => {
+        if (stopped) throw new Error("The draft is not needed any more.");
+      },
     });
     privateSessionId = session.sessionId;
     hidePrivateSessionNotifications(privateSessionId);

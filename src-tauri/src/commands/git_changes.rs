@@ -6,6 +6,7 @@ use tokio::time::timeout;
 use super::git::{
     is_git_repo_async, resolve_repo_path, run_git_success_async, GIT_STATUS_COMMAND_TIMEOUT,
 };
+use super::git_run::HOOKS_OFF;
 
 const CHANGED_FILES_OPERATION_TIMEOUT: Duration = Duration::from_secs(90);
 const MAX_LINE_COUNT_SIZE: u64 = 1024 * 1024;
@@ -44,7 +45,13 @@ async fn get_changed_files_inner(path: String) -> Result<Vec<ChangedFile>, Strin
 
     let status_output = run_git_success_async(
         &repo_path,
-        &["status", "--porcelain", "--untracked-files=all"],
+        &[
+            HOOKS_OFF[0],
+            HOOKS_OFF[1],
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+        ],
         GIT_STATUS_COMMAND_TIMEOUT,
     )
     .await?;

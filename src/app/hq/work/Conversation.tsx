@@ -10,8 +10,8 @@ import { ChatView } from "@/features/chat/ui/ChatView";
 import { startEngine, useEngine } from "../agents/useEngine";
 import { type Failure, failureOf } from "../failure";
 import { changeWork, type LocalWork, workOn } from "../localWork";
-import { agreeTo } from "../runsByItself";
-import { mayBeOpened, reopen } from "../startWork";
+import { reopen } from "../startWork";
+import type { Look } from "../useLook";
 import { FailureWords } from "./FailureWords";
 
 /** What the desk decides itself, or what needs settings that only classic Berd has. */
@@ -25,15 +25,16 @@ const CONTROLS: ChatInputControls = {
     does, its questions and the person's next words. Looking at something else only takes it
     off the screen.
 
-    The chat does not show before the conversation may be opened. A word written into it calls
-    the agent, and that has to wait for the files that run commands by themselves.
+    The chat does not show before the folder was looked at. A word written into it calls the
+    agent, and that has to wait for the files that run commands by themselves. They show here
+    in its place.
 
     Once the change is merged or dropped it can only be read. People used to write their next
     wish into it, and the agent then worked on something that nobody could ever send. */
 export function Conversation({
   changeId,
   work,
-  baseBranch,
+  look,
   isOver,
   isHeld,
   occupied,
@@ -41,7 +42,7 @@ export function Conversation({
 }: {
   changeId: string;
   work: LocalWork;
-  baseBranch: string;
+  look: Look;
   /** Merged, released or dropped. */
   isOver: boolean;
   /** Its agent is being called, or waits until the person looked at files. Both show above
@@ -53,12 +54,7 @@ export function Conversation({
   onGone: () => void;
 }) {
   const { sessionId } = work;
-  const { state, failure, again } = useOpened(
-    changeId,
-    work,
-    baseBranch,
-    isHeld,
-  );
+  const { state, failure, again } = useOpened(changeId, work, look);
   const known = useChatSessionStore(
     (s) => s.sessions.find(({ id }) => id === sessionId) ?? null,
   );
@@ -92,7 +88,7 @@ export function Conversation({
     );
   return (
     <div className="h-full overflow-y-auto b-scroll p-8 space-y-3">
-      {(state === "looking" || state === "opening") && !known && (
+      {(state === "waiting" || state === "opening") && (
         <BusyLine>Opening the conversation</BusyLine>
       )}
       {failure && (
@@ -120,23 +116,21 @@ export function Conversation({
   );
 }
 
-/** Brings a conversation back after HQ was closed. Not while its agent is called for the
-    next thing: that opens it too, once it looked at the files itself. */
+/** Brings a conversation back after HQ was closed, once its folder was looked at. */
 function useOpened(
   changeId: string,
   { sessionId, harness }: LocalWork,
-  baseBranch: string,
-  isHeld: boolean,
+  look: Look,
 ) {
   const engine = useEngine();
   const [state, setState] = useState<
-    "looking" | "opening" | "open" | "gone" | "failed"
-  >("looking");
+    "waiting" | "opening" | "open" | "gone" | "failed"
+  >("waiting");
   const [failure, setFailure] = useState<Failure | null>(null);
   const [tries, setTries] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another press tries again, and the agent is only named
   useEffect(() => {
-    if (isHeld || engine.state === "starting") return;
+    if (!look.isDone || engine.state === "starting") return;
     let left = false;
     const failed = (why: unknown) => {
       if (left) return;
@@ -149,9 +143,6 @@ function useOpened(
     }
     const open = async (work: LocalWork) => {
       setFailure(null);
-      setState("looking");
-      await mayBeOpened(work, baseBranch);
-      if (left) return;
       setState("opening");
       const there = await reopen(work);
       if (!left) setState(there ? "open" : "gone");
@@ -161,13 +152,18 @@ function useOpened(
     return () => {
       left = true;
     };
-  }, [changeId, sessionId, baseBranch, isHeld, engine.state, tries]);
+  }, [changeId, sessionId, look.isDone, engine.state, tries]);
+  if (look.failure)
+    return {
+      state: "failed" as const,
+      failure: look.failure,
+      again: look.again,
+    };
   return {
     state,
     failure,
     again: async () => {
       if (engine.state === "failed") return startEngine();
-      if (failure?.runs) await agreeTo(changeId, failure.runs);
       setTries((n) => n + 1);
     },
   };

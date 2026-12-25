@@ -162,6 +162,37 @@ export async function getChangesSince(
   return invoke<FileChange[]>("get_git_changes_since", { path, base });
 }
 
+/** A file as it lies in the folder now, whatever Git makes of it. Its path can lead through a
+    link: it is where an agent finds the file, and not always where Git keeps it. */
+export interface FileLike extends FileChange {
+  /** Git's name for exactly this content, also when there are no lines to show. Empty when
+      something else changed, such as whether it can be run. */
+  id: string;
+  /** Git does not keep it. So it came with no branch, and something on this computer
+      wrote it. */
+  isUntracked: boolean;
+}
+
+/** What is different from `base` among the files whose path is `like` this, also where
+    `getChangesSince` says nothing: files that the project ignores, or that were put out of
+    Git's sight. The rule has to be one that Rust can read too, so without looking ahead or
+    behind; for one it cannot read this fails, and nobody takes that for "nothing there".
+
+    A folder that the project ignores as a whole is only looked into when the rule also goes
+    for its own path (`.claude`, not only what is in it). Everything else in there, such as
+    `node_modules`, is left alone: it can be hundreds of thousands of files. */
+export async function getChangesLike(
+  path: string,
+  base: string,
+  like: RegExp,
+): Promise<FileLike[]> {
+  return invoke<FileLike[]>("get_git_changes_like", {
+    path,
+    base,
+    like: like.ignoreCase ? `(?i)${like.source}` : like.source,
+  });
+}
+
 /** Sends everything in the folder to `origin`, on the branch that is checked out there. It
     must be one of HQ's own (`hq/…`).
 

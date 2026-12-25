@@ -9,13 +9,15 @@ import { useShellTheme } from "@/shared/theme/ThemeProvider";
 import { AgentSetupDialog } from "./agents/AgentSetup";
 import { ClosingGuard } from "./host/ClosingGuard";
 import { openWork } from "./host/openWork";
+import { StartQuestion } from "./host/StartQuestion";
 import { useSettingsRequests } from "./host/useSettingsRequests";
 import { sayStillAtIt } from "./stillAtIt";
 
 /** What agents on this computer need for as long as HQ is open, whatever the person looks
     at: that somebody hears when they are done or wait for an answer, that the others in HQ
-    see that they are still at it, and that HQ is not closed while something is being sent.
-    Leaving the Code tab ends none of it.
+    see that they are still at it, that none starts beside files that run commands by
+    themselves before the person saw them, and that HQ is not closed while something is
+    being sent. Leaving the Code tab ends none of it.
 
     Classic Berd's own shell calls the person, too. The rest is only there in HQ. */
 export default function HqCodingHost() {
@@ -47,6 +49,7 @@ export default function HqCodingHost() {
   return (
     <>
       <ClosingGuard />
+      <StartQuestion />
       {settingUp && <AgentSetupDialog onClose={() => setSettingUp(false)} />}
     </>
   );

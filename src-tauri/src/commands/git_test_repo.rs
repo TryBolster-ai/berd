@@ -62,9 +62,37 @@ impl TestRepo {
     }
 
     pub fn hook(&self, name: &str, script: &str) {
+        self.script(&format!(".git/hooks/{name}"), script);
+    }
+
+    /// Hooks among the project's own files, which a branch can bring along. Each writes that
+    /// it ran, which `ran_hooks` tells.
+    pub fn project_hooks(&self, names: &[&str]) {
+        self.git(&["config", "core.hooksPath", ".githooks"]);
+        for name in names {
+            let ran = self.directory.path().join("ran");
+            let script = format!("echo {name} >> '{}'", ran.display());
+            self.script(&format!(".githooks/{name}"), &script);
+        }
+    }
+
+    /// Those that ran since this was asked last, each once.
+    pub fn ran_hooks(&self) -> Vec<String> {
+        let ran = self.directory.path().join("ran");
+        let mut names: Vec<_> = fs::read_to_string(&ran)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect();
+        let _ = fs::remove_file(ran);
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    fn script(&self, path: &str, script: &str) {
         use std::os::unix::fs::PermissionsExt;
-        let path = format!(".git/hooks/{name}");
-        self.write(&path, format!("#!/bin/sh\n{script}\n"));
+        self.write(path, format!("#!/bin/sh\n{script}\n"));
         fs::set_permissions(self.path().join(path), PermissionsExt::from_mode(0o755)).unwrap();
     }
 

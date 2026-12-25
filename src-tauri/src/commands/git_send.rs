@@ -30,7 +30,9 @@ use std::path::Path;
 use std::time::Duration;
 use tauri::AppHandle;
 
-const HQ_BRANCHES: &str = "hq/";
+/// How the branches that HQ makes begin. It sends no other, and makes the folder for one of
+/// them without the hooks of the project (`git::git_create_worktree`).
+pub(super) const HQ_BRANCHES: &str = "hq/";
 /// Hooks can run all tests of a project.
 const LIMIT: Duration = Duration::from_secs(20 * 60);
 

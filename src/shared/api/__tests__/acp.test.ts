@@ -889,7 +889,7 @@ describe("acpCreateSession", () => {
       personaId: "persona-1",
     });
     expect(mockLoadSession).not.toHaveBeenCalled();
-    expect(mockSetProvider).toHaveBeenCalledWith("acp-session-1", "openai");
+    expect(mockSetProvider).toHaveBeenCalledWith("acp-session-1", "openai", {});
     expect(mockSetModel).toHaveBeenCalledWith(
       "acp-session-1",
       "gpt-4.1",
@@ -942,7 +942,7 @@ describe("acpCreateSession", () => {
       projectId: undefined,
       personaId: undefined,
     });
-    expect(mockSetProvider).toHaveBeenCalledWith("acp-session-1", "openai");
+    expect(mockSetProvider).toHaveBeenCalledWith("acp-session-1", "openai", {});
     expect(sessionRegistry.isSessionPrepared("acp-session-1")).toBe(true);
   });
 
@@ -990,7 +990,11 @@ describe("acpCreateSession", () => {
       projectId: undefined,
       personaId: undefined,
     });
-    expect(mockSetProvider).toHaveBeenCalledWith("acp-session-1", "anthropic");
+    expect(mockSetProvider).toHaveBeenCalledWith(
+      "acp-session-1",
+      "anthropic",
+      {},
+    );
     expect(mockSetModel).toHaveBeenCalledWith(
       "acp-session-1",
       "claude-sonnet-4",
@@ -1017,6 +1021,7 @@ describe("acpCreateSession", () => {
       "acp-session-1",
       "/tmp/project",
       expect.any(Function),
+      undefined,
     );
     expect(mockSetProvider).toHaveBeenCalledWith(
       "acp-session-1",
@@ -1146,6 +1151,7 @@ describe("acpCreateSession", () => {
     expect(mockSetProvider).toHaveBeenCalledWith(
       "other-session",
       "other-managed",
+      {},
     );
     expect(mockSetModel).not.toHaveBeenCalled();
   });
@@ -1169,6 +1175,7 @@ describe("acpCreateSession", () => {
     expect(mockSetProvider).toHaveBeenCalledWith(
       `session-${harnessId}`,
       harnessId,
+      {},
     );
     expect(mockSetModel).toHaveBeenCalledWith(
       `session-${harnessId}`,
@@ -1301,6 +1308,7 @@ describe("acpPrepareSession", () => {
       "acp-session-1",
       "/tmp/project",
       expect.any(Function),
+      undefined,
     );
     expect(mockNewSession).not.toHaveBeenCalled();
     expect(mockSetProvider).toHaveBeenCalledWith(

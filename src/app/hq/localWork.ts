@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { AgentStart } from "@/shared/api/agentStartGuard";
+import { canonicalizeAuthorizedWorkspaceDirectory } from "@/shared/api/pathResolver";
+import { isPathWithin } from "@/shared/lib/pathIdentity";
 import type { HowItWorks } from "./agents/howItWorks";
 
 /** The words that go with a change. Everybody who can read the repo reads them. */
@@ -24,6 +27,9 @@ export interface LocalWork {
   /** Where the agent works, beside that copy. Empty until it is made. */
   folder: string;
   branch: string;
+  /** What it was started from, for a look at the folder where nothing else of the change is
+      known, such as before an agent starts. Missing in what was kept before that look. */
+  baseBranch?: string;
   /** The conversation with the agent. Empty until it began. */
   sessionId: string;
   harness: string;
@@ -37,7 +43,8 @@ export interface LocalWork {
       HQ starts again for an update, and what was typed was gone then. */
   words?: Words;
   /** Files that run commands by themselves and that the person looked at, one entry for each
-      version of each file (`versionOf`). A version nobody looked at is asked about again. */
+      version of each file (`versionOf`). A version nobody looked at is asked about again.
+      They are kept as long as the change is on this computer, and gone with its folder. */
   agreedTo?: string[];
 }
 
@@ -83,11 +90,59 @@ export const forgetWork = (changeId: string) =>
     return { work };
   });
 
+/** The branch that a change counts from. */
+export const baseOf = ({ baseBranch }: LocalWork) => baseBranch ?? "main";
+
 /** Which change a conversation is about, or null for one that is not about any, such as a
     chat of classic Berd. */
-export function workOfSession(sessionId: string) {
-  const found = Object.entries(useLocalWork.getState().work).find(
-    ([, work]) => work.sessionId === sessionId,
+export const workOfSession = (sessionId: string) =>
+  find((work) => work.sessionId === sessionId);
+
+/** The change in whose folder an agent is about to start, or null for any other folder, such
+    as the person's own copy of the repo. By the folder and not by the conversation, because
+    the agent reads what lies there whoever began to talk.
+
+    In classic Berd people can write the same folder in another way: with other capitals,
+    with `..` in it, or through a link. Only the computer knows where a link leads, so it is
+    asked for a folder that seems to be none of HQ's. It knows none that is gone, and there
+    no agent starts.
+
+    Read anew, because the windows of classic Berd ask too, and each window only knows what
+    was kept when it was opened. */
+export async function workAt({ workingDir, sessionId }: AgentStart) {
+  void useLocalWork.persist.rehydrate();
+  if (!workingDir) return sessionId ? workOfSession(sessionId) : null;
+  const at = (path: string) => find(({ folder }) => isPathWithin(folder, path));
+  const folders = Object.values(useLocalWork.getState().work)
+    .map(({ folder }) => folder)
+    .filter(Boolean);
+  const found = at(workingDir);
+  if (found || !folders.length) return found;
+  const real = await canonicalizeAuthorizedWorkspaceDirectory({
+    path: workingDir,
+    allowedRoots: folders,
+  }).catch(() => null);
+  if (!real) return null;
+  return at(real.path) ?? (await throughLinks(real.path));
+}
+
+/** The change whose own folder was kept through a link. HQ writes down the real place, but
+    a copy that somebody moved is picked again, and people can pick a link to it. */
+async function throughLinks(path: string) {
+  for (const [changeId, work] of Object.entries(useLocalWork.getState().work)) {
+    if (!work.folder) continue;
+    const kept = await canonicalizeAuthorizedWorkspaceDirectory({
+      path: work.folder,
+      allowedRoots: [work.folder],
+    }).catch(() => null);
+    if (kept && isPathWithin(kept.path, path)) return { changeId, ...work };
+  }
+  return null;
+}
+
+function find(is: (work: LocalWork) => unknown) {
+  const found = Object.entries(useLocalWork.getState().work).find(([, work]) =>
+    is(work),
   );
   return found ? { changeId: found[0], ...found[1] } : null;
 }

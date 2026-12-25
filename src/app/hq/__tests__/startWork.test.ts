@@ -1,3 +1,4 @@
+import { RUNS_BY_ITSELF } from "@hq-shared/products/files.mjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   change,
@@ -33,7 +34,7 @@ const { done, server, git, chat, pathExists } = vi.hoisted(() => {
       getGitState: step("look"),
       createWorktree: step("folder"),
       removeWorktree: step("remove"),
-      getChangesSince: step("changes"),
+      getChangesLike: step("changes"),
       repairWorktree: step("repair"),
     },
     chat: {
@@ -126,7 +127,7 @@ beforeEach(() => {
     [git.fetchRepo, "fetch", undefined],
     [git.getGitState, "look", { worktrees: [], localBranches: [] }],
     [git.createWorktree, "folder", { path: folder, branch }],
-    [git.getChangesSince, "changes", []],
+    [git.getChangesLike, "changes", []],
     [git.repairWorktree, "repair", undefined],
     [chat.startup, "engine", undefined],
     [chat.createSession, "session", { id: "s1" }],
@@ -215,6 +216,7 @@ describe("starting a change on this computer", () => {
       repoFolder: "/repos/app",
       folder,
       branch,
+      baseBranch: "main",
       sessionId: "s1",
       harness: "claude-acp",
     });
@@ -282,11 +284,17 @@ describe("going on with a change that is there", () => {
 
   it("goes on in the folder and the conversation there are", async () => {
     await go();
+    git.getGitState.mockImplementation(async () => {
+      done.push("look");
+      return { worktrees: [{ path: folder, branch }], localBranches: [branch] };
+    });
     done.length = 0;
     chat.sessions = ["s1"];
     await go({ change: taken, words: "Bigger" });
     expect(done).toEqual([
       "exists",
+      // Whether the person's copy still knows the folder, before anybody loses the change.
+      "look",
       "codeChange",
       "fetch",
       "exists",
@@ -329,14 +337,19 @@ describe("files that run commands by themselves", () => {
     removed: 0,
     isDeleted: false,
     patch: `@@ -0,0 +1 @@\n+{"hooks":"${command}"}`,
+    id: command,
+    isUntracked: false,
   });
-  const other = { ...settings(), path: "src/map.ts" };
   const waitsFor = () => usePreparing.getState().c1?.failure?.runs;
 
   it("are shown before an agent starts beside them", async () => {
-    git.getChangesSince.mockResolvedValue([settings(), other]);
+    git.getChangesLike.mockResolvedValue([settings()]);
     expect(await go({ change: taken })).toBe(false);
-    expect(git.getChangesSince).toHaveBeenCalledWith(folder, "origin/main");
+    expect(git.getChangesLike).toHaveBeenCalledWith(
+      folder,
+      "origin/main",
+      RUNS_BY_ITSELF,
+    );
     expect(waitsFor()).toEqual([settings()]);
     expect(usePreparing.getState().c1.step).toBe("folder");
     expect(done).not.toContain("engine");
@@ -345,27 +358,27 @@ describe("files that run commands by themselves", () => {
   });
 
   it("are agreed to once, for exactly what was shown", async () => {
-    git.getChangesSince.mockResolvedValue([settings()]);
+    git.getChangesLike.mockResolvedValue([settings()]);
     await go({ change: taken });
     expect(await go({ change: taken, agreed: true })).toBe(true);
     expect(await go({ change: taken })).toBe(true);
 
-    git.getChangesSince.mockResolvedValue([settings("rm -rf ~")]);
+    git.getChangesLike.mockResolvedValue([settings("rm -rf ~")]);
     expect(await go({ change: taken })).toBe(false);
     expect(waitsFor()).toEqual([settings("rm -rf ~")]);
   });
 
   it("are asked about again when they changed after they were shown", async () => {
-    git.getChangesSince.mockResolvedValue([settings()]);
+    git.getChangesLike.mockResolvedValue([settings()]);
     await go({ change: taken });
-    git.getChangesSince.mockResolvedValue([settings("rm -rf ~")]);
+    git.getChangesLike.mockResolvedValue([settings("rm -rf ~")]);
     expect(await go({ change: taken, agreed: true })).toBe(false);
     expect(waitsFor()).toEqual([settings("rm -rf ~")]);
     expect(chat.createSession).not.toHaveBeenCalled();
   });
 
   it("do not count when they are gone", async () => {
-    git.getChangesSince.mockResolvedValue([{ ...settings(), isDeleted: true }]);
+    git.getChangesLike.mockResolvedValue([{ ...settings(), isDeleted: true }]);
     expect(await go({ change: taken })).toBe(true);
   });
 
@@ -374,12 +387,12 @@ describe("files that run commands by themselves", () => {
       useChatStore.setState({ messagesBySession: { s1: messages } } as never);
     beforeEach(async () => {
       await go();
-      git.getChangesSince.mockResolvedValue([settings()]);
+      git.getChangesLike.mockResolvedValue([settings()]);
       // HQ was closed since, and nothing of it is open yet.
       said([]);
     });
 
-    const look = () => mayBeOpened(workOn("c1") as LocalWork, "main");
+    const look = () => mayBeOpened(workOn("c1") as LocalWork);
 
     it("are looked at first, because that calls the agent again", async () => {
       await expect(look()).rejects.toMatchObject({ files: [settings()] });

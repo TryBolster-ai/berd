@@ -2,14 +2,16 @@ import type { CodingStart } from "@/features/bolster-hq/products/types";
 import {
   createWorktree,
   type FileChange,
+  getChangesLike,
   getChangesSince,
   getGitState,
   removeWorktree,
   repairWorktree,
 } from "@/shared/api/git";
 import { pathExists } from "@/shared/api/system";
+import { isSamePath } from "@/shared/lib/pathIdentity";
 import { wordsOf } from "./failure";
-import { type LocalWork, useLocalWork } from "./localWork";
+import { baseOf, type LocalWork, useLocalWork } from "./localWork";
 
 /* The folder an agent works in: one for each change, beside the person's own copy of the
    repo. Git keeps both together, and what the person has open in theirs never changes. */
@@ -24,15 +26,18 @@ type Place = Pick<LocalWork, "repoFolder" | "folder">;
  * now. Before, such a change could neither go on nor be taken off this computer.
  *
  * Throws a sentence for the person when there is no copy any more, or only one that never
- * knew the folder, such as a new one from GitHub.
+ * knew the folder, such as a new one from GitHub. That can lie in the very place of the old
+ * one, and used to count as it. So the copy is asked, and not only looked for.
  */
 export async function copyOf({
   repo,
   repoFolder,
   folder,
 }: Place & Pick<LocalWork, "repo">): Promise<Place> {
-  if (await pathExists(repoFolder)) return { repoFolder, folder };
-  const copy = useLocalWork.getState().repoFolders[repo];
+  const isThere = await pathExists(repoFolder);
+  if (isThere && (!folder || (await knows(repoFolder, folder))))
+    return { repoFolder, folder };
+  const copy = isThere ? repoFolder : useLocalWork.getState().repoFolders[repo];
   if (!copy || !(await pathExists(copy)))
     throw new Error(
       `Your copy of ${repo} is no longer at ${repoFolder}. Pick it again where you start a new change`,
@@ -42,13 +47,21 @@ export async function copyOf({
     if (!(await pathExists(place))) continue;
     await repairWorktree(copy, place).catch(() => {
       throw new Error(
-        `The folder ${place} belongs to your old copy of ${repo} and does not work with ${copy}. Take this change off this computer, then start it again`,
+        `The folder ${place} belongs to your old copy of ${repo} and does not work with ${copy}. Take this change off this computer, delete that folder, then start it again`,
       );
     });
     return { repoFolder: copy, folder: place };
   }
   return { repoFolder: copy, folder };
 }
+
+/** Whether a copy has the folder on its list. When it cannot say so, nothing is lost: it is
+    told of the folder then, which changes nothing where it knew it. */
+const knows = (copy: string, folder: string) =>
+  getGitState(copy).then(
+    ({ worktrees }) => worktrees.some(({ path }) => isSamePath(path, folder)),
+    () => false,
+  );
 
 /** Where a folder is when everything beside the copy was moved together with it. HQ makes
     them all in one folder beside it. */
@@ -120,22 +133,33 @@ function sayWhy(error: unknown): never {
 
 /** What is different in the folder from the newest code it began with. */
 export const changesIn = (work: LocalWork, baseBranch: string) =>
-  changesSince(work, `origin/${baseBranch}`);
+  readIn(work, (folder) => getChangesSince(folder, `origin/${baseBranch}`));
 
 /** What would be gone with the folder. Without a version that was sent, that is all of it. */
 export const neverSent = (work: LocalWork, baseBranch: string) =>
-  changesSince(work, work.sent ?? `origin/${baseBranch}`);
+  readIn(work, (folder) =>
+    getChangesSince(folder, work.sent ?? `origin/${baseBranch}`),
+  );
+
+/** What is different among the files with such a path, also where Git ignores them. */
+export const filesLike = (work: LocalWork, like: RegExp) =>
+  readIn(work, (folder) =>
+    getChangesLike(folder, `origin/${baseOf(work)}`, like),
+  );
 
 /** Git cannot read the folder after the person moved their copy of the repo. Then it is put
     right and read again. Otherwise the page would only say that it is no repo, and nothing
     in it could be sent. */
-async function changesSince(work: LocalWork, since: string) {
+async function readIn<T>(
+  work: LocalWork,
+  read: (folder: string) => Promise<T>,
+): Promise<T> {
   try {
-    return await getChangesSince(work.folder, since);
+    return await read(work.folder);
   } catch (error) {
     const { repoFolder, folder } = await copyOf(work);
     if (repoFolder === work.repoFolder) throw error;
-    return getChangesSince(folder, since);
+    return read(folder);
   }
 }
 

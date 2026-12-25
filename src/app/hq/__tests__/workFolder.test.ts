@@ -3,6 +3,7 @@ import { type LocalWork, useLocalWork } from "../localWork";
 import {
   changesIn,
   copyOf,
+  filesLike,
   linesOf,
   makeWorkFolder,
   neverSent,
@@ -14,6 +15,7 @@ const { git, pathExists } = vi.hoisted(() => ({
     createWorktree: vi.fn(),
     removeWorktree: vi.fn(),
     getChangesSince: vi.fn(),
+    getChangesLike: vi.fn(),
     repairWorktree: vi.fn(),
   },
   pathExists: vi.fn(),
@@ -128,6 +130,7 @@ describe("the copy of the repo that counts for a change", () => {
       repoFolders: picked ? { "harbour/app": picked } : {},
     });
     git.repairWorktree.mockResolvedValue(undefined);
+    state({ worktrees: [main, mine] });
   };
 
   it("is the one its folder was made beside, also when another was picked since", async () => {
@@ -156,6 +159,34 @@ describe("the copy of the repo that counts for a change", () => {
       folder: along,
     });
     expect(git.repairWorktree).toHaveBeenCalledWith("/code/app", along);
+  });
+
+  it("is not one that was cloned again in the place of the old one", async () => {
+    computer(["/repos/app", made], "/repos/app");
+    state({});
+    git.repairWorktree.mockRejectedValue("error: unable to locate repository");
+    await expect(copyOf(work)).rejects.toThrow(
+      // The folder stays when the change is taken off, and would be in the way.
+      `The folder ${made} belongs to your old copy of harbour/app and does not work with /repos/app. Take this change off this computer, delete that folder, then start it again`,
+    );
+    // There is nothing to bring together once the folder is gone too.
+    computer(["/repos/app"]);
+    state({});
+    expect(await copyOf(work)).toEqual({
+      repoFolder: "/repos/app",
+      folder: made,
+    });
+  });
+
+  it("is still the same one when Git cannot say what it knows", async () => {
+    computer(["/repos/app", made]);
+    git.getGitState.mockRejectedValue("Git status timed out");
+    expect(await copyOf(work)).toEqual({
+      repoFolder: "/repos/app",
+      folder: made,
+    });
+    // Which changes nothing where all is well.
+    expect(git.repairWorktree).toHaveBeenCalledWith("/repos/app", made);
   });
 
   it("needs no folder yet", async () => {
@@ -199,6 +230,19 @@ describe("the copy of the repo that counts for a change", () => {
       expect(git.repairWorktree).toHaveBeenLastCalledWith("/code/app", made);
       expect(git.getChangesSince).toHaveBeenLastCalledWith(made, since);
     }
+  });
+
+  it("is looked for as well when the files that run by themselves cannot be read", async () => {
+    computer(["/code/app", made], "/code/app");
+    git.getChangesLike.mockRejectedValueOnce("fatal: not a git repository");
+    git.getChangesLike.mockResolvedValueOnce([]);
+    const like = /[.]envrc$/;
+    expect(await filesLike({ ...work, baseBranch: "trunk" }, like)).toEqual([]);
+    expect(git.getChangesLike).toHaveBeenLastCalledWith(
+      made,
+      "origin/trunk",
+      like,
+    );
   });
 
   it("is not to blame when it is where it was", async () => {

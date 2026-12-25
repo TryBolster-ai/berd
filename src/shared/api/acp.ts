@@ -8,6 +8,7 @@ import type {
 } from "./acpApi";
 import { sshBackendId } from "./acpBackendId";
 import * as sessionRegistry from "./acpSessionRegistry";
+import { beforeAgentStarts } from "./agentStartGuard";
 import type { AcpSessionExecutionSelection } from "./acpSessionRegistry";
 import {
   getCatalogEntry,
@@ -447,11 +448,15 @@ export async function acpCreateSession(
     !options.modelId &&
     providerId === "goose";
   const remoteHost = options.remoteHost?.trim();
+  const backendId = remoteHost ? sshBackendId(remoteHost) : undefined;
+  // Once for both, `newSession` and `setProvider`: each starts the agent.
+  const pass = await beforeAgentStarts({ workingDir, backendId });
   const response = await directAcp.newSession(workingDir, {
     providerId: deferProviderSetup ? undefined : providerId,
     projectId: options.projectId,
     personaId: options.personaId,
-    ...(remoteHost ? { backendId: sshBackendId(remoteHost) } : {}),
+    ...(backendId ? { backendId } : {}),
+    pass,
   });
   const sessionId = response.sessionId;
   let rollbackSessionRegistration: (() => void) | undefined;
@@ -472,6 +477,7 @@ export async function acpCreateSession(
       const providerConfigSnapshot = await directAcp.setProvider(
         sessionId,
         providerId,
+        { pass },
       );
       configOptionsSnapshot = providerConfigSnapshot;
       logReasoningEffortInfo("acpCreateSession setProvider complete", {

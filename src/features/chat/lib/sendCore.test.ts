@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import type { ChatSession } from "@/features/chat/stores/chatSessionStore";
+import { AgentStartRefusedError } from "@/shared/api/agentStartGuard";
 import type { SessionChatRuntime } from "@/shared/types/chat";
 import { PermissionModeError } from "./applyPermissionMode";
 import { QueuedMessageOwnershipLostError } from "./preCommitSendRejection";
@@ -715,6 +716,20 @@ describe("dispatchPrompt failures that need the person", () => {
       expect.objectContaining({ text: "This agent never asks." }),
     ]);
     expect(notices()[0]).not.toHaveProperty("action");
+  });
+
+  const refused = new AgentStartRefusedError("Look at the files first");
+  it.each([
+    refused,
+    // As it comes when the conversation was to get another folder first.
+    new Error(refused.message, { cause: refused }),
+  ])("says once why nothing was sent when the agent must not start yet", async (error) => {
+    failWith(error, false);
+    await send();
+    await send();
+    expect(notices()).toEqual([
+      expect.objectContaining({ text: "Look at the files first" }),
+    ]);
   });
 
   it("stays silent about any other failure before the prompt went out, as before", async () => {

@@ -11,6 +11,7 @@ import {
 } from "@/features/chat/stores/chatStore";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useSessionWindowStore } from "@/features/chat/stores/sessionWindowStore";
+import { formatAcpErrorMessage } from "@/shared/api/acpErrors";
 import { createSystemNotificationMessage } from "@/shared/types/messages";
 
 const drainingSessionIds = new Set<string>();
@@ -54,9 +55,10 @@ function drainReadyActivations(options: ActivationDrainOptions = {}): void {
           const stillPending = listPendingSessionWorkspaceActivations().some(
             (pending) => pending.requestId === activation.requestId,
           );
+          const why = formatAcpErrorMessage(error);
           const message = stillPending
-            ? `Couldn’t switch this chat to ${activation.path}. The switch will be retried before the next prompt. ${String(error)}`
-            : `Couldn’t switch this chat to ${activation.path}. The pending switch was canceled. ${String(error)}`;
+            ? `Couldn’t switch this chat to ${activation.path}. The switch will be retried before the next prompt. ${why}`
+            : `Couldn’t switch this chat to ${activation.path}. The pending switch was canceled. ${why}`;
           const chatStore = useChatStore.getState();
           chatStore.addMessage(
             activation.sessionId,

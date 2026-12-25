@@ -54,6 +54,7 @@
   "command:get_cached_avatars_for_refs",
   "command:get_changed_files",
   "command:get_distro_bundle",
+  "command:get_git_changes_like",
   "command:get_git_changes_since",
   "command:get_git_origin_url",
   "command:get_git_state",

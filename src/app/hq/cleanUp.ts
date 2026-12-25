@@ -1,5 +1,5 @@
 import { toast } from "sonner";
-import { HqServerError } from "@/features/bolster-hq/platform/bridge";
+import { isWorthRetrying } from "@/features/bolster-hq/platform/bridge";
 import {
   productApi,
   useProducts,
@@ -60,7 +60,9 @@ export async function cleanUp(changeId: string): Promise<void> {
  * that this person codes it, and the person that they do so on another computer. One that
  * was sent goes on without this computer, and is left alone.
  *
- * Throws when the server cannot be reached, before anything is taken away.
+ * Throws when the server cannot be reached or nobody is signed in any more, before anything
+ * is taken away. A sign-in that had ended used to count as a no: the folder went, and the
+ * others read for good that this person codes the change.
  */
 async function letGo(changeId: string, work: LocalWork) {
   const change = useProducts
@@ -76,8 +78,8 @@ async function letGo(changeId: string, work: LocalWork) {
     });
     await productApi.stop(change);
   } catch (error) {
+    if (isWorthRetrying(error)) throw error;
     // A no means that it is not for this computer to stop, and the folder can go.
-    if (!(error instanceof HqServerError) || error.status >= 500) throw error;
   }
   changeWork(changeId, { claim: "" });
 }

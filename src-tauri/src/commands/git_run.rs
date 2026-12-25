@@ -1,6 +1,7 @@
 //! Running Git where arguments alone are not enough: the command reads what we give it,
 //! needs Git variables of its own, says something with its exit code, or writes more than
-//! anybody wants to keep. For everything else there is `git::run_git_success_async`.
+//! anybody wants to keep. Or where nothing but Git may start, because nobody has looked at the
+//! folder yet (`ask_git`). For everything else there is `git::run_git_success_async`.
 
 use super::git::{
     git_command, has_env, run_git_success_async, trim_to_option, EnvSource,
@@ -18,6 +19,26 @@ use tokio::process::{Child, ChildStdout};
 use tokio::time::timeout;
 
 const STOP_GRACE: Duration = Duration::from_secs(2);
+
+/// Git runs no hook with these in front of the command. Alone they are for what the app asks
+/// about any folder all the time (`git status`): the person's own `core.fsmonitor` stays,
+/// since a large project is slow without it.
+pub(super) const HOOKS_OFF: [&str; 2] = ["-c", "core.hooksPath=/dev/null"];
+
+/// Goes in front of the command where HQ only looks, and where it makes the folder for a
+/// change (`git::git_create_worktree`). Git runs no script of the project then. What sets up
+/// the shell of the folder is another way to the same, and is left out by `ask_git`.
+///
+/// A project can keep its hooks among its own files (`core.hooksPath`), and Git runs some of
+/// them also when nothing was changed. So HQ itself ran what came with a branch, while it was
+/// looking for files that run by themselves and before anybody was asked about one.
+/// `core.fsmonitor` can name such a file too.
+///
+/// Sending does without this: there the project's own checks have to run (`git_send`). And
+/// a filter still runs, such as Git LFS, because a file would not be the same without it. A
+/// branch cannot bring one along, because the person has to set it up. Left open is a filter
+/// that calls a script of the project, which a branch could change.
+pub(super) const NO_HOOKS: [&str; 4] = [HOOKS_OFF[0], HOOKS_OFF[1], "-c", "core.fsmonitor=false"];
 
 pub(super) struct GitRun<'a> {
     pub path: &'a Path,
@@ -136,14 +157,36 @@ fn in_words(limit: Duration) -> String {
     }
 }
 
+/// What Git answers to a small question about a folder that nobody may have looked at yet.
+///
+/// Not `git::run_git_success_async`: beside its answer that starts the person's shell in the
+/// folder, to be ready with what a later command there needs. A shell that knows Hermit,
+/// direnv or mise runs files of the project as soon as it is in the folder. So a branch ran
+/// something on the computer by being looked at, before anybody was asked about its files.
+pub(super) async fn ask_git(path: &Path, args: &[&str]) -> Result<String, String> {
+    let done = GitRun {
+        path,
+        args,
+        env: &[],
+        input: &[],
+        env_source: EnvSource::Lite,
+        limit: GIT_READ_COMMAND_TIMEOUT,
+    }
+    .bytes()
+    .await?;
+    if !done.status.success() {
+        return Err(format!(
+            "git {} failed: {}",
+            args.join(" "),
+            done.said.trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&done.read).into_owned())
+}
+
 /// The top folder of the repository, since Git lists files only from where it is called.
 pub(super) async fn repo_root(path: &Path) -> Result<PathBuf, String> {
-    let root = run_git_success_async(
-        path,
-        &["rev-parse", "--show-toplevel"],
-        GIT_READ_COMMAND_TIMEOUT,
-    )
-    .await?;
+    let root = ask_git(path, &["rev-parse", "--show-toplevel"]).await?;
     trim_to_option(root)
         .map(PathBuf::from)
         .ok_or_else(|| "Could not determine repository root".to_string())

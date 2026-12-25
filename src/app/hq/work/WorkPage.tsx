@@ -16,8 +16,10 @@ import { pathExists } from "@/shared/api/system";
 import { agentStateOf, useAgentState } from "../agents/agentState";
 import { type HowItWorks, modeFor } from "../agents/howItWorks";
 import { changeWork, type LocalWork, useLocalWork, workOn } from "../localWork";
+import { ask, useQuestions } from "../mayStart";
 import { useParcels } from "../sendWork";
 import { startWork, usePreparing, whenPrepared } from "../startWork";
+import { useIsLookedAt, useLook } from "../useLook";
 import { linesOf } from "../workFolder";
 import { ChangesPanel } from "./ChangesPanel";
 import { CleanUpDialog } from "./CleanUpDialog";
@@ -50,6 +52,7 @@ export function WorkPage({
   const agent = useAgentState(work.sessionId);
   const preparing = usePreparing((s) => s[change.id]);
   const parcel = useParcels((s) => s[change.id]);
+  const question = useQuestions((s) => s[change.id]);
   const sending = Boolean(parcel?.step);
   const talked = useChatStore((s) =>
     hasConversationMessages(s.messagesBySession[work.sessionId]),
@@ -72,9 +75,10 @@ export function WorkPage({
   const over = isOver(standing);
   const { files, unsent } = difference;
   const gettingReady = preparing !== undefined && !preparing.failure;
-  // Nothing reaches the agent while it is called, nor before the files that run by
-  // themselves were looked at. The words in the composer would go around that.
-  const isHeld = gettingReady || Boolean(preparing?.failure?.runs);
+  const isStopped = Boolean(preparing?.failure?.runs);
+  const look = useLook(change.id, work, baseBranch, gettingReady || isStopped);
+  const isLookedAt = useIsLookedAt(change.id);
+  const asksHere = isStopped || Boolean(look.failure?.runs);
   const folderGone = useFolderGone(work.folder, gettingReady);
   const unsentLines = unsent && !folderGone ? sum(unsent) : 0;
   // A folder that is gone cannot be compared either, and there that is said better.
@@ -127,11 +131,11 @@ export function WorkPage({
             {files && files.length > 0 && <Lines files={files} />}
           </Button>
         )}
-        {/* How it is tried can come from whoever had the change before, so it waits until
-            the files that run by themselves were looked at. */}
         {trying.possible && !folderGone && !waits && (
           <Button
             aria-pressed={panel === "try"}
+            disabled={!isLookedAt}
+            title={isLookedAt ? undefined : LOOK_FIRST}
             onClick={() => {
               setPanel("try");
               void trying.start();
@@ -147,8 +151,13 @@ export function WorkPage({
             <Button
               kind="main"
               icon="send"
-              disabled={!files?.length}
-              title={whyNotSend(files, cannotLook)}
+              // While it sends, this only shows how far that is.
+              disabled={!files?.length || !(isLookedAt || sending)}
+              title={
+                isLookedAt || sending
+                  ? whyNotSend(files, cannotLook)
+                  : LOOK_FIRST
+              }
               onClick={() => setDialog("send")}
             >
               {isSent ? "Send again" : "Send"}
@@ -160,6 +169,20 @@ export function WorkPage({
       {(error || problem || cannotLook) && (
         <Strip icon="warning">
           <ErrorText>{error || problem || cannotLook}</ErrorText>
+        </Strip>
+      )}
+      {/* After "Not now". Where the page shows files itself, it asks there. */}
+      {question && !question.isOpen && !gettingReady && !asksHere && !over && (
+        <Strip
+          icon="warning"
+          actions={
+            <Button onClick={() => void ask(change.id, question.files)}>
+              Look at them
+            </Button>
+          }
+        >
+          No agent was started, because files in the folder run commands by
+          themselves.
         </Strip>
       )}
       {/* Where somebody else has it, the strip below says so and offers the way back. */}
@@ -203,9 +226,9 @@ export function WorkPage({
             <Conversation
               changeId={change.id}
               work={work}
-              baseBranch={baseBranch}
+              look={look}
               isOver={over}
-              isHeld={isHeld}
+              isHeld={gettingReady || !isLookedAt}
               occupied={panel ? SIDE_PANEL_WIDTH : 0}
               onGone={goOn}
             />
@@ -218,7 +241,11 @@ export function WorkPage({
           />
         )}
         {panel === "try" && (
-          <TryPanel trying={trying} onClose={() => setPanel(null)} />
+          <TryPanel
+            trying={trying}
+            isLookedAt={isLookedAt}
+            onClose={() => setPanel(null)}
+          />
         )}
       </div>
 
@@ -271,6 +298,9 @@ const whatToFix = ({ checks }: Change) =>
       .filter(({ state }) => state === "problem")
       .map(({ text, detail }) => `- ${text}${detail && `: ${detail}`}`),
   ].join("\n");
+
+/** Said where a button would run something from the folder (`useIsLookedAt`). */
+const LOOK_FIRST = "Its files have to be looked at first";
 
 /** Said where the button cannot be pressed. It used to say that nothing is different also
     while the files were being looked at and when that had failed. */

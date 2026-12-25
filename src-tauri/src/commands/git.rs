@@ -8,6 +8,8 @@ use tauri::{AppHandle, Emitter};
 use tokio::process::Command as TokioCommand;
 use tokio::time::timeout;
 
+use super::git_run::{HOOKS_OFF, NO_HOOKS};
+use super::git_send::HQ_BRANCHES;
 use crate::services::{dir_env, env_key};
 
 #[derive(Serialize)]
@@ -130,7 +132,7 @@ async fn get_git_state_inner(path: String) -> Result<GitState, String> {
     let dirty_file_count = count_lines(
         &run_git_success_async(
             &repo_path,
-            &["status", "--porcelain"],
+            &[HOOKS_OFF[0], HOOKS_OFF[1], "status", "--porcelain"],
             GIT_STATUS_COMMAND_TIMEOUT,
         )
         .await?,
@@ -351,10 +353,29 @@ fn delete_branch_switch_args(force: bool, target_branch: &str) -> Vec<&str> {
     switch_args
 }
 
-async fn run_git_worktree_add_success(path: &Path, args: &[&str]) -> Result<String, String> {
+/// @param base where a new branch begins. Without one the branch is there already
+async fn add_worktree(
+    path: &Path,
+    folder: &str,
+    branch: &str,
+    base: Option<&str>,
+) -> Result<String, String> {
+    let mut args = Vec::new();
+    // HQ makes the folder before anybody was asked about the files on the branch, and one of
+    // them can be the project's `post-checkout`. So what such a hook sets up in a new folder,
+    // such as packages, is not there. For any other branch the hooks run as they always did:
+    // the person picked it, and large projects need them.
+    if branch.starts_with(HQ_BRANCHES) {
+        args.extend(NO_HOOKS);
+    }
+    args.extend(["worktree", "add"]);
+    match base {
+        Some(base) => args.extend(["-b", branch, folder, base]),
+        None => args.extend([folder, branch]),
+    }
     match timeout(
         GIT_WORKTREE_CREATE_TIMEOUT,
-        run_git_success_async(path, args, GIT_WORKTREE_CREATE_TIMEOUT),
+        run_git_success_async(path, &args, GIT_WORKTREE_CREATE_TIMEOUT),
     )
     .await
     {
@@ -392,33 +413,19 @@ pub async fn git_create_worktree(
 
     let target_path_string = target_path.to_string_lossy().to_string();
 
-    if create_branch {
-        let base_branch =
-            require_nonempty(base_branch.as_deref().unwrap_or_default(), "Base branch")?;
-        run_git_worktree_add_success(
-            &repo_path,
-            &[
-                "worktree",
-                "add",
-                "-b",
-                branch_name.as_str(),
-                target_path_string.as_str(),
-                base_branch.as_str(),
-            ],
-        )
-        .await?;
+    let base_branch = if create_branch {
+        let base_branch = base_branch.as_deref().unwrap_or_default();
+        Some(require_nonempty(base_branch, "Base branch")?)
     } else {
-        run_git_worktree_add_success(
-            &repo_path,
-            &[
-                "worktree",
-                "add",
-                target_path_string.as_str(),
-                branch_name.as_str(),
-            ],
-        )
-        .await?;
-    }
+        None
+    };
+    add_worktree(
+        &repo_path,
+        &target_path_string,
+        &branch_name,
+        base_branch.as_deref(),
+    )
+    .await?;
 
     let created_worktree = CreatedWorktree {
         path: normalize_path_string(&target_path_string),
@@ -603,6 +610,8 @@ pub(super) async fn git_command(
 
 fn env_source_for_git_args(args: &[&str]) -> EnvSource {
     match args {
+        // What is set for one run does not change what it does.
+        ["-c", _, args @ ..] => env_source_for_git_args(args),
         ["switch", ..]
         | ["stash", ..]
         | ["init", ..]
@@ -626,8 +635,15 @@ fn warm_dir_env_async(path: &Path, command_timeout: Duration) {
     }
 }
 
+/// Kept by a test build in place of the shell, which would be the one of whoever runs the
+/// tests. So a test can tell where one would have been started.
 #[cfg(test)]
-fn warm_dir_env_async(_path: &Path, _command_timeout: Duration) {}
+pub(super) static WARMED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn warm_dir_env_async(path: &Path, _command_timeout: Duration) {
+    WARMED.lock().unwrap().push(path.to_path_buf());
+}
 
 fn should_retry_with_captured_error(error: &GitRunError) -> bool {
     matches!(error, GitRunError::Spawn(error) if error.kind() == io::ErrorKind::NotFound)
@@ -1467,6 +1483,10 @@ exit \"$?\"
             EnvSource::Captured
         );
         assert_eq!(
+            env_source_for_git_args(&[&NO_HOOKS[..], &["worktree", "add", "foo"]].concat()),
+            EnvSource::Captured
+        );
+        assert_eq!(
             env_source_for_git_args(&["branch", "-D", "--", "feature/foo"]),
             EnvSource::Captured
         );
@@ -1629,5 +1649,30 @@ exit \"$?\"
             env_value(&command, "GIT_SSH_COMMAND"),
             Some(OsString::from("/usr/local/bin/company-ssh"))
         );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn makes_the_folder_for_a_change_without_the_hooks_of_its_branch() {
+        use super::super::git_test_repo::TestRepo;
+        let repo = TestRepo::new();
+        repo.project_hooks(&["post-checkout"]);
+        repo.commit("hooks");
+        repo.git(&["switch", "-q", "--detach"]);
+        repo.git(&["branch", "mine"]);
+        repo.ran_hooks();
+        let add = |folder: &'static str, branch: &'static str, base| {
+            let path = repo.path();
+            async move { add_worktree(&path, folder, branch, base).await.unwrap() }
+        };
+
+        add("../sent", "hq/work", None).await;
+        add("../new", "hq/new", Some("mine")).await;
+        assert_eq!(repo.ran_hooks(), [""; 0]);
+        let hook = repo.path().join("../new/.githooks/post-checkout");
+        assert!(hook.exists());
+
+        add("../mine", "mine", None).await;
+        assert_eq!(repo.ran_hooks(), ["post-checkout"]);
     }
 }

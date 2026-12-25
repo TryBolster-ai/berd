@@ -1,6 +1,7 @@
 import { getChosenPermissionMode } from "@/features/chat/stores/permissionModeStore";
 import { setSessionMode } from "@/shared/api/acpApi";
 import { isAuthRequired } from "@/shared/api/acpErrors";
+import { isAgentStartRefused } from "@/shared/api/agentStartGuard";
 import { i18n } from "@/shared/i18n";
 import { gooseModeFor, type PermissionMode } from "./harnessPermissionModes";
 
@@ -33,8 +34,8 @@ export async function applyPermissionMode(
   try {
     await setSessionMode(sessionId, gooseMode);
   } catch (error) {
-    // Keeps its own way out, the settings.
-    if (isAuthRequired(error)) throw error;
+    // These two say themselves what the person can do.
+    if (isAuthRequired(error) || isAgentStartRefused(error)) throw error;
     throw new PermissionModeError(i18n.t("chat:permissionMode.notReached"), {
       cause: error,
     });

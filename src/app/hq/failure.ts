@@ -2,7 +2,7 @@ import { HqServerError } from "@/features/bolster-hq/platform/bridge";
 import { agentName } from "@/features/bolster-hq/products/code/agents";
 import { PermissionModeError } from "@/features/chat/lib/permissionMode";
 import { formatAcpErrorMessage, isAuthRequired } from "@/shared/api/acpErrors";
-import type { FileChange } from "@/shared/api/git";
+import type { FileLike } from "@/shared/api/git";
 
 /** What went wrong, for the person: what did not work, why, and whether signing in to the
     agent is the way on. */
@@ -11,14 +11,16 @@ export interface Failure {
   detail: string;
   needsSignIn: boolean;
   /** What has to be looked at before it goes on, when that is what it waits for. */
-  runs?: FileChange[];
+  runs?: FileLike[];
 }
 
 /** No agent starts in a folder with files that run commands by themselves, until the person
     looked at them. See runsByItself.ts. */
 export class RunsByItself extends Error {
-  constructor(readonly files: FileChange[]) {
-    super("They came with this change. Look at them before the agent starts");
+  constructor(readonly files: FileLike[]) {
+    super(
+      "They came with this change, or something on this computer wrote them. Look at them before the agent starts",
+    );
   }
 }
 

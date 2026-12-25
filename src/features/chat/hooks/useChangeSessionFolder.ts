@@ -3,6 +3,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { updateWorkingDir } from "@/shared/api/acpApi";
+import { isAgentStartRefused } from "@/shared/api/agentStartGuard";
 import { ensureDirectory } from "@/shared/api/system";
 import { releaseWorkspaceSendAfterUserEdit } from "@/features/chat/lib/firstWorkspaceSend";
 import { supersedePendingSessionWorkspaceActivation } from "@/features/chat/lib/sessionWorkspaceActivation";
@@ -101,7 +102,11 @@ export function useChangeSessionFolder(
       toast.success(t("contextPanel.folder.changeSuccess"));
     } catch (error) {
       console.warn("Failed to change working folder:", error);
-      toast.error(t("contextPanel.errors.folderChange"));
+      toast.error(
+        isAgentStartRefused(error)
+          ? error.message
+          : t("contextPanel.errors.folderChange"),
+      );
     } finally {
       changeInFlightRef.current = false;
       setIsChangingFolder(false);

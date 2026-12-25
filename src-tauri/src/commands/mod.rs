@@ -26,6 +26,7 @@ pub mod feedback;
 pub mod feedback_survey;
 pub mod git;
 pub mod git_changes;
+pub mod git_changes_like;
 pub mod git_changes_since;
 mod git_new_files;
 pub mod git_repair_worktree;

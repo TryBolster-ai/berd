@@ -65,6 +65,7 @@ it("awaits chat mode before first prompt and captures only private text", async 
     hidden: true,
     providerId: "openai",
     backendId: "local",
+    assertWanted: expect.any(Function),
   });
   expect(mocks.setModel).toHaveBeenCalledWith("private", "configured-model");
   expect(mocks.prompt).toHaveBeenCalledWith("private", [

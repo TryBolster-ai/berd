@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  getChangesLike,
   getChangesSince,
   getOriginUrl,
   repairWorktree,
@@ -36,6 +37,21 @@ describe("git API for work of HQ", () => {
       path: "/work",
       base: "origin/main",
     });
+  });
+
+  it("asks for files by a rule that Rust reads the same way", async () => {
+    vi.mocked(invoke).mockResolvedValue([]);
+    await getChangesLike("/work", "origin/main", /(^|\/)\.envrc$/i);
+    expect(invoke).toHaveBeenCalledWith("get_git_changes_like", {
+      path: "/work",
+      base: "origin/main",
+      like: "(?i)(^|\\/)\\.envrc$",
+    });
+    await getChangesLike("/work", "origin/main", /a$/);
+    expect(invoke).toHaveBeenLastCalledWith(
+      "get_git_changes_like",
+      expect.objectContaining({ like: "a$" }),
+    );
   });
 
   it("sends a branch and says which commit it ends with", async () => {
