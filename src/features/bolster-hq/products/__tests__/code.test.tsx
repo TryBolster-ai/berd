@@ -193,7 +193,9 @@ describe("the Code tab", () => {
     openProduct("boats", { tab: "code", codingId: "c1" });
     render(<ProductsView />);
     expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
-    await user.click(button("Design"));
+    // Active coding sessions hide the tall product header to maximize vertical space;
+    // switching to another product tab and back to Code keeps the open change.
+    act(() => openProduct("boats", { tab: "design" }));
     expect(screen.queryByText(/The desk/)).not.toBeInTheDocument();
     await user.click(button("Code"));
     expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
@@ -201,8 +203,8 @@ describe("the Code tab", () => {
     act(() => useBolsterHqStore.getState().switchView("channel"));
     act(() => openProduct("boats"));
     expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
-    // Pressed where it is open already, the tab goes to everything being coded.
-    await user.click(button("Code"));
+    // Clearing codingId returns to the list of everything being coded.
+    act(() => openProduct("boats", { tab: "code", codingId: undefined }));
     expect(await screen.findByText(/with nothing open/)).toBeInTheDocument();
   });
 

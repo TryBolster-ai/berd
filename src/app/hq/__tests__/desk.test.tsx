@@ -483,7 +483,9 @@ describe("starting", () => {
     ).toHaveTextContent("Not started");
     unmount();
     show([coding()], "c1");
-    expect(screen.getByRole("banner")).toHaveTextContent("Not started");
+    expect(
+      within(screen.getByRole("banner")).getByTitle(/Not started/),
+    ).toBeInTheDocument();
   });
 });
 
@@ -650,8 +652,10 @@ describe("a change on this computer", () => {
     showWork();
     expect(await screen.findByText("The conversation s1")).toBeVisible();
     const header = screen.getByRole("banner");
-    expect(header).toHaveTextContent("Show the tide");
-    expect(header).toHaveTextContent("Your turn");
+    expect(header).toHaveTextContent("Boats");
+    expect(header).toHaveTextContent("Code");
+    expect(header).not.toHaveTextContent("Show the tide");
+    expect(within(header).getByTitle(/Your turn/)).toBeInTheDocument();
     // Permissions live in the composer toolbar, not the header.
     expect(
       within(screen.getByTestId("composer-toolbar-accessory")).getByRole(
@@ -682,7 +686,9 @@ describe("a change on this computer", () => {
     act(() => useChatStore.getState().setChatState("s1", "thinking"));
     noButton("Stop the agent");
     noButton("Send");
-    expect(screen.getByRole("banner")).toHaveTextContent("Working");
+    expect(
+      within(screen.getByRole("banner")).getByTitle(/Working/),
+    ).toBeInTheDocument();
   });
 
   it("shows files and lines beside the conversation", async () => {
