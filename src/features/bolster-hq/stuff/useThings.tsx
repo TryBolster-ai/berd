@@ -219,6 +219,10 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
           id: `link:${item.id}`,
           kind: "Website",
           icon: <AppLogo appId={item.appId} name={item.title} size={18} />,
+          end: item.private ? (
+            <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-55" />
+          ) : undefined,
+          tooltip: item.private ? `${item.title} (Private to you)` : undefined,
           href: url,
           open: () =>
             openWorkspaceTab(

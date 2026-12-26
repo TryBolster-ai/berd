@@ -57,7 +57,9 @@ test("only people with the permission change what everyone sees", async () => {
   assert.equal((await permit("ana", "ben", ["sidebar"])).status, 200);
   assert.equal((await arrange("ben")).status, 200);
   const { sidebarItems, channels } = await seen("ben");
-  assert.deepEqual(sidebarItems, [{ id: "link-1", ...jira, hidden: false }]);
+  assert.deepEqual(sidebarItems, [
+    { id: "link-1", ...jira, hidden: false, ownerId: "ana" },
+  ]);
   assert.equal(channels.find((c) => c.id === "bugs").position, 3);
 });
 

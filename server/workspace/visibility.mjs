@@ -24,19 +24,21 @@ export function whoLostOrGained({ change, before, after }, snapshot) {
   }
 
   const placeOf = (item) =>
-    collection === "tasks"
-      ? (uid) =>
-          !item.channelId ||
-          canUserAccessChannel(
-            snapshot?.channels.find((c) => c.id === item.channelId),
-            uid,
-          )
-      : collection === "brainDocs"
+    collection === "sidebarItems"
+      ? (uid) => !item.private || !item.ownerId || item.ownerId === uid
+      : collection === "tasks"
         ? (uid) =>
-            getAuthorizedBrainRepoIdsForUser(snapshot, uid).includes(
-              item.repoId,
+            !item.channelId ||
+            canUserAccessChannel(
+              snapshot?.channels.find((c) => c.id === item.channelId),
+              uid,
             )
-        : everyone;
+        : collection === "brainDocs"
+          ? (uid) =>
+              getAuthorizedBrainRepoIdsForUser(snapshot, uid).includes(
+                item.repoId,
+              )
+          : everyone;
   const can = after ? placeOf(after) : everyone;
   const could = before ? placeOf(before) : can;
   return {

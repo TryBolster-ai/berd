@@ -110,6 +110,10 @@ export function filterWorkspaceForUser(snapshot, userId) {
     (r) => !r.private || (r.memberIds || []).includes(userId),
   );
 
+  const filteredSidebarItems = (snapshot.sidebarItems || []).filter(
+    (i) => !i.private || !i.ownerId || i.ownerId === userId,
+  );
+
   return {
     ...snapshot,
     currentUserId: userId,
@@ -119,5 +123,6 @@ export function filterWorkspaceForUser(snapshot, userId) {
     tasks: filteredTasks,
     brainDocs: filteredBrainDocs,
     connectedRepos: filteredRepos,
+    sidebarItems: filteredSidebarItems,
   };
 }

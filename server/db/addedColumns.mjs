@@ -39,6 +39,11 @@ const ADDED = [
   ["pm_changes", "attempt", "TEXT"],
   // The part of input_tokens that a provider kept from before, which costs far less.
   ["ai_usage_log", "cached_tokens", "INTEGER NOT NULL DEFAULT 0"],
+  // Private browser tabs in the sidebar (visible only to owner_id) and auth scope
+  // ("company" via Vault vs "user" individual login) for pinned web integrations.
+  ["sidebar_items", "is_private", "INTEGER NOT NULL DEFAULT 0"],
+  ["sidebar_items", "owner_id", "TEXT"],
+  ["sidebar_items", "auth_scope", "TEXT"],
 ];
 
 /* What holds for those columns. It can only be said once they are there, so it cannot

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { addAppsTo } from "../apps/addingTo";
 import { openAppsLauncher } from "../apps/useApps";
 import { webAddress } from "../apps/webAddress";
@@ -148,33 +149,89 @@ export function placeEntries(
       id.startsWith("link:"),
       ...(() => {
         const linkId = id.slice("link:".length);
-        const item = useBolsterHqStore
-          .getState()
-          .sidebarItems.find((i) => i.id === linkId);
-        const url = item?.url ? webAddress(item.url) : null;
-        if (!item || !url) return [];
-        return [
+        const state = useBolsterHqStore.getState();
+        const saved = state.sidebarItems.find((i) => i.id === linkId);
+        const url = saved?.url ? webAddress(saved.url) : null;
+        if (!saved || !url) return [];
+        const fullItem = {
+          ...saved,
+          title: saved.title || name,
+          position: saved.position ?? 0,
+          hidden: saved.hidden ?? false,
+        };
+        const isAdmin = place.mayAddProducts;
+        const isOwner =
+          Boolean(saved.ownerId) && saved.ownerId === state.currentUserId;
+        const mayTogglePrivacy =
+          isAdmin || isOwner || (!saved.ownerId && mayArrange);
+        const linkEntries: MenuEntry[] = [
           {
             label: "Open in split view",
-            icon: "panelRight" as const,
+            icon: "panelRight",
             onSelect: () =>
               openWorkspaceTab(
                 {
-                  id: item.id,
-                  title: item.title || name,
+                  id: saved.id,
+                  title: fullItem.title,
                   url,
-                  appId: item.appId,
-                  sidebarItemId: item.id,
+                  appId: saved.appId,
+                  sidebarItemId: saved.id,
                 },
                 "split",
               ),
           },
           {
             label: "Open in external browser",
-            icon: "external" as const,
+            icon: "external",
             onSelect: () => void openExternalUrl(url),
           },
         ];
+        if (mayTogglePrivacy) {
+          linkEntries.push({
+            label: saved.private
+              ? "Make public (company-wide)"
+              : "Make private (only me)",
+            icon: saved.private ? "globe" : "lock",
+            onSelect: () => {
+              const nextPrivate = !saved.private;
+              state.changeSidebar([
+                {
+                  item: fullItem,
+                  patch: {
+                    private: nextPrivate,
+                    ownerId: saved.ownerId || state.currentUserId || undefined,
+                  },
+                },
+              ]);
+              toast.message(
+                nextPrivate
+                  ? `${fullItem.title} is now private to you`
+                  : `${fullItem.title} is now public for everyone`,
+              );
+            },
+          });
+        }
+        if (isAdmin && saved.appId && saved.appId !== "github") {
+          const isCompanyAuth = saved.authScope !== "user";
+          linkEntries.push({
+            label: isCompanyAuth
+              ? "Switch to individual sign-in"
+              : "Switch to company-wide (Vault)",
+            icon: isCompanyAuth ? "user" : "shield",
+            onSelect: () => {
+              const nextScope = isCompanyAuth ? "user" : "company";
+              state.changeSidebar([
+                { item: fullItem, patch: { authScope: nextScope } },
+              ]);
+              toast.message(
+                nextScope === "company"
+                  ? `${fullItem.title} now uses company-wide Vault credentials`
+                  : `${fullItem.title} now requires individual sign-in`,
+              );
+            },
+          });
+        }
+        return linkEntries;
       })(),
       {
         label: "Rename",

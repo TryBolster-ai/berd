@@ -32,7 +32,11 @@ export function ConnectForm({
   // and then nobody could tell the two apart in a list.
   const another = app.connections.length > 0;
   const [name, setName] = useState(another ? "" : app.name);
-  const [config, setConfig] = useState<Record<string, string>>({});
+  const supportsAuthScope =
+    !supportsSubscriptionConnect(app.id) && app.id !== "github";
+  const [config, setConfig] = useState<Record<string, string>>(
+    supportsAuthScope ? { authScope: "company" } : {},
+  );
   const [secrets, setSecrets] = useState<SecretInput>({});
   const [error, setError] = useState("");
 
@@ -90,6 +94,52 @@ export function ConnectForm({
             />
           </div>
         </>
+      )}
+      {supportsAuthScope && (
+        <Labelled
+          label="Who can use this connection"
+          help={
+            (config.authScope ?? "company") === "company"
+              ? "Company-wide: credentials are stored in Company Vault so everyone in HQ can access it."
+              : "Individual: each person must sign in with their own account to access it."
+          }
+        >
+          <div className="grid grid-cols-2 gap-2">
+            {(
+              [
+                { id: "company", label: "Company-wide (Vault)" },
+                { id: "user", label: "Individual sign-in" },
+              ] as const
+            ).map((opt) => {
+              const selected = (config.authScope ?? "company") === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    setConfig((c) => ({ ...c, authScope: opt.id }))
+                  }
+                  className="rounded-(--b-radius) px-3 py-2 text-xs font-medium text-left transition"
+                  style={
+                    selected
+                      ? {
+                          background: "var(--b-selected-bg)",
+                          color: "var(--b-pitch)",
+                          border: "1px solid var(--b-focus)",
+                        }
+                      : {
+                          background: "var(--b-cement-100)",
+                          color: "var(--b-pitch-600)",
+                          border: "1px solid var(--b-line-card)",
+                        }
+                  }
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </Labelled>
       )}
       {form.fields.map((f) => (
         <Labelled key={f.key} label={f.label} optional={!f.required}>

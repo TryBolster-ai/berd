@@ -309,31 +309,47 @@ function Website({
   );
 }
 
-/** Puts a website in the sidebar of the whole company, in the folder that the marketplace
-    was opened from when there is one. */
+/** Puts a website or app in the sidebar (private to the creator or company-wide),
+    in the folder that the marketplace was opened from when there is one. */
 export function useAddToSidebar() {
   const items = useSidebarItems();
   const change = useBolsterHqStore((s) => s.changeSidebar);
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   return ({
     name,
     url,
     catalogId,
+    isPrivate = false,
+    authScope,
   }: {
     name: string;
     url: string;
     catalogId?: string;
+    isPrivate?: boolean;
+    authScope?: "company" | "user";
   }) => {
     const link = newLink(
-      { title: name, url, ...(catalogId && { appId: catalogId }) },
+      {
+        title: name,
+        url,
+        ...(catalogId && { appId: catalogId }),
+        private: isPrivate,
+        ownerId: currentUserId || undefined,
+        ...(authScope && { authScope }),
+      },
       items,
     );
     change([{ item: link, patch: {} }]);
     const { folder } = useAddingTo.getState();
     folder?.put(link.id);
-    toast.success(
-      folder
-        ? `${name} is in “${folder.title}” for everyone`
-        : `${name} is in everyone's sidebar`,
-    );
+    if (isPrivate) {
+      toast.success(`${name} is in your private sidebar`);
+    } else {
+      toast.success(
+        folder
+          ? `${name} is in “${folder.title}” for everyone`
+          : `${name} is in everyone's sidebar`,
+      );
+    }
   };
 }

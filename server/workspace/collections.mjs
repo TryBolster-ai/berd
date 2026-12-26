@@ -173,8 +173,22 @@ export const COLLECTIONS = {
       appId: optional("app_id"),
       position: place("position"),
       hidden: flag("hidden"),
+      private: {
+        column: "is_private",
+        store: (v) => (v ? 1 : 0),
+        load: (v) => (v ? true : undefined),
+      },
+      ownerId: optional("owner_id"),
+      authScope: optional("auth_scope"),
     },
-    editable: ["title", "position", "hidden"],
+    editable: [
+      "title",
+      "position",
+      "hidden",
+      "private",
+      "ownerId",
+      "authScope",
+    ],
     removable: true,
     // Two people can both be the first to change the same built-in item. What the
     // second one sends is added to what is there.

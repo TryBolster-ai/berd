@@ -125,9 +125,9 @@ export function StuffRow({
           draggable={false}
           onClick={(e) => {
             if (e.metaKey || e.ctrlKey) {
-              if (isTauriRuntime()) {
+              if (isTauriRuntime() && thing.href) {
                 e.preventDefault();
-                void openExternalUrl(thing.href!);
+                void openExternalUrl(thing.href);
               }
               return;
             }

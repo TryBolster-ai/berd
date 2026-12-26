@@ -34,9 +34,15 @@ export const NOT_THE_SIDEBAR =
   "Only people who may change the sidebar can do this";
 
 /** Why this person may not make this change, or null when they may. */
-export function refusal({ collection, lists }, person) {
-  if (collection === "sidebarItems" && !may(person, "sidebar"))
-    return NOT_THE_SIDEBAR;
+export function refusal({ collection, op, value, lists }, person) {
+  if (collection === "sidebarItems" && !may(person, "sidebar")) {
+    // Anyone may manage their own private browser link tabs; outcomeRefusal
+    // verifies ownership and keeps them private.
+    const ownPrivateCreate =
+      op === "create" && value?.kind === "link" && value?.private === true;
+    const ownPrivateEdit = op === "update" || op === "delete";
+    if (!ownPrivateCreate && !ownPrivateEdit) return NOT_THE_SIDEBAR;
+  }
   if (collection === "people" && lists?.permissions && !may(person, "admin"))
     return "Only an admin can change permissions";
   return null;
@@ -50,6 +56,34 @@ export function outcomeRefusal({ change, before, after }, person) {
   // It signs them out and takes them off everything. Anyone could do this.
   if (change.collection === "people" && !after && !may(person, "admin"))
     return "Only an admin can remove people";
+  if (change.collection === "sidebarItems") {
+    const item = after ?? before;
+    const isAdmin = may(person, "admin");
+    const maySidebar = may(person, "sidebar");
+    // Without sidebar permission, a person may only touch their own private link tabs.
+    if (!maySidebar) {
+      const ownPrivate = (x) =>
+        x && x.kind === "link" && x.private && x.ownerId === person?.id;
+      if ((before && !ownPrivate(before)) || (after && !ownPrivate(after))) {
+        return NOT_THE_SIDEBAR;
+      }
+    }
+    // Switching visibility (private <-> public) is allowed for the tab's creator or an admin
+    // (or sidebar editors on legacy unowned tabs).
+    if (before && after && Boolean(before.private) !== Boolean(after.private)) {
+      const mayToggle =
+        isAdmin ||
+        before.ownerId === person?.id ||
+        (!before.ownerId && maySidebar);
+      if (!mayToggle) {
+        return "Only the tab's creator or an admin can change its privacy";
+      }
+    }
+    if (item && item.kind !== "link" && item.private) {
+      return "Only browser tabs can be private";
+    }
+    return null;
+  }
   if (change.collection !== "channels" || !after) return null;
   // A place can be taken away as well as given, and only a real move counts.
   const moved = (before?.position ?? null) !== (after.position ?? null);

@@ -31,6 +31,9 @@ const KEEP_IDS_FOR_MS = 60 * 24 * 3600 * 1000;
 
 /** Whether a person may see, and so change, an item. */
 async function maySee(tx, name, item, userId) {
+  if (name === "sidebarItems") {
+    return !item.private || !item.ownerId || item.ownerId === userId;
+  }
   if (COLLECTIONS[name].members) return canUserAccessChannel(item, userId);
   const owner =
     name === "tasks" && item.channelId
@@ -90,6 +93,7 @@ async function create(tx, name, change, userId) {
     const problem = sidebarProblem(given);
     if (problem) throw new Refused(problem);
     if (given.kind !== "link") given.url = undefined;
+    else if (!given.ownerId && userId) given.ownerId = userId;
   }
   if (name === "people") {
     // Given afterwards, by an admin.

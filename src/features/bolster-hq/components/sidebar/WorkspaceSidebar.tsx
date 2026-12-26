@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { AppLogo } from "../../apps/AppLogo";
 import { openAppsLauncher } from "../../apps/useApps";
 import { webAddress } from "../../apps/webAddress";
@@ -31,12 +32,20 @@ import { NavCount, NavRow } from "./NavRow";
 import { SidebarChannels } from "./SidebarChannels";
 import { SidebarFavourites, SidebarFiles } from "./SidebarFiles";
 
-/** The sidebar as the company has arranged it, hidden items included. */
+/** The sidebar as the company has arranged it, hidden items included,
+    with private browser link tabs filtered to their owner. */
 export function useSidebarItems() {
   const stored = useBolsterHqStore((s) => s.sidebarItems);
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const pages = useModPages().filter(({ page }) => !page.replaces);
   return arrangeSidebar(
-    stored,
+    stored.filter(
+      (i) =>
+        i.kind !== "link" ||
+        !i.private ||
+        !i.ownerId ||
+        i.ownerId === currentUserId,
+    ),
     pages.map(({ key, page }) => ({ key, title: page.title })),
   );
 }
@@ -52,6 +61,8 @@ export function useStuffItem() {
    dragging instead of a separate sidebar editor mode. */
 export function WorkspaceSidebar() {
   const mayEdit = useMay("sidebar");
+  const mayAdmin = useMay("admin");
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const items = useSidebarItems();
   const view = useBolsterHqStore((s) => s.view);
   const changeSidebar = useBolsterHqStore((s) => s.changeSidebar);
@@ -85,7 +96,11 @@ export function WorkspaceSidebar() {
   };
 
   const contextEntriesFor = (item: SidebarItem | undefined): MenuEntry[] => {
-    if (!mayEdit) return [];
+    const isOwnLink =
+      item?.kind === "link" &&
+      Boolean(item.ownerId) &&
+      item.ownerId === currentUserId;
+    if (!mayEdit && !isOwnLink) return [];
     if (!item) {
       return [
         {
@@ -121,6 +136,51 @@ export function WorkspaceSidebar() {
           onSelect: () => void openExternalUrl(url),
         });
       }
+      const mayTogglePrivacy =
+        mayAdmin || isOwnLink || (!item.ownerId && mayEdit);
+      if (mayTogglePrivacy) {
+        entries.push({
+          label: item.private
+            ? "Make public (company-wide)"
+            : "Make private (only me)",
+          icon: item.private ? "globe" : "lock",
+          onSelect: () => {
+            const nextPrivate = !item.private;
+            changeSidebar([
+              {
+                item,
+                patch: {
+                  private: nextPrivate,
+                  ownerId: item.ownerId || currentUserId || undefined,
+                },
+              },
+            ]);
+            toast.message(
+              nextPrivate
+                ? `${item.title} is now private to you`
+                : `${item.title} is now public for everyone`,
+            );
+          },
+        });
+      }
+      if (mayAdmin && item.appId && item.appId !== "github") {
+        const isCompanyAuth = item.authScope !== "user";
+        entries.push({
+          label: isCompanyAuth
+            ? "Switch to individual sign-in"
+            : "Switch to company-wide (Vault)",
+          icon: isCompanyAuth ? "user" : "shield",
+          onSelect: () => {
+            const nextScope = isCompanyAuth ? "user" : "company";
+            changeSidebar([{ item, patch: { authScope: nextScope } }]);
+            toast.message(
+              nextScope === "company"
+                ? `${item.title} now uses company-wide Vault credentials`
+                : `${item.title} now requires individual sign-in`,
+            );
+          },
+        });
+      }
       entries.push({
         label: "Rename",
         icon: "pencil",
@@ -130,14 +190,14 @@ export function WorkspaceSidebar() {
         }),
       });
     }
-    if (idx > 0) {
+    if (mayEdit && idx > 0) {
       entries.push({
         label: "Move up",
         icon: "arrowUp",
         onSelect: () => moveTopItem(item.id, -1),
       });
     }
-    if (idx >= 0 && idx < visibleTop.length - 1) {
+    if (mayEdit && idx >= 0 && idx < visibleTop.length - 1) {
       entries.push({
         label: "Move down",
         icon: "arrowDown",
@@ -161,14 +221,20 @@ export function WorkspaceSidebar() {
   };
 
   const aimTopMenu = (e: React.MouseEvent) => {
-    if (!mayEdit) {
-      e.preventDefault();
-      return;
-    }
     const el = (e.target as Element).closest<HTMLElement>(
       "[data-sidebar-item]",
     );
-    setMenuItemId(el?.dataset.sidebarItem ?? null);
+    const id = el?.dataset.sidebarItem ?? null;
+    const hit = id ? visibleTop.find((i) => i.id === id) : undefined;
+    const isOwn =
+      hit?.kind === "link" &&
+      Boolean(hit.ownerId) &&
+      hit.ownerId === currentUserId;
+    if (!mayEdit && !isOwn) {
+      e.preventDefault();
+      return;
+    }
+    setMenuItemId(id);
   };
 
   const draw = (group: SidebarItem[]) => (
@@ -218,17 +284,15 @@ export function WorkspaceSidebar() {
           <SidebarFavourites />
         </>
       )}
-      {mayEdit && (
-        <div className="flex items-center gap-1" data-mod-safe>
-          <NavRow
-            quiet
-            icon={<FaIcon name="plus" className="w-4 h-4 shrink-0" />}
-            label="Add tab / app"
-            active={view === "apps"}
-            onClick={openAppsLauncher}
-          />
-        </div>
-      )}
+      <div className="flex items-center gap-1" data-mod-safe>
+        <NavRow
+          quiet
+          icon={<FaIcon name="plus" className="w-4 h-4 shrink-0" />}
+          label="Add tab / app"
+          active={view === "apps"}
+          onClick={openAppsLauncher}
+        />
+      </div>
       <ModSlot name="sidebar.directMessages">
         <DirectMessages />
       </ModSlot>
@@ -402,6 +466,11 @@ function AppRow({ item }: { item: SidebarItem }) {
       icon={<AppLogo appId={item.appId} name={item.title} size={20} />}
       label={item.title}
       active={active}
+      end={
+        item.private ? (
+          <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-55" />
+        ) : undefined
+      }
       href={url}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) {

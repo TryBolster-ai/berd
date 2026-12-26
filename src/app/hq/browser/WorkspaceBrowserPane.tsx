@@ -10,6 +10,7 @@ import {
   type FaIconName,
 } from "@/features/bolster-hq/components/FaIcon";
 import { openExternalUrl } from "@/features/bolster-hq/platform/bridge";
+import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { ErrorText } from "@/features/bolster-hq/workflows/fields";
 import { cn } from "@/shared/lib/cn";
 import { addressOf, hostOf } from "./address";
@@ -42,6 +43,13 @@ export default function WorkspaceBrowserPane({
   const toggleSplit = useWorkspaceBrowser((s) => s.toggleSplit);
   const closeBrowser = useWorkspaceBrowser((s) => s.closeBrowser);
   const updateTabMeta = useWorkspaceBrowser((s) => s.updateTabMeta);
+  const sidebarItem = useBolsterHqStore((s) =>
+    tab.sidebarItemId
+      ? s.sidebarItems.find((i) => i.id === tab.sidebarItemId)
+      : undefined,
+  );
+  const isPrivateTab = Boolean(sidebarItem?.private);
+  const authScope = sidebarItem?.authScope;
 
   // Ensure the native page exists whenever a tab is opened or switched to.
   useEffect(() => {
@@ -210,6 +218,38 @@ export default function WorkspaceBrowserPane({
                   {host}
                 </span>
               )}
+              {isPrivateTab && (
+                <span
+                  className="hidden md:inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium shrink-0"
+                  style={{
+                    background: "var(--b-cement-200)",
+                    color: "var(--b-pitch-600)",
+                  }}
+                >
+                  <FaIcon name="lock" className="w-2.5 h-2.5" />
+                  Private
+                </span>
+              )}
+              {!isPrivateTab &&
+                authScope &&
+                tab.appId &&
+                tab.appId !== "github" && (
+                  <span
+                    className="hidden md:inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium shrink-0"
+                    style={{
+                      background: "var(--b-cement-200)",
+                      color: "var(--b-pitch-600)",
+                    }}
+                  >
+                    <FaIcon
+                      name={authScope === "company" ? "shield" : "user"}
+                      className="w-2.5 h-2.5"
+                    />
+                    {authScope === "company"
+                      ? "Company Vault"
+                      : "Individual login"}
+                  </span>
+                )}
               {loading && (
                 <span
                   className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full animate-pulse"

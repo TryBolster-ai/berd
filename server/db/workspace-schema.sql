@@ -16,7 +16,10 @@ CREATE TABLE IF NOT EXISTS sidebar_items (
   url TEXT,
   app_id TEXT,
   position DOUBLE PRECISION,
-  hidden INTEGER NOT NULL DEFAULT 0
+  hidden INTEGER NOT NULL DEFAULT 0,
+  is_private INTEGER NOT NULL DEFAULT 0,
+  owner_id TEXT,
+  auth_scope TEXT
 );
 
 -- The ids of people who were removed, so that nobody new gets one of them.

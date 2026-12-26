@@ -98,6 +98,13 @@ export interface SidebarItem {
   appId?: string;
   position: number;
   hidden: boolean;
+  /** When true on a browser link tab, visible only to `ownerId`. */
+  private?: boolean;
+  /** User id who created or owns this browser link tab. */
+  ownerId?: string;
+  /** How credentials are shared for this web integration: company-wide via Vault
+      or individual per-user sign-in. */
+  authScope?: "company" | "user";
 }
 
 /** What is saved of one: for an item HQ or a mod shows by itself, only what

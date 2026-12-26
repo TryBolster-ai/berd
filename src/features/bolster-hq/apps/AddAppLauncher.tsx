@@ -189,8 +189,14 @@ export function AddAppLauncher({
         return;
       }
       const title = hostTitleFromUrl(normalized);
-      if (pinOnAdd && mayEdit) {
-        add({ name: title, url: normalized });
+      // Browser tabs typed via the address bar default to private (only visible to the creator).
+      if (pinOnAdd) {
+        add({
+          name: title,
+          url: normalized,
+          isPrivate: true,
+          authScope: "user",
+        });
       }
       const pinnedItem = useBolsterHqStore
         .getState()
@@ -277,7 +283,14 @@ export function AddAppLauncher({
       return;
     }
     if (!app.item && pinOnAdd && mayEdit && app.site) {
-      add(app.site);
+      // Apps & integrations default to public (company-wide). Non-AI, non-GitHub
+      // integrations default to company-wide Vault auth scope when connected.
+      const isSpecialAuth = app.id === "github" || app.category === "AI";
+      add({
+        ...app.site,
+        isPrivate: false,
+        authScope: isSpecialAuth ? "user" : "company",
+      });
     }
     if (app.site) {
       const pinnedItem = useBolsterHqStore
@@ -391,7 +404,7 @@ export function AddAppLauncher({
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2">
-                {mayEdit && (
+                {(mayEdit || looksLikeUrl) && (
                   <label
                     className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition b-hover-btn"
                     style={{
@@ -406,7 +419,9 @@ export function AddAppLauncher({
                       className="rounded"
                       style={{ accentColor: "var(--b-check)" }}
                     />
-                    Pin to sidebar
+                    {looksLikeUrl
+                      ? "Pin to sidebar (private)"
+                      : "Pin to sidebar"}
                   </label>
                 )}
                 <label
