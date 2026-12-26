@@ -45,6 +45,7 @@ const mockSupportedModelsList = vi.fn();
 const mockToastError = vi.fn();
 const mockUseChatSendMessage = vi.fn();
 const mockUseChatSteerMessage = vi.fn();
+const mockUseChatStopStreaming = vi.fn();
 const mockTrackChatMessageSent = vi.fn();
 const mockTrackChatSessionStarted = vi.fn();
 const mockUseChatHook = vi.fn();
@@ -198,7 +199,7 @@ vi.mock("../useChat", () => ({
         mockUseChatSendMessage(optionsWithSessionId, ...args),
       steerMessage: (...args: unknown[]) => mockUseChatSteerMessage(...args),
       compactConversation: vi.fn(),
-      stopStreaming: vi.fn(),
+      stopStreaming: () => mockUseChatStopStreaming(),
       streamingMessageId: null,
       activeRunId: mockUseChatRuntime.activeRunId,
       isRunCancellationPending: mockUseChatRuntime.isRunCancellationPending,
@@ -586,6 +587,7 @@ describe("useChatSessionController", () => {
     mockUseChatRuntime.chatState = "idle";
     mockUseChatRuntime.activeRunId = null;
     mockUseChatRuntime.isRunCancellationPending = false;
+    mockUseChatStopStreaming.mockReset();
 
     useAgentStore.setState({
       personas: [],
@@ -2482,8 +2484,9 @@ describe("useChatSessionController", () => {
     expect(result.current.canSteerQueuedMessage).toBe(true);
   });
 
-  it("does not offer steering for external agent harnesses", async () => {
+  it("interrupts and forces messages through for external agent harnesses", async () => {
     mockUseChatRuntime.chatState = "streaming";
+    mockUseChatStopStreaming.mockResolvedValue(true);
     mockPickerState.selectedAgentId = "codex-acp";
     useAgentStore.setState({ selectedProvider: "codex-acp" });
     useChatSessionStore.getState().replaceSessionExecutionTarget("session-1", {
@@ -2492,31 +2495,69 @@ describe("useChatSessionController", () => {
       modelId: "gpt-5.4",
       modelName: "GPT-5.4",
     });
+    const enqueue = vi.fn(() => true);
     const dismiss = vi.fn();
     mockUseMessageQueue.mockImplementation(() => ({
       queuedMessage: { text: "a little shorter" },
-      enqueue: vi.fn(),
+      queuedRecords: [
+        {
+          recordId: "q1",
+          kind: "transport-ready",
+          payload: { text: "a little shorter", persona: { kind: "none" } },
+        },
+      ],
+      enqueue,
       dismiss,
     }));
 
-    const { result } = renderHook(() =>
+    const { result, rerender } = renderHook(() =>
       useChatSessionController({ sessionId: "session-1" }),
     );
 
-    expect(result.current.canSteerMessage).toBe(false);
-    expect(result.current.canSteerQueuedMessage).toBe(false);
+    expect(result.current.canSteerMessage).toBe(true);
+    expect(result.current.canSteerQueuedMessage).toBe(true);
 
-    let draftAccepted: boolean | undefined;
+    let draftBlockedWhileQueued: boolean | undefined;
     let queuedAccepted: boolean | undefined;
     await act(async () => {
-      draftAccepted = await result.current.steerDraftMessage("make it shorter");
+      draftBlockedWhileQueued =
+        await result.current.steerDraftMessage("jump ahead");
       queuedAccepted = await result.current.steerQueuedMessage();
     });
 
-    expect(draftAccepted).toBe(false);
-    expect(queuedAccepted).toBe(false);
+    // Never jump ahead of a message already in the queue.
+    expect(draftBlockedWhileQueued).toBe(false);
+    // Interrupting leaves the head record in the queue to drain when stop settles.
+    expect(queuedAccepted).toBe(true);
+    expect(mockUseChatStopStreaming).toHaveBeenCalledOnce();
     expect(mockUseChatSteerMessage).not.toHaveBeenCalled();
     expect(dismiss).not.toHaveBeenCalled();
+
+    // With an empty queue, steering a draft enqueues it and interrupts the run.
+    mockUseChatStopStreaming.mockClear();
+    mockUseMessageQueue.mockImplementation(() => ({
+      queuedMessage: null,
+      queuedRecords: [],
+      enqueue,
+      dismiss,
+    }));
+    rerender();
+
+    let draftAccepted: boolean | undefined;
+    await act(async () => {
+      draftAccepted = await result.current.steerDraftMessage("make it shorter");
+    });
+
+    expect(draftAccepted).toBe(true);
+    expect(enqueue).toHaveBeenCalledWith(
+      "make it shorter",
+      undefined,
+      undefined,
+      expect.anything(),
+      undefined,
+    );
+    expect(mockUseChatStopStreaming).toHaveBeenCalledOnce();
+    expect(mockUseChatSteerMessage).not.toHaveBeenCalled();
   });
 
   it("handleCreatePersona calls the AppShell-provided callback", () => {

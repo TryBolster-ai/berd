@@ -58,8 +58,21 @@ needs_port() {
 }
 
 # Compared with where this work started, or else what others changed on main since then would
-# count. When that cannot be told, a server of its own is the one that does no harm.
+# count. Managed HQ workspaces have no .git folder and keep their starting tree in ../base.
+# When neither can be told, a server of its own is the one that does no harm.
 has_server_changes() {
+  if [[ -f ../meta.json && -d ../base ]]; then
+    if [[ ! -d ../base/server && ! -d server ]]; then
+      return 1
+    fi
+    if [[ ! -d ../base/server || ! -d server ]]; then
+      return 0
+    fi
+    if diff -rq -x tests -x node_modules -x .DS_Store ../base/server server >/dev/null 2>&1; then
+      return 1
+    fi
+    return 0
+  fi
   local start
   start="$(git merge-base origin/main HEAD 2>/dev/null)" || return 0
   ! git diff --quiet "$start" -- server ':!server/tests' ||

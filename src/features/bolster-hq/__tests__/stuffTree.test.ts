@@ -3,6 +3,7 @@ import { byId, fileWith } from "../files/__tests__/driveFiles";
 import {
   canGoBack,
   containers,
+  containersOf,
   countIn,
   folderAround,
   isWithin,
@@ -155,6 +156,46 @@ describe("the lines of Stuff", () => {
       "Marketing",
       "Handbook",
     ]);
+  });
+
+  it("nests a thing's own local children under it like a folder without making it a Stuff container", () => {
+    const things: Thing[] = [
+      ...THINGS,
+      {
+        id: "product:hq",
+        title: "Bolster HQ",
+        loose: 3500,
+        children: [
+          { id: "code:c1", title: "Fix sidebar" },
+          { id: "code:c2", title: "Remove message" },
+        ],
+      },
+    ];
+    const places = [MARKETING, place("product:hq", "folder:mk", 1)];
+    const tree = stuffTree(things, places, FILES);
+
+    const openLines = stuffRows(tree, () => true).map(
+      (r) => `${"  ".repeat(r.depth)}${r.title}`,
+    );
+    expect(openLines.slice(0, 4)).toEqual([
+      "Marketing",
+      "  Bolster HQ",
+      "    Fix sidebar",
+      "    Remove message",
+    ]);
+
+    const closedProductLines = stuffRows(tree, (id) => id !== "product:hq").map(
+      (r) => `${"  ".repeat(r.depth)}${r.title}`,
+    );
+    expect(closedProductLines.slice(0, 3)).toEqual([
+      "Marketing",
+      "  Bolster HQ",
+      "Handbook",
+    ]);
+
+    expect(containersOf(tree, "code:c1")).toEqual(["product:hq", "folder:mk"]);
+    expect(containers(tree).map((c) => c.id)).not.toContain("product:hq");
+    expect(putIn(tree, FILES.handbook)).toEqual([]);
   });
 });
 

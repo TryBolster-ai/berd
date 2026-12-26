@@ -1368,7 +1368,8 @@ export function useChatSessionController({
       resolveCwdForSession,
     ],
   );
-  const supportsSteering = selectedAgentId === STEERING_SUPPORTED_AGENT_ID;
+  const supportsNativeSteering =
+    selectedAgentId === STEERING_SUPPORTED_AGENT_ID;
 
   const prevWorkspaceRef = useRef(activeWorkspace);
   useEffect(() => {
@@ -2941,8 +2942,21 @@ export function useChatSessionController({
 
   const steerQueuedMessage = useCallback(async () => {
     const queuedMessage = queue.queuedMessage;
-    if (!supportsSteering || !queuedMessage || !sessionId || readOnly) {
+    if (!queuedMessage || !sessionId || readOnly) {
       return false;
+    }
+
+    if (!supportsNativeSteering) {
+      if (
+        isRunCancellationPending ||
+        (chatState !== "thinking" && chatState !== "streaming")
+      ) {
+        return false;
+      }
+      // Harnesses without native mid-turn steer interrupt the current turn and
+      // leave the head record in the queue so useMessageQueue dispatches it as
+      // soon as cancellation settles (LAWS/CHAT.md).
+      return stopStreaming();
     }
 
     const accepted = await steerMessage(
@@ -2965,28 +2979,58 @@ export function useChatSessionController({
     }
     return accepted;
   }, [
+    chatState,
     fireChatSendTelemetry,
+    isRunCancellationPending,
     queue,
     readOnly,
     sessionId,
     steerMessage,
-    supportsSteering,
+    stopStreaming,
+    supportsNativeSteering,
   ]);
 
   const steerDraftMessage = useCallback(
     async (
       text: string,
-      _personaId?: string,
+      personaId?: string,
       attachments?: ChatAttachmentDraft[],
       sendOptions?: ChatSendOptions,
     ) => {
       if (
         !sessionId ||
         readOnly ||
-        !supportsSteering ||
+        isRunCancellationPending ||
         (chatState !== "thinking" && chatState !== "streaming")
       ) {
         return false;
+      }
+
+      if (!supportsNativeSteering) {
+        if ((queue.queuedRecords?.length ?? 0) > 0) {
+          return false;
+        }
+        if (!text.trim() && (attachments?.length ?? 0) === 0) {
+          return false;
+        }
+        const personaName = personaId
+          ? selectedPersona?.id === personaId
+            ? selectedPersona.displayName
+            : useAgentStore.getState().getPersonaById(personaId)?.displayName
+          : undefined;
+        const accepted = enqueueCapturedMessage(
+          captureSessionSelection({
+            text,
+            persona: personaIntentFromComposer(personaId, personaName),
+            attachments,
+            sendOptions,
+          }),
+        );
+        if (!accepted) {
+          return false;
+        }
+        recordDraftPreservingSubmission(sessionId, text);
+        return stopStreaming();
       }
 
       return steerMessage(text, attachments, {
@@ -2999,12 +3043,20 @@ export function useChatSessionController({
       });
     },
     [
+      captureSessionSelection,
       chatState,
+      enqueueCapturedMessage,
       fireChatSendTelemetry,
+      isRunCancellationPending,
+      queue.queuedRecords,
       readOnly,
+      recordDraftPreservingSubmission,
+      selectedPersona?.displayName,
+      selectedPersona?.id,
       sessionId,
       steerMessage,
-      supportsSteering,
+      stopStreaming,
+      supportsNativeSteering,
     ],
   );
 
@@ -3547,13 +3599,13 @@ export function useChatSessionController({
     canSteerMessage: Boolean(
       sessionId &&
         !readOnly &&
-        supportsSteering &&
+        !isRunCancellationPending &&
         (chatState === "thinking" || chatState === "streaming"),
     ),
     canSteerQueuedMessage: Boolean(
       sessionId &&
         !readOnly &&
-        supportsSteering &&
+        !isRunCancellationPending &&
         (chatState === "thinking" || chatState === "streaming") &&
         queue.queuedMessage &&
         (queue.queuedMessage.text.trim() ||

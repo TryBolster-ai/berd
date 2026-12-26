@@ -1,7 +1,7 @@
 import type { Page } from "../browser/page";
 
 /** Always there, and without an ✕. */
-export const FIXED = ["preview", "design", "changes"] as const;
+export const FIXED = ["preview", "design", "changes", "terminal"] as const;
 
 /** What the panel can have in front: one of those, a page by its id or a file by its path. */
 export type TabKey =

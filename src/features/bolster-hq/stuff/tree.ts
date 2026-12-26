@@ -41,6 +41,9 @@ export interface Thing {
   /** Someone hid all of its kind from the top, such as the channels. In a folder it still
       shows: whoever put it there wanted it there. */
   onlyInFolders?: boolean;
+  /** Nested lines that belong only to this thing on this device, such as coding sessions
+      under a product. They follow it everywhere and cannot be moved on their own. */
+  children?: readonly Thing[];
 }
 
 export interface Entry<T> {
@@ -140,6 +143,8 @@ export function stuffTree<T extends Thing>(
     if (list) list.push(entry);
     else tree.inside.set(parentId, [entry]);
     tree.parentOf.set(entry.id, parentId);
+    for (const child of entry.thing?.children ?? [])
+      tree.parentOf.set(child.id, entry.id);
   };
   for (const { id, parentId, position, title } of tree.places.values()) {
     const file = fileOf(files, id);
@@ -203,7 +208,8 @@ const byPosition = (a: Entry<Thing>, b: Entry<Thing>) =>
 export const showsInFiles = (tree: StuffTree, file: HqFile) =>
   !tree.places.has(fileThingId(file));
 
-/** What shows in something: what people put there, and after that what Files has in it. */
+/** What shows in something: what people put there, then what Files or the thing itself
+    has in it. */
 function childrenOf<T extends Thing>(
   tree: StuffTree<T>,
   id: string | null,
@@ -213,7 +219,9 @@ function childrenOf<T extends Thing>(
   const own = file
     ? listedIn(tree.files, file.id).filter((f) => showsInFiles(tree, f))
     : [];
-  if (!own.length) return here;
+  const thing = id ? tree.things.get(id) : undefined;
+  const kids = (thing?.children ?? []) as readonly T[];
+  if (!own.length && !kids.length) return here;
   return [
     ...here,
     ...own.map((f) => ({
@@ -221,6 +229,13 @@ function childrenOf<T extends Thing>(
       title: f.title,
       position: null,
       file: f,
+      nested: true,
+    })),
+    ...kids.map((child) => ({
+      id: child.id,
+      title: child.title,
+      position: null,
+      thing: child,
       nested: true,
     })),
   ];

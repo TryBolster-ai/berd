@@ -1,11 +1,12 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/features/bolster-hq/products/setup/pieces";
 import type { FileChange } from "@/shared/api/git";
 import { Lines } from "../work/Lines";
 import { closeSide, showTab, useSide } from "./side";
 
-/** The two things most people look at while an agent works, in the header of the change. Each
-    opens the panel on its tab, and closes it when that is in front already. */
+/** Single sidebar toggle in the header of the change: opens the panel on whichever tab was
+    last in front (Preview, Design, Changes, Terminal, or an open page/file), and closes it
+    when open. */
 export function HeaderButtons({
   changeId,
   files,
@@ -14,48 +15,26 @@ export function HeaderButtons({
   /** What is different, or null while nobody knows. */
   files: FileChange[] | null;
 }) {
-  const last = useRef<HTMLButtonElement>(null);
-  useKeyboardAfterClosing(changeId, last);
-  return (
-    <>
-      <Opens changeId={changeId} tab="changes">
-        Changes
-        {files && files.length > 0 && (
-          <span className="contents @max-2xl/work:hidden">
-            <Lines files={files} />
-          </span>
-        )}
-      </Opens>
-      <Opens changeId={changeId} tab="preview" button={last}>
-        Preview
-      </Opens>
-    </>
-  );
-}
-
-function Opens({
-  changeId,
-  tab,
-  button,
-  children,
-}: {
-  changeId: string;
-  tab: "changes" | "preview";
-  button?: { current: HTMLButtonElement | null };
-  children: ReactNode;
-}) {
+  const button = useRef<HTMLButtonElement>(null);
   const { isOpen, front } = useSide(changeId);
-  const isShown = isOpen && front === tab;
+  useKeyboardAfterClosing(changeId, button);
   return (
     <Button
       ref={button}
-      aria-pressed={isShown}
-      className={isShown ? "b-btn-selected" : undefined}
+      icon="panelRight"
+      aria-pressed={isOpen}
+      title="Sidebar (⌘\)"
+      className={isOpen ? "b-btn-selected" : undefined}
       onClick={() =>
-        isShown ? closeSide(changeId, "person") : showTab(changeId, tab)
+        isOpen ? closeSide(changeId, "person") : showTab(changeId, front)
       }
     >
-      {children}
+      Sidebar
+      {files && files.length > 0 && (
+        <span className="contents @max-2xl/work:hidden">
+          <Lines files={files} />
+        </span>
+      )}
     </Button>
   );
 }

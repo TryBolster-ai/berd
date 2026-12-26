@@ -1,9 +1,11 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { NavRow } from "../components/sidebar/NavRow";
 import { SidebarSection } from "../components/sidebar/SidebarSection";
+import { useOpenFolders } from "../files/drive/openFolders";
 import { useMay } from "../lib/permissions";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { isOpenIn, setOpen } from "../stuff/useStuff";
 import { AddProductDialog } from "./AddProductDialog";
 import {
   type LocalChangeAttention,
@@ -19,7 +21,7 @@ import {
   useProducts,
 } from "./useProducts";
 
-const ATTENTION_ICON: Record<
+export const ATTENTION_ICON: Record<
   LocalChangeAttention,
   { icon: FaIconName; color?: string; spin?: boolean }
 > = {
@@ -39,15 +41,27 @@ export function SidebarProducts({ title }: { title: string }) {
   const place = useProducts((s) => s.place);
   const shown = useBolsterHqStore((s) => s.view === "product");
   const localItems = useLocalChangesSummary((s) => s.items);
+  const kept = useOpenFolders();
+  const isOpen = isOpenIn(kept);
   const mayAdd = useMay("admin");
   const [adding, setAdding] = useState(false);
-  if (!home) return null;
 
-  const openId = shown && place.page === "product" ? place.productId : null;
   const activeCodingId =
     shown && place.page === "product" && place.tab === "code"
       ? place.codingId
       : undefined;
+  const openedFor = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!activeCodingId || openedFor.current === activeCodingId) return;
+    const item = localItems.find((c) => c.changeId === activeCodingId);
+    if (!item) return;
+    openedFor.current = activeCodingId;
+    setOpen(`product:${item.productId}`, true);
+  }, [activeCodingId, localItems]);
+
+  if (!home) return null;
+
+  const openId = shown && place.page === "product" ? place.productId : null;
   const byProduct = new Map<string, LocalChangeSummary[]>();
   for (const item of localItems) {
     const group = byProduct.get(item.productId) ?? [];
@@ -88,25 +102,75 @@ export function SidebarProducts({ title }: { title: string }) {
       />
       {listed.map((p) => {
         const changesHere = byProduct.get(p.id) ?? [];
+        const hasChanges = changesHere.length > 0;
+        const productTreeId = `product:${p.id}`;
+        const open = hasChanges && isOpen(productTreeId);
         const localUrgent = changesHere.filter((c) =>
           needsYouNow(c.attention),
         ).length;
+        const active = p.id === openId && (!activeCodingId || !open);
+        const count = p.needsYou + localUrgent;
+        const openHere = () => {
+          if (hasChanges && !open) setOpen(productTreeId, true);
+          openProduct(p.id, { codingId: undefined });
+        };
         return (
           <Fragment key={p.id}>
-            <NavRow
-              icon={<FaIcon name="box" className="w-4 h-4 shrink-0" />}
-              label={p.name}
-              active={p.id === openId && !activeCodingId}
-              onClick={() => openProduct(p.id)}
-              end={<YouCount count={p.needsYou + localUrgent} />}
-            />
-            {changesHere.map((item) => (
-              <LocalChangeNavRow
-                key={item.changeId}
-                item={item}
-                active={activeCodingId === item.changeId}
+            {hasChanges ? (
+              <div
+                className="w-full flex items-center gap-0.5 pl-1 pr-2.5 py-1.5 rounded-(--b-radius) text-sm leading-5 transition"
+                style={
+                  active
+                    ? {
+                        background: "var(--b-nav-active-bg)",
+                        color: "var(--b-nav-active-fg)",
+                      }
+                    : { color: "var(--b-pitch)" }
+                }
+              >
+                <button
+                  type="button"
+                  aria-label={`${open ? "Close" : "Open"} ${p.name}`}
+                  aria-expanded={open}
+                  onClick={() => setOpen(productTreeId, !open)}
+                  className="w-5 h-6 grid place-items-center shrink-0 rounded-(--b-radius-control)"
+                  style={{ color: "var(--b-pitch-500)" }}
+                >
+                  <FaIcon
+                    name="chevronRight"
+                    className={`w-2.5 h-2.5 transition-transform ${open ? "rotate-90" : ""}`}
+                  />
+                </button>
+                <button
+                  type="button"
+                  aria-current={active || undefined}
+                  onClick={openHere}
+                  className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left font-medium"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <FaIcon name="box" className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{p.name}</span>
+                  </span>
+                  <YouCount count={count} />
+                </button>
+              </div>
+            ) : (
+              <NavRow
+                icon={<FaIcon name="box" className="w-4 h-4 shrink-0" />}
+                label={p.name}
+                active={active}
+                onClick={openHere}
+                end={<YouCount count={count} />}
               />
-            ))}
+            )}
+            {open &&
+              changesHere.map((item) => (
+                <LocalChangeNavRow
+                  key={item.changeId}
+                  item={item}
+                  active={activeCodingId === item.changeId}
+                />
+              ))}
           </Fragment>
         );
       })}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   Mic,
   MicOff,
@@ -55,8 +55,10 @@ import type {
 
 interface ChatInputToolbarComposerActions {
   canSend: boolean;
+  canSteer?: boolean;
   isStreaming: boolean;
   onSend: () => void;
+  onSteer?: () => void;
   onStop?: () => void;
   onAttachFiles?: () => void;
   onAttachFolders?: () => void;
@@ -87,6 +89,7 @@ interface ChatInputToolbarProps {
   remoteHostPicker?: ChatInputRemoteHostPicker;
   contextUsage: ChatInputContextUsage;
   composerActions: ChatInputToolbarComposerActions;
+  toolbarAccessory?: ReactNode;
   onRequestComposerFocus?: () => void;
   isCompact: boolean;
 }
@@ -98,6 +101,7 @@ export function ChatInputToolbar({
   remoteHostPicker,
   contextUsage,
   composerActions,
+  toolbarAccessory,
   onRequestComposerFocus,
   isCompact,
 }: ChatInputToolbarProps) {
@@ -151,8 +155,10 @@ export function ChatInputToolbar({
   } = contextUsage;
   const {
     canSend,
+    canSteer = false,
     isStreaming,
     onSend,
+    onSteer,
     onStop,
     onAttachFiles,
     onAttachFolders,
@@ -396,6 +402,8 @@ export function ChatInputToolbar({
               providerColumnMode={providerColumnMode}
             />
           )}
+
+        {toolbarAccessory}
 
         {projectPickerEnabled ? (
           <ProjectInputSelector
@@ -675,7 +683,18 @@ export function ChatInputToolbar({
           ) : null}
         </div>
 
-        <div>
+        <div className="flex items-center gap-1.5">
+          {isStreaming && canSteer && onSteer ? (
+            <ComposerActionButton
+              type="button"
+              onClick={onSteer}
+              size="icon-pill-sm"
+              aria-label={t("toolbar.steer")}
+              tooltip={t("toolbar.steer")}
+            >
+              <ArrowUp aria-hidden="true" />
+            </ComposerActionButton>
+          ) : null}
           {isStreaming && onStop ? (
             <ComposerActionButton
               type="button"

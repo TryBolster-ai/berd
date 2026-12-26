@@ -250,6 +250,8 @@ export interface ChatInputProps {
   className?: string;
   /** Renders after the queued-message pill and before the composer controls. */
   queuedMessageAccessory?: ReactNode;
+  /** Optional control rendered in the composer's left toolbar beside the model picker. */
+  toolbarAccessory?: ReactNode;
   personaPicker?: ChatInputPersonaPicker;
   agentModelPicker?: ChatInputAgentModelPicker;
   reasoningEffort?: ChatInputReasoningEffort;

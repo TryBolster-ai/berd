@@ -7,12 +7,18 @@ import { useModPages } from "../mods/ModHost";
 import { modItemId } from "../lib/sidebarLayout";
 import { openExternalUrl } from "../platform/bridge";
 import { YouCount } from "../products/parts";
+import { ATTENTION_ICON } from "../products/SidebarProducts";
 import {
   isListed,
   openAllProducts,
   openProduct,
   useProducts,
 } from "../products/useProducts";
+import {
+  type LocalChangeSummary,
+  needsYouNow,
+  useLocalChangesSummary,
+} from "../store/localChangesSummary";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { SidebarItem } from "../types";
 import { useWorkflows } from "../workflows/useWorkflows";
@@ -28,6 +34,12 @@ export interface ShownThing extends Thing {
   unread?: number;
   /** A website, which opens in a window of its own. */
   href?: string;
+  /** Shown on hover when more detail helps, such as a coding session's status. */
+  tooltip?: string;
+  /** Medium text weight when something waits for this person. */
+  medium?: boolean;
+  /** Nested lines that live under this thing on this device. */
+  children?: readonly ShownThing[];
   /** Without it there is only what is in it. */
   open?: () => void;
 }
@@ -60,6 +72,7 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
   const channels = useMyChannels();
   const pages = useModPages();
   const home = useProducts((s) => s.home);
+  const localItems = useLocalChangesSummary((s) => s.items);
   const openProductId = useBolsterHqStore((s) => s.view === "product");
   const place = useProducts((s) => s.place);
   const shownId =
@@ -81,24 +94,61 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
   const own = useMemo(() => {
     const { openChannel, setActiveDashboardId, openSettings } =
       useBolsterHqStore.getState();
+    const byProduct = new Map<string, LocalChangeSummary[]>();
+    for (const item of localItems) {
+      const group = byProduct.get(item.productId) ?? [];
+      group.push(item);
+      byProduct.set(item.productId, group);
+    }
     return [
       ...(home
-        ? home.products.map(
-            (p): ShownThing => ({
+        ? home.products.map((p): ShownThing => {
+            const changesHere = byProduct.get(p.id) ?? [];
+            const localUrgent = changesHere.filter((c) =>
+              needsYouNow(c.attention),
+            ).length;
+            return {
               id: `product:${p.id}`,
               kind: "Product",
               title: p.name,
               // The others are a long list, and one click away in "All products".
               loose:
-                isListed(p) || p.id === shownId
+                isListed(p) || p.id === shownId || changesHere.length > 0
                   ? ofSection.products
                   : undefined,
               onlyInFolders: hides.products,
               icon: icon("box"),
-              end: <YouCount count={p.needsYou} />,
-              open: () => openProduct(p.id),
-            }),
-          )
+              end: <YouCount count={p.needsYou + localUrgent} />,
+              open: () => openProduct(p.id, { codingId: undefined }),
+              children: changesHere.map((item): ShownThing => {
+                const {
+                  icon: iconName,
+                  color,
+                  spin,
+                } = ATTENTION_ICON[item.attention];
+                return {
+                  id: `code:${item.changeId}`,
+                  kind: "Change",
+                  title: item.title,
+                  tooltip: `${item.title} — ${item.status}`,
+                  medium: needsYouNow(item.attention),
+                  icon: (
+                    <FaIcon
+                      name={iconName}
+                      spin={spin}
+                      className="w-3.5 h-3.5 shrink-0"
+                      style={{ color: color ?? "var(--b-pitch-500)" }}
+                    />
+                  ),
+                  open: () =>
+                    openProduct(item.productId, {
+                      tab: "code",
+                      codingId: item.changeId,
+                    }),
+                };
+              }),
+            };
+          })
         : []),
       ...channels.map(
         (c): ShownThing => ({
@@ -136,6 +186,7 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
     ];
   }, [
     home,
+    localItems,
     shownId,
     channels,
     lists,
@@ -221,5 +272,9 @@ export function useOpenThings(): string[] {
   });
   if (open !== "product") return open.split(" ").filter(Boolean);
   if (place.page === "all") return [ALL_PRODUCTS];
-  return place.page === "product" ? [`product:${place.productId}`] : [];
+  if (place.page !== "product") return [];
+  const product = `product:${place.productId}`;
+  return place.tab === "code" && place.codingId
+    ? [`code:${place.codingId}`, product]
+    : [product];
 }

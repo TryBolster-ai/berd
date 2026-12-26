@@ -16,7 +16,7 @@ import { stopSession } from "@/features/chat/lib/stopSession";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChosenPermissionMode } from "@/features/chat/stores/permissionModeStore";
-import { requestSessionTerminalToggle } from "@/features/terminal/lib/terminalToggleEvents";
+import { runCommandInTerminalSession } from "@/features/terminal/lib/terminalSessionManager";
 import { pathExists } from "@/shared/api/system";
 import { LinkHostProvider } from "@/shared/ui/LinkHost";
 import { agentStateOf, useAgentState } from "../agents/agentState";
@@ -28,7 +28,8 @@ import { HeaderButtons } from "../side/HeaderButtons";
 import { useLinksToPanel } from "../side/linksToPanel";
 import { usePreview } from "../side/preview/usePreview";
 import { SidePanel } from "../side/SidePanel";
-import { useSide } from "../side/side";
+import { closeSide, showTab, sideOf, useSide } from "../side/side";
+import { sideTerminalKey } from "../side/TerminalTab";
 import { usePanelKeys } from "../side/usePanelKeys";
 import { usePanelSize } from "../side/usePanelSize";
 import { startWork, usePreparing, whenPrepared } from "../startWork";
@@ -43,7 +44,7 @@ import { SendDialog } from "./SendDialog";
 import { type Difference, useDifference } from "./useDifference";
 import { isOver, whereItStands } from "./whereItStands";
 import { statusWords } from "./words";
-import { StopButton, WorkHeader } from "./WorkHeader";
+import { Asks, WorkHeader } from "./WorkHeader";
 
 /** A change that is coded on this computer: the conversation with the agent, beside it what
     the agent makes and what the person looks at meanwhile, and around both everything until
@@ -139,6 +140,19 @@ export function WorkPage({
   const handAgain = (how: HowItWorks, agreed: boolean) =>
     hand(work.unsent ?? "", how, agreed);
   const close = () => setDialog(null);
+  const toggleTerminal = () => {
+    const { isOpen, front } = sideOf(change.id);
+    if (isOpen && front === "terminal") closeSide(change.id, "person");
+    else showTab(change.id, "terminal");
+  };
+  const runInSideTerminal = (command: string) => {
+    if (!hasFolder) return;
+    showTab(change.id, "terminal");
+    runCommandInTerminalSession(
+      sideTerminalKey(change.id, work.sessionId),
+      command,
+    );
+  };
 
   return (
     <div className="h-full flex flex-col relative">
@@ -153,37 +167,27 @@ export function WorkPage({
           standing,
           unread,
         })}
-        onTerminal={
-          hasConversation && hasFolder
-            ? () => requestSessionTerminalToggle(work.sessionId)
-            : undefined
-        }
         onDrop={
           product.mayDecide && !over ? () => setDialog("drop") : undefined
         }
         onCleanUp={() => setDialog("away")}
-        onError={setProblem}
       >
         <HeaderButtons changeId={change.id} files={files} />
-        {agent !== "idle" ? (
-          <StopButton onStop={() => stopSession(work.sessionId)} />
-        ) : (
-          (maySend || sending) && (
-            <Button
-              kind="main"
-              icon="send"
-              // While it sends, this only shows how far that is.
-              disabled={!files?.length || !(isLookedAt || sending)}
-              title={
-                isLookedAt || sending
-                  ? (whyNotSend(files, cannotLook) ?? sendLabel)
-                  : LOOK_FIRST
-              }
-              onClick={() => setDialog("send")}
-            >
-              <span className="@max-3xl/work:sr-only">{sendLabel}</span>
-            </Button>
-          )
+        {agent === "idle" && (maySend || sending) && (
+          <Button
+            kind="main"
+            icon="send"
+            // While it sends, this only shows how far that is.
+            disabled={!files?.length || !(isLookedAt || sending)}
+            title={
+              isLookedAt || sending
+                ? (whyNotSend(files, cannotLook) ?? sendLabel)
+                : LOOK_FIRST
+            }
+            onClick={() => setDialog("send")}
+          >
+            <span className="@max-3xl/work:sr-only">{sendLabel}</span>
+          </Button>
         )}
       </WorkHeader>
 
@@ -271,6 +275,9 @@ export function WorkPage({
                 isOver={over}
                 isHeld={gettingReady || !isLookedAt}
                 occupied={isPanelOpen && !room.isOver ? room.width : 0}
+                toolbarAccessory={<Asks work={work} onError={setProblem} />}
+                onToggleTerminal={hasFolder ? toggleTerminal : undefined}
+                onRunShellCommand={hasFolder ? runInSideTerminal : undefined}
                 onGone={goOn}
               />
             )}

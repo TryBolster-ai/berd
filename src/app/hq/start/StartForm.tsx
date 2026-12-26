@@ -12,7 +12,7 @@ import {
   editDraft,
   useDraft,
 } from "@/features/bolster-hq/products/drafts";
-import { Muted, useAction } from "@/features/bolster-hq/products/parts";
+import { useAction } from "@/features/bolster-hq/products/parts";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
 import type {
   Change,
@@ -411,17 +411,6 @@ function StartWith({
             </option>
           ))}
         </select>
-      )}
-      <Muted className="block">
-        Git and GitHub for {repo.repo} run inside Bolster HQ automatically.
-      </Muted>
-      {/* The branch is named after the title and keeps that name, so what stands there
-          can not be taken back when the change is sent under another one. */}
-      {!change && (
-        <Muted className="block">
-          Whoever can read {repo.repo} on GitHub sees the title once it is sent,
-          so name no customers in it.
-        </Muted>
       )}
     </form>
   );
