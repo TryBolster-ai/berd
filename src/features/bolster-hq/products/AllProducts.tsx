@@ -7,20 +7,24 @@ import { openExternalUrl } from "../platform/bridge";
 import { ErrorText } from "../workflows/fields";
 import { AddProductDialog } from "./AddProductDialog";
 import {
+  CountBadge,
   day,
   Empty,
   Muted,
   Pill,
   plural,
-  Section,
   useAction,
   YouCount,
 } from "./parts";
 import type { Bug, NeedsYou, Product, ProductsHome, UsageWeek } from "./types";
-import { lastFourWeeks, lastWeek } from "./health/weeks";
+import { addWeeks, lastFourWeeks, lastWeek, mondayOf } from "./health/weeks";
 import { count, NOT_MEASURED } from "./health/words";
-import { openProduct, productApi, useProducts } from "./useProducts";
-import { Cell, ColumnNames } from "./work/ColumnList";
+import {
+  type DirectoryFilter,
+  openProduct,
+  productApi,
+  useProducts,
+} from "./useProducts";
 import { bugFacts } from "./work/changes";
 
 // Loaded apart, so that this page never waits for a form most visits do not open.
@@ -30,8 +34,8 @@ const ReportBugDialog = lazy(() =>
   })),
 );
 
-/** Every product of the company: what waits for a person first, then how each one is
-    doing, then the bugs that belong to none of them yet. */
+/** Every product of the company: portfolio pulse, what waits for a person first,
+    filterable products directory, and unsorted bugs to triage. */
 export function AllProducts() {
   const home = useProducts((s) => s.home);
   const error = useProducts((s) => s.error);
@@ -42,10 +46,14 @@ export function AllProducts() {
       </div>
     );
   return (
-    <div className="h-full overflow-y-auto b-scroll p-5 space-y-5">
+    <div
+      className="h-full overflow-y-auto b-scroll p-4 sm:p-7 space-y-4"
+      style={{ background: "var(--b-page)" }}
+    >
       <Head home={home} />
       {home.products.length ? (
         <>
+          <PortfolioPulse home={home} />
           <NeedsYouList home={home} />
           <ProductList home={home} />
         </>
@@ -58,25 +66,27 @@ export function AllProducts() {
 }
 
 function Head({ home }: { home: ProductsHome }) {
-  const { products, allPaused } = home;
-  const mayPause = useMay("admin");
+  const { products, allPaused, needsYou } = home;
+  const mayAdmin = useMay("admin");
   const { busy, error, run } = useAction();
   const [reporting, setReporting] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const primaryAdd = mayAdmin && products.length > 0 && needsYou.length === 0;
   return (
     <header className="space-y-2">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="b-h text-xl">Products</h1>
-          <Muted className="block mt-1">
+          <p className="text-sm mt-1" style={{ color: "var(--b-pitch-600)" }}>
             {[
               products.length > 0 && managersLine(products),
               allPaused && "Everything is paused.",
             ]
               .filter(Boolean)
               .join(" ")}
-          </Muted>
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setReporting(true)}
@@ -85,15 +95,25 @@ function Head({ home }: { home: ProductsHome }) {
             <FaIcon name="bug" className="w-3 h-3" />
             Report a bug
           </button>
-          {mayPause && products.length > 0 && (
+          {mayAdmin && products.length > 0 && (
             <button
               type="button"
               disabled={busy}
               onClick={() => run(() => productApi.pauseAll(!allPaused))}
-              className="b-btn b-btn-secondary"
+              className="hidden sm:inline-flex b-btn b-btn-secondary"
             >
               <FaIcon name={allPaused ? "play" : "pause"} className="w-3 h-3" />
               {allPaused ? "Go on" : "Pause everything"}
+            </button>
+          )}
+          {mayAdmin && products.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className={`hidden sm:inline-flex b-btn ${primaryAdd ? "b-btn-bolster" : "b-btn-secondary"}`}
+            >
+              <FaIcon name="plus" className="w-3 h-3" />
+              Add a product
             </button>
           )}
         </div>
@@ -108,6 +128,7 @@ function Head({ home }: { home: ProductsHome }) {
           />
         </OpensLater>
       )}
+      {adding && <AddProductDialog onClose={() => setAdding(false)} />}
     </header>
   );
 }
@@ -119,6 +140,107 @@ function managersLine(products: Product[]) {
     ? `${on} of ${plural(products.length, "product")} ${on === 1 ? "has" : "have"} a product manager`
     : `None of ${plural(products.length, "product")} has a product manager yet`;
   return `${line}${setup ? `, and ${setup} ${setup === 1 ? "is" : "are"} being set up` : ""}.`;
+}
+
+function PortfolioPulse({ home }: { home: ProductsHome }) {
+  const { products, needsYou, unsorted } = home;
+  const now = new Date();
+  const prevMonday = addWeeks(mondayOf(now), -2);
+
+  const readyToMerge = needsYou.filter(
+    (item) => item.action === "Review",
+  ).length;
+  const activeManagers = products.filter((p) => p.stage === "on").length;
+  const settingUp = products.filter((p) => p.stage === "setup").length;
+
+  let peopleNow = 0;
+  let peoplePrev = 0;
+  let measuredProducts = 0;
+  for (const p of products) {
+    const lw = lastWeek(p.usage, now);
+    if (lw) {
+      peopleNow += lw.people;
+      measuredProducts += 1;
+    }
+    const prev = p.usage.find((u) => u.week === prevMonday);
+    if (prev) peoplePrev += prev.people;
+  }
+  const peopleDelta =
+    measuredProducts > 0 && peoplePrev > 0
+      ? Math.round(((peopleNow - peoplePrev) / peoplePrev) * 100)
+      : null;
+
+  const openBugs = products.reduce((sum, p) => sum + p.openBugs, 0);
+
+  return (
+    <section
+      aria-label="Portfolio summary"
+      className="grid grid-cols-2 lg:grid-cols-4 gap-3"
+    >
+      <KpiCard
+        label="Waiting for a decision"
+        value={String(needsYou.length)}
+        end={
+          readyToMerge > 0 && (
+            <Pill tone="info">{readyToMerge} ready to merge</Pill>
+          )
+        }
+      />
+      <KpiCard
+        label="Active product managers"
+        value={`${activeManagers} / ${products.length}`}
+        end={settingUp > 0 && <Muted>{settingUp} setting up</Muted>}
+      />
+      <KpiCard
+        label="People last week"
+        value={measuredProducts > 0 ? count(peopleNow) : NOT_MEASURED}
+        end={
+          peopleDelta !== null && (
+            <Pill tone={peopleDelta >= 0 ? "info" : "warn"}>
+              {peopleDelta >= 0 ? `+${peopleDelta}%` : `${peopleDelta}%`}
+            </Pill>
+          )
+        }
+      />
+      <KpiCard
+        label="Open bugs"
+        value={String(openBugs)}
+        end={
+          unsorted.length > 0 && (
+            <Pill tone="warn">{unsorted.length} to sort</Pill>
+          )
+        }
+      />
+    </section>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  end,
+}: {
+  label: string;
+  value: string;
+  end?: React.ReactNode;
+}) {
+  return (
+    <div
+      className="rounded-(--b-radius-card) px-4 py-3.5 flex flex-col gap-1 min-w-0"
+      style={{
+        background: "var(--b-white)",
+        border: "1px solid var(--b-line-card)",
+      }}
+    >
+      <Muted className="truncate">{label}</Muted>
+      <div className="flex items-baseline justify-between gap-2 min-w-0">
+        <span className="b-h text-[22px] leading-tight tabular-nums truncate">
+          {value}
+        </span>
+        {end && <span className="hidden sm:inline-flex shrink-0">{end}</span>}
+      </div>
+    </div>
+  );
 }
 
 function NoProducts() {
@@ -151,16 +273,22 @@ function NoProducts() {
 
 const ACTIONS: Record<
   NeedsYou["action"],
-  { icon: FaIconName; open: (item: NeedsYou) => void }
+  {
+    icon: FaIconName;
+    tint: "info" | "warn" | "plain";
+    open: (item: NeedsYou) => void;
+  }
 > = {
-  Review: { icon: "pullRequest", open: openWork },
-  Look: { icon: "sparkles", open: openWork },
+  Review: { icon: "pullRequest", tint: "info", open: openWork },
+  Look: { icon: "sparkles", tint: "plain", open: openWork },
   Confirm: {
     icon: "listBullet",
+    tint: "warn",
     open: ({ productId }) => openProduct(productId, { tab: "spec" }),
   },
   Continue: {
     icon: "box",
+    tint: "warn",
     open: ({ productId }) => openProduct(productId, { tab: "setup" }),
   },
 };
@@ -169,21 +297,29 @@ function openWork({ productId, changeId }: NeedsYou) {
   openProduct(productId, { tab: "work", changeId: changeId ?? undefined });
 }
 
-/* On a phone each thing is a card of its own with a button as wide as the card, so that
-   it can be pressed with a thumb. On a wider page they are lines of one card. */
-const ONE_CARD =
-  "sm:bg-(--b-white) sm:border sm:border-(--b-line-card) sm:rounded-(--b-radius-card) sm:[box-shadow:var(--b-shadow-sm)] sm:p-5";
-const OWN_CARD =
-  "max-sm:bg-(--b-white) max-sm:border max-sm:border-(--b-line-card) max-sm:rounded-(--b-radius-card) max-sm:[box-shadow:var(--b-shadow-sm)] max-sm:p-4";
+const KIND_TINT = {
+  info: {
+    background: "var(--b-blueprint-50)",
+    color: "var(--b-blueprint-600)",
+  },
+  warn: {
+    background: "var(--b-orange-100)",
+    color: "var(--b-orange-900)",
+  },
+  plain: {
+    background: "var(--b-cement-200)",
+    color: "var(--b-pitch)",
+  },
+} as const;
 
 function NeedsYouList({ home }: { home: ProductsHome }) {
   const { needsYou, products } = home;
   const nameOf = (id: string) => products.find((p) => p.id === id)?.name;
   return (
-    <section className={`space-y-3 sm:space-y-1 ${ONE_CARD}`}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+    <section className="sm:rounded-(--b-radius-card) sm:overflow-hidden sm:bg-(--b-white) sm:border sm:border-(--b-line-card)">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-2.5 sm:mb-0 sm:px-5 sm:py-3.5 sm:border-b sm:border-(--b-line-card)">
         <h2 className="b-h text-base flex items-center gap-2">
-          Needs you <YouCount count={needsYou.length} />
+          Needs you <CountBadge count={needsYou.length} tone="info" />
         </h2>
         {needsYou.length > 0 && (
           <Muted>
@@ -193,20 +329,25 @@ function NeedsYouList({ home }: { home: ProductsHome }) {
         )}
       </div>
       {needsYou.length ? (
-        <ul className="max-sm:space-y-3">
+        <ul className="space-y-2.5 sm:space-y-0 sm:divide-y sm:divide-(--b-line-card)">
           {needsYou.map((item, i) => {
-            const { icon, open } = ACTIONS[item.action];
+            const { icon, tint, open } = ACTIONS[item.action];
+            const iconStyle = KIND_TINT[item.stuck ? "warn" : tint];
             return (
               <li
                 key={`${item.productId}:${item.changeId}:${item.action}`}
-                className={`flex max-sm:flex-col sm:items-center gap-x-4 gap-y-3 sm:py-2.5 sm:border-t sm:first:border-t-0 sm:border-(--b-line-card) ${OWN_CARD}`}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:px-5 sm:py-3.5 rounded-(--b-radius-card) sm:rounded-none bg-(--b-white) border border-(--b-line-card) sm:border-0"
               >
                 <div className="flex-1 min-w-0 flex items-start gap-3">
-                  <FaIcon
-                    name={item.stuck ? "warning" : icon}
-                    className="w-3.5 h-3.5 mt-1 shrink-0"
-                    style={{ color: "var(--b-pitch-600)" }}
-                  />
+                  <span
+                    className="w-7 h-7 rounded-(--b-radius) grid place-items-center shrink-0 mt-0.5"
+                    style={iconStyle}
+                  >
+                    <FaIcon
+                      name={item.stuck ? "warning" : icon}
+                      className="w-3.5 h-3.5"
+                    />
+                  </span>
                   <div className="min-w-0 break-words">
                     <div
                       className="text-sm font-medium"
@@ -225,7 +366,7 @@ function NeedsYouList({ home }: { home: ProductsHome }) {
                   type="button"
                   onClick={() => open(item)}
                   aria-label={`${item.action}: ${item.title}`}
-                  className={`b-btn max-sm:w-full max-sm:h-10 ${i === 0 ? "b-btn-bolster" : "b-btn-secondary"}`}
+                  className={`b-btn max-sm:w-full max-sm:h-9 shrink-0 ${i === 0 ? "b-btn-bolster" : "b-btn-secondary"}`}
                 >
                   {item.action}
                 </button>
@@ -234,55 +375,154 @@ function NeedsYouList({ home }: { home: ProductsHome }) {
           })}
         </ul>
       ) : (
-        <Muted className="block">
-          Nothing now. Finished changes and plans to decide on show here.
-        </Muted>
+        <div className="px-0 sm:px-5 py-3">
+          <Muted className="block">
+            Nothing now. Finished changes and plans to decide on show here.
+          </Muted>
+        </div>
       )}
     </section>
   );
 }
 
 const COLUMNS =
-  "@4xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1.5fr)_5rem_6rem_4.5rem]";
+  "@4xl:grid-cols-[minmax(170px,1.45fr)_136px_136px_minmax(145px,1.2fr)_74px_96px_76px]";
 
 function ProductList({ home }: { home: ProductsHome }) {
+  const filter = useProducts((s) => s.directoryFilter);
+  const search = useProducts((s) => s.directorySearch);
+  const setFilter = useProducts((s) => s.setDirectoryFilter);
+  const setSearch = useProducts((s) => s.setDirectorySearch);
+
+  const counts = {
+    all: home.products.length,
+    needs_you: home.products.filter((p) => p.needsYou > 0).length,
+    active: home.products.filter((p) => p.stage === "on").length,
+    setup: home.products.filter((p) => p.stage === "setup").length,
+  };
+
+  const query = search.trim().toLowerCase();
+  const visible = home.products.filter((p) => {
+    if (filter === "needs_you" && p.needsYou === 0) return false;
+    if (filter === "active" && p.stage !== "on") return false;
+    if (filter === "setup" && p.stage !== "setup") return false;
+    if (query) {
+      const hay = `${p.name} ${p.handle} ${p.covers}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  const filters: { id: DirectoryFilter; label: string }[] = [
+    { id: "all", label: `All (${counts.all})` },
+    { id: "needs_you", label: `Needs you (${counts.needs_you})` },
+    { id: "active", label: `Active (${counts.active})` },
+    { id: "setup", label: `Setting up (${counts.setup})` },
+  ];
+
   return (
-    <section aria-label="Every product" className="@container">
-      <div className="@4xl:bg-(--b-white) @4xl:border @4xl:border-(--b-line-card) @4xl:rounded-(--b-radius-card) @4xl:[box-shadow:var(--b-shadow-sm)]">
-        <ColumnNames
-          className={`px-5 ${COLUMNS}`}
-          names={[
-            "Product",
-            "Must-keeps",
-            "People using it",
-            "North star, last 4 weeks",
-            "Open bugs",
-            "Manager",
-            "Needs you",
-          ]}
-        />
-        <ul className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] @4xl:block">
-          {home.products.map((product) => (
-            <ProductRow
-              key={product.id}
-              product={product}
-              allPaused={home.allPaused}
+    <section
+      aria-label="Every product"
+      className="@container space-y-2.5 @4xl:space-y-0"
+    >
+      <div className="@4xl:bg-(--b-white) @4xl:border @4xl:border-(--b-line-card) @4xl:rounded-(--b-radius-card) @4xl:overflow-hidden">
+        {/* Filter & search toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 @4xl:px-5 @4xl:py-3 @4xl:border-b @4xl:border-(--b-line-card)">
+          <fieldset
+            className="inline-flex gap-0.5 p-0.5 rounded-(--b-radius) overflow-x-auto b-no-scrollbar max-w-full border-0 m-0"
+            style={{ background: "var(--b-cement-200)" }}
+          >
+            <legend className="sr-only">Filter products by state</legend>
+            {filters.map((item) => {
+              const active = filter === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setFilter(item.id)}
+                  aria-pressed={active}
+                  className="px-2.5 py-1 rounded-(--b-radius-control) text-xs font-medium whitespace-nowrap transition-colors"
+                  style={
+                    active
+                      ? {
+                          background: "var(--b-white)",
+                          color: "var(--b-pitch)",
+                        }
+                      : { color: "var(--b-pitch-600)" }
+                  }
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </fieldset>
+          <label className="relative flex items-center w-full sm:w-60">
+            <FaIcon
+              name="search"
+              className="w-3.5 h-3.5 absolute left-2.5 pointer-events-none"
+              style={{ color: "var(--b-pitch-500)" }}
             />
-          ))}
-        </ul>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter products"
+              aria-label="Filter products"
+              className="b-input w-full h-8 pl-8 pr-2.5 text-xs"
+            />
+          </label>
+        </div>
+
+        {/* Desktop table header */}
+        <div
+          aria-hidden="true"
+          className={`hidden @4xl:grid items-center gap-3 px-5 h-9 text-xs font-medium border-b border-(--b-line-card) ${COLUMNS}`}
+          style={{
+            background: "var(--b-page)",
+            color: "var(--b-pitch-600)",
+          }}
+        >
+          <span>Product</span>
+          <span>Must-keeps</span>
+          <span>People last week</span>
+          <span>North star (4w)</span>
+          <span>Bugs</span>
+          <span>Manager</span>
+          <span>Needs you</span>
+        </div>
+
+        {visible.length > 0 ? (
+          <ul className="grid gap-2.5 @4xl:gap-0 grid-cols-1 @4xl:block @4xl:divide-y @4xl:divide-(--b-line-card)">
+            {visible.map((product) => (
+              <ProductRow
+                key={product.id}
+                product={product}
+                allPaused={home.allPaused}
+              />
+            ))}
+          </ul>
+        ) : (
+          <div className="p-6 text-center">
+            <Muted>No products match this filter.</Muted>
+          </div>
+        )}
       </div>
     </section>
   );
 }
 
 const measured = (value: number) => (
-  <span className="text-sm font-medium" style={{ color: "var(--b-pitch)" }}>
+  <span
+    className="text-sm font-medium tabular-nums"
+    style={{ color: "var(--b-pitch)" }}
+  >
     {count(value)}
   </span>
 );
 
-/** One product. The whole row opens it, through the button that is its name: that
-    button is stretched over the row, so there is one thing to reach with the keyboard. */
+/** One product. The whole row opens it through the stretched button on its name,
+    so keyboard navigation has a single stop per row. Each metric is rendered once and
+    laid out as a compact card on narrow screens or a 7-column row on desktop. */
 function ProductRow({
   product,
   allPaused,
@@ -292,23 +532,31 @@ function ProductRow({
 }) {
   const { usage, keeps } = product;
   const { northStar } = product.spec;
-  // The same weeks as under Health, so that the two pages never disagree.
   const now = new Date();
   const week = lastWeek(usage, now);
   const star = lastFourWeeks(usage, northStar?.name, now);
+
   return (
     <li
-      className={`relative grid content-start items-center gap-x-4 gap-y-2 p-4 rounded-(--b-radius-card) bg-(--b-white) border border-(--b-line-card) @4xl:rounded-none @4xl:border-0 @4xl:border-t @4xl:px-5 @4xl:py-2 @4xl:min-h-12 @4xl:last:rounded-b-(--b-radius-card) hover:bg-(--b-cement-50) ${COLUMNS}`}
+      className={`relative grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-(--b-radius-card) bg-(--b-white) border border-(--b-line-card) p-4 @4xl:p-0 @4xl:rounded-none @4xl:border-0 @4xl:px-5 @4xl:py-2.5 @4xl:min-h-[54px] @4xl:items-center @4xl:gap-3 hover:bg-(--b-cement-50) ${COLUMNS}`}
     >
-      <button
-        type="button"
-        onClick={() => openProduct(product.id)}
-        className="text-left text-sm font-medium min-w-0 break-words after:absolute after:inset-0"
-        style={{ color: "var(--b-pitch)" }}
-      >
-        {product.name}
-      </button>
-      <Cell name="Must-keeps">
+      {/* Product name & handle */}
+      <div className="col-span-2 @4xl:col-span-1 min-w-0">
+        <button
+          type="button"
+          onClick={() => openProduct(product.id)}
+          className="text-left text-sm font-medium min-w-0 break-words after:absolute after:inset-0"
+          style={{ color: "var(--b-pitch)" }}
+        >
+          {product.name}
+        </button>
+        <Muted className="block truncate">
+          {product.stage === "setup" ? "Setting up" : `@${product.handle}`}
+        </Muted>
+      </div>
+
+      {/* Must-keeps */}
+      <div className="col-span-3 @4xl:col-span-1 min-w-0 order-5 @4xl:order-none">
         {keeps.confirmed || keeps.unread ? (
           <span className="flex flex-wrap gap-1">
             {keeps.confirmed > 0 && (
@@ -319,45 +567,72 @@ function ProductRow({
             )}
           </span>
         ) : (
-          <Muted>None yet</Muted>
+          <Muted className="hidden @4xl:inline">None yet</Muted>
         )}
-      </Cell>
-      <Cell name="People using it">
+      </div>
+
+      {/* People last week */}
+      <div className="min-w-0 order-2 @4xl:order-none pt-2.5 @4xl:pt-0 border-t border-(--b-line-card) @4xl:border-t-0">
+        <Muted className="block @4xl:hidden">People</Muted>
         {week ? (
           <span
-            className="flex items-center gap-3"
+            className="inline-flex items-center gap-2.5"
             title={`People in the week of ${day(week.week)}`}
           >
-            <PeopleLine weeks={usage.filter((u) => u.week <= week.week)} />
+            <span className="hidden @4xl:inline-flex">
+              <PeopleLine weeks={usage.filter((u) => u.week <= week.week)} />
+            </span>
             {measured(week.people)}
           </span>
         ) : (
           <Muted>{NOT_MEASURED}</Muted>
         )}
-      </Cell>
-      <Cell name="North star, last 4 weeks">
+      </div>
+
+      {/* North star (4w) */}
+      <div className="min-w-0 order-3 @4xl:order-none pt-2.5 @4xl:pt-0 border-t border-(--b-line-card) @4xl:border-t-0 truncate">
+        <Muted className="block @4xl:hidden">North star</Muted>
         {northStar && star.finished !== null ? (
           <span>
             {measured(star.finished)}{" "}
-            <Muted>
+            <Muted className="hidden @4xl:inline">
               {northStar.name}
-              {/* Counting began, or the north star changed, less than 4 weeks ago. */}
               {star.weeks < 4 && ` in ${plural(star.weeks, "week")}`}
             </Muted>
           </span>
         ) : (
           <Muted>{NOT_MEASURED}</Muted>
         )}
-      </Cell>
-      <Cell name="Open bugs" className="text-sm @4xl:justify-end @4xl:max-w-15">
-        {String(product.openBugs)}
-      </Cell>
-      <Cell name="Manager">
+      </div>
+
+      {/* Open bugs */}
+      <div className="min-w-0 order-4 @4xl:order-none pt-2.5 @4xl:pt-0 border-t border-(--b-line-card) @4xl:border-t-0">
+        <Muted className="block @4xl:hidden">Open bugs</Muted>
+        {product.openBugs >= 5 ? (
+          <Pill tone="bad">{product.openBugs}</Pill>
+        ) : (
+          <span
+            className="text-sm font-medium tabular-nums"
+            style={{ color: "var(--b-pitch)" }}
+          >
+            {product.openBugs}
+          </span>
+        )}
+      </div>
+
+      {/* Manager */}
+      <div className="min-w-0 order-1 @4xl:order-none justify-self-end @4xl:justify-self-start">
         <Manager product={product} allPaused={allPaused} />
-      </Cell>
-      <Cell name="Needs you">
-        {product.needsYou > 0 && <YouCount count={product.needsYou} />}
-      </Cell>
+      </div>
+
+      {/* Needs you */}
+      <div className="hidden @4xl:block min-w-0">
+        {product.needsYou > 0 ? (
+          <YouCount count={product.needsYou} />
+        ) : (
+          <Muted>—</Muted>
+        )}
+      </div>
     </li>
   );
 }
@@ -382,7 +657,6 @@ function Manager({
       type="button"
       onClick={() => openProduct(product.id, { tab: "setup" })}
       aria-label={`Set up ${product.name}`}
-      // Above the button that covers the row.
       className="b-btn b-btn-secondary relative z-1"
     >
       Set up
@@ -390,21 +664,17 @@ function Manager({
   );
 }
 
-const LINE = { width: 72, height: 20, edge: 3 };
+const LINE = { width: 56, height: 18, edge: 2.5 };
 
-/** How the number of people went over the last weeks. Only its shape, because the number
-    that matters stands beside it, so it is left out for screen readers. One week alone
-    has no shape, and nothing is drawn. */
+/** Sparkline of people using the product over recent weeks. */
 function PeopleLine({ weeks }: { weeks: UsageWeek[] }) {
   if (weeks.length < 2) return null;
   const { width, height, edge } = LINE;
-  // Placed by date, so that weeks nobody counted leave a longer stretch.
   const at = weeks.map((w) => Date.parse(w.week));
   const first = at[0];
-  const span = at[at.length - 1] - first;
+  const span = at[at.length - 1] - first || 1;
   const counts = weeks.map((w) => w.people);
   const low = Math.min(...counts);
-  // The same number every week is a flat line, not a division by zero.
   const range = Math.max(...counts) - low || 1;
   const points = counts.map((n, i) => [
     edge + ((at[i] - first) / span) * (width - 2 * edge),
@@ -423,11 +693,11 @@ function PeopleLine({ weeks }: { weeks: UsageWeek[] }) {
         points={points.map((p) => p.join(",")).join(" ")}
         fill="none"
         stroke="currentColor"
-        strokeWidth={1.5}
+        strokeWidth={1.6}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx={endX} cy={endY} r={2.5} fill="currentColor" />
+      <circle cx={endX} cy={endY} r={2.2} fill="currentColor" />
     </svg>
   );
 }
@@ -440,36 +710,45 @@ function UnsortedBugs({ home }: { home: ProductsHome }) {
   const { unsorted, products } = home;
   const shown = all ? unsorted : unsorted.slice(0, FIRST_BUGS);
   return (
-    <Section
-      title={
-        <>
-          Sort these bugs <YouCount count={unsorted.length} />
-        </>
-      }
-      help="No product was a clear match. Say where each one belongs."
+    <section
+      className="rounded-(--b-radius-card) overflow-hidden"
+      style={{
+        background: "var(--b-white)",
+        border: "1px solid var(--b-line-card)",
+      }}
     >
-      <ul>
+      <div
+        className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2"
+        style={{ borderBottom: "1px solid var(--b-line-card)" }}
+      >
+        <h2 className="b-h text-base flex items-center gap-2">
+          Sort incoming bugs <CountBadge count={unsorted.length} tone="warn" />
+        </h2>
+        <Muted>No product was a clear match. Say where each one belongs.</Muted>
+      </div>
+      <ul className="divide-y divide-(--b-line-card)">
         {shown.map((bug) => (
           <UnsortedBug key={bug.id} bug={bug} products={products} />
         ))}
       </ul>
       {unsorted.length > shown.length && (
-        <button
-          type="button"
-          onClick={() => setAll(true)}
-          className="b-btn b-btn-ghost"
+        <div
+          className="px-4 sm:px-5 py-2.5"
+          style={{ borderTop: "1px solid var(--b-line-card)" }}
         >
-          Show all {unsorted.length}
-        </button>
+          <button
+            type="button"
+            onClick={() => setAll(true)}
+            className="b-btn b-btn-ghost"
+          >
+            Show all {unsorted.length}
+          </button>
+        </div>
       )}
-    </Section>
+    </section>
   );
 }
 
-/** One bug that nobody could place. Yes agrees with the guess. Without a guess there is
-    nothing to agree with, so it shows the list of products. The guess can change while
-    this is open, so only what the person picked is remembered, and Yes always means the
-    product that is named. */
 function UnsortedBug({ bug, products }: { bug: Bug; products: Product[] }) {
   const guess = products.find((p) => p.id === bug.guessId);
   const [other, setOther] = useState(false);
@@ -478,8 +757,8 @@ function UnsortedBug({ bug, products }: { bug: Bug; products: Product[] }) {
   const productId = picked ?? guess?.id ?? "";
   const { busy, error, run } = useAction();
   return (
-    <li className="py-3 border-t first:border-t-0 border-(--b-line-card) space-y-2">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5">
+    <li className="px-4 sm:px-5 py-3.5 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
         <div className="flex-1 basis-64 min-w-0 flex items-start gap-3">
           <FaIcon
             name="bug"

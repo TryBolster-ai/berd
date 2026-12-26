@@ -154,6 +154,8 @@ beforeEach(() => {
     details: {},
     place: { page: "all" },
     error: "",
+    directoryFilter: "all",
+    directorySearch: "",
   });
 });
 
@@ -280,6 +282,36 @@ describe("all products", () => {
     });
     render(<AllProducts />);
     noButton("Pause everything");
+  });
+
+  it("filters the products directory by state and search text", async () => {
+    const user = userEvent.setup();
+    useProducts.setState({
+      home: home({
+        products: [
+          product({ id: "boats", name: "Boats", stage: "on", needsYou: 2 }),
+          product({ id: "docks", name: "Docks", stage: "setup", needsYou: 0 }),
+          product({ id: "ropes", name: "Ropes", stage: "on", needsYou: 0 }),
+        ],
+      }),
+    });
+    render(<AllProducts />);
+    const directory = () =>
+      within(screen.getByRole("region", { name: "Every product" }));
+    expect(directory().getAllByRole("listitem")).toHaveLength(3);
+
+    await user.click(button("Needs you (1)"));
+    expect(directory().getAllByRole("listitem")).toHaveLength(1);
+    expect(directory().getByText("Boats")).toBeInTheDocument();
+
+    await user.click(button("Setting up (1)"));
+    expect(directory().getAllByRole("listitem")).toHaveLength(1);
+    expect(directory().getByText("Docks")).toBeInTheDocument();
+
+    await user.click(button("All (3)"));
+    await user.type(screen.getByLabelText("Filter products"), "rop");
+    expect(directory().getAllByRole("listitem")).toHaveLength(1);
+    expect(directory().getByText("Ropes")).toBeInTheDocument();
   });
 });
 
@@ -497,7 +529,7 @@ describe("work", () => {
       />,
     );
     expect(
-      within(screen.getByRole("region", { name: "Next" }))
+      within(screen.getByRole("region", { name: "Up next" }))
         .getAllByRole("article")
         .map((card) => card.textContent),
     ).toEqual([
@@ -727,6 +759,15 @@ describe("one change in full", () => {
     expect(screen.queryByText("+new 59")).not.toBeInTheDocument();
     await user.click(button("Show all 61 lines"));
     expect(screen.getByText("+new 59")).toBeInTheDocument();
+  });
+
+  it("shows summary chips and verified must-keeps on a ready change", () => {
+    render(<ReviewPage detail={detail()} change={ready} />);
+    expect(screen.getByText("1 of 2 checks passed")).toBeInTheDocument();
+    expect(screen.getAllByText("1 file · +60 −1").length).toBeGreaterThan(0);
+    expect(screen.getByText("Cost $4.30")).toBeInTheDocument();
+    expect(screen.getByText("Must-keeps verified")).toBeInTheDocument();
+    expect(screen.getByText("The map opens fast")).toBeInTheDocument();
   });
 
   it("shows the plan instead of a decision while there is nothing to merge", () => {

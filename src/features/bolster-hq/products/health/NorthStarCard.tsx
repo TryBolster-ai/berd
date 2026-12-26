@@ -1,4 +1,4 @@
-import { Empty, Muted, Section } from "../parts";
+import { Empty, Muted, Pill, Section } from "../parts";
 import type { Product } from "../types";
 import { openProduct } from "../useProducts";
 import { lastFourWeeks } from "./weeks";
@@ -40,13 +40,14 @@ export function NorthStarCard({
   );
   return (
     <Section
-      title={`North star: ${star.name}`}
+      title="North star"
+      help={star.name}
       end={
-        <Muted>
+        <Pill tone="info">
           {four.weeks === 0 || four.weeks === 4
             ? "Last 4 weeks"
-            : `${four.weeks} of the last 4 weeks counted`}
-        </Muted>
+            : `${four.weeks} of 4 weeks`}
+        </Pill>
       }
     >
       {star.why && <Muted className="block">{star.why}</Muted>}
@@ -82,11 +83,11 @@ function Bar({
       ) : (
         <dd className="flex-1 flex items-center gap-3">
           <span
-            className="flex-1 h-5 rounded-[4px] overflow-hidden"
+            className="flex-1 h-2 rounded-full overflow-hidden"
             style={{ background: "var(--b-cement-200)" }}
           >
             <span
-              className="block h-full rounded-[4px]"
+              className="block h-full rounded-full"
               style={{
                 width: `${most ? (value / most) * 100 : 0}%`,
                 // Something that happened is never drawn as nothing.
@@ -95,7 +96,9 @@ function Bar({
               }}
             />
           </span>
-          <Muted className="w-14 text-right tabular-nums">{count(value)}</Muted>
+          <Muted className="w-14 text-right tabular-nums font-medium">
+            {count(value)}
+          </Muted>
         </dd>
       )}
     </div>

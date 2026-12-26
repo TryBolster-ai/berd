@@ -383,6 +383,29 @@ describe("Usage", () => {
     });
     expect(row).toHaveTextContent("803.000Change 1, Release a");
   });
+
+  it("switches chart range with 8w, 14w, and 26w buttons and links Master spec and Master design", async () => {
+    const user = userEvent.setup();
+    show(
+      "usage",
+      detailOf(
+        {},
+        { usage: [week("2026-12-14"), week("2026-12-21", { people: 20 })] },
+      ),
+    );
+    const btn8w = screen.getByRole("button", { name: "8w" });
+    const btn14w = screen.getByRole("button", { name: "14w" });
+    expect(btn14w).toHaveAttribute("aria-pressed", "true");
+    await user.click(btn8w);
+    expect(btn8w).toHaveAttribute("aria-pressed", "true");
+    expect(btn14w).toHaveAttribute("aria-pressed", "false");
+
+    const [openSpec] = screen.getAllByRole("button", {
+      name: "Open & iterate",
+    });
+    await user.click(openSpec);
+    expect(useProducts.getState().place).toMatchObject({ tab: "spec" });
+  });
 });
 
 describe("Bugs", () => {

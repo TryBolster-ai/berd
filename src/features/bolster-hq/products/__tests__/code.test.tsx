@@ -194,10 +194,10 @@ describe("the Code tab", () => {
     render(<ProductsView />);
     expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
     // Active coding sessions hide the tall product header to maximize vertical space;
-    // switching to another product tab and back to Code keeps the open change.
+    // switching to another product tab and back to Build keeps the open change.
     act(() => openProduct("boats", { tab: "design" }));
     expect(screen.queryByText(/The desk/)).not.toBeInTheDocument();
-    await user.click(button("Code"));
+    await user.click(button("Build"));
     expect(await screen.findByText(/with c1 open/)).toBeInTheDocument();
     // As from the sidebar, after a channel.
     act(() => useBolsterHqStore.getState().switchView("channel"));
@@ -291,11 +291,11 @@ describe("a change that somebody codes", () => {
     noButton("Continue on my computer");
   });
 
-  it("stands under Building, beside what the product manager builds", () => {
+  it("stands under Coding sessions, beside what the product manager builds", () => {
     render(
       <WorkTab detail={detail({ product: boats(), changes: [coding()] })} />,
     );
-    const column = screen.getByRole("region", { name: "Building" });
+    const column = screen.getByRole("region", { name: "Coding sessions" });
     const card = within(column).getByRole("article");
     expect(card).toHaveTextContent("Coded by Ada Brook with Claude Code");
     expect(card).not.toHaveTextContent("Build it pressed by");

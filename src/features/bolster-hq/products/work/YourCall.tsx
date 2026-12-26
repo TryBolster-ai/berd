@@ -12,9 +12,7 @@ import { HqRelease } from "./HqRelease";
 
 type Doing = "merging" | "asking" | "dropping" | "merged";
 
-/** What a person does with a finished change. Only a person merges, never an agent, and
-    now they can do it here: HQ used to send everybody to GitHub for it. That way stays,
-    for people who like to read there, and for when GitHub refuses HQ. */
+/** What a person does with a finished change. Only a person merges, never an agent. */
 export function YourCall({
   detail: { product },
   change,
@@ -28,17 +26,18 @@ export function YourCall({
   const problems = change.checks.filter((c) => c.state === "problem").length;
   const waiting = change.checks.some((c) => c.state === "waiting");
   const canMerge = mayMerge(change, product);
+  const showAskForChange = !lacksManager(product, change);
   const back = () => setDoing(null);
 
   return (
     <Section title="Your call">
-      <p className="text-sm">
+      <Muted className="block leading-5">
         {product.mayDecide
-          ? "You decide whether people get this. No agent can merge it."
+          ? "Merging sends this pull request to main. Only a person can merge."
           : `Only ${who} can merge it here. No agent can.`}
-      </p>
+      </Muted>
       {problems > 0 && (
-        <p className="text-sm" style={{ color: "var(--b-danger-ink)" }}>
+        <p className="text-xs" style={{ color: "var(--b-danger-ink)" }}>
           {plural(problems, "check")} found a problem. Read it before you merge.
         </p>
       )}
@@ -73,7 +72,7 @@ export function YourCall({
                 else if (await run(() => productApi.merge(change)))
                   setDoing("merged");
               }}
-              className="b-btn b-btn-bolster w-full"
+              className="b-btn b-btn-bolster w-full h-9.5 text-sm"
             >
               Merge
             </button>
@@ -81,46 +80,70 @@ export function YourCall({
           {change.prUrl && (
             <GitHubButton
               url={change.prUrl}
-              className={`b-btn w-full ${canMerge ? "b-btn-secondary" : "b-btn-bolster"}`}
+              className={`b-btn w-full ${canMerge ? "b-btn-secondary" : "b-btn-bolster h-9.5 text-sm"}`}
             >
               Merge on GitHub
             </GitHubButton>
           )}
-          <CodeButton
-            change={change}
-            product={product}
-            className="b-btn b-btn-secondary w-full"
-          />
-          {/* An agent of HQ's makes that change, so there has to be one. */}
-          {!lacksManager(product, change) && (
-            <button
-              type="button"
-              onClick={() => setDoing("asking")}
+
+          <div
+            className={
+              showAskForChange
+                ? "grid grid-cols-2 gap-2"
+                : "flex flex-col gap-2"
+            }
+          >
+            {showAskForChange && (
+              <button
+                type="button"
+                onClick={() => setDoing("asking")}
+                className="b-btn b-btn-secondary w-full"
+              >
+                Ask for a change
+              </button>
+            )}
+            <CodeButton
+              change={change}
+              product={product}
               className="b-btn b-btn-secondary w-full"
-            >
-              Ask for a change
-            </button>
-          )}
+            />
+          </div>
+
           {product.mayDecide && (
             <button
               type="button"
               onClick={() => setDoing("dropping")}
-              className="b-btn b-btn-ghost w-full"
+              className="b-btn w-full"
+              style={{
+                background: "var(--b-white)",
+                border: "1px solid var(--b-line-card)",
+                color: "var(--b-danger-ink)",
+              }}
             >
               Drop it
             </button>
           )}
           <ErrorText>{error}</ErrorText>
+
+          {change.prNumber !== null && (
+            <div
+              className="px-3 py-2 rounded-(--b-radius) text-xs"
+              style={{
+                background: "var(--b-cement-200)",
+                color: "var(--b-pitch-600)",
+              }}
+            >
+              PR #{change.prNumber}
+              {change.branch ? ` · ${change.branch}` : ""}
+            </div>
+          )}
         </div>
       )}
     </Section>
   );
 }
 
-/** The second yes, when a check did not pass or nothing was checked. It names what is
-    open, because "merge anyway" alone says nothing about what a person takes on. It is
-    about the version it was asked for: when a newer one arrives meanwhile the server
-    refuses, and nobody agrees to something that is not on the screen. */
+/** The second yes, when a check did not pass or nothing was checked. */
 function MergeAnyway({
   change,
   onMerged,
@@ -167,9 +190,7 @@ function MergeAnyway({
   );
 }
 
-/** Sends the change back with what is still wrong. The same pull request is changed, so
-    what was already good about it is kept. That is building, which costs money, so from
-    people who may not decide it goes to the chat as a message about this change. */
+/** Sends the change back with what is still wrong. */
 function AskForMore({
   change,
   mayDecide,

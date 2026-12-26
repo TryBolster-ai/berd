@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { FaIcon } from "../../components/FaIcon";
 import { ErrorText, INPUT_CLASS } from "../../workflows/fields";
 import {
   day,
@@ -17,8 +16,8 @@ import { NorthStarDialog } from "./NorthStarDialog";
 import { BusyLine, Button, sentence, useWhoDecides } from "./pieces";
 import { StartCount } from "./SetupSteps";
 
-/** What the product is for and what every change has to leave alone. This is the one
-    copy, and the product manager reads it before each plan. */
+/** Master spec: 3-column Product Charter above the full-width Must-keep contract.
+    This is the one copy, and the product manager reads it before each plan. */
 export function SpecTab({ detail }: { detail: ProductDetail }) {
   const { product, busy } = detail;
   const { spec } = product;
@@ -30,39 +29,46 @@ export function SpecTab({ detail }: { detail: ProductDetail }) {
       productApi.updateSpec(product.id, { [field]: written }),
   });
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5">
-      <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_327px]">
-        <MustKeeps detail={detail} />
-        <div className="space-y-4 min-w-0">
-          {busy && <BusyLine>{busy}</BusyLine>}
-          <SpecText
-            title="What it is for"
-            empty="Nobody wrote down what it is for yet."
-            {...text("purpose")}
-          >
-            <NorthStarPart detail={detail} />
-          </SpecText>
-          <SpecText
-            title="Always"
-            empty="No standing aim yet. It is what the product should be, whatever the goal is right now."
-            {...text("always")}
-          >
-            <Compared detail={detail} />
-          </SpecText>
-          <SpecText
-            title="Goal right now"
-            empty="No goal yet. Say what should be different, and by when."
-            {...text("goal")}
-          />
-          <Dropped keeps={detail.keeps} />
-          {spec.updatedAt && (
-            <Muted className="block px-1">
-              Master copy, changed {day(spec.updatedAt)} by{" "}
-              {spec.updatedBy ? nameOf(spec.updatedBy) : `@${product.handle}`}
-            </Muted>
-          )}
-        </div>
-      </div>
+    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-4 sm:px-7 sm:py-5 space-y-4">
+      {busy && <BusyLine>{busy}</BusyLine>}
+
+      {/* 3-column Product Charter */}
+      <section
+        aria-label="Product charter"
+        className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-stretch"
+      >
+        <SpecText
+          title="What it is for"
+          empty="Nobody wrote down what it is for yet."
+          {...text("purpose")}
+        >
+          <NorthStarPart detail={detail} />
+        </SpecText>
+        <SpecText
+          title="Always"
+          empty="No standing aim yet. It is what the product should be, whatever the goal is right now."
+          {...text("always")}
+        >
+          <Compared detail={detail} />
+        </SpecText>
+        <SpecText
+          title="Goal right now"
+          empty="No goal yet. Say what should be different, and by when."
+          {...text("goal")}
+        />
+      </section>
+
+      {/* Full-width Must-keep contract */}
+      <MustKeeps detail={detail} />
+
+      <Dropped keeps={detail.keeps} />
+
+      {spec.updatedAt && (
+        <Muted className="block px-1">
+          Master copy, changed {day(spec.updatedAt)} by{" "}
+          {spec.updatedBy ? nameOf(spec.updatedBy) : `@${product.handle}`}
+        </Muted>
+      )}
     </div>
   );
 }
@@ -76,36 +82,58 @@ function MustKeeps({ detail }: { detail: ProductDetail }) {
   const [adding, setAdding] = useState(false);
   const who = useWhoDecides(product);
   const kept = detail.keeps.filter((k) => !k.droppedAt);
+  const unconfirmed = kept.filter((k) => !k.confirmedAt);
   // The ones nobody confirmed come first. They already hold changes back, and only a
   // person knows whether they are right.
-  const sorted = [
-    ...kept.filter((k) => !k.confirmedAt),
-    ...kept.filter((k) => k.confirmedAt),
-  ];
+  const sorted = [...unconfirmed, ...kept.filter((k) => k.confirmedAt)];
   const more = sorted.length - SHOWN;
+
   return (
-    <Section
-      title={<>Must keep {kept.length > 0 && <Pill>{kept.length}</Pill>}</>}
-      end={
-        product.mayDecide && (
-          <Button icon="plus" onClick={() => setAdding(true)}>
+    <section
+      className="rounded-(--b-radius-card) overflow-hidden"
+      style={{
+        background: "var(--b-white)",
+        border: "1px solid var(--b-line-card)",
+      }}
+    >
+      <div
+        className="px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-3"
+        style={{ borderBottom: "1px solid var(--b-line-card)" }}
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="b-h text-base">Must keep</h2>
+            {kept.length > 0 && <Pill>{kept.length} active</Pill>}
+            {unconfirmed.length > 0 && (
+              <Pill tone="warn">{unconfirmed.length} to confirm</Pill>
+            )}
+          </div>
+          <Muted className="block mt-1">
+            Checked by a second agent before every review. Only {who} can drop
+            one.
+          </Muted>
+        </div>
+        {product.mayDecide && (
+          <Button
+            kind="main"
+            icon="plus"
+            onClick={() => setAdding(true)}
+            className="max-sm:w-full"
+          >
             Add a must-keep
           </Button>
-        )
-      }
-    >
-      <Muted className="block">
-        A second agent checks each change against this list before you see it.
-        Trying them by itself every night is not built yet. Only {who} can drop
-        one.
-      </Muted>
+        )}
+      </div>
+
       {sorted.length === 0 ? (
-        <Empty>
-          Nothing is written down yet, so nothing is checked. Write down what
-          customers do here today and must still be able to do tomorrow.
-        </Empty>
+        <div className="p-4 sm:p-5">
+          <Empty>
+            Nothing is written down yet, so nothing is checked. Write down what
+            customers do here today and must still be able to do tomorrow.
+          </Empty>
+        </div>
       ) : (
-        <ul>
+        <ul className="divide-y divide-(--b-line-card)">
           {(all ? sorted : sorted.slice(0, SHOWN)).map((keep) => (
             <Keep
               key={keep.id}
@@ -116,19 +144,26 @@ function MustKeeps({ detail }: { detail: ProductDetail }) {
           ))}
         </ul>
       )}
+
       {more > 0 && (
-        <Button
-          kind="quiet"
-          onClick={() => setAll((v) => !v)}
-          className="-ml-3"
+        <div
+          className="px-4 sm:px-5 py-2.5"
+          style={{ borderTop: "1px solid var(--b-line-card)" }}
         >
-          {all ? "Show fewer" : `Show ${more} more`}
-        </Button>
+          <Button
+            kind="quiet"
+            onClick={() => setAll((v) => !v)}
+            className="-ml-3"
+          >
+            {all ? "Show fewer" : `Show ${more} more`}
+          </Button>
+        </div>
       )}
+
       {adding && (
         <KeepDialog productId={product.id} onClose={() => setAdding(false)} />
       )}
-    </Section>
+    </section>
   );
 }
 
@@ -143,48 +178,55 @@ function Keep({
 }) {
   const nameOf = usePersonName();
   const { busy, error, run } = useAction();
+  const isUnconfirmed = !keep.confirmedAt;
   return (
     <li
-      className="flex items-start gap-3 py-3 first:pt-3 last:pb-0"
-      style={{ borderTop: "1px solid var(--b-line-card)" }}
+      className="px-4 sm:px-5 py-3.5"
+      style={isUnconfirmed ? { background: "var(--b-orange-100)" } : undefined}
     >
-      <FaIcon
-        name="shield"
-        className="w-4 h-4 mt-0.5 shrink-0"
-        style={{ color: "var(--b-pitch)" }}
-      />
-      <div className="flex-1 min-w-0 grid gap-x-5 gap-y-1.5 break-words xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_8.5rem]">
-        <div className="min-w-0">
-          <p
-            className="text-sm font-medium"
-            style={{ color: "var(--b-pitch)" }}
-          >
-            {keep.text}
-          </p>
-          <Muted className="block mt-0.5">{keep.place}</Muted>
-        </div>
-        <p className="text-xs leading-5 min-w-0">{keep.why}</p>
-        <div className="xl:text-right space-y-1">
-          {keep.confirmedAt ? (
-            <Muted className="block leading-5">
-              Confirmed {day(keep.confirmedAt)} by {nameOf(keep.confirmedBy)}
-            </Muted>
-          ) : may ? (
-            <Button
-              disabled={busy}
-              onClick={() =>
-                run(() => productApi.confirmKeep(productId, keep.id))
-              }
+      <div className="flex items-start gap-3">
+        <div className="flex-1 min-w-0 grid gap-x-4 gap-y-2 break-words xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_156px] xl:items-start">
+          <div className="min-w-0">
+            <p
+              className="text-sm font-medium"
+              style={{ color: "var(--b-pitch)" }}
             >
-              Confirm
-            </Button>
-          ) : (
-            <Pill tone="you">Not confirmed</Pill>
-          )}
-          <ErrorText>{error}</ErrorText>
+              {keep.text}
+            </p>
+            {keep.place && <Muted className="block mt-0.5">{keep.place}</Muted>}
+          </div>
+          <p
+            className="text-xs leading-5 min-w-0"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
+            {keep.why}
+          </p>
+          <div className="xl:text-right space-y-1">
+            {keep.confirmedAt ? (
+              <div className="inline-flex flex-col xl:items-end gap-0.5">
+                <Pill>Confirmed</Pill>
+                <Muted className="block leading-4">
+                  {day(keep.confirmedAt)} · {nameOf(keep.confirmedBy)}
+                </Muted>
+              </div>
+            ) : may ? (
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  run(() => productApi.confirmKeep(productId, keep.id))
+                }
+                className="max-sm:w-full"
+              >
+                Confirm
+              </Button>
+            ) : (
+              <Pill tone="warn">Not confirmed</Pill>
+            )}
+            <ErrorText>{error}</ErrorText>
+          </div>
         </div>
+        {may && <EditKeep productId={productId} keep={keep} />}
       </div>
-      {may && <EditKeep productId={productId} keep={keep} />}
     </li>
   );
 }
@@ -266,12 +308,15 @@ function SpecText({
 
 function NorthStarPart({ detail }: { detail: ProductDetail }) {
   const { product } = detail;
-  const { northStar, oldNorthStars } = product.spec;
+  const { northStar, oldNorthStars = [] } = product.spec;
   const [changing, setChanging] = useState(false);
   return (
-    <div className="space-y-2 pt-1">
+    <div
+      className="space-y-2 pt-3"
+      style={{ borderTop: "1px solid var(--b-line-card)" }}
+    >
       <div className="flex items-center gap-3">
-        <h2 className="b-h text-base mr-auto">North star</h2>
+        <h3 className="b-h text-sm mr-auto">North star</h3>
         {product.mayDecide && (
           <Button
             kind="quiet"
@@ -289,7 +334,7 @@ function NorthStarPart({ detail }: { detail: ProductDetail }) {
           <CountAgain detail={detail} />
         </>
       ) : (
-        <p className="text-sm" style={{ color: "var(--b-pitch-600)" }}>
+        <p className="text-xs" style={{ color: "var(--b-pitch-600)" }}>
           Not picked yet. It is the one number that says customers get value.
         </p>
       )}
@@ -314,9 +359,7 @@ function NorthStarPart({ detail }: { detail: ProductDetail }) {
   );
 }
 
-/** With another north star, Bolster's code still counts the old one. Until it counts the
-    new one its numbers say "Not measured", and here is where that is put right. During
-    the setup that is a step of its own, so nothing shows here. */
+/** With another north star, Bolster's code still counts the old one. */
 function CountAgain({ detail }: { detail: ProductDetail }) {
   const { product, setup } = detail;
   if (product.stage !== "on" || setup.count === "done") return null;
@@ -350,7 +393,12 @@ function Star({ star, handle }: { star: NorthStar; handle: string }) {
   const nameOf = usePersonName();
   return (
     <div className="break-words">
-      <p className="text-sm first-letter:uppercase">{star.name}</p>
+      <p
+        className="text-sm font-medium first-letter:uppercase"
+        style={{ color: "var(--b-pitch)" }}
+      >
+        {star.name}
+      </p>
       <Muted className="block mt-0.5">
         {star.why && `${sentence(star.why)} `}Picked {day(star.since)} by{" "}
         {star.pickedBy ? nameOf(star.pickedBy) : `@${handle}`}.
@@ -359,14 +407,17 @@ function Star({ star, handle }: { star: NorthStar; handle: string }) {
   );
 }
 
-/** How far the standing aim is, once the competitors were read. Nothing before that. */
+/** How far the standing aim is, once the competitors were read. */
 function Compared({ detail }: { detail: ProductDetail }) {
   const { rows } = detail.competitors;
   if (rows.length === 0) return null;
   const has = rows.filter((r) => r.ours.answer === "yes").length;
   return (
-    <div className="space-y-3">
-      <p className="text-sm">
+    <div
+      className="space-y-2 pt-3"
+      style={{ borderTop: "1px solid var(--b-line-card)" }}
+    >
+      <p className="text-xs" style={{ color: "var(--b-pitch-600)" }}>
         It does {has} of the {rows.length} things it is compared on.
       </p>
       <Button

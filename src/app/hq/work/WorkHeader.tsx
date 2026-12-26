@@ -56,15 +56,15 @@ export function WorkHeader({
     ...(product.stage !== "on"
       ? [{ id: "setup" as const, name: "Set up" }]
       : []),
-    { id: "chat", name: "Chat" },
-    { id: "design", name: "Design" },
-    { id: "spec", name: "Spec" },
+    { id: "health", name: "Overview" },
+    { id: "spec", name: "Master spec" },
+    { id: "design", name: "Master design" },
     {
       id: "work",
-      name: product.needsYou ? `Work (${product.needsYou})` : "Work",
+      name: product.needsYou ? `Build (${product.needsYou})` : "Build",
     },
-    { id: "code", name: "Code" },
-    { id: "health", name: "Health" },
+    { id: "chat", name: "Product chat" },
+    { id: "code", name: "Coding desk" },
   ];
 
   return (

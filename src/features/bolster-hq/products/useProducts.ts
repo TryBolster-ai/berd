@@ -115,11 +115,17 @@ export type ProductsPlace =
       settings?: boolean;
     };
 
+export type DirectoryFilter = "all" | "needs_you" | "active" | "setup";
+
 interface ProductsState {
   home: ProductsHome | null;
   details: Record<string, ProductDetail>;
   place: ProductsPlace;
   error: string;
+  directoryFilter: DirectoryFilter;
+  directorySearch: string;
+  setDirectoryFilter: (filter: DirectoryFilter) => void;
+  setDirectorySearch: (search: string) => void;
   refreshHome: () => Promise<void>;
   refresh: (productId: string) => Promise<void>;
 }
@@ -131,6 +137,10 @@ export const useProducts = create<ProductsState>((set) => ({
   details: {},
   place: { page: "all" },
   error: "",
+  directoryFilter: "all",
+  directorySearch: "",
+  setDirectoryFilter: (directoryFilter) => set({ directoryFilter }),
+  setDirectorySearch: (directorySearch) => set({ directorySearch }),
   refreshHome: async () => {
     try {
       const home = await call<ProductsHome>("GET", "");
@@ -171,13 +181,13 @@ export const mayBeCoded = ({ repos }: Pick<Product, "repos">) =>
 export const isListed = ({ stage, coding, repos }: Product) =>
   stage !== "off" || coding > 0 || repos.some((repo) => repo.isHq);
 
-/** Where a product opens that was not open yet: on its setup, or on the code where
-    nobody began a setup but the code may be changed, which is what people then come for.
-    Once its product manager is on, the chat takes the place of the setup. */
+/** Where a product opens that was not open yet: on Overview once its manager is on,
+    on Code where nobody began a setup but the code may be changed, or on Setup. */
 function opensOn(productId: string): ProductTab {
   const product = useProducts
     .getState()
     .home?.products.find((p) => p.id === productId);
+  if (product?.stage === "on") return "health";
   return product?.stage === "off" && mayBeCoded(product) ? "code" : "setup";
 }
 
