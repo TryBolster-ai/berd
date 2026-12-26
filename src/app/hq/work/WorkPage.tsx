@@ -106,7 +106,7 @@ export function WorkPage({
   const waits = preparing !== undefined || work.unsent !== undefined;
   const busy = asking || gettingReady || agent !== "idle";
   const isSent = Boolean(work.sent) && standing !== "here";
-  const sendLabel = isSent ? "Send again" : "Send";
+  const sendLabel = isSent ? "Deploy again" : "Deploy";
   const maySend =
     !over &&
     standing !== "elsewhere" &&
@@ -226,7 +226,7 @@ export function WorkPage({
               {agent === "idle" && (maySend || sending) && (
                 <Button
                   kind="main"
-                  icon="send"
+                  icon="parachute"
                   // While it sends, this only shows how far that is.
                   disabled={!files?.length || !(isLookedAt || sending)}
                   title={

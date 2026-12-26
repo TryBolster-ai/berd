@@ -106,7 +106,7 @@ export function SendDialog({
 
   return (
     <HqDialog
-      title="Send it"
+      title="Deploy"
       onClose={onClose}
       wide
       footer={
@@ -137,11 +137,11 @@ export function SendDialog({
           )}
           <Button
             kind="main"
-            icon="send"
+            icon="parachute"
             disabled={Boolean(step) || !ready || !isLookedAt}
             onClick={() => void send(false)}
           >
-            {failure ? "Send it again" : "Send"}
+            {failure ? "Deploy again" : "Deploy"}
           </Button>
         </>
       }

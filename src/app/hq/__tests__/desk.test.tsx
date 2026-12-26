@@ -528,7 +528,7 @@ describe("getting ready", () => {
         .getAllByRole("listitem")
         .find((line) => line.getAttribute("aria-current") === "step"),
     ).toHaveTextContent("Making a folder for it");
-    noButton("Send");
+    noButton("Deploy");
   });
 
   it("offers to sign in and to try again with the same words", async () => {
@@ -668,7 +668,7 @@ describe("a change on this computer", () => {
         name: "Changes files, asks for the rest",
       }),
     ).not.toBeInTheDocument();
-    await waitFor(() => expect(button("Send")).toBeEnabled());
+    await waitFor(() => expect(button("Deploy")).toBeEnabled());
     expect(
       within(header).getByRole("button", { name: /^Sidebar/ }),
     ).toBeVisible();
@@ -685,7 +685,7 @@ describe("a change on this computer", () => {
     showWork();
     act(() => useChatStore.getState().setChatState("s1", "thinking"));
     noButton("Stop the agent");
-    noButton("Send");
+    noButton("Deploy");
     expect(
       within(screen.getByRole("banner")).getByTitle(/Working/),
     ).toBeInTheDocument();
@@ -780,9 +780,9 @@ describe("a change on this computer", () => {
     });
     sendWork.mockResolvedValue(true);
     showWork();
-    await waitFor(() => expect(button("Send")).toBeEnabled());
-    await userEvent.click(button("Send"));
-    const dialog = screen.getByRole("dialog", { name: "Send it" });
+    await waitFor(() => expect(button("Deploy")).toBeEnabled());
+    await userEvent.click(button("Deploy"));
+    const dialog = screen.getByRole("dialog", { name: "Deploy" });
     expect(
       within(dialog).getByRole("textbox", { name: /What people get/ }),
     ).toHaveValue("The map shows the tide.");
@@ -790,7 +790,9 @@ describe("a change on this computer", () => {
       within(dialog).getByRole("textbox", { name: /Title/ }),
       " on the map",
     );
-    await userEvent.click(within(dialog).getByRole("button", { name: "Send" }));
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Deploy" }),
+    );
     expect(sendWork).toHaveBeenCalledWith(
       expect.objectContaining({ id: "c1" }),
       {
@@ -807,9 +809,9 @@ describe("a change on this computer", () => {
 
   describe("the dialog that sends it", () => {
     const openIt = async () => {
-      await waitFor(() => expect(button("Send")).toBeEnabled());
-      await userEvent.click(button("Send"));
-      return screen.getByRole("dialog", { name: "Send it" });
+      await waitFor(() => expect(button("Deploy")).toBeEnabled());
+      await userEvent.click(button("Deploy"));
+      return screen.getByRole("dialog", { name: "Deploy" });
     };
 
     it("stays until it was sent, with the tick that was set", async () => {
@@ -870,15 +872,15 @@ describe("a change on this computer", () => {
     );
     talkedIn();
     showWork();
-    expect(button("Send")).toBeDisabled();
-    expect(button("Send")).toHaveAttribute("title", "Looking at the files");
+    expect(button("Deploy")).toBeDisabled();
+    expect(button("Deploy")).toHaveAttribute("title", "Looking at the files");
     await waitFor(() => expect(git.getChangesSince).toHaveBeenCalled());
     await act(async () => fail());
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "“origin/trunk” is not known here",
     );
-    expect(button("Send")).toBeDisabled();
-    expect(button("Send")).toHaveAttribute(
+    expect(button("Deploy")).toBeDisabled();
+    expect(button("Deploy")).toHaveAttribute(
       "title",
       "“origin/trunk” is not known here",
     );
@@ -888,7 +890,7 @@ describe("a change on this computer", () => {
     git.getChangesSince.mockResolvedValue([]);
     showWork();
     await waitFor(() =>
-      expect(button("Send")).toHaveAttribute(
+      expect(button("Deploy")).toHaveAttribute(
         "title",
         "Nothing is different yet",
       ),
@@ -1004,7 +1006,7 @@ describe("a change on this computer", () => {
     await act(() => useQuestions.getState().c1.give(true));
     expect(await screen.findByText("The conversation s1")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(button("Send")).toBeEnabled();
+    expect(button("Deploy")).toBeEnabled();
   });
 
   it("shows nothing and sends nothing before the same yes, because both run files of the folder", async () => {
@@ -1019,20 +1021,20 @@ describe("a change on this computer", () => {
     showWork();
     await screen.findByRole("button", { name: /3 added/ });
     // While Git looks, and then while the files wait for the person.
-    expect(button("Send")).toBeDisabled();
+    expect(button("Deploy")).toBeDisabled();
     expect(screen.getByText("Opening the conversation")).toBeVisible();
     git.getChangesLike.mockResolvedValue([hook]);
     await act(async () => looked([hook]));
     expect(await screen.findByRole("alert")).toHaveTextContent(hook.path);
-    expect(button("Send")).toBeDisabled();
-    expect(button("Send")).toHaveAttribute(
+    expect(button("Deploy")).toBeDisabled();
+    expect(button("Deploy")).toHaveAttribute(
       "title",
       "Its files have to be looked at first",
     );
     expect(tryout.startTryout).not.toHaveBeenCalled();
 
     await userEvent.click(button("I looked, go on"));
-    await waitFor(() => expect(button("Send")).toBeEnabled());
+    await waitFor(() => expect(button("Deploy")).toBeEnabled());
     expect(await screen.findByText("The conversation s1")).toBeVisible();
     expect(screen.queryByText("The agent is not ready yet")).toBeNull();
   });
@@ -1054,7 +1056,7 @@ describe("a change on this computer", () => {
     const goOn = { name: "I looked, go on" };
     await userEvent.click(await panel.findByRole("button", goOn));
     expect(await screen.findByText("The conversation s1")).toBeVisible();
-    await waitFor(() => expect(button("Send")).toBeEnabled());
+    await waitFor(() => expect(button("Deploy")).toBeEnabled());
     expect(tryout.startTryout).toHaveBeenCalledOnce();
     expect(useQuestions.getState()).toEqual({});
   });
@@ -1085,7 +1087,7 @@ describe("a change on this computer", () => {
       await screen.findByText("The conversation did not open"),
     ).toBeVisible();
     expect(loadSessionMessagesAndPrepare).not.toHaveBeenCalled();
-    expect(button("Send")).toBeDisabled();
+    expect(button("Deploy")).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: /^Sidebar/ }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Show it" }),
@@ -1110,7 +1112,7 @@ describe("a change on this computer", () => {
     expect(screen.getByText(/No agent was started/)).toBeVisible();
     // Everything else that would run one of them waits for the same answer.
     expect(screen.getByText("The agent is not ready yet")).toBeVisible();
-    expect(button("Send")).toBeDisabled();
+    expect(button("Deploy")).toBeDisabled();
     await userEvent.click(button("Look at them"));
     expect(useQuestions.getState().c1).toMatchObject({
       files: [hook],
@@ -1119,17 +1121,17 @@ describe("a change on this computer", () => {
     await act(() => useQuestions.getState().c1.give(true));
     expect(screen.queryByText(/No agent was started/)).toBeNull();
     expect(screen.queryByText("The agent is not ready yet")).toBeNull();
-    expect(button("Send")).toBeEnabled();
+    expect(button("Deploy")).toBeEnabled();
     expect(useLocalWork.getState().work.c1.agreedTo).toHaveLength(1);
   });
 
   it("holds back what was open already when such files come up", async () => {
     talkedIn();
     showWork();
-    await waitFor(() => expect(button("Send")).toBeEnabled());
-    await userEvent.click(button("Send"));
+    await waitFor(() => expect(button("Deploy")).toBeEnabled());
+    await userEvent.click(button("Deploy"));
     const send = within(screen.getByRole("dialog")).getByRole("button", {
-      name: "Send",
+      name: "Deploy",
     });
     await userEvent.type(
       screen.getByRole("textbox", { name: /What people get/ }),
@@ -1177,7 +1179,7 @@ describe("a change on this computer", () => {
         repoFolder: work.repoFolder,
       }),
     );
-    noButton("Send");
+    noButton("Deploy");
   });
 });
 
@@ -1199,7 +1201,7 @@ describe("after it was sent", () => {
     showWork({ ...sent, status: "building" }, { sent: "abc" });
     expect(status()).toHaveTextContent("the tests run on GitHub");
     await screen.findByRole("button", { name: /3 added/ });
-    noButton(/^Send/);
+    noButton(/^Deploy/);
   });
 
   it("hands what the tests found to the agent in the same conversation", async () => {
@@ -1326,7 +1328,7 @@ describe("after it was sent", () => {
         "4 changed lines were never sent and can not go with it any more",
       ),
     );
-    noButton(/^Send$/);
+    noButton(/^Deploy$/);
     await userEvent.click(button("Send follow-up in composer"));
     await waitFor(() =>
       expect(startWork).toHaveBeenCalledWith(
@@ -1357,7 +1359,7 @@ describe("after it was sent", () => {
   it("says who has it now, and takes it back only when it is pressed", async () => {
     showWork({ coder: { personId: "cole", harness: "codex-acp" } });
     expect(status()).toHaveTextContent("Cole Reed goes on with this now");
-    noButton("Send");
+    noButton("Deploy");
     expect(startWork).not.toHaveBeenCalled();
     await userEvent.click(button("Take it back"));
     expect(startWork).toHaveBeenCalledOnce();
