@@ -2843,8 +2843,8 @@ describe("ChatInput", () => {
       screen.getAllByRole("button", { name: "Edit queued message" })[0],
     );
 
-    // Editing the head hides its pill; the tail pill must not inherit
-    // head-only actions like steering.
+    // Editing the head hides its pill; the remaining visible pill can still be
+    // steered directly.
     await waitFor(() => {
       const pillTexts = Array.from(
         document.querySelectorAll('[data-slot="queued-message"]'),
@@ -2853,7 +2853,7 @@ describe("ChatInput", () => {
       expect(pillTexts[0]).toContain("second");
       expect(pillTexts[0]).not.toContain("first");
     });
-    expect(screen.queryByTitle("Steer queued message")).not.toBeInTheDocument();
+    expect(screen.getByTitle("Steer queued message")).toBeInTheDocument();
   });
 
   it("pauses a tail record while editing and updates it in place", async () => {

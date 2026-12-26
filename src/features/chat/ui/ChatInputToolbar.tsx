@@ -249,8 +249,11 @@ export function ChatInputToolbar({
       },
     ];
   }, [catalogEntries, providers, selectedProvider]);
+  const isCumulativeTokens = contextLimit > 0 && contextTokens > contextLimit;
   const contextProgress =
-    contextLimit > 0 ? Math.min(contextTokens / contextLimit, 1) : 0;
+    contextLimit > 0 && !isCumulativeTokens
+      ? Math.min(contextTokens / contextLimit, 1)
+      : 0;
   const showContextUsage =
     (isContextUsageReady ?? contextLimit > 0) && contextTokens > 0;
   const contextPercentDigits =
@@ -511,10 +514,12 @@ export function ChatInputToolbar({
                 </TooltipTrigger>
                 <TooltipContent>
                   {showContextUsage
-                    ? t("toolbar.contextUsageTitle", {
-                        tokens: formatNumber(contextTokens),
-                        limit: formatNumber(contextLimit),
-                      })
+                    ? isCumulativeTokens
+                      ? `${formatNumber(contextTokens)} tokens used`
+                      : t("toolbar.contextUsageTitle", {
+                          tokens: formatNumber(contextTokens),
+                          limit: formatNumber(contextLimit),
+                        })
                     : t("toolbar.subscriptionUsage")}
                 </TooltipContent>
               </Tooltip>
@@ -541,21 +546,29 @@ export function ChatInputToolbar({
                 {showContextUsage ? (
                   <>
                     <div className="px-2 py-1.5 text-sm font-semibold text-foreground">
-                      {t("toolbar.contextWindow")}
+                      {isCumulativeTokens
+                        ? "Session tokens"
+                        : t("toolbar.contextWindow")}
                     </div>
                     <div className="space-y-2 px-2 pb-1.5">
-                      <Progress
-                        className="h-1.5 bg-muted"
-                        value={contextProgress * 100}
-                      />
+                      {!isCumulativeTokens ? (
+                        <Progress
+                          className="h-1.5 bg-muted"
+                          value={contextProgress * 100}
+                        />
+                      ) : null}
                       <div className="flex items-center justify-between gap-3 text-xs text-foreground">
                         <div className="truncate">
-                          {t("toolbar.contextTokensBreakdown", {
-                            tokens: formatCompactTokenCount(contextTokens),
-                            limit: formatCompactTokenCount(contextLimit),
-                          })}
+                          {isCumulativeTokens
+                            ? `${formatCompactTokenCount(contextTokens)} tokens used`
+                            : t("toolbar.contextTokensBreakdown", {
+                                tokens: formatCompactTokenCount(contextTokens),
+                                limit: formatCompactTokenCount(contextLimit),
+                              })}
                         </div>
-                        <div className="shrink-0">{usedPercentLabel}</div>
+                        {!isCumulativeTokens ? (
+                          <div className="shrink-0">{usedPercentLabel}</div>
+                        ) : null}
                       </div>
                       {costLabel ? (
                         <div className="flex items-center justify-between gap-3 text-xs text-foreground">

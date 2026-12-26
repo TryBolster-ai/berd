@@ -2968,6 +2968,9 @@ export function useChatSessionController({
           (r) => r.payload.attachments ?? [],
         );
         const firstOptions = records[0]?.payload.sendOptions;
+        for (const r of records) {
+          queue.dismiss(r.recordId);
+        }
         const accepted = await steerMessage(
           combinedText,
           combinedAttachments.length > 0 ? combinedAttachments : undefined,
@@ -2986,16 +2989,16 @@ export function useChatSessionController({
             },
           },
         );
-        if (accepted) {
+        if (!accepted) {
           for (const r of records) {
-            queue.dismiss(r.id);
+            enqueueCapturedMessage(r.payload);
           }
         }
         return accepted;
       }
 
       const targetRecord = recordId
-        ? records.find((r) => r.id === recordId)
+        ? records.find((r) => r.recordId === recordId)
         : undefined;
       const queuedMessage = targetRecord?.payload ?? queue.queuedMessage;
       if (!queuedMessage) {
@@ -3015,6 +3018,7 @@ export function useChatSessionController({
         return stopStreaming();
       }
 
+      queue.dismiss(targetRecord?.recordId);
       const accepted = await steerMessage(
         queuedMessage.text,
         queuedMessage.attachments,
@@ -3030,13 +3034,14 @@ export function useChatSessionController({
           },
         },
       );
-      if (accepted) {
-        queue.dismiss(targetRecord?.id);
+      if (!accepted) {
+        enqueueCapturedMessage(queuedMessage);
       }
       return accepted;
     },
     [
       chatState,
+      enqueueCapturedMessage,
       fireChatSendTelemetry,
       isRunCancellationPending,
       queue,
