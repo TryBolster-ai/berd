@@ -112,7 +112,9 @@ export interface ChatInputComposerActions {
   onSend: ChatInputSendHandler;
   onSteerMessage?: ChatInputSendHandler;
   onStop?: () => void;
-  onSteerQueuedMessage?: () => boolean | Promise<boolean>;
+  onSteerQueuedMessage?: (
+    recordId?: string | "all",
+  ) => boolean | Promise<boolean>;
   canSteerMessage?: boolean;
   canSteerQueuedMessage?: boolean;
   isStreaming?: boolean;

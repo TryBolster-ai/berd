@@ -122,6 +122,8 @@
    a list with others. */
 .bolster-dark.berd-in-hq {
   --shadow-chat: 0 0 0 1px var(--b-line-card);
+  --surface-chat-responding-pill-bg: var(--b-white);
+  --surface-chat-responding-pill-fg: var(--b-pitch);
 }
 
 /* A menu has the keyboard as soon as it opens, and shows which of its lines is next. A ring

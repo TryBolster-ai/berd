@@ -14,7 +14,6 @@ import { CommentField } from "./CommentField";
 import { drawMarkUp } from "./drawMarkUp";
 import { markUpInWords, NAMES } from "./inWords";
 import { MarkedPicture } from "./MarkedPicture";
-import { MarkList } from "./MarkList";
 import { dropMarkUp, editMarks, type OpenMarkUp, useMarkUp } from "./markUps";
 
 /** The box comes first, because most of what people want changed has edges. */
@@ -173,7 +172,7 @@ function Open({
           </div>
         </div>
       </div>
-      {(marks.length > 0 || cannotPut || onlyWords || error) && (
+      {(cannotPut || onlyWords || error) && (
         <div
           className="shrink-0 px-4 py-2.5 space-y-2"
           style={{
@@ -181,7 +180,6 @@ function Open({
             borderTop: "1px solid var(--b-line-card)",
           }}
         >
-          {marks.length > 0 && <MarkList marks={marks} onMarks={change} />}
           {(cannotPut || onlyWords) && (
             <Muted className="block">{cannotPut || onlyWords}</Muted>
           )}

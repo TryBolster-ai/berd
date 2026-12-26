@@ -55,7 +55,6 @@ import {
   type TerminalDockedPlacement,
 } from "@/features/terminal/model/terminalState";
 import { useTerminalFallbackCwdPreference } from "@/features/terminal/lib/terminalCwdPreference";
-import { ActiveChatBerdIndicator } from "@/shared/ui/SessionActivityIndicator";
 import { getTextContent } from "@/shared/types/messages";
 import { getConversationBeforeForMessageFork } from "@/features/sessions/lib/sessionFork";
 import type { ForkSessionHandler } from "@/features/sessions/hooks/useForkSession";
@@ -725,7 +724,6 @@ export function ChatView({
         CHAT_RESPONDING_PILL_CLASS,
       )}
     >
-      <ActiveChatBerdIndicator size={14} />
       <span>{readOnlyStatus}</span>
     </div>
   ) : shouldShowLoadingIndicator ? (
@@ -736,7 +734,6 @@ export function ChatView({
           CHAT_RESPONDING_PILL_CLASS,
         )}
       >
-        <ActiveChatBerdIndicator size={14} />
         <LoadingBerd
           key="loading-indicator"
           chatState={loadingChatState}

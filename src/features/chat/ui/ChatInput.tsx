@@ -1132,12 +1132,15 @@ export function ChatInput({
     visibleSelectedSkills,
   ]);
 
-  const handleSteerQueuedMessage = useCallback(() => {
-    if (!onSteerQueuedMessage || !canSteerQueuedMessage) {
-      return;
-    }
-    void onSteerQueuedMessage();
-  }, [canSteerQueuedMessage, onSteerQueuedMessage]);
+  const handleSteerQueuedMessage = useCallback(
+    (recordId?: string | "all") => {
+      if (!onSteerQueuedMessage || !canSteerQueuedMessage) {
+        return;
+      }
+      void onSteerQueuedMessage(recordId);
+    },
+    [canSteerQueuedMessage, onSteerQueuedMessage],
+  );
 
   const setTextWithCursorAtEnd = useCallback(
     (value: string) => {
@@ -1790,18 +1793,6 @@ export function ChatInput({
                 pathsError={fileMentionsError}
               />
 
-              <ChatInputAttachments
-                attachments={scopedControls.attachments ? attachments : []}
-                onRemove={removeAttachment}
-              />
-
-              <ChatInputSelectionChips
-                persona={activePersona}
-                skills={visibleSelectedSkills}
-                onRemovePersona={handleRemovePersona}
-                onRemoveSkill={handleRemoveSkill}
-              />
-
               {queuedMessagePills.length > 0 && (
                 <div className="-mx-1 mb-2 max-h-36 overflow-y-auto">
                   <motion.div
@@ -1833,6 +1824,25 @@ export function ChatInput({
                       ref={queuedMessageContentRef}
                       className="flex flex-col gap-1.5 p-1.5"
                     >
+                      {queuedMessagePills.length > 1 &&
+                      isStreaming &&
+                      canSteerQueuedMessage ? (
+                        <div className="flex items-center justify-end px-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSteerQueuedMessage("all")}
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-current opacity-75 hover:bg-surface-chat-responding-pill-fg/15 hover:opacity-100"
+                            aria-label="Steer all"
+                            title="Steer with all queued messages"
+                          >
+                            <IconCornerDownLeft
+                              className="size-3"
+                              aria-hidden="true"
+                            />
+                            Steer all
+                          </button>
+                        </div>
+                      ) : null}
                       <AnimatePresence initial={false} mode="popLayout">
                         {queuedMessagePills.map(
                           ({ recordId, payload, index }) => (
@@ -1858,13 +1868,18 @@ export function ChatInput({
                               <span className="flex-1 truncate pl-1.5 text-sm opacity-75">
                                 {payload.text}
                               </span>
-                              {index === 0 &&
-                              isStreaming &&
+                              {isStreaming &&
                               canSteerQueuedMessage &&
-                              queuedHeadIsVisible ? (
+                              (index > 0 || queuedHeadIsVisible) ? (
                                 <button
                                   type="button"
-                                  onClick={handleSteerQueuedMessage}
+                                  onClick={() =>
+                                    handleSteerQueuedMessage(
+                                      recordId === "legacy"
+                                        ? undefined
+                                        : recordId,
+                                    )
+                                  }
                                   className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-current opacity-75 hover:bg-surface-chat-responding-pill-fg/15 hover:opacity-100"
                                   aria-label={t("toolbar.steer")}
                                   title={t("toolbar.steerQueued")}
@@ -1936,6 +1951,18 @@ export function ChatInput({
                   </motion.div>
                 </div>
               )}
+
+              <ChatInputAttachments
+                attachments={scopedControls.attachments ? attachments : []}
+                onRemove={removeAttachment}
+              />
+
+              <ChatInputSelectionChips
+                persona={activePersona}
+                skills={visibleSelectedSkills}
+                onRemovePersona={handleRemovePersona}
+                onRemoveSkill={handleRemoveSkill}
+              />
 
               <div
                 id={mentionStatusId}

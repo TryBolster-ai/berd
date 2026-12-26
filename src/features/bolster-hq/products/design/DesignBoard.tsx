@@ -201,24 +201,7 @@ export function DesignBoard({
           });
         }
       }
-      const targetLine =
-        about?.kind === "mockup"
-          ? `On mock-up “${about.mockup.title}” (series ${about.mockup.seriesId}, screen ${about.screen.name}):`
-          : about
-            ? `On screen “${about.screen.name}”:`
-            : `On the Design Canvas of ${product.name}:`;
-      const markLines = marks.length
-        ? pointed.map((item, index) => `${index + 1}. ${inWords(item)}`)
-        : [];
-      const prompt = [
-        targetLine,
-        ...markLines,
-        text.trim(),
-        "Update the Design Canvas with design_canvas_draw (passing seriesId when redrawing an existing mock-up).",
-      ]
-        .filter(Boolean)
-        .join("\n");
-      onSendToCodingAgent(prompt, drawingFile);
+      onSendToCodingAgent(text.trim(), drawingFile);
       setMarks(() => []);
       return;
     }

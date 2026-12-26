@@ -83,11 +83,11 @@ export function Canvas({
         )}
       </div>
       {topBar && (
-        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 pointer-events-auto">
+        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 pointer-events-auto [[data-capturing=true]_&]:hidden">
           {topBar}
         </div>
       )}
-      <div className="absolute inset-x-2 bottom-3 @2xl:inset-x-3 pointer-events-none">
+      <div className="absolute inset-x-2 bottom-3 @2xl:inset-x-3 pointer-events-none [[data-capturing=true]_&]:hidden">
         {notice && (
           <div className="mb-3 text-center">
             <span
