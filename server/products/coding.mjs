@@ -247,6 +247,53 @@ export function createCoding({ store, work, design, github, pulls, look }) {
       return startOf(product, taken, repo, known);
     },
 
+    /** Resolves either an instant file-level delta from a cached commit on the person's Mac
+        or a direct pre-signed `codeload.github.com` download URL so large repositories never
+        proxy megabytes through HQ's Fargate server. */
+    async archiveSource(change, product, { ref = "base", have = "" } = {}) {
+      const repo = repoFor(product, null, change);
+      const client = await github.open(repo);
+      const baseSha = await client.head(repo.baseBranch);
+      if (!baseSha)
+        throw new ProductError(
+          `${repo.repo} has no branch ${repo.baseBranch}`,
+          409,
+        );
+      const branchSha = change.branch ? await client.head(change.branch) : null;
+      const sha = ref === "branch" && branchSha ? branchSha : baseSha;
+      const haveSha = /^[0-9a-f]{6,64}$/i.test(String(have || "").trim())
+        ? String(have).trim()
+        : "";
+      if (haveSha && haveSha === sha) {
+        return {
+          mode: "upToDate",
+          sha,
+          baseSha,
+          branchSha: branchSha ?? "",
+        };
+      }
+      if (haveSha) {
+        const delta = await client.deltaBetween(haveSha, sha);
+        if (delta.supported) {
+          return {
+            mode: "delta",
+            fromSha: haveSha,
+            sha,
+            baseSha,
+            branchSha: branchSha ?? "",
+            files: delta.files,
+          };
+        }
+      }
+      return {
+        mode: "tarball",
+        downloadUrl: await client.archiveUrl(sha),
+        sha,
+        baseSha,
+        branchSha: branchSha ?? "",
+      };
+    },
+
     /** Streams a `.tar.gz` snapshot of the base branch (or the change's pushed branch)
         through HQ's company-wide GitHub connection so nobody needs a local Git setup. */
     async archive(change, product, { ref = "base" } = {}) {

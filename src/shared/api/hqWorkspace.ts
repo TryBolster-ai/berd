@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import type { FileChange, FileLike } from "./git";
 
 export interface HqPreparedWorkspace {
@@ -22,16 +23,41 @@ export interface HqWorkspaceSendPayload {
   files: HqSendFile[];
 }
 
-export async function hqPrepareWorkspace(params: {
-  changeId: string;
-  serverUrl: string;
-  authToken: string;
-  repo: string;
-  branch: string;
-  baseBranch: string;
-  isPushed: boolean;
-}): Promise<HqPreparedWorkspace> {
-  return invoke<HqPreparedWorkspace>("hq_prepare_workspace", params);
+export async function hqPrepareWorkspace(
+  params: {
+    changeId: string;
+    serverUrl: string;
+    authToken: string;
+    repo: string;
+    branch: string;
+    baseBranch: string;
+    isPushed: boolean;
+  },
+  onProgress?: (detail: string) => void,
+): Promise<HqPreparedWorkspace> {
+  let unlisten: (() => void) | undefined;
+  if (onProgress) {
+    try {
+      unlisten = await listen<{ changeId?: string; detail?: string }>(
+        "hq-workspace-progress",
+        (event) => {
+          if (
+            event.payload?.changeId === params.changeId &&
+            event.payload.detail
+          ) {
+            onProgress(event.payload.detail);
+          }
+        },
+      );
+    } catch {
+      // Non-Tauri test environments may not expose an event bus.
+    }
+  }
+  try {
+    return await invoke<HqPreparedWorkspace>("hq_prepare_workspace", params);
+  } finally {
+    unlisten?.();
+  }
 }
 
 export async function isHqManagedWorkspace(folder: string): Promise<boolean> {

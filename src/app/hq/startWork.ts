@@ -83,6 +83,7 @@ const WENT_WRONG: Record<Step, string> = {
 export interface Preparing {
   words: string;
   step: Step;
+  detail?: string;
   failure: Failure | null;
 }
 
@@ -240,15 +241,22 @@ async function prepare(start: CodingStart, wish: Wish): Promise<boolean> {
       const serverUrl = resolveControlPlaneBaseUrl(
         useBolsterHqStore.getState().controlPlaneUrl,
       );
-      const prepared = await hqPrepareWorkspace({
-        changeId,
-        serverUrl,
-        authToken: getStoredAuthToken(),
-        repo: start.repo,
-        branch: start.branch,
-        baseBranch: start.baseBranch,
-        isPushed: start.isPushed,
-      });
+      const prepared = await hqPrepareWorkspace(
+        {
+          changeId,
+          serverUrl,
+          authToken: getStoredAuthToken(),
+          repo: start.repo,
+          branch: start.branch,
+          baseBranch: start.baseBranch,
+          isPushed: start.isPushed,
+        },
+        (detail) => {
+          if (step === "fetching") {
+            show(changeId, { words, step: "fetching", detail, failure: null });
+          }
+        },
+      );
       at("folder");
       changeWork(changeId, {
         folder: prepared.folder,

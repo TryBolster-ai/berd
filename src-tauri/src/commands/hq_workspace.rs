@@ -33,6 +33,17 @@ pub async fn hq_prepare_workspace(
     base_branch: String,
     is_pushed: bool,
 ) -> Result<PreparedHqWorkspace, String> {
+    let app_for_events = app.clone();
+    let id_for_events = change_id.clone();
+    let on_progress: hq_workspace::ProgressReporter = std::sync::Arc::new(move |detail: &str| {
+        let _ = app_for_events.emit(
+            "hq-workspace-progress",
+            serde_json::json!({
+                "changeId": id_for_events,
+                "detail": detail,
+            }),
+        );
+    });
     hq_workspace::prepare_workspace(PrepareWorkspaceInput {
         workspaces_root: workspaces_root(&app),
         cache_root: cache_root(&app),
@@ -43,6 +54,7 @@ pub async fn hq_prepare_workspace(
         branch,
         base_branch,
         is_pushed,
+        on_progress: Some(on_progress),
     })
     .await
 }

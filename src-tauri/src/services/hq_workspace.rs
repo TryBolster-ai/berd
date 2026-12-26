@@ -12,9 +12,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::commands::git_changes_since::FileChange;
 use crate::services::atomic_file::write_sibling_then_replace;
@@ -25,6 +26,7 @@ const MAX_TEXT_DIFF_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_SEND_FILE_BYTES: u64 = 25 * 1024 * 1024;
 const BINARY_SNIFF_BYTES: usize = 8192;
 const MAX_CACHED_TARBALLS: usize = 6;
+const MAX_CACHED_TREES_PER_REPO: usize = 4;
 /// LCS matrix cell cap (`old_lines * new_lines`) before falling back to a compact replacement
 /// hunk so very large generated text files diff in milliseconds.
 const MAX_LCS_CELLS: usize = 4_000_000;
@@ -79,6 +81,8 @@ pub struct HqWorkspaceSendPayload {
     pub files: Vec<HqSendFile>,
 }
 
+pub type ProgressReporter = Arc<dyn Fn(&str) + Send + Sync>;
+
 pub struct PrepareWorkspaceInput {
     pub workspaces_root: PathBuf,
     pub cache_root: PathBuf,
@@ -89,6 +93,7 @@ pub struct PrepareWorkspaceInput {
     pub branch: String,
     pub base_branch: String,
     pub is_pushed: bool,
+    pub on_progress: Option<ProgressReporter>,
 }
 
 fn safe_id(raw: &str) -> Result<String, String> {
@@ -134,34 +139,721 @@ fn write_meta(root: &Path, meta: &HqWorkspaceMeta) -> Result<(), String> {
         .map_err(|e| format!("Could not save workspace metadata: {e}"))
 }
 
-struct ArchiveHeaders {
-    sha: String,
-    branch_sha: String,
-    tarball_path: PathBuf,
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeltaFile {
+    path: String,
+    action: String,
+    #[serde(default)]
+    encoding: String,
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    executable: bool,
 }
 
-async fn download_archive_to_cache(
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ArchiveSourceReply {
+    mode: String,
+    sha: String,
+    #[serde(default)]
+    branch_sha: String,
+    #[serde(default)]
+    download_url: String,
+    #[serde(default)]
+    files: Vec<DeltaFile>,
+}
+
+struct ResolvedTree {
+    sha: String,
+    branch_sha: String,
+    tree_dir: PathBuf,
+}
+
+fn report_progress(cb: &Option<ProgressReporter>, detail: &str) {
+    if let Some(f) = cb {
+        f(detail);
+    }
+}
+
+fn format_mb(bytes: u64) -> String {
+    format!("{:.1} MB", (bytes as f64) / (1024.0 * 1024.0))
+}
+
+fn repo_slug(repo: &str) -> String {
+    let slug: String = repo
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if slug.is_empty() {
+        "repo".to_string()
+    } else {
+        slug
+    }
+}
+
+fn repo_trees_root(cache_root: &Path, repo: &str) -> PathBuf {
+    cache_root.join("trees").join(repo_slug(repo))
+}
+
+fn tree_complete_marker(trees_dir: &Path, sha: &str) -> PathBuf {
+    trees_dir.join(format!("{sha}.complete"))
+}
+
+fn cached_tree_if_ready(cache_root: &Path, repo: &str, sha: &str) -> Option<PathBuf> {
+    if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let trees_dir = repo_trees_root(cache_root, repo);
+    let dir = trees_dir.join(sha);
+    if dir.is_dir() && tree_complete_marker(&trees_dir, sha).is_file() {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
+fn latest_cached_tree(cache_root: &Path, repo: &str) -> Option<(String, PathBuf)> {
+    let trees_dir = repo_trees_root(cache_root, repo);
+    let entries = fs::read_dir(&trees_dir).ok()?;
+    let mut best: Option<(std::time::SystemTime, String, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.len() < 6 || !name.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        let marker = tree_complete_marker(&trees_dir, name);
+        let Ok(meta) = fs::metadata(&marker) else {
+            continue;
+        };
+        let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+        if best.as_ref().is_none_or(|(t, _, _)| modified > *t) {
+            best = Some((modified, name.to_string(), path));
+        }
+    }
+    best.map(|(_, sha, path)| (sha, path))
+}
+
+fn prune_tree_cache(cache_root: &Path, repo: &str) {
+    let trees_dir = repo_trees_root(cache_root, repo);
+    let Ok(entries) = fs::read_dir(&trees_dir) else {
+        return;
+    };
+    let mut markers: Vec<(std::time::SystemTime, String)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let sha = name.strip_suffix(".complete")?.to_string();
+            let modified = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            Some((modified, sha))
+        })
+        .collect();
+    if markers.len() <= MAX_CACHED_TREES_PER_REPO {
+        return;
+    }
+    markers.sort_by_key(|(modified, _)| *modified);
+    for (_, old_sha) in markers
+        .iter()
+        .take(markers.len() - MAX_CACHED_TREES_PER_REPO)
+    {
+        let _ = fs::remove_file(tree_complete_marker(&trees_dir, old_sha));
+        let _ = fs::remove_dir_all(trees_dir.join(old_sha));
+    }
+}
+
+fn sanitize_relative_path(raw: &str) -> Result<PathBuf, String> {
+    let mut rel = PathBuf::new();
+    for component in Path::new(raw).components() {
+        match component {
+            Component::Normal(part) => rel.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!("Unsafe relative path in workspace update: {raw}"));
+            }
+        }
+    }
+    if rel.as_os_str().is_empty() {
+        return Err("Empty path in workspace update".to_string());
+    }
+    if rel.components().next() == Some(Component::Normal(std::ffi::OsStr::new(".git"))) {
+        return Err("Refusing to write inside .git".to_string());
+    }
+    Ok(rel)
+}
+
+fn apply_delta_to_cached_tree(
+    from_tree: &Path,
+    cache_root: &Path,
+    repo: &str,
+    target_sha: &str,
+    files: &[DeltaFile],
+) -> Result<PathBuf, String> {
+    if let Some(ready) = cached_tree_if_ready(cache_root, repo, target_sha) {
+        return Ok(ready);
+    }
+    let trees_dir = repo_trees_root(cache_root, repo);
+    fs::create_dir_all(&trees_dir)
+        .map_err(|e| format!("Could not create cached tree folder: {e}"))?;
+    let staging = trees_dir.join(format!("{target_sha}.staging.{}", std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    clone_or_copy_tree(from_tree, &staging)?;
+
+    for item in files {
+        let rel = sanitize_relative_path(&item.path)?;
+        let target = staging.join(&rel);
+        if item.action == "delete" {
+            if target.is_file() || target.is_symlink() {
+                let _ = fs::remove_file(&target);
+            } else if target.is_dir() {
+                let _ = fs::remove_dir_all(&target);
+            }
+            let mut cur = target.parent();
+            while let Some(dir) = cur {
+                if dir == staging {
+                    break;
+                }
+                if fs::remove_dir(dir).is_err() {
+                    break;
+                }
+                cur = dir.parent();
+            }
+        } else {
+            let bytes = if item.encoding == "base64" {
+                base64::engine::general_purpose::STANDARD
+                    .decode(item.content.trim())
+                    .map_err(|e| format!("Could not decode {}: {e}", item.path))?
+            } else {
+                item.content.as_bytes().to_vec()
+            };
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("Could not create folder for {}: {e}", item.path))?;
+            }
+            fs::write(&target, &bytes)
+                .map_err(|e| format!("Could not write {}: {e}", item.path))?;
+            set_executable_bit(&target, item.executable);
+        }
+    }
+
+    let final_dir = trees_dir.join(target_sha);
+    if final_dir.exists() {
+        let _ = fs::remove_dir_all(&final_dir);
+    }
+    fs::rename(&staging, &final_dir)
+        .map_err(|e| format!("Could not finalize updated repository cache: {e}"))?;
+    fs::write(tree_complete_marker(&trees_dir, target_sha), b"ok")
+        .map_err(|e| format!("Could not mark repository cache ready: {e}"))?;
+    prune_tree_cache(cache_root, repo);
+    Ok(final_dir)
+}
+
+fn extract_tarball_into_tree_cache(
+    tarball_path: &Path,
+    cache_root: &Path,
+    repo: &str,
+    sha: &str,
+) -> Result<PathBuf, String> {
+    if let Some(ready) = cached_tree_if_ready(cache_root, repo, sha) {
+        return Ok(ready);
+    }
+    let trees_dir = repo_trees_root(cache_root, repo);
+    fs::create_dir_all(&trees_dir)
+        .map_err(|e| format!("Could not create cached tree folder: {e}"))?;
+    let staging = trees_dir.join(format!("{sha}.extract.{}", std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    extract_github_tarball(tarball_path, &staging)?;
+    let final_dir = trees_dir.join(sha);
+    if final_dir.exists() {
+        let _ = fs::remove_dir_all(&final_dir);
+    }
+    fs::rename(&staging, &final_dir)
+        .map_err(|e| format!("Could not finalize unpacked repository cache: {e}"))?;
+    fs::write(tree_complete_marker(&trees_dir, sha), b"ok")
+        .map_err(|e| format!("Could not mark unpacked cache ready: {e}"))?;
+    prune_tree_cache(cache_root, repo);
+    Ok(final_dir)
+}
+
+async fn stream_response_to_tarball(
+    mut res: reqwest::Response,
+    cache_root: &Path,
+    sha: &str,
+    on_progress: &Option<ProgressReporter>,
+) -> Result<PathBuf, String> {
+    fs::create_dir_all(cache_root)
+        .map_err(|e| format!("Could not create archive cache folder: {e}"))?;
+    let cached_tarball = cache_root.join(format!("{sha}.tar.gz"));
+    if cached_tarball.is_file() {
+        return Ok(cached_tarball);
+    }
+
+    let total_bytes = res.content_length();
+    let part_path = cache_root.join(format!("{sha}.tar.gz.part.{}", std::process::id()));
+    let file =
+        File::create(&part_path).map_err(|e| format!("Could not create archive file: {e}"))?;
+    let mut writer = BufWriter::with_capacity(256 * 1024, file);
+    let mut downloaded: u64 = 0;
+    let mut last_emit = Instant::now();
+
+    report_progress(on_progress, "Downloading code from GitHub…");
+
+    while let Some(chunk) = res.chunk().await.map_err(|e| {
+        let _ = fs::remove_file(&part_path);
+        format!("Archive download was interrupted: {e}")
+    })? {
+        writer.write_all(&chunk).map_err(|e| {
+            let _ = fs::remove_file(&part_path);
+            format!("Could not write downloaded archive: {e}")
+        })?;
+        downloaded += chunk.len() as u64;
+        if last_emit.elapsed() >= Duration::from_millis(180) {
+            let label = match total_bytes {
+                Some(total) if total > 0 => {
+                    format!(
+                        "Downloading {} / {}…",
+                        format_mb(downloaded),
+                        format_mb(total)
+                    )
+                }
+                _ => format!("Downloading {}…", format_mb(downloaded)),
+            };
+            report_progress(on_progress, &label);
+            last_emit = Instant::now();
+        }
+    }
+
+    writer.flush().map_err(|e| {
+        let _ = fs::remove_file(&part_path);
+        format!("Could not flush downloaded archive: {e}")
+    })?;
+    drop(writer);
+
+    fs::rename(&part_path, &cached_tarball).map_err(|e| {
+        let _ = fs::remove_file(&part_path);
+        format!("Could not save downloaded archive: {e}")
+    })?;
+    let cache_for_prune = cache_root.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || prune_tarball_cache(&cache_for_prune)).await;
+    Ok(cached_tarball)
+}
+
+fn streaming_http_client() -> Result<reqwest::Client, String> {
+    // Use per-chunk `read_timeout` rather than a total `.timeout(...)` so large repositories
+    // (60+ MB) keep streaming cleanly as long as bytes continue arriving.
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(120))
+        .user_agent("bolster-hq")
+        .build()
+        .map_err(|e| format!("Could not start HTTP client: {e}"))
+}
+
+fn encoded_ref_segments(branch_or_ref: &str) -> String {
+    branch_or_ref
+        .split('/')
+        .map(urlencoding_segment)
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn urlencoding_segment(raw: &str) -> String {
+    percent_encoding::utf8_percent_encode(raw, percent_encoding::NON_ALPHANUMERIC).to_string()
+}
+
+/// Fast direct GitHub resolution for public repositories when HQ's server does not yet expose
+/// `/code/archive-source` (e.g. during a rolling server deploy). Never blocks private repos,
+/// which seamlessly fall back to HQ's authenticated archive stream.
+#[allow(clippy::too_many_arguments)]
+async fn try_public_github_tree(
+    client: &reqwest::Client,
+    cache_root: &Path,
+    repo: &str,
+    branch: &str,
+    base_branch: &str,
+    is_pushed: bool,
+    which_ref: &str,
+    have: &Option<(String, PathBuf)>,
+    on_progress: &Option<ProgressReporter>,
+) -> Result<Option<ResolvedTree>, String> {
+    let target_branch = if which_ref == "branch" {
+        branch
+    } else {
+        base_branch
+    };
+    let commit_url = format!(
+        "https://api.github.com/repos/{repo}/commits/{}",
+        encoded_ref_segments(target_branch)
+    );
+    let Ok(res) = client
+        .get(&commit_url)
+        .header("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+    else {
+        return Ok(None);
+    };
+    if !res.status().is_success() {
+        return Ok(None);
+    }
+    let Ok(json) = res.json::<serde_json::Value>().await else {
+        return Ok(None);
+    };
+    let sha = json
+        .get("sha")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if sha.is_empty() || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Ok(None);
+    }
+
+    let branch_sha = if which_ref == "branch" {
+        sha.clone()
+    } else if is_pushed && !branch.is_empty() {
+        let br_url = format!(
+            "https://api.github.com/repos/{repo}/commits/{}",
+            encoded_ref_segments(branch)
+        );
+        if let Ok(br_res) = client
+            .get(&br_url)
+            .header("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(10))
+            .send()
+            .await
+        {
+            if br_res.status().is_success() {
+                br_res
+                    .json::<serde_json::Value>()
+                    .await
+                    .ok()
+                    .and_then(|v| v.get("sha")?.as_str().map(str::to_string))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    };
+
+    if let Some(ready) = cached_tree_if_ready(cache_root, repo, &sha) {
+        return Ok(Some(ResolvedTree {
+            sha,
+            branch_sha,
+            tree_dir: ready,
+        }));
+    }
+
+    // Try fast incremental public compare if we already have a cached commit tree on disk.
+    if let Some((from_sha, from_dir)) = have {
+        let cmp_url = format!("https://api.github.com/repos/{repo}/compare/{from_sha}...{sha}");
+        if let Ok(cmp_res) = client
+            .get(&cmp_url)
+            .header("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+        {
+            if cmp_res.status().is_success() {
+                if let Ok(cmp_json) = cmp_res.json::<serde_json::Value>().await {
+                    if let Some(files_arr) = cmp_json.get("files").and_then(|f| f.as_array()) {
+                        if files_arr.len() <= 80 {
+                            let mut delta_files: Vec<DeltaFile> = Vec::new();
+                            let mut all_ok = true;
+                            report_progress(
+                                on_progress,
+                                &format!("Updating {} changed files…", files_arr.len()),
+                            );
+                            for f_val in files_arr {
+                                let status =
+                                    f_val.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                                let filename =
+                                    f_val.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+                                if filename.is_empty() {
+                                    all_ok = false;
+                                    break;
+                                }
+                                if status == "renamed" {
+                                    if let Some(prev) =
+                                        f_val.get("previous_filename").and_then(|v| v.as_str())
+                                    {
+                                        if !prev.is_empty() && prev != filename {
+                                            delta_files.push(DeltaFile {
+                                                path: prev.to_string(),
+                                                action: "delete".to_string(),
+                                                encoding: String::new(),
+                                                content: String::new(),
+                                                executable: false,
+                                            });
+                                        }
+                                    }
+                                }
+                                if status == "removed" {
+                                    delta_files.push(DeltaFile {
+                                        path: filename.to_string(),
+                                        action: "delete".to_string(),
+                                        encoding: String::new(),
+                                        content: String::new(),
+                                        executable: false,
+                                    });
+                                    continue;
+                                }
+                                let raw_url = format!(
+                                    "https://raw.githubusercontent.com/{repo}/{sha}/{}",
+                                    encoded_ref_segments(filename)
+                                );
+                                let Ok(raw_res) = client
+                                    .get(&raw_url)
+                                    .timeout(Duration::from_secs(20))
+                                    .send()
+                                    .await
+                                else {
+                                    all_ok = false;
+                                    break;
+                                };
+                                if !raw_res.status().is_success() {
+                                    all_ok = false;
+                                    break;
+                                }
+                                let Ok(raw_bytes) = raw_res.bytes().await else {
+                                    all_ok = false;
+                                    break;
+                                };
+                                let existing_exec = is_executable(&from_dir.join(filename));
+                                delta_files.push(DeltaFile {
+                                    path: filename.to_string(),
+                                    action: "put".to_string(),
+                                    encoding: "base64".to_string(),
+                                    content: base64::engine::general_purpose::STANDARD
+                                        .encode(&raw_bytes),
+                                    executable: existing_exec,
+                                });
+                            }
+                            if all_ok {
+                                let from_clone = from_dir.clone();
+                                let cache_clone = cache_root.to_path_buf();
+                                let repo_clone = repo.to_string();
+                                let sha_clone = sha.clone();
+                                if let Ok(Ok(tree_dir)) = tokio::task::spawn_blocking(move || {
+                                    apply_delta_to_cached_tree(
+                                        &from_clone,
+                                        &cache_clone,
+                                        &repo_clone,
+                                        &sha_clone,
+                                        &delta_files,
+                                    )
+                                })
+                                .await
+                                {
+                                    return Ok(Some(ResolvedTree {
+                                        sha,
+                                        branch_sha,
+                                        tree_dir,
+                                    }));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let cdn_url = format!("https://codeload.github.com/{repo}/legacy.tar.gz/{sha}");
+    let Ok(dl_res) = client.get(&cdn_url).send().await else {
+        return Ok(None);
+    };
+    if !dl_res.status().is_success() {
+        return Ok(None);
+    }
+    let tarball_path = stream_response_to_tarball(dl_res, cache_root, &sha, on_progress).await?;
+    report_progress(on_progress, "Unpacking code…");
+    let cache_clone = cache_root.to_path_buf();
+    let repo_clone = repo.to_string();
+    let sha_clone = sha.clone();
+    let tree_dir = tokio::task::spawn_blocking(move || {
+        extract_tarball_into_tree_cache(&tarball_path, &cache_clone, &repo_clone, &sha_clone)
+    })
+    .await
+    .map_err(|e| format!("Archive unpack task failed: {e}"))??;
+
+    Ok(Some(ResolvedTree {
+        sha,
+        branch_sha,
+        tree_dir,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn resolve_and_ensure_tree(
     cache_root: &Path,
     server_url: &str,
     auth_token: &str,
     change_id: &str,
+    repo: &str,
+    branch: &str,
+    base_branch: &str,
+    is_pushed: bool,
     which_ref: &str,
-) -> Result<ArchiveHeaders, String> {
-    fs::create_dir_all(cache_root)
-        .map_err(|e| format!("Could not create archive cache folder: {e}"))?;
+    on_progress: &Option<ProgressReporter>,
+) -> Result<ResolvedTree, String> {
+    let client = streaming_http_client()?;
+    let have = latest_cached_tree(cache_root, repo);
+    let have_param = have
+        .as_ref()
+        .map(|(sha, _)| format!("&have={sha}"))
+        .unwrap_or_default();
 
-    let url = format!(
+    let source_url = format!(
+        "{}/api/v1/products/changes/{}/code/archive-source?ref={}{}",
+        server_url.trim_end_matches('/'),
+        change_id,
+        which_ref,
+        have_param
+    );
+    let mut source_req = client.get(&source_url).timeout(Duration::from_secs(25));
+    if !auth_token.trim().is_empty() {
+        source_req = source_req.bearer_auth(auth_token.trim());
+    }
+
+    if let Ok(res) = source_req.send().await {
+        if res.status().is_success() {
+            let reply: ArchiveSourceReply = res
+                .json()
+                .await
+                .map_err(|e| format!("Invalid archive metadata from Bolster HQ: {e}"))?;
+            if reply.sha.is_empty() || !reply.sha.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Err("Bolster HQ returned an invalid commit hash".to_string());
+            }
+
+            if let Some(ready) = cached_tree_if_ready(cache_root, repo, &reply.sha) {
+                return Ok(ResolvedTree {
+                    sha: reply.sha,
+                    branch_sha: reply.branch_sha,
+                    tree_dir: ready,
+                });
+            }
+
+            if reply.mode == "delta" {
+                if let Some((_, from_dir)) = &have {
+                    report_progress(
+                        on_progress,
+                        &format!("Updating {} changed files…", reply.files.len()),
+                    );
+                    let from_clone = from_dir.clone();
+                    let cache_clone = cache_root.to_path_buf();
+                    let repo_clone = repo.to_string();
+                    let sha_clone = reply.sha.clone();
+                    let files = reply.files;
+                    let tree_dir = tokio::task::spawn_blocking(move || {
+                        apply_delta_to_cached_tree(
+                            &from_clone,
+                            &cache_clone,
+                            &repo_clone,
+                            &sha_clone,
+                            &files,
+                        )
+                    })
+                    .await
+                    .map_err(|e| format!("Delta apply task failed: {e}"))??;
+                    return Ok(ResolvedTree {
+                        sha: reply.sha,
+                        branch_sha: reply.branch_sha,
+                        tree_dir,
+                    });
+                }
+            }
+
+            if !reply.download_url.is_empty() {
+                let dl_res = client
+                    .get(&reply.download_url)
+                    .send()
+                    .await
+                    .map_err(|e| format!("Could not download code archive from GitHub: {e}"))?;
+                if !dl_res.status().is_success() {
+                    return Err(format!("GitHub archive CDN answered {}", dl_res.status()));
+                }
+                let tarball_path =
+                    stream_response_to_tarball(dl_res, cache_root, &reply.sha, on_progress).await?;
+                report_progress(on_progress, "Unpacking code…");
+                let cache_clone = cache_root.to_path_buf();
+                let repo_clone = repo.to_string();
+                let sha_clone = reply.sha.clone();
+                let tree_dir = tokio::task::spawn_blocking(move || {
+                    extract_tarball_into_tree_cache(
+                        &tarball_path,
+                        &cache_clone,
+                        &repo_clone,
+                        &sha_clone,
+                    )
+                })
+                .await
+                .map_err(|e| format!("Archive unpack task failed: {e}"))??;
+                return Ok(ResolvedTree {
+                    sha: reply.sha,
+                    branch_sha: reply.branch_sha,
+                    tree_dir,
+                });
+            }
+        } else if res.status().as_u16() != 404 && res.status().as_u16() != 405 {
+            let status = res.status();
+            let detail = res.text().await.unwrap_or_default();
+            let msg = serde_json::from_str::<serde_json::Value>(&detail)
+                .ok()
+                .and_then(|v| v.get("error")?.as_str().map(str::to_string))
+                .unwrap_or_else(|| format!("Bolster HQ answered {status}"));
+            return Err(msg);
+        }
+    }
+
+    // Fallback when talking to an older HQ server container before `/code/archive-source` deploys:
+    // 1. Try direct GitHub CDN + delta for public repos so large repos download straight from GitHub.
+    if let Some(public_tree) = try_public_github_tree(
+        &client,
+        cache_root,
+        repo,
+        branch,
+        base_branch,
+        is_pushed,
+        which_ref,
+        &have,
+        on_progress,
+    )
+    .await?
+    {
+        return Ok(public_tree);
+    }
+
+    // 2. Fallback to HQ's legacy `/code/archive` stream, streaming chunk-by-chunk to disk.
+    let legacy_url = format!(
         "{}/api/v1/products/changes/{}/code/archive?ref={}",
         server_url.trim_end_matches('/'),
         change_id,
         which_ref
     );
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(300))
-        .build()
-        .map_err(|e| format!("Could not start HTTP client: {e}"))?;
-
-    let mut req = client.get(&url);
+    let mut req = client.get(&legacy_url);
     if !auth_token.trim().is_empty() {
         req = req.bearer_auth(auth_token.trim());
     }
@@ -194,34 +886,29 @@ async fn download_archive_to_cache(
         return Err("Bolster HQ returned an archive without a valid commit hash".to_string());
     }
 
-    let cached_tarball = cache_root.join(format!("{sha}.tar.gz"));
-    if cached_tarball.is_file() {
-        return Ok(ArchiveHeaders {
+    if let Some(ready) = cached_tree_if_ready(cache_root, repo, &sha) {
+        return Ok(ResolvedTree {
             sha,
             branch_sha,
-            tarball_path: cached_tarball,
+            tree_dir: ready,
         });
     }
 
-    let bytes = res
-        .bytes()
-        .await
-        .map_err(|e| format!("Archive download was interrupted: {e}"))?;
-    let cached_clone = cached_tarball.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), String> {
-        write_sibling_then_replace(&cached_clone, |file| file.write_all(&bytes))
-            .map_err(|e| format!("Could not cache repository archive: {e}"))
+    let tarball_path = stream_response_to_tarball(res, cache_root, &sha, on_progress).await?;
+    report_progress(on_progress, "Unpacking code…");
+    let cache_clone = cache_root.to_path_buf();
+    let repo_clone = repo.to_string();
+    let sha_clone = sha.clone();
+    let tree_dir = tokio::task::spawn_blocking(move || {
+        extract_tarball_into_tree_cache(&tarball_path, &cache_clone, &repo_clone, &sha_clone)
     })
     .await
-    .map_err(|e| format!("Archive write task failed: {e}"))??;
+    .map_err(|e| format!("Archive unpack task failed: {e}"))??;
 
-    let cache_for_prune = cache_root.to_path_buf();
-    let _ = tokio::task::spawn_blocking(move || prune_tarball_cache(&cache_for_prune)).await;
-
-    Ok(ArchiveHeaders {
+    Ok(ResolvedTree {
         sha,
         branch_sha,
-        tarball_path: cached_tarball,
+        tree_dir,
     })
 }
 
@@ -324,12 +1011,52 @@ pub fn extract_github_tarball(tarball_path: &Path, destination: &Path) -> Result
     Ok(())
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+#[cfg(target_os = "macos")]
+fn try_apfs_clone(src: &Path, dst: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    extern "C" {
+        fn clonefile(src: *const libc::c_char, dst: *const libc::c_char, flags: u32)
+            -> libc::c_int;
+    }
+    let (Ok(c_src), Ok(c_dst)) = (
+        CString::new(src.as_os_str().as_bytes()),
+        CString::new(dst.as_os_str().as_bytes()),
+    ) else {
+        return false;
+    };
+    // SAFETY: `c_src` and `c_dst` are valid NUL-terminated paths and `dst` was just removed.
+    unsafe { clonefile(c_src.as_ptr(), c_dst.as_ptr(), 0) == 0 }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn try_apfs_clone(_src: &Path, _dst: &Path) -> bool {
+    false
+}
+
+/// Instant Copy-on-Write directory clone on macOS APFS (~2ms, 0 extra disk blocks),
+/// falling back to a recursive copy on non-APFS or cross-volume paths.
+pub fn clone_or_copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     if dst.exists() {
         fs::remove_dir_all(dst).map_err(|e| format!("Could not clear target tree: {e}"))?;
     }
+    if let Some(parent) = dst.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Could not create parent folder: {e}"))?;
+    }
+    if try_apfs_clone(src, dst) {
+        return Ok(());
+    }
     fs::create_dir_all(dst).map_err(|e| format!("Could not create target tree: {e}"))?;
     copy_dir_recursive(src, dst)
+}
+
+fn parent_dir_of(root: &Path) -> PathBuf {
+    let parent = root.join("parent");
+    if parent.is_dir() {
+        parent
+    } else {
+        root.join("base")
+    }
 }
 
 fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
@@ -389,26 +1116,36 @@ pub async fn prepare_workspace(
         });
     }
 
-    let base_archive = download_archive_to_cache(
+    let base_tree = resolve_and_ensure_tree(
         &input.cache_root,
         &input.server_url,
         &input.auth_token,
         &input.change_id,
+        &input.repo,
+        &input.branch,
+        &input.base_branch,
+        input.is_pushed,
         "base",
+        &input.on_progress,
     )
     .await?;
 
-    let branch_archive = if input.is_pushed
-        && !base_archive.branch_sha.is_empty()
-        && base_archive.branch_sha != base_archive.sha
+    let branch_tree = if input.is_pushed
+        && !base_tree.branch_sha.is_empty()
+        && base_tree.branch_sha != base_tree.sha
     {
         Some(
-            download_archive_to_cache(
+            resolve_and_ensure_tree(
                 &input.cache_root,
                 &input.server_url,
                 &input.auth_token,
                 &input.change_id,
+                &input.repo,
+                &input.branch,
+                &input.base_branch,
+                input.is_pushed,
                 "branch",
+                &input.on_progress,
             )
             .await?,
         )
@@ -420,34 +1157,38 @@ pub async fn prepare_workspace(
     let branch = input.branch;
     let base_branch = input.base_branch;
     let is_pushed = input.is_pushed;
+    let on_progress = input.on_progress;
 
     tokio::task::spawn_blocking(move || -> Result<PreparedHqWorkspace, String> {
+        report_progress(&on_progress, "Creating isolated workspace…");
         fs::create_dir_all(&root).map_err(|e| format!("Could not create workspace root: {e}"))?;
         let base_dir = root.join("base");
         let parent_dir = root.join("parent");
         let work_dir = root.join("work");
 
-        extract_github_tarball(&base_archive.tarball_path, &base_dir)?;
-        let (parent_sha, sent_sha) = if let Some(branch_arc) = branch_archive {
-            extract_github_tarball(&branch_arc.tarball_path, &parent_dir)?;
-            copy_tree(&parent_dir, &work_dir)?;
-            (branch_arc.sha.clone(), Some(branch_arc.sha))
+        clone_or_copy_tree(&base_tree.tree_dir, &base_dir)?;
+        let (parent_sha, sent_sha) = if let Some(branch_resolved) = branch_tree {
+            clone_or_copy_tree(&branch_resolved.tree_dir, &parent_dir)?;
+            clone_or_copy_tree(&branch_resolved.tree_dir, &work_dir)?;
+            (branch_resolved.sha.clone(), Some(branch_resolved.sha))
         } else {
-            copy_tree(&base_dir, &parent_dir)?;
-            copy_tree(&base_dir, &work_dir)?;
-            let sent = if is_pushed && !base_archive.branch_sha.is_empty() {
-                Some(base_archive.branch_sha)
+            if parent_dir.exists() {
+                let _ = fs::remove_dir_all(&parent_dir);
+            }
+            clone_or_copy_tree(&base_dir, &work_dir)?;
+            let sent = if is_pushed && !base_tree.branch_sha.is_empty() {
+                Some(base_tree.branch_sha)
             } else {
                 None
             };
-            (base_archive.sha.clone(), sent)
+            (base_tree.sha.clone(), sent)
         };
 
         let meta = HqWorkspaceMeta {
             repo,
             branch,
             base_branch,
-            base_sha: base_archive.sha.clone(),
+            base_sha: base_tree.sha.clone(),
             parent_sha: parent_sha.clone(),
             sent_sha: sent_sha.clone(),
         };
@@ -455,7 +1196,7 @@ pub async fn prepare_workspace(
 
         Ok(PreparedHqWorkspace {
             folder: work_dir.to_string_lossy().into_owned(),
-            base_sha: base_archive.sha,
+            base_sha: base_tree.sha,
             parent_sha,
             sent_sha,
         })
@@ -906,7 +1647,7 @@ pub fn workspace_changes_for_work_dir(
     let root = find_workspace_root_by_work_dir(work_dir)
         .ok_or_else(|| "Folder is not a Bolster HQ managed workspace".to_string())?;
     let against = if against_sent {
-        root.join("parent")
+        parent_dir_of(&root)
     } else {
         root.join("base")
     };
@@ -942,7 +1683,7 @@ pub fn collect_workspace_send(work_dir: &Path) -> Result<HqWorkspaceSendPayload,
     let root = find_workspace_root_by_work_dir(work_dir)
         .ok_or_else(|| "Folder is not a Bolster HQ managed workspace".to_string())?;
     let meta = read_meta(&root)?;
-    let parent_dir = root.join("parent");
+    let parent_dir = parent_dir_of(&root);
     let before_files = collect_tracked_files(&parent_dir, true)?;
     let after_files = collect_tracked_files(work_dir, true)?;
 
@@ -1093,11 +1834,9 @@ mod tests {
 
         let root = tmp.path().join("ws");
         let base_dir = root.join("base");
-        let parent_dir = root.join("parent");
         let work_dir = root.join("work");
         extract_github_tarball(&tarball, &base_dir).unwrap();
-        copy_tree(&base_dir, &parent_dir).unwrap();
-        copy_tree(&base_dir, &work_dir).unwrap();
+        clone_or_copy_tree(&base_dir, &work_dir).unwrap();
         write_meta(
             &root,
             &HqWorkspaceMeta {
@@ -1159,5 +1898,62 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn caches_extracted_tree_and_applies_incremental_delta() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("cache");
+        let tarball = make_test_tarball(
+            tmp.path(),
+            &[
+                ("src/a.ts", b"export const a = 1;\n", 0o644),
+                ("src/remove.ts", b"gone\n", 0o644),
+            ],
+        );
+
+        let sha1 = "1111111111111111111111111111111111111111";
+        let sha2 = "2222222222222222222222222222222222222222";
+        let tree1 =
+            extract_tarball_into_tree_cache(&tarball, &cache, "TryBolster-ai/berd", sha1).unwrap();
+        assert_eq!(
+            latest_cached_tree(&cache, "TryBolster-ai/berd").unwrap().0,
+            sha1
+        );
+
+        let deltas = vec![
+            DeltaFile {
+                path: "src/remove.ts".into(),
+                action: "delete".into(),
+                encoding: String::new(),
+                content: String::new(),
+                executable: false,
+            },
+            DeltaFile {
+                path: "src/a.ts".into(),
+                action: "put".into(),
+                encoding: "base64".into(),
+                content: base64::engine::general_purpose::STANDARD.encode("export const a = 2;\n"),
+                executable: false,
+            },
+            DeltaFile {
+                path: "bin/run.sh".into(),
+                action: "put".into(),
+                encoding: "base64".into(),
+                content: base64::engine::general_purpose::STANDARD.encode("#!/bin/sh\n"),
+                executable: true,
+            },
+        ];
+
+        let tree2 = apply_delta_to_cached_tree(&tree1, &cache, "TryBolster-ai/berd", sha2, &deltas)
+            .unwrap();
+
+        assert!(!tree2.join("src/remove.ts").exists());
+        assert_eq!(
+            fs::read_to_string(tree2.join("src/a.ts")).unwrap(),
+            "export const a = 2;\n"
+        );
+        assert!(is_executable(&tree2.join("bin/run.sh")));
+        assert!(cached_tree_if_ready(&cache, "TryBolster-ai/berd", sha2).is_some());
     }
 }

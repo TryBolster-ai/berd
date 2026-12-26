@@ -262,6 +262,10 @@ export function createGitHub({ connections }) {
             (await call("GET", `${base}/git/blobs/${sha}`)).content,
             "base64",
           ).toString("utf8"),
+        blobBase64: async (sha) =>
+          String(
+            (await call("GET", `${base}/git/blobs/${sha}`)).content ?? "",
+          ).replace(/\s+/g, ""),
         createBlob: async (base64Content) =>
           (
             await call("POST", `${base}/git/blobs`, {
@@ -269,8 +273,9 @@ export function createGitHub({ connections }) {
               encoding: "base64",
             })
           ).sha,
-        /** Streams a `.tar.gz` archive of `sha` from GitHub without exposing the vault token. */
-        async tarballStream(sha) {
+        /** Short-lived `codeload.github.com` CDN URL for `sha` that opens directly without
+            exposing the vault token (same redirect mechanism GitHub uses for Actions job logs). */
+        async archiveUrl(sha) {
           const location = await call(
             "GET",
             `${base}/tarball/${encodeURIComponent(sha)}`,
@@ -285,7 +290,82 @@ export function createGitHub({ connections }) {
               502,
             );
           }
-          const res = await inTime(fetch(url));
+          return url.href;
+        },
+        /** Exact file-level delta from `fromSha` to `toSha` so warm workspaces update in
+            under a second instead of re-downloading the whole repository archive. */
+        async deltaBetween(fromSha, toSha) {
+          if (fromSha === toSha) return { supported: true, files: [] };
+          const [fromFiles, toFiles] = await Promise.all([
+            this.filesAt(fromSha).catch(() => null),
+            this.filesAt(toSha).catch(() => null),
+          ]);
+          if (!fromFiles || !toFiles) return { supported: false, files: [] };
+          const deleted = [];
+          const changed = [];
+          for (const path of fromFiles.keys()) {
+            if (!toFiles.has(path)) deleted.push({ path, action: "delete" });
+          }
+          for (const [path, entry] of toFiles.entries()) {
+            const before = fromFiles.get(path);
+            if (
+              !before ||
+              before.sha !== entry.sha ||
+              before.mode !== entry.mode
+            ) {
+              if (entry.type !== "blob") return { supported: false, files: [] };
+              changed.push({
+                path,
+                sha: entry.sha,
+                executable: entry.mode === "100755",
+              });
+            }
+          }
+          if (changed.length > 120) return { supported: false, files: [] };
+          const queue = [...new Set(changed.map((c) => c.sha))];
+          const blobBySha = new Map();
+          let totalChars = 0;
+          let tooLarge = false;
+          const worker = async () => {
+            while (queue.length && !tooLarge) {
+              const blobSha = queue.shift();
+              if (!blobSha) break;
+              const b64 = await this.blobBase64(blobSha);
+              totalChars += b64.length;
+              if (totalChars > 20 * 1024 * 1024) {
+                tooLarge = true;
+                break;
+              }
+              blobBySha.set(blobSha, b64);
+            }
+          };
+          await Promise.all([
+            worker(),
+            worker(),
+            worker(),
+            worker(),
+            worker(),
+            worker(),
+          ]);
+          if (tooLarge) return { supported: false, files: [] };
+          return {
+            supported: true,
+            files: [
+              ...deleted,
+              ...changed.map((c) => ({
+                path: c.path,
+                action: "put",
+                encoding: "base64",
+                content: blobBySha.get(c.sha) ?? "",
+                executable: c.executable,
+              })),
+            ],
+          };
+        },
+        /** Streams a `.tar.gz` archive of `sha` from GitHub without exposing the vault token. */
+        async tarballStream(sha) {
+          const href = await this.archiveUrl(sha);
+          const res = await inTime(fetch(href));
           if (!res.ok || !res.body) {
             throw new ProductError(
               `GitHub archive download answered ${res.status}`,

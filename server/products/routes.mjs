@@ -305,6 +305,17 @@ export function createRoutes(products) {
     ],
     [
       "GET",
+      "/changes/:id/code/archive-source",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        return coding.archiveSource(change, product, {
+          ref: ask.query?.get?.("ref") || "base",
+          have: ask.query?.get?.("have") || "",
+        });
+      },
+    ],
+    [
+      "GET",
       "/changes/:id/code/archive",
       async (ask) => {
         const { change, product } = await forChange(ask, { mustDecide: true });

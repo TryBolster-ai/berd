@@ -1348,7 +1348,9 @@ export function createHqServer(adapter = db, options = {}) {
         setCors(res);
         res.writeHead(productReply.status, productReply.body.headers);
         for await (const chunk of productReply.body.__archiveStream) {
-          res.write(chunk);
+          if (!res.write(chunk)) {
+            await new Promise((resolve) => res.once("drain", resolve));
+          }
         }
         return res.end();
       }

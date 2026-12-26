@@ -63,7 +63,7 @@ export function GettingReadyPage({
 
 function Steps({
   work,
-  preparing: { step, failure },
+  preparing: { step, detail, failure },
 }: {
   work: LocalWork;
   preparing: Preparing;
@@ -99,7 +99,12 @@ function Steps({
             className="w-3.5 h-3.5"
             spin={i === now && !failure}
           />
-          {words[id]}
+          <span>{words[id]}</span>
+          {i === now && !failure && detail && (
+            <span className="text-xs" style={{ color: "var(--b-pitch-500)" }}>
+              · {detail}
+            </span>
+          )}
         </li>
       ))}
     </ol>
@@ -110,7 +115,12 @@ function Steps({
 export function GettingReadyLine(props: Props) {
   const { work, preparing } = props;
   if (preparing && !preparing.failure)
-    return <BusyLine>{doing(work.harness)[preparing.step]}</BusyLine>;
+    return (
+      <BusyLine>
+        {doing(work.harness)[preparing.step]}
+        {preparing.detail ? ` · ${preparing.detail}` : ""}
+      </BusyLine>
+    );
   return <WayOn {...props} />;
 }
 

@@ -1497,7 +1497,27 @@ test("streams repository archive and commits workspaceFiles directly through Bol
     harness: "bolster-hq",
   });
 
-  // 1. Archive endpoint streams tarball with commit headers via HQ's GitHub connection.
+  // 1. Archive endpoint streams tarball with commit headers via HQ's GitHub connection,
+  // and archive-source returns direct CDN URLs + sub-second incremental deltas.
+  const archiveSourceCold = await ok(
+    "GET",
+    `/changes/${start.changeId}/code/archive-source?ref=base`,
+    "ana",
+  );
+  assert.equal(archiveSourceCold.mode, "tarball");
+  assert.match(
+    archiveSourceCold.downloadUrl,
+    /^https:\/\/codeload\.github\.com\//,
+  );
+  assert.equal(archiveSourceCold.sha, github.refs.get("main"));
+
+  const archiveSourceSame = await ok(
+    "GET",
+    `/changes/${start.changeId}/code/archive-source?ref=base&have=${archiveSourceCold.sha}`,
+    "ana",
+  );
+  assert.equal(archiveSourceSame.mode, "upToDate");
+
   const archiveRes = await fetch(
     `${hq.base}/products/changes/${start.changeId}/code/archive?ref=base`,
     { headers: { Authorization: `Bearer ${hq.tokens.ana}` } },
@@ -1572,6 +1592,19 @@ test("streams repository archive and commits workspaceFiles directly through Bol
   );
   assert.equal(committedFiles.has("src/Month.tsx"), false);
   assert.deepEqual(committedFiles.get("src/logo.png"), LOGO);
+
+  // 4. Incremental delta from baseSha -> pushed branch returns only the 3 touched files.
+  const deltaReply = await ok(
+    "GET",
+    `/changes/${start.changeId}/code/archive-source?ref=branch&have=${baseSha}`,
+    "ana",
+  );
+  assert.equal(deltaReply.mode, "delta");
+  assert.equal(deltaReply.sha, reply.sha);
+  assert.deepEqual(
+    deltaReply.files.map((f) => `${f.action}:${f.path}`).sort(),
+    ["delete:src/Month.tsx", "put:src/Board.tsx", "put:src/logo.png"],
+  );
 });
 
 test("built-in Bolster HQ coding AI proxy requires HQ sign-in and exposes company models", async () => {
