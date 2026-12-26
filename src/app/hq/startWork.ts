@@ -314,12 +314,28 @@ async function conversationFor(
   const { sessionId, folder, harness } = work;
   await runChatRuntimeStartup();
   if (sessionId && (await reopen(work))) return sessionId;
+  const serverUrl = resolveControlPlaneBaseUrl(
+    useBolsterHqStore.getState().controlPlaneUrl,
+  );
+  const authToken = getStoredAuthToken();
+  const hqMcpServers =
+    serverUrl && authToken
+      ? [
+          {
+            type: "http" as const,
+            name: "bolster-hq",
+            url: `${serverUrl}/api/v1/mcp`,
+            headers: [{ name: "Authorization", value: `Bearer ${authToken}` }],
+          },
+        ]
+      : undefined;
   const session = await useChatSessionStore.getState().createSession({
     workingDir: folder,
     title,
     executionTarget: await targetOf(harness),
     // Otherwise a missing sign-in would only show with the first prompt.
     deferProviderSetup: false,
+    ...(hqMcpServers ? { mcpServers: hqMcpServers } : {}),
   });
   return session.id;
 }

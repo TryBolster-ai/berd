@@ -16,7 +16,6 @@ import {
   isListed,
   openAllProducts,
   openProduct,
-  openSystems,
   useProducts,
 } from "./useProducts";
 
@@ -111,12 +110,6 @@ export function SidebarProducts({ title }: { title: string }) {
           </Fragment>
         );
       })}
-      <NavRow
-        icon={<FaIcon name="brush" className="w-4 h-4 shrink-0" />}
-        label="Design systems"
-        active={shown && place.page === "systems"}
-        onClick={() => openSystems()}
-      />
       {adding && <AddProductDialog onClose={() => setAdding(false)} />}
     </SidebarSection>
   );

@@ -5,9 +5,14 @@ import { keyFetch } from "./keyFetch.mjs";
 import { createRedactor } from "./redact.mjs";
 
 const PROVIDER_DEFAULT_DOMAINS = {
-  anthropic: ["api.anthropic.com"],
-  openai: ["api.openai.com"],
-  google: ["generativelanguage.googleapis.com", "www.googleapis.com"],
+  anthropic: ["api.anthropic.com", "console.anthropic.com"],
+  openai: ["api.openai.com", "chatgpt.com", "auth.openai.com"],
+  google: [
+    "generativelanguage.googleapis.com",
+    "www.googleapis.com",
+    "cloudcode-pa.googleapis.com",
+    "oauth2.googleapis.com",
+  ],
   seedance: ["api.seedance.ai", "ark.cn-beijing.volces.com"],
   github: ["api.github.com", "github.com"],
   gitlab: ["gitlab.com"],

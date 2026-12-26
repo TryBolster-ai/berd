@@ -5,9 +5,12 @@ import {
 } from "../models/ModelPicker";
 import { ModelsPanel } from "../models/ModelsPanel";
 import { ModsSettings } from "../mods/ModsSettings";
-import { useState } from "react";
+import { lazy, useState } from "react";
 import { toast } from "sonner";
+import { loadTwice } from "../lib/loadTwice";
 import { detectRuntimePlatform, triggerRoutineRun } from "../platform/bridge";
+import { useProducts } from "../products/useProducts";
+import { OpensLater } from "./OpensLater";
 import { HARNESS_DIRECTORY } from "../seedData";
 import {
   getAuthorizedBrainRepoIds,
@@ -43,6 +46,12 @@ interface SettingsViewProps {
   onSwitchToClassicBerd?: () => void;
 }
 
+const LazySystemsPage = lazy(() =>
+  loadTwice(async () => ({
+    default: (await import("../products/design/SystemsPage")).SystemsPage,
+  })),
+);
+
 const HARNESS_CATEGORIES: HarnessCategoryName[] = [
   "Coding",
   "Design & UI",
@@ -53,6 +62,9 @@ const HARNESS_CATEGORIES: HarnessCategoryName[] = [
 
 export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
   const section = useBolsterHqStore((s) => s.settingsSection);
+  const selectedSystemId = useProducts((s) =>
+    s.place.page === "systems" ? s.place.systemId : undefined,
+  );
   const companyName = useBolsterHqStore((s) => s.companyName);
   const isDemoData = useBolsterHqStore((s) => s.isDemoData);
   const dbStats = useBolsterHqStore((s) => s.dbStats);
@@ -1545,7 +1557,14 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
           </>
         )}
 
-        {/* 11. MODS */}
+        {/* 11. DESIGN SYSTEMS */}
+        {section === "systems" && (
+          <OpensLater>
+            <LazySystemsPage systemId={selectedSystemId} inSettings />
+          </OpensLater>
+        )}
+
+        {/* 12. MODS */}
         {section === "mods" && <ModsSettings />}
       </div>
     </div>

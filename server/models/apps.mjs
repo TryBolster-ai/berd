@@ -3,6 +3,7 @@ import { cleanKey } from "../apps/sendable.mjs";
 import { STORAGE_KEYS } from "../services/blobStore.mjs";
 import { mayGoTo, VAULT_OWNERS } from "../services/vaultService.mjs";
 import { KEY_REFUSED, PROVIDERS } from "./providers.mjs";
+import { isSubscriptionSecret } from "./subscriptions.mjs";
 
 /**
  * The AI accounts, as apps. What an app is, is described in server/apps/index.mjs.
@@ -41,18 +42,23 @@ export function aiApps({ vault, catalog }) {
           `${label} is set where HQ's server is started, so it can only be changed there`,
         );
     };
-    const save = async (userId, { secret }) => {
+    const save = async (userId, { secret, subscriptionSecret }) => {
       mayChange();
-      const key = cleanKey(secret);
+      const isSub = Boolean(subscriptionSecret);
+      const key = isSub ? String(subscriptionSecret).trim() : cleanKey(secret);
       if (!key) throw new AppError("API key is required");
       // A provider that is down says nothing about the key, so only a clear no counts.
       await provider.list(key).catch((err) => {
         if (err.refusedKey)
-          throw new AppError(`${label} did not accept that API key`);
+          throw new AppError(
+            isSub
+              ? `${label} did not accept that subscription token`
+              : `${label} did not accept that API key`,
+          );
       });
       await own.setSecret({
         handle,
-        label,
+        label: isSubscriptionSecret(id, key) ? `${label} subscription` : label,
         provider: id,
         secretValue: key,
         actorId: userId,
@@ -74,11 +80,16 @@ export function aiApps({ vault, catalog }) {
       async connections() {
         const account = await catalog.account(id);
         if (!account) return [];
-        const { fixed, createdAt, createdBy, error } = account;
+        const { fixed, authKind, createdAt, createdBy, error } = account;
+        const isSub = authKind === "subscription";
         return [
           {
             id: "key",
-            name: fixed ? "Set on the server" : `${label} account`,
+            name: fixed
+              ? "Set on the server"
+              : isSub
+                ? `${label} subscription (Vault)`
+                : `${label} account`,
             fixed,
             createdAt,
             createdBy,
@@ -89,7 +100,9 @@ export function aiApps({ vault, catalog }) {
                   // A `fixed` one has no button here that puts in another.
                   note: fixed
                     ? `${label} no longer accepts the API key that HQ's server is started with. Put in a new one there.`
-                    : `${label} no longer accepts its API key. Put in a new one.`,
+                    : isSub
+                      ? `${label} subscription needs to be signed in again.`
+                      : `${label} no longer accepts its API key. Put in a new one.`,
                 }
               : {}),
           },

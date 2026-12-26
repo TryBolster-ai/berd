@@ -3,7 +3,6 @@ import { AppLogo } from "../apps/AppLogo";
 import { webAddress } from "../apps/webAddress";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
-import { driveActions } from "../files/drive/useDrive";
 import { useModPages } from "../mods/ModHost";
 import { modItemId } from "../lib/sidebarLayout";
 import { openExternalUrl } from "../platform/bridge";
@@ -12,7 +11,6 @@ import {
   isListed,
   openAllProducts,
   openProduct,
-  openSystems,
   useProducts,
 } from "../products/useProducts";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
@@ -40,10 +38,11 @@ const icon = (name: FaIconName) => (
 
 const NOTHING: never[] = [];
 
-/* Their ids are from when they were headings with everything of a kind in them, so that
-   they stay where people put those. */
+/* Its id is from when Products was a heading with everything of that kind in it, so that
+   it stays where people put it. "All files" and "Design systems" used to stand here too:
+   "All files" was removed because Stuff's folder tree already holds every file directly,
+   and "Design systems" moved to Settings. */
 const ALL_PRODUCTS = "section:products";
-const ALL_FILES = "section:files";
 
 /** After every page and website, whose order is that of the sidebar. */
 const AFTER_PAGES = 1e9;
@@ -51,10 +50,9 @@ const AFTER_PAGES = 1e9;
 /**
  * Everything of HQ that can be in "Stuff", other than files.
  *
- * Products, Channels and Files are items of the sidebar, and were headings in here too. Now
+ * Products and Channels are items of the sidebar, and were headings in here too. Now
  * they only say in what order those come while they are loose, and hiding one keeps those
- * from the top. "All products" and "All files" are pages like any other, for what the
- * headings opened.
+ * from the top. "All products" is a page like any other, for what the heading opened.
  *
  * @param items the company's sidebar, without what stays above Stuff
  */
@@ -85,33 +83,22 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
       useBolsterHqStore.getState();
     return [
       ...(home
-        ? [
-            ...home.products.map(
-              (p): ShownThing => ({
-                id: `product:${p.id}`,
-                kind: "Product",
-                title: p.name,
-                // The others are a long list, and one click away in "All products".
-                loose:
-                  isListed(p) || p.id === shownId
-                    ? ofSection.products
-                    : undefined,
-                onlyInFolders: hides.products,
-                icon: icon("box"),
-                end: <YouCount count={p.needsYou} />,
-                open: () => openProduct(p.id),
-              }),
-            ),
-            {
-              id: "page:systems",
-              kind: "Page",
-              title: "Design systems",
-              loose: ofSection.products,
+        ? home.products.map(
+            (p): ShownThing => ({
+              id: `product:${p.id}`,
+              kind: "Product",
+              title: p.name,
+              // The others are a long list, and one click away in "All products".
+              loose:
+                isListed(p) || p.id === shownId
+                  ? ofSection.products
+                  : undefined,
               onlyInFolders: hides.products,
-              icon: icon("brush"),
-              open: () => openSystems(),
-            } satisfies ShownThing,
-          ]
+              icon: icon("box"),
+              end: <YouCount count={p.needsYou} />,
+              open: () => openProduct(p.id),
+            }),
+          )
         : []),
       ...channels.map(
         (c): ShownThing => ({
@@ -192,17 +179,6 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
         },
       ];
     }
-    if (item.id === "files")
-      return [
-        {
-          ...at,
-          id: ALL_FILES,
-          kind: "Page",
-          title: "All files",
-          icon: icon("layers"),
-          open: () => driveActions.show("all"),
-        },
-      ];
     // Without the server there are no products, as without Stuff.
     if (item.id !== "products" || !home) return [];
     return [
@@ -232,7 +208,7 @@ export function useOpenThings(): string[] {
       case "mod":
         return `mod:${s.activeModPage}`;
       case "file":
-        return s.activeFileId ? `file:${s.activeFileId}` : ALL_FILES;
+        return s.activeFileId ? `file:${s.activeFileId}` : "";
       case "settings":
         return s.settingsSection === "artifacts"
           ? `dashboard:${s.activeDashboardId}`
@@ -245,7 +221,5 @@ export function useOpenThings(): string[] {
   });
   if (open !== "product") return open.split(" ").filter(Boolean);
   if (place.page === "all") return [ALL_PRODUCTS];
-  return [
-    place.page === "product" ? `product:${place.productId}` : "page:systems",
-  ];
+  return place.page === "product" ? [`product:${place.productId}`] : [];
 }

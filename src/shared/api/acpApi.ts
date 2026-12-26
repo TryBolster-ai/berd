@@ -571,6 +571,9 @@ export interface NewSessionOptions {
   personaId?: string;
   hidden?: boolean;
   backendId?: AcpBackendId;
+  mcpServers?: Parameters<
+    Awaited<ReturnType<typeof getBackendClient>>["newSession"]
+  >[0]["mcpServers"];
   pass?: AgentStartPass;
   /** Throws when nobody waits for the session any more. Runs before it is made, when a
       person was asked first whether its agent may start, which can take minutes. */
@@ -589,7 +592,7 @@ export async function newSession(
   const client = await getBackendClient(backendId);
   const request: Parameters<typeof client.newSession>[0] = {
     cwd: workingDir,
-    mcpServers: [],
+    mcpServers: options.mcpServers ?? [],
   };
 
   const meta: Record<string, string | boolean> = {};

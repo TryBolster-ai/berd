@@ -24,6 +24,7 @@ export type SettingsSectionId =
   | "general"
   | "members"
   | "agents"
+  | "systems"
   | "brain"
   | "artifacts"
   | "storage"

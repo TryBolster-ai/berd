@@ -13,6 +13,7 @@ import {
 import {
   openAllProducts,
   openProduct,
+  openSystems,
   useProducts,
 } from "../products/useProducts";
 import {
@@ -191,9 +192,17 @@ export function CommandPalette() {
         id: "nav-settings",
         group: "Workspace",
         label: "Open settings",
-        meta: "Members, brain, harnesses, models & vault",
+        meta: "Members, design systems, brain, harnesses, models & vault",
         icon: "action",
         onSelect: () => openSettings("general"),
+      },
+      {
+        id: "nav-design-systems",
+        group: "Settings",
+        label: "Design systems",
+        meta: "Colours, typography, corners, spacing & rules",
+        icon: "action",
+        onSelect: () => openSystems(),
       },
       {
         id: "act-shortcuts",

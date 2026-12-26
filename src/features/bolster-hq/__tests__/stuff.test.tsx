@@ -217,7 +217,7 @@ describe("Stuff in the sidebar", () => {
       await user.click(screen.getByRole("button", { name: "Done" }));
     };
     // Side by side, and not under a heading for each kind.
-    expect(lines()).toEqual(["All files", "general", "bugs", "Plan"]);
+    expect(lines()).toEqual(["general", "bugs", "Plan"]);
     // One's own things are not part of it.
     expect(
       screen.getByRole("button", { name: "Direct messages" }),
@@ -253,25 +253,13 @@ describe("Stuff in the sidebar", () => {
     await openMenu(user, "bugs");
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
     await choose(user, "Marketing");
-    expect(lines()).toEqual([
-      "Marketing",
-      "bugs",
-      "All files",
-      "general",
-      "Plan",
-    ]);
+    expect(lines()).toEqual(["Marketing", "bugs", "general", "Plan"]);
     await openMenu(user, "bugs");
     await user.click(
       screen.getByRole("menuitem", { name: "Take out of the folder" }),
     );
     await waitFor(() =>
-      expect(lines()).toEqual([
-        "Marketing",
-        "All files",
-        "general",
-        "bugs",
-        "Plan",
-      ]),
+      expect(lines()).toEqual(["Marketing", "general", "bugs", "Plan"]),
     );
   });
 
@@ -308,13 +296,7 @@ describe("Stuff in the sidebar", () => {
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
     await choose(user, "Marketing");
     await waitFor(() =>
-      expect(lines()).toEqual([
-        "Marketing",
-        "All files",
-        "general",
-        "bugs",
-        "Plan",
-      ]),
+      expect(lines()).toEqual(["Marketing", "general", "bugs", "Plan"]),
     );
     expect(asked).toHaveLength(1);
   });
@@ -356,7 +338,7 @@ describe("Stuff in the sidebar", () => {
     turnOn();
     const disconnect = connectStuff();
     show();
-    await waitFor(() => expect(lines()[0]).toBe("All files"));
+    await waitFor(() => expect(lines()[0]).toBe("general"));
     kept = [
       { id: "folder:mk", title: "Marketing", parentId: null, position: 9 },
       { id: "channel:bugs", title: "", parentId: "folder:mk", position: 1 },
@@ -364,7 +346,7 @@ describe("Stuff in the sidebar", () => {
     act(() => setOpen("folder:mk", true));
     act(() => emitRealtime("workspace_refresh", "{}"));
     await waitFor(() =>
-      expect(lines().slice(0, 3)).toEqual(["Marketing", "bugs", "All files"]),
+      expect(lines().slice(0, 3)).toEqual(["Marketing", "bugs", "general"]),
     );
     disconnect();
   });
@@ -381,12 +363,7 @@ describe("Stuff in the sidebar", () => {
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
     await choose(user, "Marketing");
     await waitFor(() =>
-      expect(lines().slice(0, 4)).toEqual([
-        "Marketing",
-        "All files",
-        "general",
-        "bugs",
-      ]),
+      expect(lines().slice(0, 3)).toEqual(["Marketing", "general", "bugs"]),
     );
     disconnect();
   });
@@ -400,26 +377,16 @@ describe("Stuff in the sidebar", () => {
     await user.click(screen.getByRole("menuitem", { name: "Put in a folder" }));
     await choose(user, "Stuff");
     await waitFor(() => expect(asked.map((a) => a.method)).toEqual(["DELETE"]));
-    expect(lines()).toEqual([
-      "Marketing",
-      "All files",
-      "general",
-      "bugs",
-      "Plan",
-    ]);
+    expect(lines()).toEqual(["Marketing", "general", "bugs", "Plan"]);
   });
 
   it("puts things of any kind before and after each other at the top", async () => {
     turnOn();
     show();
     await drag(line("Plan"), line("general"), 0.1);
-    await waitFor(() =>
-      expect(lines()).toEqual(["All files", "Plan", "general", "bugs"]),
-    );
-    await drag(line("All files"), line("bugs"), 0.9);
-    await waitFor(() =>
-      expect(lines()).toEqual(["Plan", "general", "bugs", "All files"]),
-    );
+    await waitFor(() => expect(lines()).toEqual(["Plan", "general", "bugs"]));
+    await drag(line("Plan"), line("bugs"), 0.9);
+    await waitFor(() => expect(lines()).toEqual(["general", "bugs", "Plan"]));
   });
 
   it("keeps channels from the top when someone hid those, and not from folders", () => {
@@ -440,7 +407,7 @@ describe("Stuff in the sidebar", () => {
     );
     startWith(MARKETING, place("channel:bugs", "folder:mk"));
     show();
-    expect(lines()).toEqual(["Marketing", "bugs", "All files", "Plan"]);
+    expect(lines()).toEqual(["Marketing", "bugs", "Plan"]);
   });
 
   it("does not drag a line when someone presses on an entry of its menu", async () => {
@@ -503,9 +470,9 @@ describe("Stuff in the sidebar", () => {
     startWith(MARKETING, place("channel:bugs", "folder:mk"));
     show();
     act(() => screen.getByRole("tree", { name: "Stuff" }).focus());
-    await user.keyboard("{Home}{ArrowDown}{ArrowDown}{ArrowDown}");
+    await user.keyboard("{Home}{ArrowDown}{ArrowDown}");
     await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
-    expect(lines().slice(2)).toEqual(["All files", "Plan", "general"]);
+    expect(lines().slice(2)).toEqual(["Plan", "general"]);
   });
 });
 
@@ -538,15 +505,7 @@ describe("dragging files in Stuff", () => {
     await drag(line("Spec"), line("Marketing"));
     await waitFor(() => expect(inMarketing()).toBe(true));
     expect(moved).toEqual([]);
-    expect(lines()).toEqual([
-      "Marketing",
-      "Spec",
-      "A",
-      "B",
-      "All files",
-      "general",
-      "bugs",
-    ]);
+    expect(lines()).toEqual(["Marketing", "Spec", "A", "B", "general", "bugs"]);
   });
 
   it("really moves one out of a folder of Files that goes to the top, between others", async () => {
@@ -554,14 +513,7 @@ describe("dragging files in Stuff", () => {
     await drag(line("Spec"), line("general"), 0.1);
     await waitFor(() => expect(moved).toEqual([["spec", { parentId: null }]]));
     await waitFor(() =>
-      expect(lines()).toEqual([
-        "A",
-        "B",
-        "All files",
-        "Spec",
-        "general",
-        "bugs",
-      ]),
+      expect(lines()).toEqual(["A", "B", "Spec", "general", "bugs"]),
     );
     act(() => void undoLast());
     await waitFor(() =>
@@ -665,7 +617,6 @@ describe("folders of Files in Stuff", () => {
       "finance",
       "bugs",
       "Runway",
-      "All files",
       "general",
       "plan",
     ]);
@@ -678,16 +629,31 @@ describe("folders of Files in Stuff", () => {
     await waitFor(() => expect(lines()[2]).toBe("general"));
   });
 
-  it("take folders of Stuff and pages, and not what they are in themselves", async () => {
+  it("take folders of Stuff and websites, and not what they are in themselves", async () => {
+    act(() =>
+      hq().changeSidebar([
+        {
+          item: {
+            id: "site",
+            kind: "link",
+            title: "Docs",
+            url: "https://docs.example",
+            position: 5000,
+            hidden: false,
+          },
+          patch: {},
+        },
+      ]),
+    );
     startWith(MARKETING);
     show();
     await drag(line("company"), line("finance"));
     expect(asked).toEqual([]);
     await drag(line("Marketing"), line("finance"));
     await waitFor(() => expect(inFinance()).toEqual(["folder:mk"]));
-    await drag(line("All files"), line("finance"));
+    await drag(line("DODocs"), line("finance"));
     await waitFor(() =>
-      expect(inFinance()).toEqual(["folder:mk", "section:files"]),
+      expect(inFinance()).toEqual(["folder:mk", "link:site"]),
     );
   });
 
@@ -1021,7 +987,7 @@ describe("Stuff with the keyboard", () => {
     startWith(MARKETING);
     show();
     act(() => screen.getByRole("tree", { name: "Stuff" }).focus());
-    await user.keyboard("{ArrowDown}{ArrowDown}{Shift>}{F10}{/Shift}");
+    await user.keyboard("{ArrowDown}{Shift>}{F10}{/Shift}");
     await user.click(
       await screen.findByRole("menuitem", { name: "Put in a folder" }),
     );
@@ -1054,9 +1020,41 @@ describe("Stuff with the keyboard", () => {
     turnOn();
     show();
     act(() => screen.getByRole("tree", { name: "Stuff" }).focus());
-    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await user.keyboard("{ArrowDown}{Enter}");
     expect(hq().activeChannelId).toBe("bugs");
     await user.keyboard("{Alt>}{ArrowUp}{/Alt}");
-    expect(lines()).toEqual(["All files", "bugs", "general", "Plan"]);
+    expect(lines()).toEqual(["bugs", "general", "Plan"]);
+  });
+
+  it("leaves out All files and Design systems from Stuff, and opens Design systems in Settings", async () => {
+    const { openSystems, useProducts } = await import(
+      "../products/useProducts"
+    );
+    act(() =>
+      useProducts.setState({
+        home: {
+          products: [],
+          needsYou: [],
+          unsorted: [],
+          systems: [],
+          allPaused: false,
+        },
+      }),
+    );
+    turnOn();
+    show();
+    expect(lines()).not.toContain("All files");
+    expect(lines()).not.toContain("Design systems");
+    expect(lines()).toContain("All products");
+
+    act(() => openSystems("sys-1"));
+    expect(hq()).toMatchObject({
+      view: "settings",
+      settingsSection: "systems",
+    });
+    expect(useProducts.getState().place).toEqual({
+      page: "systems",
+      systemId: "sys-1",
+    });
   });
 });

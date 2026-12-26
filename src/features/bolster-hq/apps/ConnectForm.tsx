@@ -5,6 +5,10 @@ import {
   INPUT_CLASS,
   Labelled,
 } from "../workflows/fields";
+import {
+  SubscriptionConnect,
+  supportsSubscriptionConnect,
+} from "./SubscriptionConnect";
 import type { AppForm, OutsideApp } from "./types";
 import { appsApi, type SecretInput } from "./useApps";
 
@@ -67,6 +71,24 @@ export function ConnectForm({
             className={INPUT_CLASS}
           />
         </Labelled>
+      )}
+      {supportsSubscriptionConnect(app.id) && (
+        <>
+          <SubscriptionConnect appId={app.id} onConnected={onConnected} />
+          <div className="flex items-center gap-3 text-xs">
+            <div
+              className="h-px flex-1"
+              style={{ background: "var(--b-line-card)" }}
+            />
+            <span style={{ color: "var(--b-pitch-600)" }}>
+              or connect with an API key
+            </span>
+            <div
+              className="h-px flex-1"
+              style={{ background: "var(--b-line-card)" }}
+            />
+          </div>
+        </>
       )}
       {form.fields.map((f) => (
         <Labelled key={f.key} label={f.label} optional={!f.required}>

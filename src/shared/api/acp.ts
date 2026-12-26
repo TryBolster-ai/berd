@@ -1,4 +1,4 @@
-import type { ContentBlock } from "@agentclientprotocol/sdk";
+import type { ContentBlock, McpServer } from "@agentclientprotocol/sdk";
 import * as directAcp from "./acpApi";
 import type {
   AcpForkSessionOptions,
@@ -74,6 +74,7 @@ export interface AcpCreateSessionOptions {
   projectId?: string;
   modelId?: string | null;
   deferProviderSetup?: boolean;
+  mcpServers?: McpServer[];
   /**
    * SSH host to create the session on. When set, the session is created on
    * that host's remote backend instead of the local `goose serve` sidecar;
@@ -455,6 +456,7 @@ export async function acpCreateSession(
     providerId: deferProviderSetup ? undefined : providerId,
     projectId: options.projectId,
     personaId: options.personaId,
+    ...(options.mcpServers ? { mcpServers: options.mcpServers } : {}),
     ...(backendId ? { backendId } : {}),
     pass,
   });

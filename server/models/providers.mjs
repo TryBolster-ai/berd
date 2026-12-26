@@ -20,6 +20,17 @@
 
 /* Models that think spend output tokens on it first. Without room for that, a
    short limit would end the call before any answer. */
+import {
+  ANTHROPIC_SUBSCRIPTION_MODELS,
+  GOOGLE_CODE_ASSIST_ENDPOINT,
+  GOOGLE_SUBSCRIPTION_MODELS,
+  mergeAnthropicBeta,
+  OPENAI_CODEX_ENDPOINT,
+  OPENAI_SUBSCRIPTION_MODELS,
+  parseStoredCredential,
+  withClaudeSubscriptionSystem,
+} from "./subscriptions.mjs";
+
 const THINKING_ROOM = 8_000;
 const LIST_TIMEOUT_MS = 15_000;
 const MAX_PAGES = 20;
@@ -128,17 +139,36 @@ const anthropic = {
   }),
   owns: (id) => id.startsWith("claude-"),
 
-  headers: (apiKey) => ({
-    "x-api-key": apiKey,
-    "anthropic-version": "2023-06-01",
-  }),
+  headers: (apiKey) => {
+    const cred = parseStoredCredential("anthropic", apiKey);
+    if (cred?.kind === "subscription") {
+      return {
+        Authorization: `Bearer ${cred.accessToken}`,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": mergeAnthropicBeta(""),
+      };
+    }
+    return {
+      "x-api-key": apiKey,
+      "anthropic-version": "2023-06-01",
+    };
+  },
   async list(apiKey) {
+    const cred = parseStoredCredential("anthropic", apiKey);
     const url = "https://api.anthropic.com/v1/models?limit=1000";
-    const pages = await allPages(url, this.headers(apiKey), (page) =>
-      page.has_more
-        ? `${url}&after_id=${encodeURIComponent(page.last_id)}`
-        : null,
-    );
+    let pages;
+    try {
+      pages = await allPages(url, this.headers(apiKey), (page) =>
+        page.has_more
+          ? `${url}&after_id=${encodeURIComponent(page.last_id)}`
+          : null,
+      );
+    } catch (err) {
+      if (cred?.kind === "subscription") {
+        return ANTHROPIC_SUBSCRIPTION_MODELS.map((m) => describe(m.id, m));
+      }
+      throw err;
+    }
     return pages
       .flatMap((page) => page.data)
       .filter((m) => m.lifecycle !== "retired")
@@ -185,18 +215,25 @@ const anthropic = {
     effort,
   }) {
     const fallback = CLAUDE_FALLBACKS.has(model.id);
+    const cred = parseStoredCredential("anthropic", apiKey);
+    const isSub = cred?.kind === "subscription";
+    const baseHeaders = this.headers(apiKey);
+    const beta = mergeAnthropicBeta(
+      baseHeaders["anthropic-beta"],
+      fallback ? "server-side-fallback-2026-07-01" : "",
+    );
     return {
       url: "https://api.anthropic.com/v1/messages",
       headers: {
-        ...this.headers(apiKey),
-        ...(fallback
-          ? { "anthropic-beta": "server-side-fallback-2026-07-01" }
-          : {}),
+        ...baseHeaders,
+        ...(beta ? { "anthropic-beta": beta } : {}),
       },
       body: {
         model: model.id,
         max_tokens: outputLimit(model, maxTokens),
-        system: systemPrompt || undefined,
+        system: isSub
+          ? withClaudeSubscriptionSystem(systemPrompt)
+          : systemPrompt || undefined,
         messages: [{ role: "user", content: this.content(prompt, images) }],
         stream: true,
         // The plain version of the tool, because every Claude model takes it.
@@ -277,6 +314,10 @@ const openai = {
   owns: (id) => OPENAI_CHAT.test(id),
 
   async list(apiKey) {
+    const cred = parseStoredCredential("openai", apiKey);
+    if (cred?.kind === "subscription") {
+      return OPENAI_SUBSCRIPTION_MODELS.map((m) => describe(m.id, m));
+    }
     const url = "https://api.openai.com/v1/models";
     const pages = await allPages(
       url,
@@ -318,6 +359,35 @@ const openai = {
     maxTokens,
     effort,
   }) {
+    const cred = parseStoredCredential("openai", apiKey);
+    if (cred?.kind === "subscription") {
+      const content = [
+        ...images.map(({ mimeType, base64 }) => ({
+          type: "input_image",
+          image_url: `data:${mimeType};base64,${base64}`,
+        })),
+        ...[prompt]
+          .flat()
+          .filter(Boolean)
+          .map((text) => ({ type: "input_text", text })),
+      ];
+      return {
+        url: `${OPENAI_CODEX_ENDPOINT}/responses`,
+        headers: {
+          Authorization: `Bearer ${cred.accessToken}`,
+          ...(cred.accountId ? { "chatgpt-account-id": cred.accountId } : {}),
+        },
+        body: {
+          model: model.id,
+          instructions:
+            systemPrompt || "You are a helpful Bolster HQ assistant.",
+          input: [{ role: "user", content }],
+          store: false,
+          stream: true,
+          ...(model.efforts.includes(effort) ? { reasoning: { effort } } : {}),
+        },
+      };
+    }
     return {
       url: "https://api.openai.com/v1/chat/completions",
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -348,18 +418,40 @@ const openai = {
       },
     };
   },
-  read: (event) => ({
-    text: event.choices?.[0]?.delta?.content,
-    ...newAndKept(
-      event.usage?.prompt_tokens,
-      event.usage?.prompt_tokens_details?.cached_tokens,
-      event.usage?.prompt_tokens_details?.cache_write_tokens,
-    ),
-    outputTokens: event.usage?.completion_tokens,
-    cutOff: event.choices?.[0]?.finish_reason === "length",
-    declined: Boolean(event.choices?.[0]?.delta?.refusal),
-    error: event.error?.message,
-  }),
+  read: (event) => {
+    if (typeof event?.type === "string" && event.type.startsWith("response.")) {
+      const usage = event.response?.usage;
+      return {
+        text:
+          event.type === "response.output_text.delta" ? event.delta : undefined,
+        ...newAndKept(
+          usage?.input_tokens,
+          usage?.input_tokens_details?.cached_tokens,
+        ),
+        outputTokens: usage?.output_tokens,
+        cutOff:
+          event.response?.incomplete_details?.reason === "max_output_tokens",
+        declined: false,
+        error:
+          event.type === "response.failed"
+            ? event.response?.error?.message ||
+              "OpenAI subscription call failed"
+            : undefined,
+      };
+    }
+    return {
+      text: event.choices?.[0]?.delta?.content,
+      ...newAndKept(
+        event.usage?.prompt_tokens,
+        event.usage?.prompt_tokens_details?.cached_tokens,
+        event.usage?.prompt_tokens_details?.cache_write_tokens,
+      ),
+      outputTokens: event.usage?.completion_tokens,
+      cutOff: event.choices?.[0]?.finish_reason === "length",
+      declined: Boolean(event.choices?.[0]?.delta?.refusal),
+      error: event.error?.message,
+    };
+  },
 };
 
 /** OpenAI and Google count the text they kept from an earlier request, and the text they
@@ -390,6 +482,10 @@ const google = {
   owns: (id) => id.startsWith("gemini-"),
 
   async list(apiKey) {
+    const cred = parseStoredCredential("google", apiKey);
+    if (cred?.kind === "subscription") {
+      return GOOGLE_SUBSCRIPTION_MODELS.map((m) => describe(m.id, m));
+    }
     const url = `https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000&key=${encodeURIComponent(apiKey)}`;
     const pages = await allPages(url, {}, (page) =>
       page.nextPageToken
@@ -410,29 +506,45 @@ const google = {
       );
   },
   request({ apiKey, model, systemPrompt, prompt, images = [], maxTokens }) {
+    const innerBody = {
+      systemInstruction: systemPrompt
+        ? { parts: [{ text: systemPrompt }] }
+        : undefined,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            ...images.map(({ mimeType, base64 }) => ({
+              inlineData: { mimeType, data: base64 },
+            })),
+            { text: inOne(prompt) },
+          ],
+        },
+      ],
+      generationConfig: { maxOutputTokens: outputLimit(model, maxTokens) },
+    };
+    const cred = parseStoredCredential("google", apiKey);
+    if (cred?.kind === "subscription") {
+      return {
+        url: `${GOOGLE_CODE_ASSIST_ENDPOINT}:streamGenerateContent?alt=sse`,
+        headers: {
+          Authorization: `Bearer ${cred.accessToken}`,
+        },
+        body: {
+          model: model.id,
+          project: cred.projectId || "",
+          request: innerBody,
+        },
+      };
+    }
     return {
       url: `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
       headers: {},
-      body: {
-        systemInstruction: systemPrompt
-          ? { parts: [{ text: systemPrompt }] }
-          : undefined,
-        contents: [
-          {
-            role: "user",
-            parts: [
-              ...images.map(({ mimeType, base64 }) => ({
-                inlineData: { mimeType, data: base64 },
-              })),
-              { text: inOne(prompt) },
-            ],
-          },
-        ],
-        generationConfig: { maxOutputTokens: outputLimit(model, maxTokens) },
-      },
+      body: innerBody,
     };
   },
-  read: (event) => {
+  read: (rawEvent) => {
+    const event = rawEvent?.response ?? rawEvent;
     const candidate = event.candidates?.[0];
     const usage = event.usageMetadata;
     return {

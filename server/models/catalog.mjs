@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { VAULT_OWNERS } from "../services/vaultService.mjs";
 import { chooseModel } from "./choose.mjs";
 import {
   KEY_REFUSED,
@@ -6,6 +7,12 @@ import {
   providerById,
   unlistedModel,
 } from "./providers.mjs";
+import {
+  credentialIdentity,
+  ensureFreshCredential,
+  isSubscriptionSecret,
+  serializeSubscriptionCredential,
+} from "./subscriptions.mjs";
 
 const CHECK_EVERY_MS = 3_600_000;
 const FRESH_FOR_MS = 24 * 3_600_000;
@@ -40,20 +47,59 @@ export function createModelCatalog({ db, vault, broadcast }) {
     envKeys.map((name) => process.env[name]?.trim()).find(Boolean);
 
   /** The account HQ uses with a provider. A key the server was started with is
-      `fixed`, and comes before one that an admin typed. */
+      `fixed`, and comes before one that an admin typed. Vault-stored OAuth subscriptions
+      are transparently refreshed and re-saved into the Vault before expiry. */
   const findAccount = async (provider) => {
     const fromServer = keyFromServer(provider);
     if (fromServer)
       return {
         key: fromServer,
+        authKind: isSubscriptionSecret(provider.id, fromServer)
+          ? "subscription"
+          : "apiKey",
         fixed: true,
         createdAt: null,
         createdBy: null,
       };
     const found = await vault.findSecretByProviderInternal(provider.id);
     if (!found) return null;
-    const { secret: key, createdAt, createdBy } = found;
-    return { key, fixed: false, createdAt, createdBy };
+    let { secret: key } = found;
+    const { createdAt, createdBy, handle, label } = found;
+    if (isSubscriptionSecret(provider.id, key)) {
+      try {
+        const refreshed = await ensureFreshCredential(
+          provider.id,
+          key,
+          async (updatedSecret) => {
+            await vault.ownedBy(VAULT_OWNERS.accounts).setSecret({
+              handle:
+                handle || `vault://${VAULT_OWNERS.accounts}${provider.id}`,
+              label: label || provider.label,
+              provider: provider.id,
+              secretValue: updatedSecret,
+              actorId: createdBy || "system",
+            });
+          },
+        );
+        if (refreshed?.kind === "subscription") {
+          key = serializeSubscriptionCredential(refreshed);
+        }
+      } catch (err) {
+        console.warn(
+          `[models] ${provider.id} subscription refresh:`,
+          err.message,
+        );
+      }
+    }
+    return {
+      key,
+      authKind: isSubscriptionSecret(provider.id, key)
+        ? "subscription"
+        : "apiKey",
+      fixed: false,
+      createdAt,
+      createdBy,
+    };
   };
   const findKey = async (provider) => (await findAccount(provider))?.key;
 
@@ -121,8 +167,11 @@ export function createModelCatalog({ db, vault, broadcast }) {
       .map((r) => r.scope);
   };
 
-  const fingerprint = (key) =>
-    crypto.createHash("sha256").update(key).digest("hex");
+  const fingerprint = (providerId, key) =>
+    crypto
+      .createHash("sha256")
+      .update(credentialIdentity(providerId, key))
+      .digest("hex");
 
   const fetchList = async (provider, key) => {
     const before = await missingFrom(provider.id);
@@ -148,7 +197,7 @@ export function createModelCatalog({ db, vault, broadcast }) {
          models_json = excluded.models_json, checked_at = excluded.checked_at, error = excluded.error`,
       [provider.id, JSON.stringify(next.models), next.checkedAt, next.error],
     );
-    fetchedWith.set(provider.id, fingerprint(key));
+    fetchedWith.set(provider.id, fingerprint(provider.id, key));
     const after = await missingFrom(provider.id);
     // No names: an agent may be private, and this goes to everyone.
     broadcast("models_changed", {
@@ -185,7 +234,7 @@ export function createModelCatalog({ db, vault, broadcast }) {
       if (!found) return null;
       const { key, ...account } = found;
       const triedWith = fetchedWith.get(providerId);
-      const isNew = triedWith && triedWith !== fingerprint(key);
+      const isNew = triedWith && triedWith !== fingerprint(providerId, key);
       const { error } = await readList(providerId);
       return { ...account, error: isNew ? null : error };
     },
@@ -220,7 +269,7 @@ export function createModelCatalog({ db, vault, broadcast }) {
             const fresh =
               key &&
               !error &&
-              fetchedWith.get(provider.id) === fingerprint(key) &&
+              fetchedWith.get(provider.id) === fingerprint(provider.id, key) &&
               Date.now() - Date.parse(checkedAt) < FRESH_FOR_MS;
             if (!fresh) await refreshOne(provider);
           }),

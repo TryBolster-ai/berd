@@ -1,6 +1,7 @@
 import type { AutoRoutingDecision } from "@/shared/api/autoRouting";
 import { loadAutoMode, persistAutoMode } from "./autoModePersistence";
 import { create } from "zustand";
+import type { McpServer } from "@agentclientprotocol/sdk";
 import { acpCreateSession, acpListSessionsPage } from "@/shared/api/acp";
 import type {
   WorkspaceAttachment,
@@ -215,6 +216,7 @@ interface CreateSessionOpts {
   remoteHost?: string;
   workspaceAttachments?: WorkspaceAttachment[];
   deferProviderSetup?: boolean;
+  mcpServers?: McpServer[];
 }
 
 interface AttachWorkspaceOpts {
@@ -580,6 +582,7 @@ export const useChatSessionStore = create<ChatSessionStore>((set, get) => ({
         modelId: requestedModelId,
         projectId: opts.projectId,
         deferProviderSetup: opts.deferProviderSetup ?? requestedModelId == null,
+        ...(opts.mcpServers ? { mcpServers: opts.mcpServers } : {}),
         // Creating on the remote backend also registers the session's backend,
         // so every later per-session call routes to the same host.
         remoteHost: opts.remoteHost,

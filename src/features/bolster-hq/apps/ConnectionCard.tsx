@@ -7,6 +7,10 @@ import { ErrorText, errorMessage } from "../workflows/fields";
 import { SecretInputs } from "./ConnectForm";
 import { connectionState } from "./market";
 import { pagesLost } from "./needs";
+import {
+  SubscriptionConnect,
+  supportsSubscriptionConnect,
+} from "./SubscriptionConnect";
 import type { AppAddress, AppConnection, OutsideApp } from "./types";
 import { appsApi, type Connected, type SecretInput, useApps } from "./useApps";
 
@@ -188,7 +192,18 @@ function Actions({
       }}
     >
       {doing === "change" && form ? (
-        <SecretInputs form={form} value={secrets} onChange={setSecrets} />
+        <div className="space-y-3">
+          {supportsSubscriptionConnect(app.id) && (
+            <SubscriptionConnect
+              appId={app.id}
+              onConnected={() => {
+                setSecrets({});
+                setDoing(null);
+              }}
+            />
+          )}
+          <SecretInputs form={form} value={secrets} onChange={setSecrets} />
+        </div>
       ) : (
         <p>
           {lost.length > 0

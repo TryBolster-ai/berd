@@ -16,24 +16,45 @@ import { SystemsList, usedByWords } from "./systems/SystemsList";
 import { ValuesCard } from "./systems/ValuesCard";
 
 /** The looks that products are drawn in. They belong to the whole company, because one
-    look is used by many products. */
-export function SystemsPage({ systemId }: { systemId?: string }) {
+    look is used by many products, and live under Settings -> Design systems. */
+export function SystemsPage({
+  systemId,
+  inSettings = false,
+}: {
+  systemId?: string;
+  inSettings?: boolean;
+}) {
   const home = useProducts((s) => s.home);
   const error = useProducts((s) => s.error);
   const isAdmin = useMay("admin");
   const [adding, setAdding] = useState(false);
   if (!home)
     return (
-      <div className="p-8 text-sm" style={{ color: "var(--b-pitch-600)" }}>
+      <div
+        className={inSettings ? "py-4 text-sm" : "p-8 text-sm"}
+        style={{ color: "var(--b-pitch-600)" }}
+      >
         {error || "Loading…"}
       </div>
     );
   const { systems, products } = home;
   const open = systems.find((s) => s.id === systemId) ?? systems[0];
   return (
-    <div className="flex-1 h-full min-h-0 overflow-y-auto b-scroll p-5 space-y-5">
+    <div
+      className={
+        inSettings
+          ? "space-y-5"
+          : "flex-1 h-full min-h-0 overflow-y-auto b-scroll p-5 space-y-5"
+      }
+    >
       <header>
-        <h1 className="b-h text-xl flex items-center gap-2">
+        <h1
+          className={
+            inSettings
+              ? "b-h text-2xl flex items-center gap-2"
+              : "b-h text-xl flex items-center gap-2"
+          }
+        >
           <FaIcon
             name="brush"
             className="w-4 h-4 shrink-0"

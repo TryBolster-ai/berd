@@ -1277,6 +1277,27 @@ export function createHqServer(adapter = db, options = {}) {
         });
       }
 
+      if (
+        await handleCodingAiProxy({
+          req,
+          res,
+          pathname,
+          query: url.searchParams,
+          resolveUserId: async (token) => {
+            if (!token) return !requireAuth ? auth.userId : null;
+            if (token === auth.token && auth.userId) return auth.userId;
+            const session = await adapter.getAuthSession(token);
+            return session?.userId ?? null;
+          },
+          catalog: modelCatalog,
+          vault,
+          modelGateway,
+          sendJson,
+        })
+      ) {
+        return;
+      }
+
       // Everything below needs a signed-in user in production. The rule sits here,
       // once, because each route used to check for itself and most did not.
       if (requireAuth && !auth.authenticated) {
@@ -1334,27 +1355,6 @@ export function createHqServer(adapter = db, options = {}) {
       if (productReply)
         return sendJson(res, productReply.status, productReply.body);
 
-      if (
-        await handleCodingAiProxy({
-          req,
-          res,
-          pathname,
-          query: url.searchParams,
-          resolveUserId: async (token) => {
-            if (!token) return auth.userId;
-            if (token === auth.token && auth.userId) return auth.userId;
-            const session = await adapter.getAuthSession(token);
-            return session?.userId ?? (!requireAuth ? auth.userId : null);
-          },
-          catalog: modelCatalog,
-          vault,
-          modelGateway,
-          sendJson,
-        })
-      ) {
-        return;
-      }
-
       const stuffReply = await handleStuffRoute({
         req,
         pathname,
@@ -1371,6 +1371,7 @@ export function createHqServer(adapter = db, options = {}) {
         userId: auth.userId,
         readBody: () => readJsonBody(req),
         catalog: modelCatalog,
+        apps,
         // A server that is not set up yet has no workspace. Without this it failed here
         // for every request, also for the one that sets it up.
         visibleAgents: (fullSnapshot?.agents ?? []).filter((a) =>

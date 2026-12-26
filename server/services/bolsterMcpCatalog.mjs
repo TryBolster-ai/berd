@@ -22,7 +22,7 @@ const TOOL_CATALOG = [
         category: {
           type: "string",
           description:
-            "Optional category: brain, tasks, channels, brand, design, qa, subagents, vault",
+            "Optional category: connections, workflows, brain, tasks, channels, brand, design, qa, subagents, vault",
         },
       },
     },

@@ -39,6 +39,7 @@ mod git_test_repo;
 pub mod global_shortcut;
 pub mod home_widget_media;
 pub mod hq_release;
+pub mod hq_subscription_oauth;
 pub mod hq_workspace;
 pub mod installation;
 pub mod keep_awake;

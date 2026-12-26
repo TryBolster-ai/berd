@@ -201,8 +201,10 @@ export function openProduct(
   });
 }
 export const openAllProducts = () => show({ page: "all" });
-export const openSystems = (systemId?: string) =>
-  show({ page: "systems", systemId });
+export const openSystems = (systemId?: string) => {
+  useProducts.setState({ place: { page: "systems", systemId } });
+  useBolsterHqStore.getState().openSettings("systems");
+};
 
 /** Loads products and keeps them current. Quiet when signed out or offline. */
 export function connectProducts() {

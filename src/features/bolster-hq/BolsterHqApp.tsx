@@ -143,6 +143,7 @@ const SETTINGS_NAV: Array<{
       { id: "general", label: "General", icon: "sliders" },
       { id: "members", label: "Members & roles", icon: "user" },
       { id: "agents", label: "Agents & harnesses", icon: "sparkles" },
+      { id: "systems", label: "Design systems", icon: "brush" },
       { id: "mods", label: "Mods", icon: "palette" },
     ],
   },
