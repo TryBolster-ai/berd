@@ -307,6 +307,15 @@ export function createGitHub({ connections }) {
           });
           return fromSha;
         },
+        /** Deletes a branch on GitHub. Silently ignores 404/422 if already gone. */
+        async deleteBranch(branch) {
+          await call("DELETE", `${base}/git/refs/heads/${at(branch)}`).catch(
+            (err) => {
+              if (err.answered === 404 || err.answered === 422) return;
+              throw err;
+            },
+          );
+        },
         commitInfo: (sha) => call("GET", `${base}/git/commits/${sha}`),
         tree: (sha) => call("GET", `${base}/git/trees/${sha}?recursive=1`),
         /** Every file of a commit by its path, with the id of what is in it, or null when

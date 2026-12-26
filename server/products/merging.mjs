@@ -31,6 +31,59 @@ const messageOf = (pull) =>
     .filter(Boolean)
     .join("\n\n");
 
+/** Whether the source branch should be auto-deleted after merging into `targetBranch`.
+    Merging into Live (main/master) or Staging (develop) cleans up the merged branch.
+    Merging into Next (next/nextnext) keeps the branch alive because Next is a one-way
+    testing road and the branch still merges into develop/main later. */
+export function shouldAutoDeleteBranch(
+  sourceBranch,
+  targetBranch,
+  product,
+  repo,
+) {
+  if (!sourceBranch || !targetBranch || sourceBranch === targetBranch) {
+    return false;
+  }
+  const deploy = product?.settings?.deploy;
+  const liveBranch = deploy?.liveBranch || repo?.liveBranch || "main";
+  const stagingBranch = deploy?.stagingBranch || "develop";
+  const nextBranch = deploy?.nextBranch || "next";
+  const protectedBranches = new Set(
+    [
+      "main",
+      "master",
+      "develop",
+      "staging",
+      "next",
+      "nextnext",
+      repo?.baseBranch,
+      repo?.liveBranch,
+      liveBranch,
+      stagingBranch,
+      nextBranch,
+    ]
+      .filter(Boolean)
+      .map((b) => b.toLowerCase()),
+  );
+  if (protectedBranches.has(sourceBranch.toLowerCase())) return false;
+
+  const targetLower = targetBranch.toLowerCase();
+  if (
+    targetLower === nextBranch.toLowerCase() ||
+    targetLower === "next" ||
+    targetLower === "nextnext"
+  ) {
+    return false;
+  }
+  return (
+    targetLower === liveBranch.toLowerCase() ||
+    targetLower === stagingBranch.toLowerCase() ||
+    targetLower === "main" ||
+    targetLower === "master" ||
+    targetLower === "develop"
+  );
+}
+
 /**
  * Merging, for a person who pressed Merge — either after the checks finished, or upfront
  * when sending that exact version ("Send, and merge once the checks pass"). `merge` is the
@@ -79,6 +132,11 @@ export function createMerging({ work, github, merge, look }) {
     await look(change.id).catch((err) =>
       console.error("[products]", err.message),
     );
+    if (shouldAutoDeleteBranch(change.branch, expectedBase, product, repo)) {
+      await client
+        .deleteBranch(change.branch)
+        .catch((err) => console.error("[products]", err.message));
+    }
   };
 
   /** Returns when it was merged all the same. */

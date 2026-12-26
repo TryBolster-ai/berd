@@ -1800,4 +1800,78 @@ test("deployment branches auto-manage config, isolated release-1xxx targets, and
   const nextChange = await changeOf(id, start.changeId);
   assert.equal(nextChange.plan.deployedBranch, "next");
   assert.equal(nextChange.plan.deployedTarget, "next");
+
+  // 5. Merging into Next keeps the source branch alive (one-way road).
+  await ok("POST", `/changes/${start.changeId}/merge`, "ana", {
+    sha: nextReply.sha,
+    anyway: true,
+  });
+  assert.equal(
+    github.refs.has(start.branch),
+    true,
+    "branch merged into next must NOT be auto-deleted",
+  );
+
+  // 6. Merging into Staging (develop) or Live (main) auto-deletes the source branch.
+  const stagingStart = await ok("POST", `/${id}/code`, "ana", {
+    title: "Add feature to staging",
+    harness: "antigravity",
+  });
+  const stagingReply = await ok(
+    "POST",
+    `/changes/${stagingStart.changeId}/send`,
+    "ana",
+    {
+      claim: stagingStart.claim,
+      baseSha,
+      workspaceFiles: [
+        {
+          path: "src/StagingFeature.tsx",
+          action: "upsert",
+          content: "export const s = 1;\n",
+        },
+      ],
+      title: "Add feature to staging",
+      what: "Deploys to develop and auto-deletes branch on merge",
+      deployTarget: { kind: "staging", branch: "develop" },
+      mergeNow: true,
+    },
+  );
+  assert.equal(stagingReply.deployedBranch, "develop");
+  assert.equal(
+    github.refs.has(stagingStart.branch),
+    false,
+    "branch merged into develop must be auto-deleted",
+  );
+
+  const liveStart = await ok("POST", `/${id}/code`, "ana", {
+    title: "Add feature to live",
+    harness: "antigravity",
+  });
+  const liveReply = await ok(
+    "POST",
+    `/changes/${liveStart.changeId}/send`,
+    "ana",
+    {
+      claim: liveStart.claim,
+      baseSha,
+      workspaceFiles: [
+        {
+          path: "src/LiveFeature.tsx",
+          action: "upsert",
+          content: "export const l = 1;\n",
+        },
+      ],
+      title: "Add feature to live",
+      what: "Deploys to main and auto-deletes branch on merge",
+      deployTarget: { kind: "live", branch: "main" },
+      mergeNow: true,
+    },
+  );
+  assert.equal(liveReply.deployedBranch, "main");
+  assert.equal(
+    github.refs.has(liveStart.branch),
+    false,
+    "branch merged into main must be auto-deleted",
+  );
 });

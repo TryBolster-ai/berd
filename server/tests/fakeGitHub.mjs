@@ -112,14 +112,15 @@ export function createFakeGitHub(repo, files) {
     history(to).find((sha) => history(from).includes(sha));
   /** A pull request as the API gives it. In `pulls`, `head` and `base` are the names of
       the branches, which is all that most tests ask for. */
-  const pullAnswer = ({ start: _start, ...pull }) => ({
+  const pullAnswer = ({ start: _start, headSha, ...pull }) => ({
     ...pull,
-    head: { ref: pull.head, sha: refs.get(pull.head) ?? null },
+    head: { ref: pull.head, sha: refs.get(pull.head) ?? headSha ?? null },
     base: { ref: pull.base },
   });
-  /** Puts everything a pull request changes on main, in one commit. */
+  /** Puts everything a pull request changes on its base branch, in one commit. */
   const mergeInto = (pull, { parents, message, at }) => {
-    const before = refs.get("main");
+    const base = pull.base || "main";
+    const before = refs.get(base) ?? refs.get("main");
     const head = refs.get(pull.head);
     const tree = new Map(trees.get(commits.get(before).tree));
     for (const { filename, status } of difference(pull.start, head)) {
@@ -127,16 +128,17 @@ export function createFakeGitHub(repo, files) {
       else tree.set(filename, trees.get(commits.get(head).tree).get(filename));
     }
     const sha = putCommit(putTree(tree), parents(before, head), message, at);
-    refs.set("main", sha);
+    refs.set(base, sha);
     Object.assign(pull, {
       state: "closed",
+      headSha: head,
       merged_at: at.toISOString(),
       merge_commit_sha: sha,
     });
     pushes.unshift({
       before,
       after: sha,
-      ref: "refs/heads/main",
+      ref: `refs/heads/${base}`,
       timestamp: at.toISOString(),
       activity_type: "pr_merge",
     });
@@ -174,6 +176,15 @@ export function createFakeGitHub(repo, files) {
       /^\/git\/ref\/heads\/(.+)$/,
       ([branch]) =>
         refs.has(branch) ? ok({ object: { sha: refs.get(branch) } }) : none(),
+    ],
+    [
+      "DELETE",
+      /^\/git\/refs\/heads\/(.+)$/,
+      ([branch]) => {
+        if (!refs.has(branch)) return none();
+        refs.delete(branch);
+        return new Response(null, { status: 204 });
+      },
     ],
     [
       "GET",
@@ -319,6 +330,29 @@ export function createFakeGitHub(repo, files) {
       ([number]) => ok(pullAnswer(pulls[number - 1])),
     ],
     [
+      "POST",
+      /^\/merges$/,
+      (_, { body }) => {
+        const baseSha = refs.get(body.base);
+        const headSha = refs.get(body.head);
+        if (!baseSha || !headSha) return none();
+        if (isAncestor(headSha, baseSha)) {
+          return new Response(null, { status: 204 });
+        }
+        const tree = new Map(trees.get(commits.get(baseSha).tree));
+        for (const [path, blobSha] of trees.get(commits.get(headSha).tree)) {
+          tree.set(path, blobSha);
+        }
+        const sha = putCommit(
+          putTree(tree),
+          [baseSha, headSha],
+          body.commit_message || `Merge ${body.head} into ${body.base}`,
+        );
+        refs.set(body.base, sha);
+        return ok({ sha }, 201);
+      },
+    ],
+    [
       "PUT",
       /^\/pulls\/(\d+)\/merge$/,
       ([number], { body }) => {
@@ -346,13 +380,9 @@ export function createFakeGitHub(repo, files) {
       "GET",
       /^\/pulls\/(\d+)\/files$/,
       ([number]) => {
-        const { start, head } = pulls[number - 1];
-        return ok(
-          listed(
-            forkOf(refs.get("main"), refs.get(head)) ?? start,
-            refs.get(head),
-          ),
-        );
+        const { start, head, headSha } = pulls[number - 1];
+        const sha = refs.get(head) ?? headSha;
+        return ok(listed(forkOf(refs.get("main"), sha) ?? start, sha));
       },
     ],
     // As for a fine-grained token, which HQ asks people for.
