@@ -12,7 +12,11 @@ import { uploadPicture } from "../pictures";
 import type { DesignSystem, Mockup, ProductDetail, Screen } from "../types";
 import { productApi, useProducts } from "../useProducts";
 import { Canvas } from "./canvas/Canvas";
-import { type CanvasActions, CanvasTiles } from "./canvas/CanvasTiles";
+import {
+  type CanvasActions,
+  CanvasFramesLayer,
+  CanvasTiles,
+} from "./canvas/CanvasTiles";
 import { describeMarks, inWords } from "./canvas/describeMarks";
 import { drawPicture } from "./canvas/drawPicture";
 import { layOut, seriesOf, tilesOf } from "./canvas/layout";
@@ -279,27 +283,77 @@ export function DesignBoard({
       )
     );
 
-  const topBar = systems.length > 0 && (
-    <div
-      className="flex items-center gap-2 rounded-(--b-radius) px-2.5 py-1.5"
-      style={{
-        background: "var(--b-white)",
-        border: "1px solid var(--b-line-card)",
-      }}
-    >
-      <span
-        className="text-xs font-medium whitespace-nowrap"
-        style={{ color: "var(--b-pitch-600)" }}
-      >
-        Design system
-      </span>
-      <SystemSelect
-        label="Canvas design system"
-        systems={systems}
-        value={activeSystemId}
-        disabled={savingSystem || !product.mayDecide}
-        onChange={handleCanvasSystemChange}
-      />
+  const putMarksInMainChat = async () => {
+    if (!onSendToCodingAgent) return;
+    const drawnOn = pointed.flatMap(({ tile }) => tile ?? []);
+    const about =
+      open && (!drawnOn.length || drawnOn.includes(open)) ? open : drawnOn[0];
+    let drawingFile: File | undefined;
+    if (marks.length) {
+      const blob = await draw().catch(() => null);
+      if (blob) {
+        drawingFile = new File([blob], "design-canvas.png", {
+          type: "image/png",
+        });
+      }
+    }
+    const targetLine =
+      about?.kind === "mockup"
+        ? `On mock-up “${about.mockup.title}” (series ${about.mockup.seriesId}, screen ${about.screen.name}):`
+        : about
+          ? `On screen “${about.screen.name}”:`
+          : `On the Design Canvas of ${product.name}:`;
+    const markLines = marks.length
+      ? pointed.map((item, index) => `${index + 1}. ${inWords(item)}`)
+      : [];
+    const prompt = [targetLine, ...markLines].filter(Boolean).join("\n");
+    onSendToCodingAgent(prompt, drawingFile);
+    setMarks(() => []);
+    setTool("select");
+  };
+
+  const topBar = (systems.length > 0 ||
+    (isBeside && open?.kind === "mockup" && onSendToCodingAgent)) && (
+    <div className="flex flex-wrap items-center gap-2">
+      {systems.length > 0 && (
+        <div
+          className="flex items-center gap-2 rounded-(--b-radius) px-2.5 py-1.5"
+          style={{
+            background: "var(--b-white)",
+            border: "1px solid var(--b-line-card)",
+          }}
+        >
+          <span
+            className="text-xs font-medium whitespace-nowrap"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
+            Design system
+          </span>
+          <SystemSelect
+            label="Canvas design system"
+            systems={systems}
+            value={activeSystemId}
+            disabled={savingSystem || !product.mayDecide}
+            onChange={handleCanvasSystemChange}
+          />
+        </div>
+      )}
+      {isBeside &&
+        open?.kind === "mockup" &&
+        !open.mockup.turnedDown &&
+        onSendToCodingAgent && (
+          <button
+            type="button"
+            onClick={() =>
+              onSendToCodingAgent(
+                `Build the “${open.mockup.title}” mock-up (series ${open.mockup.seriesId}, version ${open.mockup.version}) from the Design Canvas into production code. Call design_canvas_get({ productId: "${productId}", seriesId: "${open.mockup.seriesId}", includeHtml: true }) first and implement it strictly using the product's Design System tokens, shared UI components, light/dark modes, and responsive desktop + phone layout (never hardcode raw colors or copy raw mock-up HTML).`,
+              )
+            }
+            className="b-btn b-btn-bolster h-9 px-3 text-xs whitespace-nowrap"
+          >
+            Build in code
+          </button>
+        )}
     </div>
   );
 
@@ -315,6 +369,14 @@ export function DesignBoard({
         marks={marks}
         onMarks={setMarks}
         topBar={topBar}
+        onPutMarksInMessage={
+          onSendToCodingAgent ? () => void putMarksInMainChat() : undefined
+        }
+        underlay={
+          screens.length > 0 ? (
+            <CanvasFramesLayer layout={layout} view={view} cssOf={cssOf} />
+          ) : undefined
+        }
         notice={
           adding.busy ? (
             "Adding the picture…"
@@ -322,9 +384,9 @@ export function DesignBoard({
             <span role="alert">{adding.error}</span>
           ) : marks.length ? (
             onSendToCodingAgent ? (
-              "Your marks and a snapshot of this canvas go to your coding agent"
+              "Click Put in message to drop your marked-up canvas screenshot into the main chat"
             ) : (
-              `Your marks and a picture of this canvas go with your next message${isBeside ? ` to @${product.handle}` : ""}`
+              `Your marks and a picture of this canvas go with your next message`
             )
           ) : (
             tool === "picture" && "Press a live screen to add its picture"
@@ -357,7 +419,7 @@ export function DesignBoard({
           />
         )}
       </Canvas>
-      {screens.length > 0 && (
+      {screens.length > 0 && !isBeside && (
         <aside
           aria-label="What is open"
           className={cn(

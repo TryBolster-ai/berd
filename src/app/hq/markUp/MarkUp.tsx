@@ -144,7 +144,7 @@ function Open({
           {/* Lets the lower end of the picture be scrolled out from under the tools. */}
           <div className="h-16" />
         </div>
-        <div className="absolute inset-x-2 bottom-3 flex justify-center pointer-events-none">
+        <div className="absolute inset-x-2 bottom-3 flex flex-wrap items-center justify-center gap-2 pointer-events-none">
           <PenTools
             label="Draw on the picture"
             pens={PENS}
@@ -153,46 +153,41 @@ function Open({
             marked={marks.length > 0}
             onUndo={undo}
           />
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <Button
+              kind="quiet"
+              onClick={() => {
+                dropMarkUp(changeId);
+                onClose();
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              kind="main"
+              disabled={busy || !size || Boolean(cannotPut)}
+              onClick={put}
+            >
+              Put it in the message
+            </Button>
+          </div>
         </div>
       </div>
-      <div
-        className="shrink-0 px-4 py-3 space-y-2.5"
-        style={{
-          background: "var(--b-white)",
-          borderTop: "1px solid var(--b-line-card)",
-        }}
-      >
-        {marks.length ? (
-          <MarkList marks={marks} onMarks={change} />
-        ) : (
-          <Muted className="block">
-            Draw on the picture and say what should change. Or put it in the
-            message as it is.
-          </Muted>
-        )}
-        {(cannotPut || onlyWords) && (
-          <Muted className="block">{cannotPut || onlyWords}</Muted>
-        )}
-        <ErrorText>{error}</ErrorText>
-        <div className="flex items-center justify-end gap-2">
-          <Button
-            kind="quiet"
-            onClick={() => {
-              dropMarkUp(changeId);
-              onClose();
-            }}
-          >
-            Cancel
-          </Button>
-          <Button
-            kind="main"
-            disabled={busy || !size || Boolean(cannotPut)}
-            onClick={put}
-          >
-            Put it in the message
-          </Button>
+      {(marks.length > 0 || cannotPut || onlyWords || error) && (
+        <div
+          className="shrink-0 px-4 py-2.5 space-y-2"
+          style={{
+            background: "var(--b-white)",
+            borderTop: "1px solid var(--b-line-card)",
+          }}
+        >
+          {marks.length > 0 && <MarkList marks={marks} onMarks={change} />}
+          {(cannotPut || onlyWords) && (
+            <Muted className="block">{cannotPut || onlyWords}</Muted>
+          )}
+          <ErrorText>{error}</ErrorText>
         </div>
-      </div>
+      )}
     </section>
   );
 }

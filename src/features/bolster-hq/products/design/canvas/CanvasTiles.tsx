@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react";
 import { FaIcon } from "../../../components/FaIcon";
+import type { View } from "../../../markup/view";
 import { placed } from "../../../markup/World";
 import { ChangeStatusPill, day, Muted, Picture, Pill } from "../../parts";
 import type { Change, Screen } from "../../types";
@@ -12,6 +13,7 @@ import {
   type MockupTile,
   type Row,
   type Tile,
+  tilesOf,
 } from "./layout";
 import { MockupFrame } from "./MockupFrame";
 
@@ -36,8 +38,66 @@ interface TileContext {
   cssOf: (systemId: string) => string;
 }
 
+/** Renders every mock-up iframe and live screen picture in true screen coordinates (outside
+    `<World>`'s CSS scale transform) so zooming to 200%-500% stays razor-sharp vector text
+    and SVG instead of stretching a downscaled GPU texture. */
+export const CanvasFramesLayer = memo(function CanvasFramesLayer({
+  layout,
+  view,
+  cssOf,
+}: {
+  layout: Layout;
+  view: View;
+  cssOf: (systemId: string) => string;
+}) {
+  const tiles = tilesOf(layout);
+  return (
+    <div className="absolute inset-0 pointer-events-none overflow-hidden">
+      {tiles.map((tile) =>
+        DEVICES.map((device) => {
+          const look = lookOf(tile, device);
+          if (!look) return null;
+          const rect = tile[device];
+          const w = rect.width * view.zoom;
+          const h = rect.height * view.zoom;
+          return (
+            <div
+              key={`${tile.kind === "live" ? tile.screen.id : tile.mockup.id}:${device}`}
+              className="absolute overflow-hidden"
+              style={{
+                left: view.x + rect.x * view.zoom,
+                top: view.y + rect.y * view.zoom,
+                width: w,
+                height: h,
+                borderRadius: CORNERS[device] * view.zoom,
+                background: "var(--b-white)",
+              }}
+            >
+              {"picture" in look ? (
+                <Picture
+                  id={look.picture}
+                  alt=""
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                <MockupFrame
+                  html={look.html}
+                  css={cssOf(look.systemId)}
+                  device={device}
+                  width={w}
+                />
+              )}
+            </div>
+          );
+        }),
+      )}
+    </div>
+  );
+});
+
 /** Every screen of the product in a row of its own: how it is now, then its mock-ups.
-    Kept from drawing again while the canvas moves, because each mock-up is a page. */
+    Frame surfaces themselves render in `CanvasFramesLayer` at crisp screen resolution;
+    this layer renders borders, labels, hit targets, and selection rings in canvas space. */
 export const CanvasTiles = memo(function CanvasTiles({
   layout,
   ...context
@@ -107,39 +167,11 @@ function ScreenRow({ row, ...context }: TileContext & { row: Row }) {
   );
 }
 
-/** One screen of a pair: its picture, or the drawing of it. */
-function Frame({
-  tile,
-  device,
-  cssOf,
-}: {
-  tile: Tile;
-  device: Device;
-  cssOf: TileContext["cssOf"];
-}) {
-  const look = lookOf(tile, device);
-  if (!look) return null;
-  return "picture" in look ? (
-    <Picture
-      id={look.picture}
-      alt=""
-      className="w-full h-full object-cover object-top"
-    />
-  ) : (
-    <MockupFrame
-      html={look.html}
-      css={cssOf(look.systemId)}
-      device={device}
-      width={tile[device].width}
-    />
-  );
-}
-
 const CORNERS: Record<Device, number> = { desktop: 8, phone: 12 };
-const frameStyle = (tile: Tile, device: Device) => ({
+const frameStyle = (tile: Tile, device: Device, hasContent: boolean) => ({
   ...placed(tile[device]),
   borderRadius: CORNERS[device],
-  background: "var(--b-white)",
+  background: hasContent ? "transparent" : "var(--b-white)",
   border: "1px solid var(--b-line-card)",
 });
 
@@ -217,14 +249,13 @@ function LivePlace({ tile, ...context }: TileContext & { tile: LiveTile }) {
             key={device}
             className="overflow-hidden"
             style={{
-              ...frameStyle(tile, device),
+              ...frameStyle(tile, device, !empty),
               ...(empty && {
                 background: "transparent",
                 border: "1px dashed var(--b-line-input)",
               }),
             }}
           >
-            <Frame tile={tile} device={device} cssOf={context.cssOf} />
             <button
               type="button"
               onClick={() =>
@@ -282,20 +313,22 @@ function MockupPlace({ tile, ...context }: TileContext & { tile: MockupTile }) {
   const change = context.changes.find((c) => c.id === mockup.changeId);
   return (
     <>
-      {DEVICES.map((device) => (
-        <div
-          key={device}
-          className="overflow-hidden"
-          style={frameStyle(tile, device)}
-        >
-          <Frame tile={tile} device={device} cssOf={context.cssOf} />
-          {!lookOf(tile, device) && (
-            <span className="absolute inset-0 grid place-items-center px-1 text-center">
-              <Muted>Not drawn for {device}</Muted>
-            </span>
-          )}
-        </div>
-      ))}
+      {DEVICES.map((device) => {
+        const hasLook = Boolean(lookOf(tile, device));
+        return (
+          <div
+            key={device}
+            className="overflow-hidden"
+            style={frameStyle(tile, device, hasLook)}
+          >
+            {!hasLook && (
+              <span className="absolute inset-0 grid place-items-center px-1 text-center">
+                <Muted>Not drawn for {device}</Muted>
+              </span>
+            )}
+          </div>
+        );
+      })}
       {context.openId === mockup.seriesId && <OpenRing tile={tile} />}
       {/* One button over both screens, because they are one mock-up. */}
       <button

@@ -407,26 +407,17 @@ describe("the canvas beside the conversation of a change", () => {
   const pressSpace = (on: Element, repeat = false) =>
     !fireEvent.keyDown(on, { code: "Space", repeat });
 
-  it("says what was pressed and stays where it is", async () => {
+  it("renders full-bleed beside a coding conversation without a duplicate sidebar", async () => {
     const { place } = useProducts.getState();
-    const { onOpenSeries, onOpenChat } = open("a");
+    const { onOpenSeries } = open("a");
     expect(
-      screen.getByText("Part of the change: Ask earlier"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Open the change" }),
+      screen.queryByRole("complementary", { name: "What is open" }),
     ).toBeNull();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Mock-up: Idea b" }),
     );
     expect(onOpenSeries).toHaveBeenLastCalledWith("b");
-    await userEvent.type(screen.getByLabelText(/Say what to change/), "Fix it");
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Open the chat" }),
-    );
-    expect(onOpenChat).toHaveBeenCalledOnce();
     expect(useProducts.getState().place).toBe(place);
   });
 
@@ -443,7 +434,7 @@ describe("the canvas beside the conversation of a change", () => {
 
   it("goes on with what was begun on the Design tab", () => {
     editDraft("p1:design", () => ({ text: "Half a sent" }));
-    open();
+    render(<DesignTab detail={detail({})} />);
     expect(screen.getByLabelText(/Say what to change/)).toHaveValue(
       "Half a sent",
     );
@@ -471,7 +462,7 @@ describe("the canvas beside the conversation of a change", () => {
   });
 
   it("types a space in a field, also with the pointer on the canvas", () => {
-    open();
+    render(<DesignTab detail={detail({})} />);
     fireEvent.pointerEnter(screen.getByRole("application"));
     expect(pressSpace(screen.getByLabelText(/Say what to change/))).toBe(false);
   });

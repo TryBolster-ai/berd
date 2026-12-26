@@ -2,9 +2,10 @@ import { memo } from "react";
 import { type Device, REAL_SIZE } from "./layout";
 import { mockupDocument } from "./mockupDocument";
 
-/** A mock-up at its real size, scaled down to `width`. It can be looked at and nothing
-    else: an empty sandbox runs no scripts and opens no links, and inert keeps the
-    keyboard and screen readers out. What is on top of it says what it is. */
+/** A mock-up at its real size, scaled directly to its on-screen pixel width (`width`).
+    Rendered outside `<World>`'s CSS scale transform so WebKit rasterizes the live vector
+    DOM and SVGs at full resolution at every zoom level instead of stretching a tiny
+    thumbnail texture. */
 export const MockupFrame = memo(function MockupFrame({
   html,
   css,
@@ -14,6 +15,7 @@ export const MockupFrame = memo(function MockupFrame({
   html: string;
   css: string;
   device: Device;
+  /** Target on-screen CSS pixel width (already multiplied by canvas zoom). */
   width: number;
 }) {
   const real = REAL_SIZE[device];

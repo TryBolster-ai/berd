@@ -26,6 +26,7 @@ export function Toolbar({
   marked,
   onUndo,
   onClear,
+  onPutInMessage,
   zoom,
   onZoom,
 }: {
@@ -35,6 +36,8 @@ export function Toolbar({
   marked: boolean;
   onUndo: () => void;
   onClear: () => void;
+  /** One-click action to drop the marked-up canvas screenshot into the main chat. */
+  onPutInMessage?: () => void;
   zoom: number;
   onZoom: (zoom: number) => void;
 }) {
@@ -57,6 +60,17 @@ export function Toolbar({
         onUndo={onUndo}
         onClear={onClear}
       />
+      {onPutInMessage && (
+        <div className="pointer-events-auto flex items-center">
+          <button
+            type="button"
+            onClick={onPutInMessage}
+            className="b-btn b-btn-bolster h-10 px-3 text-xs whitespace-nowrap"
+          >
+            Put in message
+          </button>
+        </div>
+      )}
       <ToolGroup label="Tools">
         {pick("select", "cursor", "Select")}
         {pick("hand", "hand", "Move the canvas")}

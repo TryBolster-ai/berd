@@ -15,6 +15,8 @@ export function Canvas({
   marks,
   onMarks,
   topBar,
+  underlay,
+  onPutMarksInMessage,
   notice,
   children,
 }: {
@@ -25,6 +27,10 @@ export function Canvas({
   onMarks: (next: (marks: Mark[]) => Mark[]) => void;
   /** Floating bar anchored at the top-left of the infinite canvas (e.g. design system picker). */
   topBar?: ReactNode;
+  /** Screen-space layer rendered beneath `<World>` (for crisp vector iframes at any zoom). */
+  underlay?: ReactNode;
+  /** One-click button in the floating toolbar to drop the marked-up canvas into the main chat. */
+  onPutMarksInMessage?: () => void;
   /** One line above the tools. */
   notice: ReactNode;
   children: ReactNode;
@@ -61,6 +67,7 @@ export function Canvas({
           backgroundPosition: `${view.x}px ${view.y}px`,
         }}
       >
+        {underlay}
         <World view={view} asleep={moving}>
           {children}
           <MarkLayer marks={marks} />
@@ -101,6 +108,7 @@ export function Canvas({
           marked={marks.length > 0}
           onUndo={() => onMarks((all) => all.slice(0, -1))}
           onClear={() => onMarks(() => [])}
+          onPutInMessage={marks.length > 0 ? onPutMarksInMessage : undefined}
           zoom={view.zoom}
           onZoom={canvas.zoomTo}
         />
