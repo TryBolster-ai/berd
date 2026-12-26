@@ -148,6 +148,7 @@ export function createProducts({
     github,
     pulls,
     look,
+    mergeFor: (...args) => merge(...args),
   });
   // Given only to routes (Merge) and follow (for a person's upfront "merge once the checks
   // pass" on that exact version), never to any agent. It used to be given to routes alone.

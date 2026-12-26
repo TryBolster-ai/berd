@@ -73,7 +73,15 @@ function whyNotYours(now, personId) {
  * no limit, no AI account, and not that the product goes on after a pause. All of those
  * limit what HQ does by itself.
  */
-export function createCoding({ store, work, design, github, pulls, look }) {
+export function createCoding({
+  store,
+  work,
+  design,
+  github,
+  pulls,
+  look,
+  mergeFor,
+}) {
   /** The repo a change is made in. One that was begun stays where its branch is. */
   function repoFor(product, repoId, change = null) {
     const { repos } = product;
@@ -490,13 +498,21 @@ export function createCoding({ store, work, design, github, pulls, look }) {
             title,
             plan_json: JSON.stringify(next.plan),
             solution: what.slice(0, 1_000),
-            merge_when_ready_by: typed.mergeWhenReady ? personId : null,
+            merge_when_ready_by:
+              typed.mergeWhenReady && !typed.mergeNow ? personId : null,
             // Only for a server from before people could code here, which reads the same
             // rows while HQ is updated or after going back to it. Its agent, which costs
             // money, starts on red tests unless it did so once already.
             repairs: 1,
           },
         });
+        if (typed.mergeNow && mergeFor) {
+          const sentChange = await store.change(change.id);
+          await mergeFor(personId, sentChange, product, {
+            sha,
+            anyway: true,
+          });
+        }
         const hasWorkspaceFiles = Array.isArray(workspaceFiles);
         return {
           changeId: change.id,

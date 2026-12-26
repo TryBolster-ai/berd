@@ -1,5 +1,6 @@
 import { LONGEST } from "@hq-shared/products/changes.mjs";
 import { useState } from "react";
+import { openApp } from "@/features/bolster-hq/apps/useApps";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
 import { Muted } from "@/features/bolster-hq/products/parts";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
@@ -13,7 +14,12 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import type { FileChange } from "@/shared/api/git";
 import { leakIn, oftenSecret } from "../leak";
 import { changeWork, type LocalWork, type Words } from "../localWork";
-import { type SendStep, sendWork, useParcels } from "../sendWork";
+import {
+  type MergeChoice,
+  type SendStep,
+  sendWork,
+  useParcels,
+} from "../sendWork";
 import { useIsLookedAt } from "../useLook";
 import { isManagedWork } from "../workFolder";
 import { Lines } from "./Lines";
@@ -74,7 +80,7 @@ export function SendDialog({
     !leak &&
     (looked || !secret.length);
 
-  const send = async (mergeWhenReady = false) => {
+  const send = async (mergeChoice: MergeChoice = false) => {
     const trimmed = {
       title: words.title.trim(),
       what: words.what.trim(),
@@ -86,11 +92,17 @@ export function SendDialog({
         trimmed,
         baseBranch,
         looked ? secret : [],
-        mergeWhenReady,
+        mergeChoice,
       )
     )
       onClose();
   };
+  const isGithubAccessError = Boolean(
+    failure &&
+      /(403|401|personal access token|resource not accessible|permission)/i.test(
+        failure,
+      ),
+  );
 
   return (
     <HqDialog
@@ -108,12 +120,20 @@ export function SendDialog({
             {step ? "Close" : "Cancel"}
           </Button>
           {mayMerge && (
-            <Button
-              disabled={Boolean(step) || !ready || !isLookedAt}
-              onClick={() => void send(true)}
-            >
-              Send, and merge once the checks pass
-            </Button>
+            <>
+              <Button
+                disabled={Boolean(step) || !ready || !isLookedAt}
+                onClick={() => void send("now")}
+              >
+                Push & merge now
+              </Button>
+              <Button
+                disabled={Boolean(step) || !ready || !isLookedAt}
+                onClick={() => void send("whenReady")}
+              >
+                Send, and merge once the checks pass
+              </Button>
+            </>
           )}
           <Button
             kind="main"
@@ -194,16 +214,23 @@ export function SendDialog({
             {/* An agent can not put right that somebody else has it, and handing it over
                 would take it away from them. */}
             {!isLost && (
-              <Button
-                onClick={() => {
-                  onAskAgent(
-                    `This could not be sent. Put right what is wrong:\n\n${failure}`,
-                  );
-                  onClose();
-                }}
-              >
-                Hand it to the agent
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {isGithubAccessError && (
+                  <Button kind="main" onClick={() => openApp("github")}>
+                    Fix GitHub access
+                  </Button>
+                )}
+                <Button
+                  onClick={() => {
+                    onAskAgent(
+                      `This could not be sent. Put right what is wrong:\n\n${failure}`,
+                    );
+                    onClose();
+                  }}
+                >
+                  Hand it to the agent
+                </Button>
+              </div>
             )}
           </div>
         )}

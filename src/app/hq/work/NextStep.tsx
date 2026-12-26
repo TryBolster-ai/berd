@@ -129,7 +129,15 @@ export function NextStep(props: NextStepProps) {
       );
     case "tests":
       return (
-        <Strip icon="clock" actions={github}>
+        <Strip
+          icon="clock"
+          actions={
+            <>
+              {canMerge && <Button onClick={props.onMerge}>Merge</Button>}
+              {github}
+            </>
+          }
+        >
           It was sent, and the tests run on GitHub. That mostly takes some
           minutes, and you can close this meanwhile.
           {change.mergeWhenReadyBy &&

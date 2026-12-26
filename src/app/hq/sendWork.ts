@@ -68,19 +68,21 @@ const underWay = new Map<string, Promise<boolean>>();
  *   at and wants to send all the same
  * @returns whether it was sent. When not, `useParcels` says why
  */
+export type MergeChoice = boolean | "whenReady" | "now";
+
 export function sendWork(
   change: Change,
   words: Words,
   baseBranch: string,
   lookedAt: string[] = [],
-  mergeWhenReady = false,
+  mergeChoice: MergeChoice = false,
 ): Promise<boolean> {
   const before = underWay.get(change.id);
   if (before) return before;
   const { id } = change;
   changeWork(id, { words });
   editParcel(id, { failure: undefined, isLost: undefined });
-  const sent = send(change, words, baseBranch, lookedAt, mergeWhenReady)
+  const sent = send(change, words, baseBranch, lookedAt, mergeChoice)
     .then(
       () => {
         changeWork(id, { words: undefined });
@@ -104,8 +106,10 @@ async function send(
   words: Words,
   baseBranch: string,
   lookedAt: string[],
-  mergeWhenReady: boolean,
+  mergeChoice: MergeChoice,
 ) {
+  const mergeWhenReady = mergeChoice === true || mergeChoice === "whenReady";
+  const mergeNow = mergeChoice === "now";
   const work = workOn(change.id);
   if (!work?.folder) throw new Error("This change is not on this computer");
   if ((agentStateOf(work.sessionId) ?? "idle") !== "idle")
@@ -127,6 +131,7 @@ async function send(
       workspaceFiles: payload.files,
       ...words,
       ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
+      ...(mergeNow ? { mergeNow: true } : {}),
     });
     if (reply.sha) {
       changeWork(change.id, { sent: reply.sha });
@@ -149,6 +154,7 @@ async function send(
     sha,
     ...words,
     ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
+    ...(mergeNow ? { mergeNow: true } : {}),
   });
 }
 

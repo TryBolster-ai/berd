@@ -499,7 +499,8 @@ export function createWork({
     mayMerge(change, { sha, anyway }) {
       if (["merged", "live"].includes(change.status))
         throw new ProductError("It is merged already", 409);
-      mustBe(change, ["ready"], "Merging");
+      if (!(anyway === true && waitsForTests(change)))
+        mustBe(change, ["ready"], "Merging");
       if (sha !== change.sha)
         throw new ProductError(
           "There is a newer version of it now. Look at that one first",
@@ -516,9 +517,9 @@ export function createWork({
     /** Somebody pressed Merge. Who it was is written before GitHub is asked, so that it is
         known also when its answer never comes or HQ is restarted in that moment. */
     async merging(change, personId) {
-      mustBe(change, ["ready"], "Merging");
+      if (!waitsForTests(change)) mustBe(change, ["ready"], "Merging");
       const [heartbeat, claim] = taken();
-      return move(change, "ready", {
+      return move(change, change.status, {
         heartbeat_at: heartbeat,
         claim,
         merged_by: personId,
@@ -538,7 +539,8 @@ export function createWork({
 
     /** Whether a merge was begun that never got an answer. */
     mergeWasLost: (change) =>
-      change.status === "ready" &&
+      (change.status === "ready" ||
+        (waitsForTests(change) && Boolean(change.mergedBy))) &&
       Boolean(change.claim) &&
       !isBeingMerged(change),
 
