@@ -1,10 +1,13 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  openWorkspaceTab,
+  useWorkspaceBrowser,
+} from "../browser/useWorkspaceBrowser";
 import { FaIcon } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
 import { dmThreadKey } from "../lib/directMessages";
 import { useMay } from "../lib/permissions";
-import { openExternalUrl } from "../platform/bridge";
 import { canUserSeeAgent, useBolsterHqStore } from "../store/useBolsterHqStore";
 import { useAddingTo } from "./addingTo";
 import { useAddToSidebar } from "./AppDialog";
@@ -55,23 +58,88 @@ function hostTitleFromUrl(url: string): string {
   }
 }
 
+/** Normalizes a typed website or localhost address into a full URL. */
+function normalizeLauncherUrl(raw: string): string | null {
+  const s = raw.trim();
+  if (!s || /\s/.test(s)) return null;
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(s)) {
+    return `http://${s}`;
+  }
+  return webAddress(s);
+}
+
+/** Crisp SVG of Bolton's head for the Ask Bolton quick-action button. */
+function BoltonHeadIcon() {
+  return (
+    <svg
+      width="32"
+      height="32"
+      viewBox="0 0 36 36"
+      fill="none"
+      aria-hidden="true"
+    >
+      {/* Yellow wavy hair */}
+      <path
+        d="M11 11.5C9.5 7 13.5 3.5 18.5 4.2C23.5 4.9 27.2 8.2 26.8 14.5C26.5 16.5 25.5 17.5 25.5 17.5L23.5 12.5C20 12.8 15.5 12.2 11 11.5Z"
+        fill="#E9F518"
+        stroke="#111111"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      {/* Head / face */}
+      <path
+        d="M11.5 12.5C11.5 12.5 11.2 23 11.5 25.5C12 29.2 15.2 31.2 19 31C22.8 30.8 25.2 28.5 25.5 24.8C27.2 24.5 28 22.8 27.6 21C27.3 19.6 26.3 19 25.4 19.2V14.5C24.5 12.6 22 11.8 18 12C14.5 12.1 12.5 12.3 11.5 12.5Z"
+        fill="#FFFFFF"
+        stroke="#111111"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      {/* Eyes */}
+      <rect
+        x="14.6"
+        y="17.5"
+        width="1.8"
+        height="3.4"
+        rx="0.9"
+        fill="#111111"
+      />
+      <rect
+        x="19.6"
+        y="17.5"
+        width="1.8"
+        height="3.4"
+        rx="0.9"
+        fill="#111111"
+      />
+      {/* Smile */}
+      <path
+        d="M14.5 24.5C16.2 26.2 19.8 26.2 21.5 24.2"
+        stroke="#111111"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 /** Bolster App Mode multifunction command bar + quick-pin tool dock (`AddTabModal.vue` ported
-    natively to Bolster HQ). Lets people ask an HQ agent anything, search 230+ tools, enter any
-    website URL with one-click sidebar pinning, or jump into the full Integrations Marketplace. */
+    natively to Bolster HQ). Lets people ask Bolton anything, search 230+ tools, enter any
+    website URL with one-click sidebar pinning and split-screen support, or jump into the
+    full Integrations Marketplace. */
 export function AddAppLauncher({
   apps,
   totalCount,
   onOpenMarketplace,
-  onOpenAddWebsite,
 }: {
   apps: MarketApp[];
   totalCount: number;
   onOpenMarketplace: (initialQuery?: string) => void;
-  onOpenAddWebsite: (initialUrl?: string) => void;
+  onOpenAddWebsite?: (initialUrl?: string) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [pinOnAdd, setPinOnAdd] = useState(true);
+  const [openSplit, setOpenSplit] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
   const mayEdit = useMay("sidebar");
@@ -92,6 +160,7 @@ export function AddAppLauncher({
         trimmed &&
           !trimmed.includes(" ") &&
           (/^https?:\/\//i.test(trimmed) ||
+            /^(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i.test(trimmed) ||
             /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/.*)?$/i.test(trimmed)),
       ),
     [trimmed],
@@ -155,17 +224,29 @@ export function AddAppLauncher({
     if (!trimmed) return;
 
     if (looksLikeUrl) {
-      const normalized = webAddress(trimmed);
+      const normalized = normalizeLauncherUrl(trimmed);
       if (!normalized) {
         setErrorMsg("Enter a valid domain or web address.");
         return;
       }
+      const title = hostTitleFromUrl(normalized);
       if (pinOnAdd && mayEdit) {
-        add({ name: hostTitleFromUrl(normalized), url: normalized });
+        add({ name: title, url: normalized });
       }
-      void openExternalUrl(normalized);
+      const pinnedItem = useBolsterHqStore
+        .getState()
+        .sidebarItems.find((i) => i.kind === "link" && i.url === normalized);
+      openWorkspaceTab(
+        {
+          id: pinnedItem?.id ?? `url:${normalized}`,
+          title: pinnedItem?.title ?? title,
+          url: normalized,
+          appId: pinnedItem?.appId,
+          sidebarItemId: pinnedItem?.id,
+        },
+        openSplit ? "split" : "full",
+      );
       setQuery("");
-      closeAppsView();
       return;
     }
 
@@ -181,6 +262,39 @@ export function AddAppLauncher({
     // Natural-language prompt goes straight to an HQ agent, just like Ask Bolton.
     setQuery("");
     askHqAgent(trimmed);
+  };
+
+  const handleSplitViewAction = () => {
+    const browser = useWorkspaceBrowser.getState();
+    const existing = browser.activeTab ?? browser.recentTabs[0];
+    if (existing) {
+      browser.openTab(existing, "split");
+      return;
+    }
+    // Fall back to the first pinned link in the sidebar if one exists.
+    const firstLink = useBolsterHqStore
+      .getState()
+      .sidebarItems.find((i) => i.kind === "link" && !i.hidden && i.url);
+    if (firstLink?.url) {
+      const url = webAddress(firstLink.url);
+      if (url) {
+        openWorkspaceTab(
+          {
+            id: firstLink.id,
+            title: firstLink.title || hostTitleFromUrl(url),
+            url,
+            appId: firstLink.appId,
+            sidebarItemId: firstLink.id,
+          },
+          "split",
+        );
+        return;
+      }
+    }
+    // Otherwise enable Split screen mode and focus the URL bar.
+    setOpenSplit(true);
+    inputRef.current?.focus();
+    toast.message("Split screen on — enter a website or pick a tool below");
   };
 
   const toggleAppPin = (app: MarketApp) => {
@@ -206,10 +320,22 @@ export function AddAppLauncher({
     if (!app.item && pinOnAdd && mayEdit && app.site) {
       add(app.site);
     }
-    if (app.outside) {
+    if (app.site) {
+      const pinnedItem = useBolsterHqStore
+        .getState()
+        .sidebarItems.find((i) => i.kind === "link" && i.url === app.site?.url);
+      openWorkspaceTab(
+        {
+          id: pinnedItem?.id ?? `app:${app.id}`,
+          title: app.name,
+          url: app.site.url,
+          appId: app.logo,
+          sidebarItemId: pinnedItem?.id ?? app.item?.id,
+        },
+        openSplit ? "split" : "full",
+      );
+    } else if (app.outside) {
       openApp(app.id);
-    } else if (app.site) {
-      void openExternalUrl(app.site.url);
     }
   };
 
@@ -286,8 +412,8 @@ export function AddAppLauncher({
                   setQuery(e.target.value);
                   if (errorMsg) setErrorMsg("");
                 }}
-                aria-label="Ask HQ anything, search tools, or enter a website"
-                placeholder="Ask HQ anything, search tools, or enter a website…"
+                aria-label="Ask Bolton anything, search tools, or enter a website"
+                placeholder="Ask Bolton anything, search tools, or enter a website…"
                 className="min-w-0 flex-1 bg-transparent py-1 text-[15px] outline-none [box-shadow:none]"
                 style={{ color: "var(--b-pitch)" }}
               />
@@ -324,13 +450,29 @@ export function AddAppLauncher({
                     Pin to sidebar
                   </label>
                 )}
+                <label
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition b-hover-btn"
+                  style={{
+                    background: "var(--b-cement-200)",
+                    color: "var(--b-pitch)",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={openSplit}
+                    onChange={(e) => setOpenSplit(e.target.checked)}
+                    className="rounded"
+                    style={{ accentColor: "var(--b-check)" }}
+                  />
+                  Split screen
+                </label>
               </div>
 
               <button
                 type="submit"
                 disabled={!trimmed}
                 aria-label={looksLikeUrl ? "Open website" : "Submit"}
-                title={looksLikeUrl ? "Open website" : "Ask HQ"}
+                title={looksLikeUrl ? "Open website" : "Ask Bolton"}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-full transition disabled:opacity-35"
                 style={
                   trimmed
@@ -355,58 +497,56 @@ export function AddAppLauncher({
           )}
         </form>
 
-        {/* Quick Action Icons */}
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-10">
+        {/* Quick Action Icons — Ask Bolton, Split View, Integrations */}
+        <div className="mt-7 flex flex-wrap items-center justify-center gap-12">
           <button
             type="button"
             onClick={() => askHqAgent("")}
             className="group flex flex-col items-center gap-2 transition"
             style={{ color: "var(--b-pitch-600)" }}
           >
+            <span className="flex h-9 w-9 items-center justify-center transition group-hover:scale-110">
+              <BoltonHeadIcon />
+            </span>
+            <span
+              className="text-xs font-medium"
+              style={{ color: "var(--b-pitch)" }}
+            >
+              Ask Bolton
+            </span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Split View"
+            onClick={handleSplitViewAction}
+            className="group flex flex-col items-center gap-2 transition"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
             <span
               className="flex h-9 w-9 items-center justify-center rounded-xl transition group-hover:scale-110"
-              style={{ background: "var(--b-cement-100)" }}
+              style={
+                openSplit
+                  ? {
+                      background: "var(--b-cement-200)",
+                      border: "1px solid var(--b-focus)",
+                    }
+                  : undefined
+              }
             >
               <FaIcon
-                name="sparkles"
-                className="w-4 h-4"
-                style={{ color: "var(--b-pitch)" }}
+                name="panelRight"
+                className="w-5 h-5"
+                style={{ color: "var(--b-pitch-600)" }}
               />
             </span>
             <span
               className="text-xs font-medium"
               style={{ color: "var(--b-pitch)" }}
             >
-              Ask HQ
+              Split View
             </span>
           </button>
-
-          {mayEdit && (
-            <button
-              type="button"
-              aria-label="Add a website"
-              onClick={() => onOpenAddWebsite(looksLikeUrl ? trimmed : "")}
-              className="group flex flex-col items-center gap-2 transition"
-              style={{ color: "var(--b-pitch-600)" }}
-            >
-              <span
-                className="flex h-9 w-9 items-center justify-center rounded-xl transition group-hover:scale-110"
-                style={{ background: "var(--b-cement-100)" }}
-              >
-                <FaIcon
-                  name="globe"
-                  className="w-4 h-4"
-                  style={{ color: "var(--b-pitch)" }}
-                />
-              </span>
-              <span
-                className="text-xs font-medium"
-                style={{ color: "var(--b-pitch)" }}
-              >
-                Add Website
-              </span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -414,14 +554,11 @@ export function AddAppLauncher({
             className="group flex flex-col items-center gap-2 transition"
             style={{ color: "var(--b-pitch-600)" }}
           >
-            <span
-              className="flex h-9 w-9 items-center justify-center rounded-xl transition group-hover:scale-110"
-              style={{ background: "var(--b-cement-100)" }}
-            >
+            <span className="flex h-9 w-9 items-center justify-center transition group-hover:scale-110">
               <FaIcon
                 name="grid"
-                className="w-4 h-4"
-                style={{ color: "var(--b-pitch)" }}
+                className="w-5 h-5"
+                style={{ color: "var(--b-pitch-600)" }}
               />
             </span>
             <span

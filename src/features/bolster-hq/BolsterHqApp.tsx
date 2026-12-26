@@ -10,6 +10,8 @@ import { toast } from "sonner";
 import { AppWindow } from "./apps/AppDialog";
 import { AppsView } from "./apps/AppsView";
 import { connectApps, openAppsMarketplace } from "./apps/useApps";
+import { useWorkspaceBrowser } from "./browser/useWorkspaceBrowser";
+import { WorkspaceBrowserStage } from "./browser/WorkspaceBrowserStage";
 import { CodingShortcutsDialog } from "./components/CodingShortcutsDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
@@ -203,6 +205,15 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const setSidebarWidth = useBolsterHqStore((s) => s.setSidebarWidth);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
   const isCodingPage = useOnCodingPage();
+  const browserTab = useWorkspaceBrowser((s) => s.activeTab);
+  const browserMode = useWorkspaceBrowser((s) => s.viewMode);
+  const browserSplitWidth = useWorkspaceBrowser((s) => s.splitWidth);
+  const setBrowserSplitWidth = useWorkspaceBrowser((s) => s.setSplitWidth);
+  const showSplitBrowser =
+    Boolean(browserTab) &&
+    browserMode === "split" &&
+    view !== "browser" &&
+    !isCodingPage;
   const shortcutsOpen = useLocalChangesSummary((s) => s.shortcutsOpen);
   const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
   const setCommandPaletteOpen = useBolsterHqStore(
@@ -742,44 +753,72 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 channelId: view === "channel" ? activeChannelId : undefined,
               }}
             />
-            <div className="flex-1 min-h-0">
-              {view === "canvas" && (
-                <ReplaceableView view="canvas">
-                  <HqCanvasView
+            <div className="flex-1 min-h-0 flex min-w-0">
+              <div className="flex-1 min-w-0 min-h-0">
+                {view === "canvas" && (
+                  <ReplaceableView view="canvas">
+                    <HqCanvasView
+                      activeVoiceTarget={voice.activeTarget}
+                      onToggleVoice={(t) => void voice.toggle(t)}
+                    />
+                  </ReplaceableView>
+                )}
+                {view === "myday" && (
+                  <ReplaceableView view="myday">
+                    <MyDayView />
+                  </ReplaceableView>
+                )}
+                {view === "mod" && <ModPage />}
+                {view === "channel" && (
+                  <SlackChatView
+                    mode="channel"
                     activeVoiceTarget={voice.activeTarget}
                     onToggleVoice={(t) => void voice.toggle(t)}
                   />
-                </ReplaceableView>
-              )}
-              {view === "myday" && (
-                <ReplaceableView view="myday">
-                  <MyDayView />
-                </ReplaceableView>
-              )}
-              {view === "mod" && <ModPage />}
-              {view === "channel" && (
-                <SlackChatView
-                  mode="channel"
-                  activeVoiceTarget={voice.activeTarget}
-                  onToggleVoice={(t) => void voice.toggle(t)}
-                />
-              )}
-              {view === "dm" && (
-                <SlackChatView
-                  mode="dm"
-                  activeVoiceTarget={voice.activeTarget}
-                  onToggleVoice={(t) => void voice.toggle(t)}
-                />
-              )}
-              {view === "file" && <FilesWithStuff />}
-              {view === "product" && (
-                <OpensLater>
-                  <ProductsView />
-                </OpensLater>
-              )}
-              {view === "apps" && <AppsView />}
-              {view === "settings" && (
-                <SettingsView onSwitchToClassicBerd={onSwitchToClassicBerd} />
+                )}
+                {view === "dm" && (
+                  <SlackChatView
+                    mode="dm"
+                    activeVoiceTarget={voice.activeTarget}
+                    onToggleVoice={(t) => void voice.toggle(t)}
+                  />
+                )}
+                {view === "file" && <FilesWithStuff />}
+                {view === "product" && (
+                  <OpensLater>
+                    <ProductsView />
+                  </OpensLater>
+                )}
+                {view === "apps" && <AppsView />}
+                {view === "browser" && browserTab && (
+                  <WorkspaceBrowserStage tab={browserTab} isSplit={false} />
+                )}
+                {view === "settings" && (
+                  <SettingsView onSwitchToClassicBerd={onSwitchToClassicBerd} />
+                )}
+              </div>
+
+              {showSplitBrowser && browserTab && (
+                <>
+                  <ResizeHandle
+                    direction="right"
+                    getStartWidth={() => browserSplitWidth}
+                    onResize={setBrowserSplitWidth}
+                    onReset={() => setBrowserSplitWidth(560)}
+                    label="Width of the split browser"
+                    title="Drag to resize split view (double-click to reset)"
+                  />
+                  <div
+                    className="shrink-0 min-h-0 min-w-0 flex flex-col"
+                    style={{
+                      width: browserSplitWidth,
+                      maxWidth: "70%",
+                      borderLeft: "1px solid var(--b-line-card)",
+                    }}
+                  >
+                    <WorkspaceBrowserStage tab={browserTab} isSplit />
+                  </div>
+                </>
               )}
             </div>
           </main>

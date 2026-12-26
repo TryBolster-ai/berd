@@ -732,7 +732,7 @@ describe("folders of Files in Stuff", () => {
     const user = userEvent.setup();
     show();
     await user.click(screen.getByRole("button", { name: "Add to finance" }));
-    await user.click(screen.getByRole("menuitem", { name: "App" }));
+    await user.click(screen.getByRole("menuitem", { name: "Tab / app" }));
     expect(hq().view).toBe("apps");
     const market = render(
       <div className="bolster-hq-root">
@@ -743,6 +743,9 @@ describe("folders of Files in Stuff", () => {
       screen.getByText("What you add goes in the folder “finance”."),
     ).toBeVisible();
     const add = async (title: string) => {
+      if (!screen.queryByRole("button", { name: "Add a website" })) {
+        await user.click(screen.getByRole("button", { name: "Integrations" }));
+      }
       await user.click(screen.getByRole("button", { name: "Add a website" }));
       const dialog = await screen.findByRole("dialog");
       const [url, name] = within(dialog).getAllByRole("textbox");

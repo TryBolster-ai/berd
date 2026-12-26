@@ -9,6 +9,7 @@ export type HqViewId =
   | "mod"
   | "product"
   | "apps"
+  | "browser"
   | "settings";
 
 export type ChannelTabId =

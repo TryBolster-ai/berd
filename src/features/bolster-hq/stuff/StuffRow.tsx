@@ -2,7 +2,7 @@ import { FaIcon } from "../components/FaIcon";
 import { UnreadCount } from "../components/sidebar/SidebarChannels";
 import { ROW_PX } from "../files/drive/SidebarFile";
 import { DropMenu, type MenuEntry } from "../files/ui/Menu";
-import { isTauriRuntime } from "../platform/bridge";
+import { isTauriRuntime, openExternalUrl } from "../platform/bridge";
 import type { StuffSpot } from "./drag";
 import { AddButton } from "../files/drive/AddButton";
 import { isFolder, type StuffRow as Row } from "./tree";
@@ -124,8 +124,13 @@ export function StuffRow({
           tabIndex={-1}
           draggable={false}
           onClick={(e) => {
-            // The app has no other window, so its browser opens it.
-            if (!isTauriRuntime()) return;
+            if (e.metaKey || e.ctrlKey) {
+              if (isTauriRuntime()) {
+                e.preventDefault();
+                void openExternalUrl(thing.href!);
+              }
+              return;
+            }
             e.preventDefault();
             onOpen();
           }}

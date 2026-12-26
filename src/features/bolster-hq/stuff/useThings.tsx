@@ -1,11 +1,14 @@
 import { type ReactNode, useMemo } from "react";
 import { AppLogo } from "../apps/AppLogo";
 import { webAddress } from "../apps/webAddress";
+import {
+  openWorkspaceTab,
+  useWorkspaceBrowser,
+} from "../browser/useWorkspaceBrowser";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
 import { useModPages } from "../mods/ModHost";
 import { modItemId } from "../lib/sidebarLayout";
-import { openExternalUrl } from "../platform/bridge";
 import { YouCount } from "../products/parts";
 import { COMMIT_STATE_ICON } from "../products/SidebarProducts";
 import {
@@ -217,7 +220,17 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
           kind: "Website",
           icon: <AppLogo appId={item.appId} name={item.title} size={18} />,
           href: url,
-          open: () => void openExternalUrl(url),
+          open: () =>
+            openWorkspaceTab(
+              {
+                id: item.id,
+                title: item.title,
+                url,
+                appId: item.appId,
+                sidebarItemId: item.id,
+              },
+              "full",
+            ),
         },
       ];
     }
@@ -256,6 +269,8 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
     know themselves. */
 export function useOpenThings(): string[] {
   const place = useProducts((s) => s.place);
+  const browserTab = useWorkspaceBrowser((s) => s.activeTab);
+  const browserMode = useWorkspaceBrowser((s) => s.viewMode);
   const open = useBolsterHqStore((s) => {
     switch (s.view) {
       case "channel":
@@ -270,15 +285,28 @@ export function useOpenThings(): string[] {
           : "";
       case "product":
         return "product";
+      case "browser":
+        return "browser";
       default:
         return "";
     }
   });
-  if (open !== "product") return open.split(" ").filter(Boolean);
-  if (place.page === "all") return [ALL_PRODUCTS];
-  if (place.page !== "product") return [];
+  const splitLink =
+    browserMode === "split" && browserTab?.sidebarItemId
+      ? [`link:${browserTab.sidebarItemId}`]
+      : [];
+  if (open === "browser") {
+    return browserTab?.sidebarItemId
+      ? [`link:${browserTab.sidebarItemId}`]
+      : [];
+  }
+  if (open !== "product") {
+    return [...open.split(" ").filter(Boolean), ...splitLink];
+  }
+  if (place.page === "all") return [ALL_PRODUCTS, ...splitLink];
+  if (place.page !== "product") return splitLink;
   const product = `product:${place.productId}`;
   return place.tab === "code" && place.codingId
-    ? [`code:${place.codingId}`, product]
-    : [product];
+    ? [`code:${place.codingId}`, product, ...splitLink]
+    : [product, ...splitLink];
 }

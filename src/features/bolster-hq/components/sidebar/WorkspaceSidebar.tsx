@@ -2,6 +2,10 @@ import { useMemo, useState } from "react";
 import { AppLogo } from "../../apps/AppLogo";
 import { openAppsLauncher } from "../../apps/useApps";
 import { webAddress } from "../../apps/webAddress";
+import {
+  openWorkspaceTab,
+  useWorkspaceBrowser,
+} from "../../browser/useWorkspaceBrowser";
 import { useHeldMenu } from "../../files/drive/touch";
 import { afterMenu, type MenuEntry, RightClickMenu } from "../../files/ui/Menu";
 import { useMay } from "../../lib/permissions";
@@ -85,7 +89,7 @@ export function WorkspaceSidebar() {
     if (!item) {
       return [
         {
-          label: "Add app",
+          label: "Add tab / app",
           icon: "plus",
           onSelect: () => openAppsLauncher(),
         },
@@ -97,7 +101,22 @@ export function WorkspaceSidebar() {
       const url = webAddress(item.url);
       if (url) {
         entries.push({
-          label: "Open in browser",
+          label: "Open in split view",
+          icon: "panelRight",
+          onSelect: () =>
+            openWorkspaceTab(
+              {
+                id: item.id,
+                title: item.title,
+                url,
+                appId: item.appId,
+                sidebarItemId: item.id,
+              },
+              "split",
+            ),
+        });
+        entries.push({
+          label: "Open in external browser",
           icon: "external",
           onSelect: () => void openExternalUrl(url),
         });
@@ -126,7 +145,7 @@ export function WorkspaceSidebar() {
       });
     }
     entries.push({
-      label: "Add app",
+      label: "Add tab / app",
       icon: "plus",
       onSelect: () => openAppsLauncher(),
     });
@@ -204,7 +223,7 @@ export function WorkspaceSidebar() {
           <NavRow
             quiet
             icon={<FaIcon name="plus" className="w-4 h-4 shrink-0" />}
-            label="Add app"
+            label="Add tab / app"
             active={view === "apps"}
             onClick={openAppsLauncher}
           />
@@ -367,20 +386,42 @@ function ModPageRow({ item }: { item: SidebarItem }) {
   );
 }
 
-/* Opens in a window of its own. Most of these sites refuse to be shown inside
-   another page, and their sign-in belongs to the person, not to HQ. */
+/* Opens directly inside Bolster HQ's Arc-style embedded browser pane (full view by default,
+   or external browser on Cmd/Ctrl-click). Previously always kicked out to an external browser. */
 function AppRow({ item }: { item: SidebarItem }) {
   const url = webAddress(item.url ?? "");
+  const view = useBolsterHqStore((s) => s.view);
+  const activeTab = useWorkspaceBrowser((s) => s.activeTab);
+  const viewMode = useWorkspaceBrowser((s) => s.viewMode);
   if (!url) return null;
+  const active =
+    activeTab?.sidebarItemId === item.id &&
+    (view === "browser" || viewMode === "split");
   return (
     <NavRow
       icon={<AppLogo appId={item.appId} name={item.title} size={20} />}
       label={item.title}
+      active={active}
       href={url}
       onClick={(e) => {
-        if (!isTauriRuntime()) return;
+        if (e.metaKey || e.ctrlKey) {
+          if (isTauriRuntime()) {
+            e.preventDefault();
+            void openExternalUrl(url);
+          }
+          return;
+        }
         e.preventDefault();
-        void openExternalUrl(url);
+        openWorkspaceTab(
+          {
+            id: item.id,
+            title: item.title,
+            url,
+            appId: item.appId,
+            sidebarItemId: item.id,
+          },
+          "full",
+        );
       }}
     />
   );

@@ -1,10 +1,13 @@
 import { addAppsTo } from "../apps/addingTo";
 import { openAppsLauncher } from "../apps/useApps";
+import { webAddress } from "../apps/webAddress";
+import { openWorkspaceTab } from "../browser/useWorkspaceBrowser";
 import { hasFileServer } from "../files/api";
 import { ask } from "../files/drive/dialogs";
 import { newEntries } from "../files/drive/NewMenu";
 import { canDo } from "../files/types";
 import { afterMenu, type MenuEntry } from "../files/ui/Menu";
+import { openExternalUrl } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { StuffDialog } from "./dialogs";
 import {
@@ -77,7 +80,7 @@ export function addEntries(
       { label: "Website", icon: "globe", onSelect: open("website") },
     ),
     ...when(mayArrange, {
-      label: "App",
+      label: "Tab / app",
       icon: "grid",
       onSelect: () => {
         openAppsLauncher();
@@ -143,6 +146,36 @@ export function placeEntries(
     }),
     ...when(
       id.startsWith("link:"),
+      ...(() => {
+        const linkId = id.slice("link:".length);
+        const item = useBolsterHqStore
+          .getState()
+          .sidebarItems.find((i) => i.id === linkId);
+        const url = item?.url ? webAddress(item.url) : null;
+        if (!item || !url) return [];
+        return [
+          {
+            label: "Open in split view",
+            icon: "panelRight" as const,
+            onSelect: () =>
+              openWorkspaceTab(
+                {
+                  id: item.id,
+                  title: item.title || name,
+                  url,
+                  appId: item.appId,
+                  sidebarItemId: item.id,
+                },
+                "split",
+              ),
+          },
+          {
+            label: "Open in external browser",
+            icon: "external" as const,
+            onSelect: () => void openExternalUrl(url),
+          },
+        ];
+      })(),
       {
         label: "Rename",
         icon: "pencil",
