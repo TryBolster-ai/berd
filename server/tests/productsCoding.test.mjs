@@ -1593,17 +1593,48 @@ test("streams repository archive and commits workspaceFiles directly through Bol
   assert.equal(committedFiles.has("src/Month.tsx"), false);
   assert.deepEqual(committedFiles.get("src/logo.png"), LOGO);
 
-  // 4. Incremental delta from baseSha -> pushed branch returns only the 3 touched files.
+  // 4. Re-sending with an older parentSha when the branch already advanced on GitHub
+  // fast-forwards cleanly instead of failing with a stale-branch 409 error.
+  const again = await take(start.changeId);
+  const retryReply = await ok(
+    "POST",
+    `/changes/${start.changeId}/send`,
+    "ana",
+    {
+      claim: again.claim,
+      baseSha,
+      parentSha: baseSha,
+      workspaceFiles: [
+        {
+          path: "src/Board.tsx",
+          action: "put",
+          encoding: "utf8",
+          content: "export const Board = () => 'Day v2';\n",
+        },
+      ],
+      title: "Day view retry",
+      what: "Updated after earlier push",
+    },
+  );
+  assert.ok(retryReply.sha);
+  assert.notEqual(retryReply.sha, reply.sha);
+  assert.equal(github.refs.get(start.branch), retryReply.sha);
+  assert.equal(
+    github.filesOn(start.branch).get("src/Board.tsx"),
+    "export const Board = () => 'Day v2';\n",
+  );
+
+  // 5. Incremental delta from baseSha -> pushed branch returns only the touched files.
   const deltaReply = await ok(
     "GET",
     `/changes/${start.changeId}/code/archive-source?ref=branch&have=${baseSha}`,
     "ana",
   );
   assert.equal(deltaReply.mode, "delta");
-  assert.equal(deltaReply.sha, reply.sha);
+  assert.equal(deltaReply.sha, retryReply.sha);
   assert.deepEqual(
     deltaReply.files.map((f) => `${f.action}:${f.path}`).sort(),
-    ["delete:src/Month.tsx", "put:src/Board.tsx", "put:src/logo.png"],
+    ["put:src/Board.tsx"],
   );
 });
 

@@ -399,12 +399,6 @@ export function createCoding({
           }
         }
         const remoteHead = await client.head(change.branch);
-        if (remoteHead && parentSha && remoteHead !== parentSha) {
-          throw new ProductError(
-            "Somebody else sent a newer version of this branch meanwhile. Start again or take their version first",
-            409,
-          );
-        }
         const commitParent =
           remoteHead ??
           parentSha ??
@@ -416,7 +410,11 @@ export function createCoding({
             409,
           );
         }
-        const { tree: parentTree } = await client.commitInfo(commitParent);
+        // Layer the workspace diff onto the exact tree it was diffed against (`parentSha`
+        // or `baseSha`), while parenting the new commit on `commitParent` (`remoteHead` when
+        // the branch already exists) so retries or follow-up sends always fast-forward cleanly.
+        const treeSourceCommit = parentSha ?? baseSha ?? commitParent;
+        const { tree: parentTree } = await client.commitInfo(treeSourceCommit);
         const treeEntries = [];
         for (const item of workspaceFiles) {
           const cleanPath = String(item.path).trim().replace(/^\/+/, "");
