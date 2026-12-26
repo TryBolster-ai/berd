@@ -26,6 +26,7 @@ Usage: berdctl <noun> <verb> [--json]
 - project: create, list, get, archive
 - agent: create, list
 - skill: create, list, get
+- page: look
 - info: context, harnesses, models
 
 Run \`berdctl <noun> <verb> --help\` for arguments. When asked to switch or move this chat to a new worktree/folder, use \`folder replace\` on the current cwd attachment so the old folder is removed from context. Use \`folder set-cwd\` to select an already attached folder, or only when the old folder should remain additional context. Use \`folder attach\` only to add context without changing cwd; \`folder detach\` removes context without deleting files.`;

@@ -655,6 +655,7 @@ describe("action schemas", () => {
       "skills.get": { skill_id: "global:/skills/x" },
       "feedback.open": { title: "Bug", description: "Details" },
       "feedback.submit": { title: "Bug", description: "Details" },
+      "pages.look": {},
       "info.list_harnesses": {},
       "info.list_models": {},
       "info.get_context": {},

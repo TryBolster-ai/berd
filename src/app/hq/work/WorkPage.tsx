@@ -16,6 +16,7 @@ import { stopSession } from "@/features/chat/lib/stopSession";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChosenPermissionMode } from "@/features/chat/stores/permissionModeStore";
+import { requestSessionTerminalToggle } from "@/features/terminal/lib/terminalToggleEvents";
 import { pathExists } from "@/shared/api/system";
 import { LinkHostProvider } from "@/shared/ui/LinkHost";
 import { agentStateOf, useAgentState } from "../agents/agentState";
@@ -65,6 +66,9 @@ export function WorkPage({
   const sending = Boolean(parcel?.step);
   const talked = useChatStore((s) =>
     hasConversationMessages(s.messagesBySession[work.sessionId]),
+  );
+  const unread = useChatStore((s) =>
+    Boolean(s.sessionStateById[work.sessionId]?.hasUnread),
   );
   // One that is not on this computer any more has no message box. What was marked up for it
   // used to vanish.
@@ -141,7 +145,19 @@ export function WorkPage({
       <WorkHeader
         change={change}
         work={work}
-        status={statusWords({ work, preparing, parcel, agent, standing })}
+        status={statusWords({
+          work,
+          preparing,
+          parcel,
+          agent,
+          standing,
+          unread,
+        })}
+        onTerminal={
+          hasConversation && hasFolder
+            ? () => requestSessionTerminalToggle(work.sessionId)
+            : undefined
+        }
         onDrop={
           product.mayDecide && !over ? () => setDialog("drop") : undefined
         }
@@ -199,6 +215,22 @@ export function WorkPage({
           It was not sent.
         </Strip>
       )}
+      {work.wasAtIt &&
+        agent === "idle" &&
+        !waits &&
+        !over &&
+        standing === "here" && (
+          <Strip
+            icon="pause"
+            actions={
+              <Button kind="main" disabled={busy} onClick={goOn}>
+                Go on
+              </Button>
+            }
+          >
+            It was cut off when Bolster HQ closed.
+          </Strip>
+        )}
       <NextStep
         {...{ product, change, me, standing, isHq, busy }}
         {...{ folderGone, unsentLines }}
@@ -252,7 +284,8 @@ export function WorkPage({
 
       {dialog === "send" && files && (
         <SendDialog
-          {...{ change, work, baseBranch, files }}
+          {...{ change, work, baseBranch, files, isHq }}
+          mayMerge={product.mayDecide}
           onClose={close}
           onAskAgent={hand}
         />

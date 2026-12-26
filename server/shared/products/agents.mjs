@@ -5,6 +5,7 @@
 const AGENT_NAMES = {
   goose: "Goose",
   "claude-acp": "Claude Code",
+  "antigravity-acp": "Antigravity",
   "codex-acp": "Codex",
   "copilot-acp": "Copilot",
   "amp-acp": "Amp",

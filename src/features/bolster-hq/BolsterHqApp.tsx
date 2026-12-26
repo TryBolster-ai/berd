@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { AppWindow } from "./apps/AppDialog";
 import { AppsView } from "./apps/AppsView";
 import { connectApps } from "./apps/useApps";
+import { CodingShortcutsDialog } from "./components/CodingShortcutsDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
 import { MiniPersonAvatar } from "./components/DollArtwork";
@@ -46,7 +47,15 @@ import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { ModSlot } from "./mods/ModSlot";
 import { connectMods, useMods } from "./mods/useMods";
 import { isOnCodingPage, useOnCodingPage } from "./products/code/onCodingPage";
-import { connectProducts } from "./products/useProducts";
+import {
+  jumpToNextLocalChange,
+  useLocalChangesSummary,
+} from "./store/localChangesSummary";
+import {
+  connectProducts,
+  openProduct,
+  useProducts,
+} from "./products/useProducts";
 import { FilesWithStuff } from "./stuff/FilesWithStuff";
 import { connectStuff } from "./stuff/useStuff";
 import { UpdateButton } from "./updates/UpdateButton";
@@ -193,6 +202,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const setSidebarWidth = useBolsterHqStore((s) => s.setSidebarWidth);
   const toggleSidePanel = useBolsterHqStore((s) => s.toggleSidePanel);
   const isCodingPage = useOnCodingPage();
+  const shortcutsOpen = useLocalChangesSummary((s) => s.shortcutsOpen);
+  const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
   const setCommandPaletteOpen = useBolsterHqStore(
     (s) => s.setCommandPaletteOpen,
   );
@@ -298,16 +309,42 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
   useFileLinks();
 
-  // Global FAANG-grade keyboard shortcuts (⌘K, ⌘B, ⌘\, ⌘⇧D)
+  // Global FAANG-grade keyboard shortcuts (⌘K, ⌘B, ⌘\, ⌘⇧D, ⌥J, ⌘N, ⌘/)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(
+        document.activeElement?.tagName ?? "",
+      );
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyJ") {
+        if (jumpToNextLocalChange()) e.preventDefault();
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       // The message box has taken it, as with ⌘B for bold.
-      if (!mod || e.defaultPrevented) return;
+      if (!mod) return;
       const key = e.key.toLowerCase();
       if (key === "k") {
         e.preventDefault();
         setCommandPaletteOpen(!useBolsterHqStore.getState().commandPaletteOpen);
+      } else if (e.key === "/" && !e.shiftKey) {
+        e.preventDefault();
+        const { shortcutsOpen, setShortcutsOpen } =
+          useLocalChangesSummary.getState();
+        setShortcutsOpen(!shortcutsOpen);
+      } else if (e.shiftKey && key === "u") {
+        if (jumpToNextLocalChange()) e.preventDefault();
+      } else if (key === "n" && !e.shiftKey && !inField) {
+        const { view: currentView } = useBolsterHqStore.getState();
+        const { place, home } = useProducts.getState();
+        const targetProductId =
+          currentView === "product" && place.page === "product"
+            ? place.productId
+            : home?.products[0]?.id;
+        if (targetProductId) {
+          e.preventDefault();
+          openProduct(targetProductId, { tab: "code", codingId: undefined });
+        }
       } else if (
         key === "b" &&
         !["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName ?? "")
@@ -759,6 +796,9 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
         <FilesLayer />
         <AppWindow />
         <CommandPalette />
+        {shortcutsOpen && (
+          <CodingShortcutsDialog onClose={() => setShortcutsOpen(false)} />
+        )}
       </div>
     </ModHost>
   );

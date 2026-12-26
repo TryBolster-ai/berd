@@ -10,6 +10,7 @@ import { OnboardingShell } from "./OnboardingShell";
 const PROVIDER_ICON_SIZES: Record<CuratedHarnessId, string> = {
   goose: "size-[100px]",
   "claude-acp": "size-[92px]",
+  "antigravity-acp": "size-[94px]",
   "codex-acp": "size-[94px]",
   "copilot-acp": "size-[100px]",
   "amp-acp": "size-[92px]",

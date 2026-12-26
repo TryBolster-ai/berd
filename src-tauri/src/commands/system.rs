@@ -2,7 +2,7 @@ use base64::Engine;
 use nucleo_matcher::pattern::{Atom, AtomKind, CaseMatching, Normalization};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Window};
+use tauri::{AppHandle, Manager, Window};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -12,6 +12,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -749,6 +750,117 @@ pub fn read_image_attachment(path: String) -> Result<ImageAttachmentPayload, Str
         base64: base64::engine::general_purpose::STANDARD.encode(bytes),
         mime_type,
     })
+}
+
+fn temp_image_extension(name: &str, mime_type: Option<&str>) -> &'static str {
+    match mime_type.map(|value| value.trim().to_ascii_lowercase()) {
+        Some(ref mime) if mime == "image/jpeg" || mime == "image/jpg" => return "jpg",
+        Some(ref mime) if mime == "image/webp" => return "webp",
+        Some(ref mime) if mime == "image/gif" => return "gif",
+        Some(ref mime) if mime == "image/png" => return "png",
+        _ => {}
+    }
+
+    match Path::new(name)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("jpg" | "jpeg") => "jpg",
+        Some("webp") => "webp",
+        Some("gif") => "gif",
+        _ => "png",
+    }
+}
+
+fn sanitize_temp_image_stem(name: &str) -> String {
+    let raw_stem = Path::new(name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("image");
+    let cleaned: String = raw_stem
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .take(48)
+        .collect();
+    let trimmed = cleaned.trim_matches('-');
+    if trimmed.is_empty() {
+        "image".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn save_temp_image_attachment_in(
+    directory: &Path,
+    name: &str,
+    base64_data: &str,
+    mime_type: Option<&str>,
+) -> Result<String, String> {
+    static NEXT_TEMP_ATTACHMENT_ID: AtomicU64 = AtomicU64::new(1);
+
+    let trimmed = base64_data.trim();
+    if trimmed.is_empty() {
+        return Err("Image attachment data is empty".to_string());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(trimmed)
+        .map_err(|error| format!("Invalid base64 image attachment: {}", error))?;
+    if bytes.is_empty() {
+        return Err("Image attachment data is empty".to_string());
+    }
+    if bytes.len() as u64 > MAX_IMAGE_ATTACHMENT_BYTES {
+        return Err(format!(
+            "Image attachment exceeds the {} byte limit",
+            MAX_IMAGE_ATTACHMENT_BYTES
+        ));
+    }
+
+    fs::create_dir_all(directory)
+        .map_err(|error| format!("Failed to create temporary attachment folder: {}", error))?;
+
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    let seq = NEXT_TEMP_ATTACHMENT_ID.fetch_add(1, AtomicOrdering::Relaxed);
+    let stem = sanitize_temp_image_stem(name);
+    let ext = temp_image_extension(name, mime_type);
+    let filename = format!("{}-{}-{}-{}.{}", now_ms, std::process::id(), seq, stem, ext);
+    let destination = directory.join(filename);
+    write_sibling_then_replace(&destination, |file| file.write_all(&bytes))
+        .map_err(|error| format!("Failed to store temporary image attachment: {}", error))?;
+
+    Ok(destination.to_string_lossy().into_owned())
+}
+
+/// Stages an in-memory image (such as a pasted screenshot on the coding start screen or a
+/// `berdctl page look` capture) as a file inside the app's cache folder so browser storage
+/// only holds its path and coding agents can read it directly from disk.
+#[tauri::command]
+pub async fn save_temp_image_attachment(
+    app: AppHandle,
+    name: String,
+    base64: String,
+    mime_type: Option<String>,
+) -> Result<String, String> {
+    let base_dir = app
+        .path()
+        .app_cache_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("bolster-hq"));
+    let directory = base_dir.join("hq-attachments");
+    tauri::async_runtime::spawn_blocking(move || {
+        save_temp_image_attachment_in(&directory, &name, &base64, mime_type.as_deref())
+    })
+    .await
+    .map_err(|error| format!("Failed to store temporary image attachment: {}", error))?
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -2072,9 +2184,10 @@ mod tests {
         get_or_build_file_mention_index_from_cache, inspect_attachment_path,
         inspect_attachment_paths, normalize_attachment_paths, normalize_roots, open_in_chrome_with,
         read_directory_entries, read_image_attachment, read_text_file,
-        search_file_mentions_blocking, signed_unix_timestamp_ns, stat_file_blocking,
-        stat_file_with, write_agent_image_atomically, write_sibling_then_replace,
-        FileMentionIndexCache, FileStatErrorKind, MAX_IMAGE_ATTACHMENT_BYTES, MAX_TEXT_FILE_BYTES,
+        save_temp_image_attachment_in, search_file_mentions_blocking, signed_unix_timestamp_ns,
+        stat_file_blocking, stat_file_with, write_agent_image_atomically,
+        write_sibling_then_replace, FileMentionIndexCache, FileStatErrorKind,
+        MAX_IMAGE_ATTACHMENT_BYTES, MAX_TEXT_FILE_BYTES,
     };
     use base64::Engine;
     use std::fs;
@@ -3286,5 +3399,25 @@ mod tests {
                 PathBuf::from(r"C:\second\chrome.exe")
             ]
         );
+    }
+
+    #[test]
+    fn save_temp_image_attachment_writes_round_trippable_image_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let png_bytes = b"\x89PNG\r\n\x1a\nfake";
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png_bytes);
+        let saved = save_temp_image_attachment_in(
+            dir.path(),
+            "../weird pasted screenshot!!.bin",
+            &encoded,
+            Some("image/png"),
+        )
+        .expect("saved path");
+
+        assert!(saved.ends_with(".png"));
+        assert!(Path::new(&saved).starts_with(dir.path()));
+        let read_back = read_image_attachment(saved).expect("round-trip image");
+        assert_eq!(read_back.mime_type, "image/png");
+        assert_eq!(read_back.base64, encoded);
     }
 }

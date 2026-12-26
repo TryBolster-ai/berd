@@ -32,6 +32,7 @@ export function WorkHeader({
   work,
   status,
   children,
+  onTerminal,
   onDrop,
   onCleanUp,
   onError,
@@ -41,6 +42,8 @@ export function WorkHeader({
   status: string;
   /** The buttons for this moment. */
   children: ReactNode;
+  /** Opens or closes the terminal in this change's folder. */
+  onTerminal?: () => void;
   /** Missing where it cannot be dropped any more. */
   onDrop?: () => void;
   onCleanUp: () => void;
@@ -68,6 +71,16 @@ export function WorkHeader({
       </Muted>
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
         <Asks work={work} onError={onError} />
+        {onTerminal && (
+          <Button
+            kind="quiet"
+            icon="terminal"
+            title="Terminal (⌘J)"
+            onClick={onTerminal}
+          >
+            <span className="@max-4xl/work:sr-only">Terminal</span>
+          </Button>
+        )}
         {children}
         <More {...{ change, onDrop, onCleanUp }} />
       </div>

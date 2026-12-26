@@ -32,6 +32,8 @@ const ADDED = [
   ["pm_changes", "coder_json", "TEXT"],
   // Who pressed Merge in HQ. Empty for what was merged on GitHub.
   ["pm_changes", "merged_by", "TEXT"],
+  // Who asked when sending that this exact version be merged once every check passes.
+  ["pm_changes", "merge_when_ready_by", "TEXT"],
   // Which press of Start a change came from, as the computer it was pressed on names it.
   // Empty for one that nobody began on a computer.
   ["pm_changes", "attempt", "TEXT"],

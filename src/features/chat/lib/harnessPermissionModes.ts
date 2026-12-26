@@ -5,20 +5,28 @@
  * - `edits`: changing files is fine, risky steps are asked. With Codex, that
  *   is every step that leaves the folder or needs the internet; commands that
  *   stay inside the folder run without a question.
+ * - `risky`: changing files and safe commands are fine, only risky or
+ *   irreversible steps are asked (Claude Code and Antigravity `auto`).
  * - `plan`: it reads and answers, and changes nothing.
  * - `auto`: it never asks. Every chat that nobody set to anything else.
  */
-export type PermissionMode = "ask" | "edits" | "plan" | "auto";
+export type PermissionMode = "ask" | "edits" | "risky" | "plan" | "auto";
 
 export const PERMISSION_MODES: readonly PermissionMode[] = [
   "ask",
   "edits",
+  "risky",
   "plan",
   "auto",
 ];
 
 /** What goose calls its modes. It passes them on to the agent in the agent's own words. */
-export type GooseMode = "approve" | "smart_approve" | "chat" | "auto";
+export type GooseMode =
+  | "approve"
+  | "smart_approve"
+  | "risky_approve"
+  | "chat"
+  | "auto";
 
 /**
  * What each agent can really do, and which of goose's modes gets it there.
@@ -28,6 +36,10 @@ export type GooseMode = "approve" | "smart_approve" | "chat" | "auto";
  * missing here can not be had with that agent. Codex was tried for real
  * (1.10.0); the others are read from the code of goose and of their bridges.
  *
+ * - Claude Code and Antigravity have an `auto` mode in between (`risky_approve`)
+ *   that lets safe commands run and asks only before risky or irreversible steps;
+ *   when an account or model does not offer `auto`, goose falls back to stricter
+ *   modes and never to silent bypass.
  * - Codex always works inside the folder without asking, so "ask" can not be
  *   had. Its own "edits" mode (`smart_approve`) lets Codex decide about the
  *   risky steps by itself; only `approve` brings them to the person. In
@@ -45,6 +57,14 @@ const MODES_BY_HARNESS: Record<
   "claude-acp": {
     ask: "approve",
     edits: "smart_approve",
+    risky: "risky_approve",
+    plan: "chat",
+    auto: "auto",
+  },
+  "antigravity-acp": {
+    ask: "approve",
+    edits: "smart_approve",
+    risky: "risky_approve",
     plan: "chat",
     auto: "auto",
   },
@@ -70,8 +90,9 @@ export function permissionModesFor(harnessId: string): PermissionMode[] {
  * What the person gets from this agent when they choose `mode`, or null when
  * the agent has nothing that comes close.
  *
- * "ask" and "edits" stand in for each other, because both bring risky steps
- * to the person. Nothing stands in for "plan", and nothing that asks is ever
+ * "ask", "edits" and "risky" stand in for each other because all three bring
+ * risky steps to the person (preferring the closest stricter mode when `risky`
+ * is absent). Nothing stands in for "plan", and nothing that asks is ever
  * replaced by "auto".
  */
 export function permissionModeGiven(
@@ -80,6 +101,7 @@ export function permissionModeGiven(
 ): PermissionMode | null {
   const modes = modesOf(harnessId);
   if (modes[mode]) return mode;
+  if (mode === "risky") return modes.edits ? "edits" : modes.ask ? "ask" : null;
   if (mode === "ask" && modes.edits) return "edits";
   if (mode === "edits" && modes.ask) return "ask";
   return null;

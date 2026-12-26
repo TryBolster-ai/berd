@@ -69,13 +69,14 @@ export function sendWork(
   words: Words,
   baseBranch: string,
   lookedAt: string[] = [],
+  mergeWhenReady = false,
 ): Promise<boolean> {
   const before = underWay.get(change.id);
   if (before) return before;
   const { id } = change;
   changeWork(id, { words });
   editParcel(id, { failure: undefined, isLost: undefined });
-  const sent = send(change, words, baseBranch, lookedAt)
+  const sent = send(change, words, baseBranch, lookedAt, mergeWhenReady)
     .then(
       () => {
         changeWork(id, { words: undefined });
@@ -99,6 +100,7 @@ async function send(
   words: Words,
   baseBranch: string,
   lookedAt: string[],
+  mergeWhenReady: boolean,
 ) {
   const work = workOn(change.id);
   if (!work?.folder) throw new Error("This change is not on this computer");
@@ -120,7 +122,12 @@ async function send(
   changeWork(change.id, { sent: sha });
 
   at("opening");
-  await productApi.sendCode(change, { claim, sha, ...words });
+  await productApi.sendCode(change, {
+    claim,
+    sha,
+    ...words,
+    ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
+  });
 }
 
 function mayBeRead(files: FileChange[], lookedAt: string[]) {

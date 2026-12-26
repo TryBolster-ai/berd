@@ -11,6 +11,7 @@ import { ClosingGuard } from "./host/ClosingGuard";
 import { openWork } from "./host/openWork";
 import { StartQuestion } from "./host/StartQuestion";
 import { useSettingsRequests } from "./host/useSettingsRequests";
+import { useSyncLocalChangesSummary } from "./host/useSyncLocalChangesSummary";
 import { sayStillAtIt } from "./stillAtIt";
 
 /** What agents on this computer need for as long as HQ is open, whatever the person looks
@@ -26,6 +27,7 @@ export default function HqCodingHost() {
   useShellTheme(useBolsterHqStore((s) => s.theme));
   useCompletionNotifications(openWork);
   useQuestionToasts(openWork);
+  useSyncLocalChangesSummary();
 
   const [settingUp, setSettingUp] = useState(false);
   useSettingsRequests(useCallback(() => setSettingUp(true), []));

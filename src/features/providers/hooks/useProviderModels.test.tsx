@@ -124,6 +124,7 @@ describe("useProviderModels", () => {
     ]);
     expect(result.current.modelCacheRefreshProviderIds).toEqual([
       "claude-acp",
+      "antigravity-acp",
       "codex-acp",
       "copilot-acp",
       "cursor-agent",
@@ -149,6 +150,7 @@ describe("useProviderModels", () => {
     ]);
     expect(result.current.modelCacheRefreshProviderIds).toEqual([
       "claude-acp",
+      "antigravity-acp",
       "codex-acp",
       "copilot-acp",
       "cursor-agent",

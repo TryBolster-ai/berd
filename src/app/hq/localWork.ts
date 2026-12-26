@@ -36,6 +36,9 @@ export interface LocalWork {
   /** What the person asked and no agent has heard yet, because a step before that went
       wrong or HQ was closed. It is offered again, so nothing has to be typed twice. */
   unsent?: string;
+  /** Paths of pictures and files that belong to `unsent`. Kept as paths on disk rather than
+      base64 bytes so browser storage never fills up on a screenshot. */
+  unsentFiles?: string[];
   /** The version that is on GitHub. What came after it is on this computer only, which is
       said before the folder is taken away. */
   sent?: string;
@@ -46,6 +49,9 @@ export interface LocalWork {
       version of each file (`versionOf`). A version nobody looked at is asked about again.
       They are kept as long as the change is on this computer, and gone with its folder. */
   agreedTo?: string[];
+  /** An agent was working on this change when HQ last closed or restarted for an update, so
+      its turn was cut off and can go on with one click. */
+  wasAtIt?: boolean;
 }
 
 interface CodeState {

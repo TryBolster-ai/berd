@@ -176,6 +176,17 @@
         }
       }
     },
+    "page": {
+      "group": "pages",
+      "about": "Inspect the live Preview or web page open in the coding side panel",
+      "verbs": {
+        "look": {
+          "action": "look",
+          "about": "Capture a screenshot of the Preview or web page open in the coding side panel",
+          "afterHelp": "Example:\n  berdctl page look --json\n\nResult:\n  {\"change_id\": \"...\", \"tab\": \"preview\"|\"page\"|\"file\",\n   \"address\": \"127.0.0.1:5173/settings\", \"loading\": false,\n   \"trouble\": null|\"...\", \"screenshot_path\": \"/.../page-look.png\"}\n\nRead \"screenshot_path\" with your image/file viewing tool to see what is on\nscreen. Fails with \"config_unavailable\" when no coding side panel page is open\nor when the user declines sharing an external site."
+        }
+      }
+    },
     "info": {
       "group": "info",
       "about": "Look up installed harnesses, available models, and the app context",

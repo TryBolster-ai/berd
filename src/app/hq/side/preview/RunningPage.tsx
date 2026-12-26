@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
+import { Muted } from "@/features/bolster-hq/products/parts";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
 import { nameForAgent } from "../../browser/address";
 import { BrowserBar } from "../../browser/BrowserBar";
@@ -10,6 +12,7 @@ import { useInPanel } from "../inPanel";
 import { Markable } from "../Markable";
 import { Message } from "../Message";
 import { OpenLinksHere } from "../OpenLinksHere";
+import { dismissReloadHint, useSideChoices } from "../sideChoices";
 import { PreviewOutput } from "./PreviewOutput";
 import { StopApp } from "./StopApp";
 import { failureForAgent, outputForAgent } from "./tellAgent";
@@ -31,6 +34,14 @@ export function RunningPage({
   const { id, isTrying, failure, tryAgain } = usePreviewPage(changeId, url);
   const page = usePage(id);
   const [isOutputOpen, setOutputOpen] = useState(false);
+  const reloadHintDismissed = useSideChoices((s) =>
+    Boolean(s.reloadHintDismissed),
+  );
+  const showReloadHint =
+    !reloadHintDismissed &&
+    failure === null &&
+    !isTrying &&
+    Boolean(page && !hasNothingToShow(page));
   return (
     <>
       <BrowserBar id={id} isAddressFixed menu={<OpenLinksHere />}>
@@ -43,6 +54,29 @@ export function RunningPage({
         </Button>
         <StopApp stop={stop} />
       </BrowserBar>
+      {showReloadHint && (
+        <div
+          className="shrink-0 flex items-center gap-2 px-3 py-1"
+          style={{
+            background: "var(--b-white)",
+            borderBottom: "1px solid var(--b-line-card)",
+          }}
+        >
+          <Muted className="flex-1 min-w-0 truncate">
+            Apps that do not update by themselves need Reload (⌘R) above after
+            an edit.
+          </Muted>
+          <button
+            type="button"
+            onClick={dismissReloadHint}
+            aria-label="Hide reload hint"
+            title="Got it"
+            className="b-icon-btn w-5 h-5"
+          >
+            <FaIcon name="x" className="w-2.5 h-2.5" />
+          </button>
+        </div>
+      )}
       {failure !== null ? (
         <Message
           isWrong

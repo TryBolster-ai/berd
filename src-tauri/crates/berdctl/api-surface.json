@@ -1181,6 +1181,37 @@
         }
       }
     },
+    "pages": {
+      "description": "Inspect the live Preview or web page currently open in the coding side panel.",
+      "actions": {
+        "look": {
+          "description": "Capture a PNG screenshot of the live Preview or browser page currently shown in the coding side panel and write it to a local file path you can inspect with your file/image reader. Local dev servers (localhost / 127.0.0.1) capture directly; external websites ask the user once per host.",
+          "fields": [
+            {
+              "name": "change_id",
+              "required": false,
+              "kind": "string",
+              "description": "Optional coding change id to inspect; defaults to the coding change currently open on screen.",
+              "min": 1,
+              "max": 120
+            }
+          ],
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "object",
+            "properties": {
+              "change_id": {
+                "description": "Optional coding change id to inspect; defaults to the coding change currently open on screen.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
     "info": {
       "description": "Read-only app information: installed agent harnesses, available models, and the current app context.",
       "actions": {

@@ -74,6 +74,7 @@ describe("provider catalog selectors", () => {
     expect(getAgentProviders().map((provider) => provider.id)).toEqual([
       "goose",
       "claude-acp",
+      "antigravity-acp",
       "codex-acp",
       "copilot-acp",
       "amp-acp",

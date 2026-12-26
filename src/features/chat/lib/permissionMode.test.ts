@@ -74,6 +74,7 @@ describe("permission mode of a chat", () => {
   it.each([
     ["ask", "approve"],
     ["edits", "smart_approve"],
+    ["risky", "risky_approve"],
     ["plan", "chat"],
     ["auto", "auto"],
   ] as const)("calls %s what goose calls it", async (mode, gooseMode) => {

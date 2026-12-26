@@ -304,7 +304,7 @@ describe("starting", () => {
   it("begins with Claude Code, which asks before risky steps, in the copy that was found", async () => {
     show([]);
     expect(await screen.findByText("Agent: claude-acp")).toBeVisible();
-    expect(button("Changes files, asks for the rest")).toBeVisible();
+    expect(button("Asks when it is risky")).toBeVisible();
     expect(
       await screen.findByText(/beside \/Users\/ada\/repos\/app/),
     ).toBeVisible();
@@ -320,8 +320,9 @@ describe("starting", () => {
         change: null,
         repo,
         repoFolder: "/Users/ada/repos/app",
-        how: { harness: "claude-acp", mode: "edits" },
+        how: { harness: "claude-acp", mode: "risky" },
         words: "Show the tide",
+        attachments: undefined,
       }),
     );
     expect(useProducts.getState().place).toMatchObject({ codingId: "c1" });
@@ -345,7 +346,7 @@ describe("starting", () => {
     show([]);
     expect(await screen.findByText("Agent: claude-acp")).toBeVisible();
     // Nobody said that this one may do everything too.
-    expect(button("Changes files, asks for the rest")).toBeVisible();
+    expect(button("Asks when it is risky")).toBeVisible();
   });
 
   it("shows where to sign in when no agent can be used, Claude Code first", async () => {
@@ -768,6 +769,7 @@ describe("a change on this computer", () => {
       },
       "trunk",
       [],
+      false,
     );
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });

@@ -33,6 +33,7 @@ describe("onboarding catalog", () => {
     expect(CURATED_HARNESS_IDS).toEqual([
       "goose",
       "claude-acp",
+      "antigravity-acp",
       "codex-acp",
       "copilot-acp",
       "amp-acp",

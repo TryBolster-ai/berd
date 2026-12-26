@@ -436,6 +436,7 @@ export const productApi = {
       title: string;
       what: string;
       tryIt?: string;
+      mergeWhenReady?: boolean;
     },
   ) =>
     change<{ changeId: string; prNumber: number; prUrl: string }>(

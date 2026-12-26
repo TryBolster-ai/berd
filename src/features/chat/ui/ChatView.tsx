@@ -59,6 +59,7 @@ import { getTextContent } from "@/shared/types/messages";
 import { getConversationBeforeForMessageFork } from "@/features/sessions/lib/sessionFork";
 import type { ForkSessionHandler } from "@/features/sessions/hooks/useForkSession";
 import { eventMatchesShortcutCommand } from "@/features/shortcuts/lib/shortcutRegistry";
+import { onSessionTerminalToggle } from "@/features/terminal/lib/terminalToggleEvents";
 import { useChatTranscriptSearch } from "@/features/chat/hooks/useChatTranscriptSearch";
 import {
   isAgentBuilderVisible,
@@ -593,8 +594,15 @@ export function ChatView({
     };
 
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleToggleTerminal, sessionIsRemote]);
+    const stopHeaderToggle = onSessionTerminalToggle(
+      selectedSessionId,
+      handleToggleTerminal,
+    );
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      stopHeaderToggle();
+    };
+  }, [handleToggleTerminal, selectedSessionId, sessionIsRemote]);
 
   const handleCloseRightRail = useCallback(() => {
     if (!effectiveSession?.id || !contextVisible) return;

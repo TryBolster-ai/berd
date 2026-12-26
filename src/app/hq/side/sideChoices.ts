@@ -9,6 +9,8 @@ interface SideChoices {
   previewOn: Record<string, true>;
   /** Links in the conversation open in the panel. Otherwise in the person's own browser. */
   linksHere: boolean;
+  /** Whether the one-line reload hint for servers without live reload was dismissed. */
+  reloadHintDismissed?: boolean;
 }
 
 /** What is kept of the panel on this computer, over a restart. Nothing else of it is: the
@@ -25,6 +27,9 @@ export const keepWidth = (width: number | null) =>
 
 export const openLinksHere = (linksHere: boolean) =>
   useSideChoices.setState({ linksHere });
+
+export const dismissReloadHint = () =>
+  useSideChoices.setState({ reloadHintDismissed: true });
 
 /** Whether the app of a product starts by itself from now on, on this computer. */
 export const turnPreview = (productId: string, isOn: boolean) =>

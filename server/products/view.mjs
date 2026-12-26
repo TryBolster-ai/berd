@@ -1,4 +1,4 @@
-import { CODED_BY_PEOPLE } from "../shared/products/changes.mjs";
+import { CODED_BY_PEOPLE, waitsForTests } from "../shared/products/changes.mjs";
 import { judge } from "./impact.mjs";
 import { toBug, toChange, toUsage } from "./store.mjs";
 import { byUrgency } from "./sorting.mjs";
@@ -120,6 +120,7 @@ const shownChange = ({
   seenAt: change.status === "coding" ? heartbeatAt : null,
   // It is written when somebody presses Merge, and GitHub may still say no.
   mergedBy: change.mergedAt ? change.mergedBy : null,
+  mergeWhenReadyBy: waitsForTests(change) ? change.mergeWhenReadyBy : null,
 });
 
 const groupBy = (rows, key) => Map.groupBy(rows, (row) => row[key]);

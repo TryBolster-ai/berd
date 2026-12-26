@@ -60,6 +60,7 @@ export function createFollow({
   work,
   github,
   ownRelease,
+  mergeFor,
   tell,
   onLive,
 }) {
@@ -117,19 +118,46 @@ export function createFollow({
       : found("ok", `${checks.length} passed`);
   }
 
-  const ready = async (change, tests) => {
+  const ready = async (change, tests, reached) => {
+    const mergeBy = change.mergeWhenReadyBy;
+    const checks = withCheck(change.checks, "tests", tests);
     const done = await work.move(change, "ready", {
       ready_at: nowIso(),
-      checks_json: JSON.stringify(withCheck(change.checks, "tests", tests)),
+      // Cleared once for good: any red or missing check, conflict, or newer commit ends
+      // the upfront yes and leaves the decision to a person as before.
+      merge_when_ready_by: null,
+      checks_json: JSON.stringify(checks),
       steps_json: JSON.stringify(
         change.steps.map((s) => ({ ...s, state: "done" })),
       ),
     });
+    if (
+      mergeBy &&
+      mergeFor &&
+      reached &&
+      done.checks.every((c) => c.state === "ok") &&
+      (await store.decides(mergeBy, reached.product))
+    ) {
+      try {
+        await mergeFor(mergeBy, done, reached.product, {
+          sha: done.sha,
+          anyway: false,
+        });
+        return;
+      } catch (err) {
+        // When GitHub did not answer at all (502), the merge may still be under way and
+        // the next tick checks it; a clean refusal (conflict, newer commit, branch rule)
+        // put the change back to `ready` and falls through to tell the person below.
+        if (err.statusCode === 502) return;
+      }
+    }
+    const latest = mergeBy ? await store.change(done.id) : done;
+    if (latest.status !== "ready") return;
     await tell(
-      done,
-      done.checks.some((c) => c.state === "problem")
-        ? `"${inChat(done.title)}" is finished, but not everything is right. Look at the checks before you merge it.`
-        : `"${inChat(done.title)}" is finished and ready for you.`,
+      latest,
+      latest.checks.some((c) => c.state === "problem")
+        ? `"${inChat(latest.title)}" is finished, but not everything is right. Look at the checks before you merge it.`
+        : `"${inChat(latest.title)}" is finished and ready for you.`,
     );
   };
 
@@ -151,7 +179,7 @@ export function createFollow({
       lacksManager(reached.product, change) ||
       change.repairs >= MOST_REPAIRS
     ) {
-      await ready(change, tests);
+      await ready(change, tests, reached);
       return;
     }
     const words = await wordsOfTests(reached.client, own);

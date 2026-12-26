@@ -1421,3 +1421,70 @@ test("HQ's repo is tied also when another server was just making the product", a
   await tick();
   assert.equal((await named("bolster-hq")).repos[0].repo, repo);
 });
+
+test("sending with mergeWhenReady merges that exact version once every check passes", async () => {
+  const id = await withRepo();
+  const start = await begin(id);
+  github.push(start.branch, DAY_VIEW);
+  await ok(...sent(start, { mergeWhenReady: true }));
+  assert.equal((await changeOf(id, start.changeId)).mergeWhenReadyBy, "ana");
+  github.check(start.branch, "Board", "success");
+  await tick();
+  const merged = await changeOf(id, start.changeId);
+  assert.equal(merged.status, "live");
+  assert.equal(merged.mergedBy, "ana");
+  assert.equal(merged.mergeWhenReadyBy, null);
+});
+
+test("mergeWhenReady stops and asks a person on red checks, sensitive files, or conflicts", async () => {
+  const id = await withRepo();
+
+  // 1. Failing test stops auto-merge and clears mergeWhenReadyBy.
+  const red = await begin(id, { title: "Red check" });
+  github.push(red.branch, DAY_VIEW);
+  await ok(...sent(red, { mergeWhenReady: true }));
+  github.check(red.branch, "Board", "failure", "expected Week");
+  await tick();
+  const afterRed = await changeOf(id, red.changeId);
+  assert.equal(afterRed.status, "ready");
+  assert.equal(afterRed.mergedBy, null);
+  assert.equal(afterRed.mergeWhenReadyBy, null);
+
+  // 2. Off-limits / sensitive file check ("unknown") stops auto-merge even when tests pass.
+  const auth = await begin(id, { title: "Auth tweak" });
+  github.push(auth.branch, {
+    "src/auth/login.ts": "export const login = () => true;\n",
+  });
+  await ok(...sent(auth, { mergeWhenReady: true }));
+  github.check(auth.branch, "Board", "success");
+  await tick();
+  const afterAuth = await changeOf(id, auth.changeId);
+  assert.equal(afterAuth.status, "ready");
+  assert.equal(afterAuth.mergedBy, null);
+  assert.equal(afterAuth.mergeWhenReadyBy, null);
+
+  // 3. Merge conflict on main stops auto-merge and leaves it for a person.
+  const clash = await begin(id, { title: "Conflicting day" });
+  github.push(clash.branch, DAY_VIEW);
+  await ok(...sent(clash, { mergeWhenReady: true }));
+  github.commit("main", { "src/Board.tsx": "other\n" }, "Conflict");
+  github.pulls.at(-1).mergeable = false;
+  github.check(clash.branch, "Board", "success");
+  await tick();
+  const afterClash = await changeOf(id, clash.changeId);
+  assert.equal(afterClash.status, "ready");
+  assert.equal(afterClash.mergedBy, null);
+  assert.equal(afterClash.mergeWhenReadyBy, null);
+  assert.equal(checkOf(afterClash, "fits").state, "problem");
+
+  // 4. Going on with a new version clears merge_when_ready_by via NOT_MERGED.
+  const newer = await begin(id, { title: "Newer version" });
+  github.push(newer.branch, { "src/Month.tsx": "export const Month = 1;\n" });
+  await ok(...sent(newer, { mergeWhenReady: true }));
+  const retaken = await take(newer.changeId);
+  const row = await hq.db.queryOne(
+    "SELECT merge_when_ready_by FROM pm_changes WHERE id = ?",
+    [retaken.changeId],
+  );
+  assert.equal(row.merge_when_ready_by, null);
+});

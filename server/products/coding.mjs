@@ -325,6 +325,7 @@ export function createCoding({ store, work, design, github, pulls, look }) {
             title,
             plan_json: JSON.stringify(next.plan),
             solution: what.slice(0, 1_000),
+            merge_when_ready_by: typed.mergeWhenReady ? personId : null,
             // Only for a server from before people could code here, which reads the same
             // rows while HQ is updated or after going back to it. Its agent, which costs
             // money, starts on red tests unless it did so once already.

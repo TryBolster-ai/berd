@@ -450,6 +450,15 @@ async fn run_crate_check_report(
         )
         .await;
     }
+    if !report
+        .checks
+        .iter()
+        .any(|check| check.id == crate::commands::doctor::ANTIGRAVITY_CHECK_ID)
+    {
+        report
+            .checks
+            .push(crate::commands::doctor::check_antigravity_agent(&env_vars).await);
+    }
     report.checks
 }
 
@@ -621,6 +630,9 @@ enum AuthCapability {
 /// gate authorizes against backend-owned recipe metadata, not a renderer claim.
 /// An unknown id has no capability, so auth is never authorized for it.
 fn auth_capability(check_id: &str) -> AuthCapability {
+    if check_id == crate::commands::doctor::ANTIGRAVITY_CHECK_ID {
+        return AuthCapability::Probeable;
+    }
     doctor::agents::AI_AGENT_CHECKS
         .iter()
         .find(|info| info.id == check_id)
@@ -928,6 +940,17 @@ async fn run_fix(
         return run_managed_install(app, registry, provider_id, &log_tag).await;
     }
 
+    if check_id == crate::commands::doctor::ANTIGRAVITY_CHECK_ID {
+        let cmd = match fix_type {
+            FixType::Command => crate::commands::doctor::ANTIGRAVITY_INSTALL_CMD,
+            FixType::Auth => crate::commands::doctor::ANTIGRAVITY_AUTH_CMD,
+            other => {
+                return Err(format!("unsupported fix '{other:?}' for '{provider_id}'"));
+            }
+        };
+        return run_local_streaming_fix(app, registry, provider_id, &log_tag, cmd).await;
+    }
+
     // npm-backed fixes run the managed npm into the Berd-private prefix, so
     // the managed Node runtime must exist before the command does.
     let resolved_command = command_override
@@ -973,6 +996,86 @@ async fn run_fix(
         Err(error) => log::info!("{log_tag} fix failed: {error}"),
     }
     result
+}
+
+/// Run a backend-owned shell fix command (such as Antigravity CLI install or sign-in),
+/// streaming its stdout/stderr lines into the setup card's bounded output buffer.
+async fn run_local_streaming_fix(
+    app: &AppHandle,
+    registry: &AgentSetupRegistry,
+    provider_id: &str,
+    log_tag: &str,
+    command: &str,
+) -> Result<(), String> {
+    use std::process::Stdio;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    let env_vars = setup_env_vars(app).await;
+    let (shell, flag) = if cfg!(target_os = "windows") {
+        ("cmd", "/C")
+    } else {
+        ("sh", "-c")
+    };
+    let mut process = tokio::process::Command::new(shell);
+    process
+        .arg(flag)
+        .arg(command)
+        .envs(env_vars.iter().map(|(k, v)| (k, v)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    crate::services::process::apply_no_window_async(&mut process);
+
+    let mut child = process
+        .spawn()
+        .map_err(|error| format!("Failed to start '{command}': {error}"))?;
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let app_out = app.clone();
+    let reg_out = registry.clone();
+    let prov_out = provider_id.to_string();
+    let tag_out = log_tag.to_string();
+    let stdout_task = tokio::spawn(async move {
+        if let Some(out) = stdout {
+            let mut lines = BufReader::new(out).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                log::info!("{tag_out} {line}");
+                append_output(&app_out, &reg_out, &prov_out, &line);
+            }
+        }
+    });
+
+    let app_err = app.clone();
+    let reg_err = registry.clone();
+    let prov_err = provider_id.to_string();
+    let tag_err = log_tag.to_string();
+    let stderr_task = tokio::spawn(async move {
+        if let Some(err) = stderr {
+            let mut lines = BufReader::new(err).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                log::info!("{tag_err} {line}");
+                append_output(&app_err, &reg_err, &prov_err, &line);
+            }
+        }
+    });
+
+    let status = child
+        .wait()
+        .await
+        .map_err(|error| format!("Failed while running '{command}': {error}"))?;
+    let _ = stdout_task.await;
+    let _ = stderr_task.await;
+
+    if status.success() {
+        log::info!("{log_tag} local fix succeeded");
+        Ok(())
+    } else {
+        let err = format!("Command exited with status {status}");
+        log::info!("{log_tag} local fix failed: {err}");
+        Err(err)
+    }
 }
 
 /// Install (or upgrade) a managed bridge through the managed installer,
@@ -1088,6 +1191,7 @@ mod tests {
     #[test]
     fn crate_check_id_strips_acp_suffix() {
         assert_eq!(crate_check_id("claude-acp"), "ai-agent-claude");
+        assert_eq!(crate_check_id("antigravity-acp"), "ai-agent-antigravity");
         assert_eq!(crate_check_id("codex-acp"), "ai-agent-codex");
         assert_eq!(crate_check_id("copilot-acp"), "ai-agent-copilot");
         assert_eq!(crate_check_id("amp-acp"), "ai-agent-amp");
@@ -1410,6 +1514,10 @@ mod tests {
         // renderer claim: probe-capable agents, the unprobeable Copilot, the
         // no-login goose, and an unknown id each resolve to their capability.
         assert_eq!(auth_capability("ai-agent-codex"), AuthCapability::Probeable);
+        assert_eq!(
+            auth_capability("ai-agent-antigravity"),
+            AuthCapability::Probeable
+        );
         assert_eq!(
             auth_capability("ai-agent-copilot"),
             AuthCapability::Unprobeable

@@ -35,6 +35,8 @@ export function SendDialog({
   work,
   baseBranch,
   files,
+  isHq = false,
+  mayMerge = true,
   onClose,
   onAskAgent,
 }: {
@@ -42,6 +44,8 @@ export function SendDialog({
   work: LocalWork;
   baseBranch: string;
   files: FileChange[];
+  isHq?: boolean;
+  mayMerge?: boolean;
   onClose: () => void;
   /** Hands what went wrong to the agent, which can often put it right. */
   onAskAgent: (words: string) => void;
@@ -69,13 +73,21 @@ export function SendDialog({
     !leak &&
     (looked || !secret.length);
 
-  const send = async () => {
+  const send = async (mergeWhenReady = false) => {
     const trimmed = {
       title: words.title.trim(),
       what: words.what.trim(),
       tryIt: words.tryIt.trim(),
     };
-    if (await sendWork(change, trimmed, baseBranch, looked ? secret : []))
+    if (
+      await sendWork(
+        change,
+        trimmed,
+        baseBranch,
+        looked ? secret : [],
+        mergeWhenReady,
+      )
+    )
       onClose();
   };
 
@@ -94,11 +106,19 @@ export function SendDialog({
           <Button kind="quiet" onClick={onClose}>
             {step ? "Close" : "Cancel"}
           </Button>
+          {mayMerge && (
+            <Button
+              disabled={Boolean(step) || !ready || !isLookedAt}
+              onClick={() => void send(true)}
+            >
+              Send, and merge once the checks pass
+            </Button>
+          )}
           <Button
             kind="main"
             icon="send"
             disabled={Boolean(step) || !ready || !isLookedAt}
-            onClick={() => void send()}
+            onClick={() => void send(false)}
           >
             {failure ? "Send it again" : "Send"}
           </Button>
@@ -183,9 +203,19 @@ export function SendDialog({
           </div>
         )}
         {!failure && !step && (
-          <Muted className="block">
-            Everything in its folder goes along, also what you changed yourself
-          </Muted>
+          <div className="space-y-1">
+            <Muted className="block">
+              Everything in its folder goes along, also what you changed
+              yourself. Any red or missing check, sensitive file notice, or
+              conflict stops an automatic merge and asks you first.
+            </Muted>
+            {isHq && mayMerge && (
+              <Muted className="block">
+                This is Bolster HQ itself: merging it releases the update to
+                everyone in the company once the checks on main pass.
+              </Muted>
+            )}
+          </div>
         )}
       </div>
     </HqDialog>

@@ -17,10 +17,17 @@ import {
 import { hasConversationMessages } from "@/features/chat/lib/sessionReplayReplacement";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
+import { acpSetSessionConfigOption } from "@/shared/api/acp";
 import { isAcpSessionNotFoundError } from "@/shared/api/acpErrors";
 import { fetchRepo } from "@/shared/api/git";
 import { pathExists } from "@/shared/api/system";
-import { type HowItWorks, targetOf } from "./agents/howItWorks";
+import type { ChatAttachmentDraft } from "@/shared/types/messages";
+import {
+  type EffortChoice,
+  type HowItWorks,
+  resolveEffortOptionId,
+  targetOf,
+} from "./agents/howItWorks";
 import { type Failure, failureOf, goneOn } from "./failure";
 import {
   changeWork,
@@ -31,6 +38,11 @@ import {
 } from "./localWork";
 import { agreeTo, mustBeLookedAt } from "./runsByItself";
 import { forgetFailure } from "./sendWork";
+import {
+  clearUnsentAttachments,
+  loadUnsentAttachments,
+  stageUnsentAttachments,
+} from "./unsentAttachments";
 import { copyOf, makeWorkFolder } from "./workFolder";
 
 /** What a person wants done on this computer. */
@@ -43,6 +55,8 @@ export interface Wish {
   how: HowItWorks;
   /** In the person's own words. The first line is the title of a new change. */
   words: string;
+  /** Pictures and files attached to the first message. */
+  attachments?: ChatAttachmentDraft[];
   /** The person looked at the files it stopped for (`Failure.runs`). */
   agreed?: boolean;
 }
@@ -170,6 +184,10 @@ async function ask(wish: Wish): Promise<CodingStart> {
     : await begin(productId, { title: titleFrom(words), ...on });
   keepHow(how);
   const before = workOn(start.changeId);
+  const stagedFiles = await stageUnsentAttachments(
+    start.changeId,
+    wish.attachments,
+  );
   keepWork(start.changeId, {
     ...before,
     ...place,
@@ -182,6 +200,8 @@ async function ask(wish: Wish): Promise<CodingStart> {
     sessionId: before?.harness === how.harness ? before.sessionId : "",
     harness: how.harness,
     unsent: words,
+    unsentFiles: stagedFiles ?? before?.unsentFiles,
+    wasAtIt: undefined,
     sent: before?.sent ?? (start.isPushed ? change?.sha : null) ?? undefined,
   });
   forgetFailure(start.changeId);
@@ -219,8 +239,13 @@ async function prepare(start: CodingStart, wish: Wish): Promise<boolean> {
     // Before the first word reaches the agent, or it would begin without ever asking. When
     // this fails, it gets nothing.
     await setPermissionMode(sessionId, how.mode);
-    at("handing");
-    await hand(sessionId, how.harness, words, briefFor(start));
+    await applyEffort(sessionId, how.effort);
+    const workForHand = at("handing");
+    const attachments = await loadUnsentAttachments(
+      changeId,
+      workForHand.unsentFiles,
+    );
+    await hand(sessionId, how.harness, words, briefFor(start), attachments);
   } catch (error) {
     // Dropped or taken away meanwhile, and there is nothing to go on with.
     if (!workOn(changeId)) stopShowing(changeId);
@@ -232,7 +257,12 @@ async function prepare(start: CodingStart, wish: Wish): Promise<boolean> {
       });
     return false;
   }
-  changeWork(changeId, { unsent: undefined });
+  clearUnsentAttachments(changeId);
+  changeWork(changeId, {
+    unsent: undefined,
+    unsentFiles: undefined,
+    wasAtIt: undefined,
+  });
   stopShowing(changeId);
   return true;
 }
@@ -317,6 +347,36 @@ const briefFor = ({ brief, branch, isPushed }: CodingStart) =>
     ? `${brief}\n\n# Before you begin\nWhen origin/${branch} has commits that are not here, merge it into this branch first and keep what both did.`
     : brief;
 
+/** Forwards the chosen thinking effort when the session's model offers a matching level.
+    Models without an effort option ignore it quietly so session creation never fails for it. */
+async function applyEffort(
+  sessionId: string,
+  wanted: EffortChoice | undefined,
+) {
+  if (!wanted) return;
+  const session = useChatSessionStore.getState().getSession(sessionId);
+  const current = session?.reasoningEffort;
+  if (!current) return;
+  const optionId = resolveEffortOptionId(wanted, current.options);
+  if (!optionId || optionId === current.currentValue) return;
+  try {
+    const snapshots = await acpSetSessionConfigOption(
+      sessionId,
+      current.configId,
+      optionId,
+      { reasoningEffortValue: optionId },
+    );
+    useChatSessionStore.getState().patchSession(sessionId, {
+      reasoningEffort: snapshots.reasoningEffort ?? {
+        ...current,
+        currentValue: optionId,
+      },
+    });
+  } catch {
+    // Non-fatal: the conversation still begins with the model's default effort.
+  }
+}
+
 /** Done once the agent has it, which is when it shows in the conversation. What comes after
     that shows there too. The person sees their own words. What HQ tells the agent beside
     them, such as the plan and how it works here, goes along without filling the page. */
@@ -325,6 +385,7 @@ const hand = (
   harness: string,
   words: string,
   brief: string,
+  attachments?: ChatAttachmentDraft[],
 ) =>
   new Promise<void>((resolve, reject) => {
     sendPromptInBackground(
@@ -333,7 +394,7 @@ const hand = (
       harness,
       undefined,
       { assistantPrompt: brief },
-      undefined,
+      attachments,
       undefined,
       () => resolve(),
     ).then(resolve, reject);

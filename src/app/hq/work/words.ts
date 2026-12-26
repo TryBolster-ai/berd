@@ -39,6 +39,7 @@ export function statusWords({
   parcel,
   agent,
   standing,
+  unread,
 }: {
   work: LocalWork;
   preparing?: Preparing;
@@ -46,6 +47,8 @@ export function statusWords({
   agent: AgentState;
   /** null when HQ does not show the change any more. */
   standing: Standing | null;
+  /** Finished while the person was looking elsewhere, and not opened since. */
+  unread?: boolean;
 }): string {
   if (standing && isOver(standing) && agent === "idle")
     return STANDING_WORDS[standing];
@@ -55,6 +58,9 @@ export function statusWords({
   if (parcel?.step) return "Sending";
   if (agent !== "idle") return WORKING_WORDS[agent];
   if (parcel?.failure && !parcel.isLost) return "It was not sent";
+  if (work.wasAtIt && (standing === "here" || standing === null))
+    return "It was cut off";
+  if (unread && standing === "here") return "Finished";
   return standing
     ? STANDING_WORDS[standing]
     : "HQ does not show this change any more";

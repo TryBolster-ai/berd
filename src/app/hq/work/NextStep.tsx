@@ -132,6 +132,8 @@ export function NextStep(props: NextStepProps) {
         <Strip icon="clock" actions={github}>
           It was sent, and the tests run on GitHub. That mostly takes some
           minutes, and you can close this meanwhile.
+          {change.mergeWhenReadyBy &&
+            " HQ merges this version by itself once every check passes."}
           {after}
         </Strip>
       );

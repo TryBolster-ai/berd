@@ -20,10 +20,11 @@ export const goneSince = () => new Date(Date.now() - 150_000).toISOString();
     before would look as if they were done. */
 const FROM_THE_START = { heartbeat_at: null, steps_json: "[]" };
 const taken = () => [nowIso(), newId("claim")];
-/** Whoever goes on with a change makes another version of it, and nobody merged that one. A
-    name stays behind when somebody pressed Merge and GitHub never got to hear of it, and it
-    used to be shown for what somebody else merged on GitHub later. */
-const NOT_MERGED = { merged_by: null };
+/** Whoever goes on with a change makes another version of it, and nobody merged that one
+    or asked for it to merge once the checks pass. A name stays behind when somebody pressed
+    Merge and GitHub never got to hear of it, and it used to be shown for what somebody else
+    merged on GitHub later. */
+const NOT_MERGED = { merged_by: null, merge_when_ready_by: null };
 /** The same as columns, for a person who takes one on. */
 const takenBy = (coder) => {
   const [heartbeat, claim] = taken();

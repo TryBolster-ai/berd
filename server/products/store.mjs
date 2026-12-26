@@ -175,6 +175,7 @@ export const toChange = (r) => ({
   agents: JSON.parse(r.agents_json),
   coder: JSON.parse(r.coder_json ?? "null"),
   mergedBy: r.merged_by,
+  mergeWhenReadyBy: r.merge_when_ready_by ?? null,
 });
 
 export const toMessage = (r) => ({

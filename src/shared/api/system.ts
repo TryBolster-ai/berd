@@ -159,6 +159,14 @@ export async function readImageAttachment(
   return invoke("read_image_attachment", { path });
 }
 
+export async function saveTempImageAttachment(input: {
+  name: string;
+  base64: string;
+  mimeType?: string;
+}): Promise<string> {
+  return invoke("save_temp_image_attachment", input);
+}
+
 export interface TextFilePayload {
   contents: string;
   byteSize: number;

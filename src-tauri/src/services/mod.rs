@@ -22,6 +22,7 @@ pub(crate) mod hq_release;
 pub(crate) mod installation_cohort;
 #[cfg(target_os = "macos")]
 pub(crate) mod installer_media;
+pub(crate) mod keep_awake;
 #[cfg_attr(
     not(any(
         feature = "block-automations",

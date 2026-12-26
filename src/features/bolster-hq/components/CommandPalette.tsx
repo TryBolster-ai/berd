@@ -7,6 +7,15 @@ import { FileIcon } from "../files/FileIcon";
 import { type HqFile, titleOf } from "../files/types";
 import { afterMenu } from "../files/ui/Menu";
 import {
+  jumpToNextLocalChange,
+  useLocalChangesSummary,
+} from "../store/localChangesSummary";
+import {
+  openAllProducts,
+  openProduct,
+  useProducts,
+} from "../products/useProducts";
+import {
   canUserSeeAgent,
   canUserSeeChannel,
   useBolsterHqStore,
@@ -18,7 +27,7 @@ interface PaletteItem {
   group: string;
   label: string;
   meta: string;
-  icon: "channel" | "person" | "agent" | "task" | "action";
+  icon: "channel" | "person" | "agent" | "task" | "action" | "product" | "code";
   /** Shows this file's own icon instead. */
   file?: HqFile;
   onSelect: () => void;
@@ -34,6 +43,9 @@ export function CommandPalette() {
   const people = useBolsterHqStore((s) => s.people);
   const agents = useBolsterHqStore((s) => s.agents);
   const tasks = useBolsterHqStore((s) => s.tasks);
+  const productsHome = useProducts((s) => s.home);
+  const localChanges = useLocalChangesSummary((s) => s.items);
+  const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
 
   const openChannel = useBolsterHqStore((s) => s.openChannel);
   const openDm = useBolsterHqStore((s) => s.openDm);
@@ -60,6 +72,53 @@ export function CommandPalette() {
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = [
+      ...(localChanges.length > 0
+        ? [
+            {
+              id: "act-next-change",
+              group: "Coding here",
+              label: "Next change that needs you",
+              meta: "⌥J · Jump to the next waiting or finished local change",
+              icon: "code" as const,
+              onSelect: () => {
+                jumpToNextLocalChange();
+              },
+            },
+          ]
+        : []),
+      ...localChanges.map((item) => {
+        const productName =
+          productsHome?.products.find((p) => p.id === item.productId)?.name ??
+          "Product";
+        return {
+          id: `code-${item.changeId}`,
+          group: "Coding here",
+          label: item.title,
+          meta: `${productName} · ${item.status}`,
+          icon: "code" as const,
+          onSelect: () =>
+            openProduct(item.productId, {
+              tab: "code",
+              codingId: item.changeId,
+            }),
+        };
+      }),
+      {
+        id: "nav-all-products",
+        group: "Products",
+        label: "All products",
+        meta: "Every product, bug & change",
+        icon: "product",
+        onSelect: openAllProducts,
+      },
+      ...(productsHome?.products ?? []).map((p) => ({
+        id: `prod-${p.id}`,
+        group: "Products",
+        label: p.name,
+        meta: p.covers || "Product",
+        icon: "product" as const,
+        onSelect: () => openProduct(p.id),
+      })),
       {
         id: "nav-canvas",
         group: "Workspace",
@@ -136,6 +195,14 @@ export function CommandPalette() {
         icon: "action",
         onSelect: () => openSettings("general"),
       },
+      {
+        id: "act-shortcuts",
+        group: "Actions",
+        label: "Keyboard shortcuts",
+        meta: "⌘/ · All coding and navigation keys",
+        icon: "action",
+        onSelect: () => setShortcutsOpen(true),
+      },
     ];
 
     for (const ch of channels.filter((c) =>
@@ -191,10 +258,13 @@ export function CommandPalette() {
     channels,
     currentUserId,
     flushOutbox,
+    localChanges,
     openChannel,
     openDm,
     openSettings,
     people,
+    productsHome,
+    setShortcutsOpen,
     setSimulateOffline,
     simulateOffline,
     switchView,
@@ -254,6 +324,10 @@ export function CommandPalette() {
     if (item.id === "nav-settings")
       return <FaIcon name="settings" className="w-3.5 h-3.5" />;
     switch (item.icon) {
+      case "product":
+        return <FaIcon name="box" className="w-3.5 h-3.5" />;
+      case "code":
+        return <FaIcon name="code" className="w-3.5 h-3.5" />;
       case "channel":
         return <FaIcon name="hash" className="w-3.5 h-3.5" />;
       case "person":

@@ -116,7 +116,9 @@ pub fn run() {
     // After the isolated mode, which decides where the app keeps its data.
     let hq_releases = services::hq_release::use_releases(&mut context);
 
-    let builder = tauri::Builder::default().manage(hq_releases);
+    let builder = tauri::Builder::default()
+        .manage(hq_releases)
+        .manage(services::keep_awake::KeepAwake::default());
 
     // Single-instance enforcement: on Windows, a second launch exits early
     // and focuses the existing window instead of starting a duplicate app
@@ -566,6 +568,7 @@ pub fn run() {
             commands::hq_release::add_hq_release_file,
             commands::hq_release::install_hq_release,
             commands::hq_release::hq_release_came_up,
+            commands::keep_awake::set_keep_awake,
             commands::bolster_hq::bolster_hq_load_workspace,
             commands::bolster_hq::bolster_hq_save_workspace,
             commands::bolster_hq::bolster_hq_brain_remember,
@@ -678,6 +681,7 @@ pub fn run() {
             commands::system::inspect_attachment_paths,
             commands::system::search_file_mentions,
             commands::system::read_image_attachment,
+            commands::system::save_temp_image_attachment,
             commands::system::read_text_file,
             commands::system::stat_file,
             commands::terminal::start_terminal,
@@ -800,6 +804,7 @@ pub fn run() {
                 commands::browser::close_all(app);
                 app.state::<std::sync::Arc<services::tryout::Tryouts>>()
                     .stop_all();
+                app.state::<services::keep_awake::KeepAwake>().stop();
                 app.state::<commands::native_voice::NativeVoiceState>()
                     .stop_for_app_exit();
                 app.state::<commands::siri_voice::SiriVoiceState>()

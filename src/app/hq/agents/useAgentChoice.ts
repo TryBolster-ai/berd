@@ -23,7 +23,13 @@ export function useAgentChoice() {
     wanted?.harness ??
     (readyAgentIds.has(CLAUDE_CODE) ? CLAUDE_CODE : [...readyAgentIds][0]);
   const how: HowItWorks | null =
-    known && harness ? { harness, mode: modeFor(harness, wanted?.mode) } : null;
+    known && harness
+      ? {
+          harness,
+          mode: modeFor(harness, wanted?.mode),
+          ...(wanted?.effort ? { effort: wanted.effort } : {}),
+        }
+      : null;
 
   return {
     engine,

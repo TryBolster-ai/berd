@@ -2,14 +2,16 @@ import { describe, expect, it } from "vitest";
 import { helpFor, MODES, modeFor, neverAsks } from "../agents/howItWorks";
 
 describe("how much an agent asks", () => {
-  it("lets it change files in its folder and asks for the rest at first", () => {
-    expect(modeFor("claude-acp")).toBe("edits");
+  it("asks only when a step is risky at first where the agent offers that, and stricter otherwise", () => {
+    expect(modeFor("claude-acp")).toBe("risky");
+    expect(modeFor("antigravity-acp")).toBe("risky");
     expect(modeFor("codex-acp")).toBe("edits");
   });
 
   it("asks about everything where files can not be an exception", () => {
     expect(modeFor("copilot-acp")).toBe("ask");
     expect(modeFor("goose", "edits")).toBe("ask");
+    expect(modeFor("goose", "risky")).toBe("ask");
   });
 
   it("keeps what the person picked where the agent can do it", () => {

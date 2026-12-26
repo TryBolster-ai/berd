@@ -131,6 +131,7 @@ export function createProducts({
     work,
     github,
     ownRelease,
+    mergeFor: (...args) => merge(...args),
     tell,
     // Fixed is when customers have it, not when the code is merged.
     onLive: async (change) => {
@@ -148,7 +149,8 @@ export function createProducts({
     pulls,
     look,
   });
-  // Given to nobody else, so that no agent can merge.
+  // Given only to routes (Merge) and follow (for a person's upfront "merge once the checks
+  // pass" on that exact version), never to any agent. It used to be given to routes alone.
   const merge = createMerging({
     work,
     github,

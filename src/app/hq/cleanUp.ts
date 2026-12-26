@@ -13,6 +13,7 @@ import { PEOPLE_READ } from "./agents/whatPeopleRead";
 import { changeWork, forgetWork, type LocalWork, workOn } from "./localWork";
 import { forgetSide } from "./side/side";
 import { stopShowing, whenPrepared } from "./startWork";
+import { clearUnsentAttachments } from "./unsentAttachments";
 import { whereItStands } from "./work/whereItStands";
 import { copyOf, removeWorkFolder } from "./workFolder";
 
@@ -44,6 +45,7 @@ export async function cleanUp(changeId: string): Promise<void> {
     if (place) await removeWorkFolder(place);
     else if (await pathExists(folder)) sayWhatIsLeft(work);
   }
+  clearUnsentAttachments(changeId);
   forgetWork(changeId);
   forgetSide(changeId);
   stopShowing(changeId);

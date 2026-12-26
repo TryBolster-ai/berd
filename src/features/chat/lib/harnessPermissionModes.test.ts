@@ -9,6 +9,7 @@ import {
 const HARNESSES = [
   "goose",
   "claude-acp",
+  "antigravity-acp",
   "codex-acp",
   "copilot-acp",
   "amp-acp",
@@ -19,7 +20,8 @@ const HARNESSES = [
 describe("what each agent can do", () => {
   it.each([
     ["goose", ["ask", "plan", "auto"]],
-    ["claude-acp", ["ask", "edits", "plan", "auto"]],
+    ["claude-acp", ["ask", "edits", "risky", "plan", "auto"]],
+    ["antigravity-acp", ["ask", "edits", "risky", "plan", "auto"]],
     ["codex-acp", ["edits", "auto"]],
     ["copilot-acp", ["ask", "plan", "auto"]],
     ["amp-acp", ["ask", "auto"]],

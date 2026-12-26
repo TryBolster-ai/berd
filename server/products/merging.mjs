@@ -32,11 +32,12 @@ const messageOf = (pull) =>
     .join("\n\n");
 
 /**
- * Merging, for a person who pressed Merge. `merge` is the only function in HQ that can,
- * and only this has it, see `createMerger` in github.mjs.
+ * Merging, for a person who pressed Merge — either after the checks finished, or upfront
+ * when sending that exact version ("Send, and merge once the checks pass"). `merge` is the
+ * only function in HQ that can, and only this has it, see `createMerger` in github.mjs.
  *
- * It used to be possible on GitHub alone. That way is still there, and it is the one left
- * when the connection may not merge.
+ * It used to be possible on GitHub alone, and later only after the checks had finished.
+ * GitHub is still there, and it is the one left when the connection may not merge.
  */
 export function createMerging({ work, github, merge, look }) {
   return async function mergeFor(personId, change, product, { sha, anyway }) {

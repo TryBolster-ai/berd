@@ -1158,6 +1158,7 @@ describe("acpCreateSession", () => {
 
   it.each([
     "claude-acp",
+    "antigravity-acp",
     "codex-acp",
     "copilot-acp",
     "amp-acp",

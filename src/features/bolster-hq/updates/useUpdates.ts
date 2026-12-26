@@ -112,8 +112,10 @@ const tellAboutInstaller = () =>
   });
 
 /** Only loaded here, because Berd's chats are no part of HQ in a browser. */
-const mayStopAgents = async () =>
-  isTauriRuntime() && (await import("./localAgents")).mayStopAgents();
+const whatStopsOnRestart = async () =>
+  isTauriRuntime()
+    ? (await import("./localAgents")).whatStopsOnRestart()
+    : null;
 
 /** Gets the release and starts HQ with it.
     @param isAgreed that agents on this computer stop */
@@ -124,9 +126,10 @@ export async function update(isAgreed = false) {
     tellAboutInstaller();
     return;
   }
-  if (!isAgreed && (await mayStopAgents())) {
+  const stopsDescription = isAgreed ? null : await whatStopsOnRestart();
+  if (stopsDescription) {
     toast("The update stops agents on this computer", {
-      description: "Berd's own chats are open and may still be working.",
+      description: stopsDescription,
       action: { label: "Update anyway", onClick: () => void update(true) },
     });
     return;

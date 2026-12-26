@@ -98,6 +98,7 @@ export function recommendationsForWorkTypes(
 export const CURATED_HARNESS_IDS = [
   "goose",
   "claude-acp",
+  "antigravity-acp",
   "codex-acp",
   "copilot-acp",
   "amp-acp",

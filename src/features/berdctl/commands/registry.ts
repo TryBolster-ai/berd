@@ -25,6 +25,7 @@ import { listModelsCommand } from "./impl/listModels";
 import { listProjectsCommand } from "./impl/listProjects";
 import { listSessionsCommand } from "./impl/listSessions";
 import { listSkillsCommand } from "./impl/listSkills";
+import { lookPageCommand } from "./impl/lookPage";
 import { moveSessionCommand } from "./impl/moveSession";
 import { moveSessionToGroupCommand } from "./impl/moveSessionToGroup";
 import { openFeedbackCommand } from "./impl/openFeedback";
@@ -170,6 +171,18 @@ export const ALL_TOOL_GROUPS = {
     actions: {
       open: openFeedbackCommand,
       submit: submitFeedbackCommand,
+    },
+  },
+  pages: {
+    description:
+      "Inspect the live Preview or web page currently open in the coding side panel.",
+    cli: {
+      noun: "page",
+      about:
+        "Inspect the live Preview or web page open in the coding side panel",
+    },
+    actions: {
+      look: lookPageCommand,
     },
   },
   info: {

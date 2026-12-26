@@ -230,6 +230,8 @@ export interface Change {
   sha: string | null;
   /** Who merged it here. null for one that was merged on GitHub. */
   mergedBy: string | null;
+  /** Who asked when sending that HQ merge this exact version once every check passes. */
+  mergeWhenReadyBy?: string | null;
 }
 
 /** What the server gives the computer on which a change is about to be coded. */

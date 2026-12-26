@@ -5,6 +5,7 @@ import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
 import { AgentPick } from "../agents/AgentPick";
 import { AgentSetupDialog } from "../agents/AgentSetup";
 import { AsksPick } from "../agents/AsksPick";
+import { EffortPick } from "../agents/EffortPick";
 import type { HowItWorks } from "../agents/howItWorks";
 import { useAgentChoice } from "../agents/useAgentChoice";
 import { useSignInsReadAgain } from "../agents/useSignInsReadAgain";
@@ -149,6 +150,10 @@ function WayOn({ preparing, onTryAgain }: Props) {
             <AgentPick
               harness={how.harness}
               onPick={(harness) => agent.pick({ harness })}
+            />
+            <EffortPick
+              effort={how.effort}
+              onPick={(effort) => agent.pick({ effort })}
             />
             <AsksPick
               harness={how.harness}

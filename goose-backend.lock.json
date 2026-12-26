@@ -1,7 +1,7 @@
 {
-  "repo": "https://github.com/aaif-goose/goose.git",
-  "ref": "361003ea3263587f4241a0f906affdcc0d5c9c1f",
-  "commit": "361003ea3263587f4241a0f906affdcc0d5c9c1f",
+  "repo": "https://github.com/TryBolster-ai/goose.git",
+  "ref": "bolster-hq",
+  "commit": "7b18cf163490f515719226cd1ae4ed1bd0812b11",
   "package": "goose-cli",
   "bin": "goose"
 }

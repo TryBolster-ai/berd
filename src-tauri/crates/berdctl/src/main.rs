@@ -312,6 +312,7 @@ mod tests {
             ("feedback", "open") | ("feedback", "submit") => {
                 vec!["--title", "t", "--description", "d"]
             }
+            ("page", "look") => vec![],
             ("info", "harnesses") => vec![],
             ("info", "models") => vec![],
             ("info", "context") => vec![],
@@ -358,6 +359,11 @@ mod tests {
                 "`{plural}` must hit the same wire command as `{singular}`"
             );
         }
+        assert_eq!(
+            wire_of(&["berdctl", "pages", "look"]),
+            wire_of(&["berdctl", "page", "look"]),
+            "`pages` must hit the same wire command as `page`"
+        );
     }
 
     #[test]
@@ -802,7 +808,9 @@ Result:
             rendered.contains("feedback"),
             cfg!(feature = "block-feedback")
         );
-        for command in ["session", "folder", "project", "agent", "skill", "info"] {
+        for command in [
+            "session", "folder", "project", "agent", "skill", "page", "info",
+        ] {
             assert!(
                 rendered
                     .lines()

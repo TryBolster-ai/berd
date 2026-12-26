@@ -1222,6 +1222,134 @@ fn managed_bridge_probe(
     }
 }
 
+pub(crate) const ANTIGRAVITY_CHECK_ID: &str = "ai-agent-antigravity";
+pub(crate) const ANTIGRAVITY_INSTALL_CMD: &str = if cfg!(target_os = "windows") {
+    "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm https://antigravity.google/cli/install.ps1 | iex\""
+} else {
+    "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+};
+pub(crate) const ANTIGRAVITY_AUTH_CMD: &str = "agy login";
+const ANTIGRAVITY_DOCS_URL: &str = "https://antigravity.google/docs/getting-started?tab=cli";
+
+/// Probe Google Antigravity CLI (`agy`, or standalone `antigravity`) and its local keyring
+/// sign-in (`agy login --status`), returning the upstream `doctor::DoctorCheck` shape so
+/// both `run_doctor` and `agent_setup` authorize against the same trusted report.
+pub(crate) async fn check_antigravity_agent(env_vars: &[(String, String)]) -> doctor::DoctorCheck {
+    let extended_path = env_vars
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
+        .map(|(_, value)| value.as_str())
+        .unwrap_or_default();
+
+    let resolved = match resolve_binary_path("agy", extended_path).await {
+        Some(path) => Some(path),
+        None => resolve_binary_path("antigravity", extended_path).await,
+    };
+
+    let Some(bin_path) = resolved else {
+        return doctor::DoctorCheck {
+            id: ANTIGRAVITY_CHECK_ID.to_string(),
+            label: "Antigravity".to_string(),
+            status: CheckStatus::Fail,
+            message: "Antigravity CLI (agy) is not installed".to_string(),
+            fix_url: Some(ANTIGRAVITY_DOCS_URL.to_string()),
+            fix_command: Some(ANTIGRAVITY_INSTALL_CMD.to_string()),
+            fix_type: Some(FixType::Command),
+            path: None,
+            bridge_path: None,
+            raw_output: None,
+            auth_status: None,
+            installed_version: None,
+            latest_version: None,
+            update_available: None,
+            install_source: None,
+            self_updating: None,
+            main: None,
+            bridge: None,
+        };
+    };
+
+    let mut version_cmd = tokio::process::Command::new(&bin_path);
+    version_cmd
+        .arg("--version")
+        .envs(env_vars.iter().map(|(k, v)| (k, v)))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let installed_version =
+        run_timed_command(version_cmd, "agy --version", LOCAL_DOCTOR_COMMAND_TIMEOUT)
+            .await
+            .ok()
+            .filter(|out| out.status.success())
+            .and_then(|out| {
+                String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .map(String::from)
+            });
+
+    let mut auth_cmd = tokio::process::Command::new(&bin_path);
+    auth_cmd
+        .args(["login", "--status"])
+        .envs(env_vars.iter().map(|(k, v)| (k, v)))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let auth_probe =
+        run_timed_command(auth_cmd, "agy login --status", LOCAL_DOCTOR_COMMAND_TIMEOUT).await;
+
+    let version_prefix = installed_version.as_deref().unwrap_or("Installed");
+    let (status, message, auth_status, fix_type, fix_command, raw_output) = match auth_probe {
+        Ok(output) if output.status.success() => (
+            CheckStatus::Pass,
+            format!("{version_prefix} - Authenticated"),
+            Some(AuthStatus::Authenticated),
+            None,
+            None,
+            Some(format_command_output(&output)),
+        ),
+        Ok(output) => (
+            CheckStatus::Warn,
+            format!("{version_prefix} - Sign-in required"),
+            Some(AuthStatus::NotAuthenticated),
+            Some(FixType::Auth),
+            Some(ANTIGRAVITY_AUTH_CMD.to_string()),
+            Some(format_command_output(&output)),
+        ),
+        Err(error) => (
+            CheckStatus::Warn,
+            format!("{version_prefix} - Sign-in required"),
+            Some(AuthStatus::NotAuthenticated),
+            Some(FixType::Auth),
+            Some(ANTIGRAVITY_AUTH_CMD.to_string()),
+            Some(format!("failed to run command: {error}")),
+        ),
+    };
+
+    doctor::DoctorCheck {
+        id: ANTIGRAVITY_CHECK_ID.to_string(),
+        label: "Antigravity".to_string(),
+        status,
+        message,
+        fix_url: Some(ANTIGRAVITY_DOCS_URL.to_string()),
+        fix_command,
+        fix_type,
+        path: Some(bin_path),
+        bridge_path: None,
+        raw_output,
+        auth_status,
+        installed_version: installed_version.clone(),
+        latest_version: None,
+        update_available: None,
+        install_source: None,
+        self_updating: None,
+        main: Some(doctor::types::AgentVersionInfo {
+            installed_version,
+            ..Default::default()
+        }),
+        bridge: None,
+    }
+}
+
 /// The upstream doctor resolver joins bare executable names onto PATH entries.
 /// Windows does not apply PATHEXT to that manual join, so Berd's intentional
 /// `<binary>.cmd` managed shims are invisible there. Re-probe only managed
@@ -1358,6 +1486,15 @@ async fn run_doctor_impl(
     .await;
     if let Some(dir) = bundled_tools_dir.as_deref() {
         repair_windows_managed_bridge_checks(&mut checks.checks, dir, &doctor_env_vars).await;
+    }
+    if !checks
+        .checks
+        .iter()
+        .any(|check| check.id == ANTIGRAVITY_CHECK_ID)
+    {
+        checks
+            .checks
+            .push(check_antigravity_agent(&doctor_env_vars).await);
     }
     let mut checks: Vec<DoctorCheck> = checks.checks.into_iter().map(DoctorCheck::from).collect();
     let distro_config_path = distro_state
@@ -1677,6 +1814,15 @@ fn plan_doctor_fix(
 
     if check_id == NODE_RUNTIME_CHECK.id {
         return Ok(DoctorFixDispatch::NodeRuntime);
+    }
+    if check_id == ANTIGRAVITY_CHECK_ID {
+        return match fix_type {
+            FixType::Command => Ok(DoctorFixDispatch::LocalCommand(ANTIGRAVITY_INSTALL_CMD)),
+            FixType::Auth => Ok(DoctorFixDispatch::LocalCommand(ANTIGRAVITY_AUTH_CMD)),
+            other => Err(format!(
+                "unsupported fix '{other:?}' for '{ANTIGRAVITY_CHECK_ID}'"
+            )),
+        };
     }
     if matches!(fix_type, FixType::Command | FixType::Bridge) {
         if let Some(provider_id) = managed_provider_for_check(check_id) {

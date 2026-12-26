@@ -29,6 +29,7 @@ sees there:
                                   detach-folder, set-startup-mode, archive
   agent     agents (personas)    create, list
   skill     skills (SKILL.md)    create, list, get
+  page      coding panel page    look
   info      read-only lookups    harnesses, models, context
 
 Results are JSON on stdout (pretty-printed; pass --json for raw single-line
