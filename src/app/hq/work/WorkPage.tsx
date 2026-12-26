@@ -182,133 +182,147 @@ export function WorkPage({
 
   return (
     <div className="h-full flex flex-col relative">
-      <WorkHeader
-        change={change}
-        work={work}
-        status={statusWords({
-          work,
-          preparing,
-          parcel,
-          agent,
-          standing,
-          unread,
-        })}
-        onDrop={
-          product.mayDecide && !over ? () => setDialog("drop") : undefined
-        }
-        onCleanUp={() => setDialog("away")}
-      >
-        <HeaderButtons changeId={change.id} files={files} />
-        {agent === "idle" && (maySend || sending) && (
-          <Button
-            kind="main"
-            icon="send"
-            // While it sends, this only shows how far that is.
-            disabled={!files?.length || !(isLookedAt || sending)}
-            title={
-              isLookedAt || sending
-                ? (whyNotSend(files, cannotLook) ?? sendLabel)
-                : LOOK_FIRST
-            }
-            onClick={() => setDialog("send")}
-          >
-            <span className="@max-3xl/work:sr-only">{sendLabel}</span>
-          </Button>
-        )}
-      </WorkHeader>
-
-      {(error || problem || cannotLook) && (
-        <Strip icon="warning">
-          <ErrorText>{error || problem || cannotLook}</ErrorText>
-        </Strip>
-      )}
-      {/* After "Not now". Where the page shows files itself, it asks there. */}
-      {question && !question.isOpen && !gettingReady && !asksHere && !over && (
-        <Strip
-          icon="warning"
-          actions={
-            <Button onClick={() => void ask(change.id, question.files)}>
-              Look at them
-            </Button>
-          }
-        >
-          No agent was started, because files in the folder run commands by
-          themselves.
-        </Strip>
-      )}
-      {/* Where somebody else has it, the strip below says so and offers the way back. */}
-      {parcel?.failure && !parcel.isLost && !over && dialog !== "send" && (
-        <Strip
-          icon="warning"
-          actions={<Button onClick={() => setDialog("send")}>See why</Button>}
-        >
-          It was not sent.
-        </Strip>
-      )}
-      {work.wasAtIt &&
-        agent === "idle" &&
-        !waits &&
-        !over &&
-        standing === "here" && (
-          <Strip
-            icon="pause"
-            actions={
-              <Button kind="main" disabled={busy} onClick={goOn}>
-                Go on
-              </Button>
-            }
-          >
-            It was cut off when Bolster HQ closed.
-          </Strip>
-        )}
-      <NextStep
-        {...{ product, change, me, standing, isHq, busy }}
-        {...{ folderGone, unsentLines }}
-        onGoOn={goOn}
-        onFix={() => hand(whatToFix(change))}
-        onMerge={() => setDialog("merge")}
-        onCleanUp={() => setDialog("away")}
-      />
-      {waits && talked && !over && (
-        <div
-          className="shrink-0 max-h-1/2 overflow-y-auto b-scroll px-4 py-2.5"
-          style={{ borderBottom: "1px solid var(--b-line-card)" }}
-        >
-          <GettingReadyLine {...{ work, preparing }} onTryAgain={handAgain} />
-        </div>
-      )}
-
       <LinkHostProvider host={links}>
         <div ref={row} className="relative flex-1 min-h-0 flex">
-          {/* The chat keeps a margin around itself, which should not show here. Its layers
-              stay among themselves, or its buttons would show through a panel over it. */}
-          <main
-            className="isolate flex-1 min-w-0 h-full"
-            // Under the panel nobody sees where they write.
-            inert={isPanelOpen && room.isOver}
-            style={{ background: "var(--b-white)" }}
-          >
-            {waits && !talked ? (
-              <GettingReadyPage
-                {...{ work, preparing }}
-                onTryAgain={over ? undefined : handAgain}
-              />
-            ) : (
-              <Conversation
-                changeId={change.id}
-                work={work}
-                look={look}
-                isOver={over}
-                isHeld={gettingReady || !isLookedAt}
-                occupied={isPanelOpen && !room.isOver ? room.width : 0}
-                toolbarAccessory={<Asks work={work} onError={setProblem} />}
-                onToggleTerminal={hasFolder ? toggleTerminal : undefined}
-                onRunShellCommand={hasFolder ? runInSideTerminal : undefined}
-                onFollowUpSend={canStartFollowUp ? startFollowUp : undefined}
-                onGone={goOn}
-              />
+          <div className="flex-1 min-w-0 h-full flex flex-col">
+            <WorkHeader
+              product={product}
+              change={change}
+              status={statusWords({
+                work,
+                preparing,
+                parcel,
+                agent,
+                standing,
+                unread,
+              })}
+              onDrop={
+                product.mayDecide && !over ? () => setDialog("drop") : undefined
+              }
+              onCleanUp={() => setDialog("away")}
+            >
+              <HeaderButtons changeId={change.id} files={files} />
+              {agent === "idle" && (maySend || sending) && (
+                <Button
+                  kind="main"
+                  icon="send"
+                  // While it sends, this only shows how far that is.
+                  disabled={!files?.length || !(isLookedAt || sending)}
+                  title={
+                    isLookedAt || sending
+                      ? (whyNotSend(files, cannotLook) ?? sendLabel)
+                      : LOOK_FIRST
+                  }
+                  onClick={() => setDialog("send")}
+                >
+                  <span className="@max-3xl/work:sr-only">{sendLabel}</span>
+                </Button>
+              )}
+            </WorkHeader>
+
+            {(error || problem || cannotLook) && (
+              <Strip icon="warning">
+                <ErrorText>{error || problem || cannotLook}</ErrorText>
+              </Strip>
             )}
-          </main>
+            {/* After "Not now". Where the page shows files itself, it asks there. */}
+            {question &&
+              !question.isOpen &&
+              !gettingReady &&
+              !asksHere &&
+              !over && (
+                <Strip
+                  icon="warning"
+                  actions={
+                    <Button onClick={() => void ask(change.id, question.files)}>
+                      Look at them
+                    </Button>
+                  }
+                >
+                  No agent was started, because files in the folder run commands
+                  by themselves.
+                </Strip>
+              )}
+            {/* Where somebody else has it, the strip below says so and offers the way back. */}
+            {parcel?.failure &&
+              !parcel.isLost &&
+              !over &&
+              dialog !== "send" && (
+                <Strip
+                  icon="warning"
+                  actions={
+                    <Button onClick={() => setDialog("send")}>See why</Button>
+                  }
+                >
+                  It was not sent.
+                </Strip>
+              )}
+            {work.wasAtIt &&
+              agent === "idle" &&
+              !waits &&
+              !over &&
+              standing === "here" && (
+                <Strip
+                  icon="pause"
+                  actions={
+                    <Button kind="main" disabled={busy} onClick={goOn}>
+                      Go on
+                    </Button>
+                  }
+                >
+                  It was cut off when Bolster HQ closed.
+                </Strip>
+              )}
+            <NextStep
+              {...{ product, change, me, standing, isHq, busy }}
+              {...{ folderGone, unsentLines }}
+              onGoOn={goOn}
+              onFix={() => hand(whatToFix(change))}
+              onMerge={() => setDialog("merge")}
+              onCleanUp={() => setDialog("away")}
+            />
+            {waits && talked && !over && (
+              <div
+                className="shrink-0 max-h-1/2 overflow-y-auto b-scroll px-4 py-2.5"
+                style={{ borderBottom: "1px solid var(--b-line-card)" }}
+              >
+                <GettingReadyLine
+                  {...{ work, preparing }}
+                  onTryAgain={handAgain}
+                />
+              </div>
+            )}
+
+            {/* The chat keeps a margin around itself, which should not show here. Its layers
+                stay among themselves, or its buttons would show through a panel over it. */}
+            <main
+              className="isolate flex-1 min-w-0 min-h-0"
+              // Under the panel nobody sees where they write.
+              inert={isPanelOpen && room.isOver}
+              style={{ background: "var(--b-white)" }}
+            >
+              {waits && !talked ? (
+                <GettingReadyPage
+                  {...{ work, preparing }}
+                  onTryAgain={over ? undefined : handAgain}
+                />
+              ) : (
+                <Conversation
+                  changeId={change.id}
+                  work={work}
+                  look={look}
+                  isOver={over}
+                  isHeld={gettingReady || !isLookedAt}
+                  occupied={isPanelOpen && !room.isOver ? room.width : 0}
+                  toolbarAccessory={<Asks work={work} onError={setProblem} />}
+                  onToggleTerminal={hasFolder ? toggleTerminal : undefined}
+                  onRunShellCommand={hasFolder ? runInSideTerminal : undefined}
+                  onFollowUpSend={canStartFollowUp ? startFollowUp : undefined}
+                  onGone={goOn}
+                />
+              )}
+            </main>
+          </div>
           <SidePanel
             {...{ detail, change, work, preview, difference, room, hasFolder }}
             takesWords={

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { FaIcon } from "../components/FaIcon";
+import { isTauriRuntime } from "../platform/bridge";
 import { AllProducts } from "./AllProducts";
 import { ChatTab } from "./chat/ChatTab";
 import { CodeTab } from "./code/CodeTab";
@@ -57,9 +58,13 @@ function ProductPage({ productId }: { productId: string }) {
 
   const change = detail.changes.find((c) => c.id === place.changeId);
   const coding = tab === "code" && !change && !place.settings;
+  const fullHeightCoding =
+    coding && Boolean(place.codingId) && isTauriRuntime();
   return (
     <div className="h-full flex flex-col">
-      <Header detail={detail} tab={tab} settings={Boolean(place.settings)} />
+      {!fullHeightCoding && (
+        <Header detail={detail} tab={tab} settings={Boolean(place.settings)} />
+      )}
       {/* On every page of it, because without these none of them does its work. The setup
           has it too, below its own header. */}
       <div className="shrink-0 px-5 pt-4 empty:hidden">

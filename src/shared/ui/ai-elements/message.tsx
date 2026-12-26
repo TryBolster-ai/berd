@@ -674,6 +674,11 @@ function isBareLocalMarkdownPath(value: string): boolean {
   );
 }
 
+function isLocalFileMarkdownUrl(value: string): boolean {
+  const trimmed = value.trim();
+  return trimmed.startsWith("file:///") && !hasControlCharacter(trimmed);
+}
+
 function isValidBerdSessionDeepLink(value: string): boolean {
   return parseSessionDeepLink(value) !== null;
 }
@@ -698,7 +703,10 @@ function visitMarkdownDestinations(
 function prefixBerdMarkdownDestinations() {
   return (tree: MarkdownHastNode) => {
     visitMarkdownDestinations(tree, (value, property) => {
-      if (isBareLocalMarkdownPath(value)) {
+      if (
+        isBareLocalMarkdownPath(value) ||
+        (property === "href" && isLocalFileMarkdownUrl(value))
+      ) {
         return `${BERD_LOCAL_PATH_PREFIX}${encodeURIComponent(value)}`;
       }
       if (property === "href" && isValidBerdSessionDeepLink(value)) {
@@ -716,7 +724,10 @@ function restoreBerdMarkdownDestinations() {
         const encodedPath = value.slice(BERD_LOCAL_PATH_PREFIX.length);
         try {
           const decodedPath = decodeURIComponent(encodedPath);
-          return isBareLocalMarkdownPath(decodedPath) ? decodedPath : value;
+          return isBareLocalMarkdownPath(decodedPath) ||
+            (property === "href" && isLocalFileMarkdownUrl(decodedPath))
+            ? decodedPath
+            : value;
         } catch {
           return value;
         }

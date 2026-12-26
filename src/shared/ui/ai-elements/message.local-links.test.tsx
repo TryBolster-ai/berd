@@ -30,6 +30,22 @@ describe("MessageResponse local Markdown links", () => {
     );
   });
 
+  it("preserves file:/// links as clickable links instead of [blocked]", () => {
+    render(
+      <MessageResponse mode="static">
+        {
+          "Open [WorkPage.tsx](file:///Users/test/repo/src/WorkPage.tsx#L10-L20)."
+        }
+      </MessageResponse>,
+    );
+
+    expect(screen.getByRole("link", { name: "WorkPage.tsx" })).toHaveAttribute(
+      "href",
+      "file:///Users/test/repo/src/WorkPage.tsx#L10-L20",
+    );
+    expect(screen.queryByText("[blocked]", { exact: false })).toBeNull();
+  });
+
   it("still blocks unsafe link schemes", () => {
     render(
       <MessageResponse mode="static">

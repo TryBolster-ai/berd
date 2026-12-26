@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { openExternalUrl } from "@/features/bolster-hq/platform/bridge";
-import { Muted } from "@/features/bolster-hq/products/parts";
-import type { Change } from "@/features/bolster-hq/products/types";
+import type {
+  Change,
+  Product,
+  ProductTab,
+} from "@/features/bolster-hq/products/types";
+import { openProduct } from "@/features/bolster-hq/products/useProducts";
 import { openChange } from "@/features/bolster-hq/products/work/changes";
 import {
   setPermissionMode,
@@ -20,22 +24,20 @@ import { AsksPick } from "../agents/AsksPick";
 import { modeFor } from "../agents/howItWorks";
 import { wordsOf } from "../failure";
 import { keepHow, type LocalWork } from "../localWork";
-import { BackToStart } from "../start/BackToStart";
 
-/** One line above the conversation: what it is, how it goes, and what can be done with it.
-    It stays one line, so that nothing below it moves. The narrower it gets, the more of its
-    words go, those first that an icon or a place below says too. The buttons stay: "Stop the
-    agent" used to be pushed out of the window. */
+/** Compact single-line header above the conversation: product breadcrumb (`Product > Code`)
+    on the left, and the sidebar toggle, send button, and overflow menu on the right.
+    Matches the 40px height of the side panel's tab strip so both align cleanly at the top. */
 export function WorkHeader({
+  product,
   change,
-  work,
   status,
   children,
   onDrop,
   onCleanUp,
 }: {
+  product: Product;
   change: Change;
-  work: LocalWork;
   status: string;
   /** The buttons for this moment. */
   children: ReactNode;
@@ -43,26 +45,104 @@ export function WorkHeader({
   onDrop?: () => void;
   onCleanUp: () => void;
 }) {
+  const tabs: { id: ProductTab; name: string }[] = [
+    ...(product.stage !== "on"
+      ? [{ id: "setup" as const, name: "Set up" }]
+      : []),
+    { id: "chat", name: "Chat" },
+    { id: "design", name: "Design" },
+    { id: "spec", name: "Spec" },
+    {
+      id: "work",
+      name: product.needsYou ? `Work (${product.needsYou})` : "Work",
+    },
+    { id: "code", name: "Code" },
+    { id: "health", name: "Health" },
+  ];
+
   return (
     <header
-      className="@container/work shrink-0 h-12 flex items-center gap-2 pl-4 pr-3"
+      className="@container/work shrink-0 h-10 flex items-center gap-1.5 pl-3 pr-2"
       style={{
         background: "var(--b-white)",
         borderBottom: "1px solid var(--b-line-card)",
       }}
     >
-      <BackToStart productId={work.productId} />
-      <h2
-        className="text-sm font-medium truncate min-w-24"
-        style={{ color: "var(--b-pitch)" }}
-        title={change.title}
+      <nav
+        aria-label="Product breadcrumb"
+        className="flex items-center gap-1.5 min-w-0"
       >
-        {change.title}
-      </h2>
-      {/* Why it did not start can be a whole sentence. It stands below in full. */}
-      <Muted className="min-w-0 max-w-1/2 truncate">
-        <span title={status}>{status}</span>
-      </Muted>
+        <button
+          type="button"
+          onClick={() =>
+            openProduct(product.id, {
+              tab: "code",
+              changeId: undefined,
+              codingId: undefined,
+              settings: false,
+            })
+          }
+          title={`${product.name} — ${change.title}${status ? ` (${status})` : ""}`}
+          className="inline-flex items-center gap-1.5 min-w-0 rounded-md px-1.5 py-1 text-sm font-medium b-hover-btn"
+          style={{ color: "var(--b-pitch)" }}
+        >
+          <FaIcon
+            name="box"
+            className="w-3.5 h-3.5 shrink-0"
+            style={{ color: "var(--b-pitch-600)" }}
+          />
+          <span className="truncate">{product.name}</span>
+        </button>
+        <FaIcon
+          name="chevronRight"
+          className="w-2.5 h-2.5 shrink-0"
+          style={{ color: "var(--b-pitch-600)" }}
+        />
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-1 text-sm font-medium b-hover-btn"
+              style={{ color: "var(--b-pitch)" }}
+            >
+              <span>Code</span>
+              <FaIcon
+                name="chevronDown"
+                className="w-2.5 h-2.5 shrink-0"
+                style={{ color: "var(--b-pitch-600)" }}
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {tabs.map((item) => (
+              <DropdownMenuItem
+                key={item.id}
+                onSelect={() =>
+                  openProduct(product.id, {
+                    tab: item.id,
+                    changeId: undefined,
+                    settings: false,
+                    ...(item.id === "code" && { codingId: undefined }),
+                  })
+                }
+              >
+                {item.name}
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() =>
+                openProduct(product.id, {
+                  changeId: undefined,
+                  settings: true,
+                })
+              }
+            >
+              Product settings
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </nav>
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
         {children}
         <More {...{ change, onDrop, onCleanUp }} />
