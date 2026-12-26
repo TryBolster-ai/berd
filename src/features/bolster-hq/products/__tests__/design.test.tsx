@@ -570,6 +570,12 @@ describe("sidebar Design mode beside a coding conversation", () => {
       expect.stringContaining("design_canvas_draw"),
     );
 
+    // Infinite canvas + Design System selector are always available, defaulting to the stored system.
+    expect(screen.getByRole("application")).toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Canvas design system" }),
+    ).toHaveValue("base");
+
     onSendToCodingAgent.mockClear();
     rerender(
       <DesignBoard

@@ -21,6 +21,7 @@ import { useAddPicture } from "./canvas/useAddPicture";
 import { useCanvasView } from "./canvas/useCanvasView";
 import { usePictureLoader } from "./canvas/usePictureLoader";
 import { OneFieldDialog } from "./OneFieldDialog";
+import { SystemSelect } from "./SystemSelect";
 import { DrawingAttachment } from "./panel/DrawingAttachment";
 import { LivePanel } from "./panel/LivePanel";
 import { MockupPanel } from "./panel/MockupPanel";
@@ -75,8 +76,25 @@ export function DesignBoard({
   );
   const [askingFor, setAskingFor] = useState<Screen | "screen" | null>(null);
   const [sent, setSent] = useState(false);
+  const [savingSystem, setSavingSystem] = useState(false);
 
   const { id: productId } = product;
+  const activeSystemId =
+    product.settings.designSystemId ||
+    systems.find((s) => s.isDefault)?.id ||
+    systems[0]?.id ||
+    "";
+  const handleCanvasSystemChange = useCallback(
+    (nextSystemId: string) => {
+      if (!nextSystemId || nextSystemId === activeSystemId) return;
+      setSavingSystem(true);
+      void productApi
+        .update(productId, { settings: { designSystemId: nextSystemId } })
+        .catch(() => {})
+        .finally(() => setSavingSystem(false));
+    },
+    [activeSystemId, productId],
+  );
   const draft = draftKey(productId, "design");
   const { marks } = useDraft(draft);
   const setMarks = (next: (marks: Mark[]) => Mark[]) =>
@@ -261,155 +279,180 @@ export function DesignBoard({
       )
     );
 
+  const topBar = systems.length > 0 && (
+    <div
+      className="flex items-center gap-2 rounded-(--b-radius) px-2.5 py-1.5"
+      style={{
+        background: "var(--b-white)",
+        border: "1px solid var(--b-line-card)",
+      }}
+    >
+      <span
+        className="text-xs font-medium whitespace-nowrap"
+        style={{ color: "var(--b-pitch-600)" }}
+      >
+        Design system
+      </span>
+      <SystemSelect
+        label="Canvas design system"
+        systems={systems}
+        value={activeSystemId}
+        disabled={savingSystem || !product.mayDecide}
+        onChange={handleCanvasSystemChange}
+      />
+    </div>
+  );
+
   return (
     <div
       ref={board}
       className={cn("flex-1 min-h-0 min-w-0 flex", !isWide && "flex-col")}
     >
-      {screens.length ? (
-        <>
-          <Canvas
-            canvas={canvas}
-            tool={tool}
-            onTool={setTool}
-            marks={marks}
-            onMarks={setMarks}
-            notice={
-              adding.busy ? (
-                "Adding the picture…"
-              ) : adding.error ? (
-                <span role="alert">{adding.error}</span>
-              ) : marks.length ? (
-                onSendToCodingAgent ? (
-                  "Your marks and a snapshot of this canvas go to your coding agent"
-                ) : (
-                  `Your marks and a picture of this canvas go with your next message${isBeside ? ` to @${product.handle}` : ""}`
-                )
-              ) : (
-                tool === "picture" && "Press a live screen to add its picture"
-              )
+      <Canvas
+        canvas={canvas}
+        tool={tool}
+        onTool={setTool}
+        marks={marks}
+        onMarks={setMarks}
+        topBar={topBar}
+        notice={
+          adding.busy ? (
+            "Adding the picture…"
+          ) : adding.error ? (
+            <span role="alert">{adding.error}</span>
+          ) : marks.length ? (
+            onSendToCodingAgent ? (
+              "Your marks and a snapshot of this canvas go to your coding agent"
+            ) : (
+              `Your marks and a picture of this canvas go with your next message${isBeside ? ` to @${product.handle}` : ""}`
+            )
+          ) : (
+            tool === "picture" && "Press a live screen to add its picture"
+          )
+        }
+      >
+        {screens.length ? (
+          <CanvasTiles
+            layout={layout}
+            actions={actions}
+            openId={seriesId ?? liveId ?? null}
+            addingPictures={tool === "picture"}
+            handle={product.handle}
+            changes={detail.changes}
+            cssOf={cssOf}
+          />
+        ) : (
+          <EmptyCanvasHint
+            productName={product.name}
+            handle={product.handle}
+            onAdd={() => setAskingFor("screen")}
+            onDesignWithAgent={
+              onSendToCodingAgent
+                ? () =>
+                    onSendToCodingAgent(
+                      `Design the screens of ${product.name} on the Design Canvas (desktop and phone) using design_canvas_get and design_canvas_draw.`,
+                    )
+                : undefined
             }
-          >
-            <CanvasTiles
-              layout={layout}
-              actions={actions}
-              openId={seriesId ?? liveId ?? null}
-              addingPictures={tool === "picture"}
-              handle={product.handle}
-              changes={detail.changes}
-              cssOf={cssOf}
-            />
-          </Canvas>
-          <aside
-            aria-label="What is open"
-            className={cn(
-              "shrink-0 min-h-0 flex flex-col",
-              isWide ? "w-[328px] border-l" : "max-h-[48%] border-t",
-            )}
-            style={{
-              background: "var(--b-white)",
-              borderColor: "var(--b-line-card)",
-            }}
-          >
-            <div className="flex-1 min-h-0 overflow-y-auto b-scroll px-5 pt-5 pb-3">
-              {open?.kind === "mockup" ? (
-                <MockupPanel
-                  key={open.mockup.seriesId}
-                  detail={detail}
-                  versions={
-                    seriesOf(mockups).find(
-                      ([m]) => m.seriesId === seriesId,
-                    ) ?? [open.mockup]
-                  }
-                  shown={open.mockup}
-                  systems={systems}
-                  isBeside={isBeside}
-                  onShowVersion={(mockup) => setVersionId(mockup.id)}
-                  onLookCloser={() => canvas.lookCloser(open.box)}
-                  onBuildInCode={
-                    onSendToCodingAgent
-                      ? (mockup: Mockup) =>
-                          onSendToCodingAgent(
-                            `Build the “${mockup.title}” mock-up (series ${mockup.seriesId}, version ${mockup.version}) from the Design Canvas into production code. Call design_canvas_get({ productId: "${productId}", seriesId: "${mockup.seriesId}", includeHtml: true }) first and implement it strictly using the product's Design System tokens, shared UI components, light/dark modes, and responsive desktop + phone layout (never hardcode raw colors or copy raw mock-up HTML).`,
-                          )
-                      : undefined
-                  }
-                />
-              ) : open ? (
-                <LivePanel
-                  key={open.screen.id}
-                  productId={productId}
-                  tile={open}
-                  mayRemove={product.mayDecide}
-                  addingPicture={adding.busy}
-                  onAddPicture={(device) => choose(open.screen.id, device)}
-                />
-              ) : (
-                <Muted className="block">
-                  Open a mock-up to see its plan and its versions. Or take the
-                  pen, draw on the canvas and say what to change.
-                </Muted>
-              )}
-            </div>
-            <div className="shrink-0 px-5 pb-5 pt-2 space-y-2">
-              {detail.busy ? (
-                <p role="status">
-                  <Muted>
-                    @{product.handle}: {detail.busy}
-                  </Muted>
-                </p>
-              ) : (
-                sent && (
-                  <p role="status" className="flex items-center gap-2">
-                    <Muted className="flex-1">
-                      Sent. The answer comes in Chat
-                    </Muted>
-                    <button
-                      type="button"
-                      onClick={onOpenChat}
-                      className="text-xs font-medium hover:underline"
-                      style={{ color: "var(--b-blueprint)" }}
-                    >
-                      Open the chat
-                    </button>
-                  </p>
-                )
-              )}
-              <Composer
-                draftKey={draft}
-                placeholder={
-                  onSendToCodingAgent
-                    ? "Pin notes on the canvas or describe a design change…"
-                    : `Say what to change and @${product.handle} redraws it`
+          />
+        )}
+      </Canvas>
+      {screens.length > 0 && (
+        <aside
+          aria-label="What is open"
+          className={cn(
+            "shrink-0 min-h-0 flex flex-col",
+            isWide ? "w-[328px] border-l" : "max-h-[48%] border-t",
+          )}
+          style={{
+            background: "var(--b-white)",
+            borderColor: "var(--b-line-card)",
+          }}
+        >
+          <div className="flex-1 min-h-0 overflow-y-auto b-scroll px-5 pt-5 pb-3">
+            {open?.kind === "mockup" ? (
+              <MockupPanel
+                key={open.mockup.seriesId}
+                detail={detail}
+                versions={
+                  seriesOf(mockups).find(([m]) => m.seriesId === seriesId) ?? [
+                    open.mockup,
+                  ]
                 }
-                onSend={send}
-                attachment={
-                  marks.length > 0 && (
-                    <DrawingAttachment
-                      marks={pointed}
-                      draw={drawPreview}
-                      onClear={() => setMarks(() => [])}
-                    />
-                  )
+                shown={open.mockup}
+                systems={systems}
+                isBeside={isBeside}
+                onShowVersion={(mockup) => setVersionId(mockup.id)}
+                onLookCloser={() => canvas.lookCloser(open.box)}
+                onBuildInCode={
+                  onSendToCodingAgent
+                    ? (mockup: Mockup) =>
+                        onSendToCodingAgent(
+                          `Build the “${mockup.title}” mock-up (series ${mockup.seriesId}, version ${mockup.version}) from the Design Canvas into production code. Call design_canvas_get({ productId: "${productId}", seriesId: "${mockup.seriesId}", includeHtml: true }) first and implement it strictly using the product's Design System tokens, shared UI components, light/dark modes, and responsive desktop + phone layout (never hardcode raw colors or copy raw mock-up HTML).`,
+                        )
+                    : undefined
                 }
               />
-            </div>
-          </aside>
-        </>
-      ) : (
-        <NoScreens
-          productName={product.name}
-          handle={product.handle}
-          onAdd={() => setAskingFor("screen")}
-          onDesignWithAgent={
-            onSendToCodingAgent
-              ? () =>
-                  onSendToCodingAgent(
-                    `Design the screens of ${product.name} on the Design Canvas (desktop and phone) using design_canvas_get and design_canvas_draw.`,
-                  )
-              : undefined
-          }
-        />
+            ) : open ? (
+              <LivePanel
+                key={open.screen.id}
+                productId={productId}
+                tile={open}
+                mayRemove={product.mayDecide}
+                addingPicture={adding.busy}
+                onAddPicture={(device) => choose(open.screen.id, device)}
+              />
+            ) : (
+              <Muted className="block">
+                Open a mock-up to see its plan and its versions. Or take the
+                pen, draw on the canvas and say what to change.
+              </Muted>
+            )}
+          </div>
+          <div className="shrink-0 px-5 pb-5 pt-2 space-y-2">
+            {detail.busy ? (
+              <p role="status">
+                <Muted>
+                  @{product.handle}: {detail.busy}
+                </Muted>
+              </p>
+            ) : (
+              sent && (
+                <p role="status" className="flex items-center gap-2">
+                  <Muted className="flex-1">
+                    Sent. The answer comes in Chat
+                  </Muted>
+                  <button
+                    type="button"
+                    onClick={onOpenChat}
+                    className="text-xs font-medium hover:underline"
+                    style={{ color: "var(--b-blueprint)" }}
+                  >
+                    Open the chat
+                  </button>
+                </p>
+              )
+            )}
+            <Composer
+              draftKey={draft}
+              placeholder={
+                onSendToCodingAgent
+                  ? "Pin notes on the canvas or describe a design change…"
+                  : `Say what to change and @${product.handle} redraws it`
+              }
+              onSend={send}
+              attachment={
+                marks.length > 0 && (
+                  <DrawingAttachment
+                    marks={pointed}
+                    draw={drawPreview}
+                    onClear={() => setMarks(() => [])}
+                  />
+                )
+              }
+            />
+          </div>
+        </aside>
       )}
       {adding.field}
       {dialog}
@@ -417,7 +460,7 @@ export function DesignBoard({
   );
 }
 
-function NoScreens({
+function EmptyCanvasHint({
   productName,
   handle,
   onAdd,
@@ -429,7 +472,7 @@ function NoScreens({
   onDesignWithAgent?: () => void;
 }) {
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5">
+    <div className="absolute" style={{ left: 96, top: 112, width: 420 }}>
       <Empty
         action={
           <div className="flex flex-wrap items-center justify-center gap-2">
@@ -457,7 +500,7 @@ function NoScreens({
         }
       >
         {onDesignWithAgent
-          ? `There are no screens on ${productName}'s Design Canvas yet. Ask your coding agent to generate live desktop and phone mock-ups here, or add a screen row first.`
+          ? `Infinite design canvas for ${productName}. Ask your coding agent to draw live desktop and phone screens here, or add a screen row.`
           : `There are no screens here yet. Add the screens of this product to see each one as it is now, next to what @${handle} draws for it.`}
       </Empty>
     </div>

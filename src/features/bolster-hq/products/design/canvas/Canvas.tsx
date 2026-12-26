@@ -14,6 +14,7 @@ export function Canvas({
   onTool,
   marks,
   onMarks,
+  topBar,
   notice,
   children,
 }: {
@@ -22,6 +23,8 @@ export function Canvas({
   onTool: (tool: Tool) => void;
   marks: Mark[];
   onMarks: (next: (marks: Mark[]) => Mark[]) => void;
+  /** Floating bar anchored at the top-left of the infinite canvas (e.g. design system picker). */
+  topBar?: ReactNode;
   /** One line above the tools. */
   notice: ReactNode;
   children: ReactNode;
@@ -72,6 +75,11 @@ export function Canvas({
           />
         )}
       </div>
+      {topBar && (
+        <div className="absolute left-3 top-3 z-10 flex flex-wrap items-center gap-2 pointer-events-auto">
+          {topBar}
+        </div>
+      )}
       <div className="absolute inset-x-2 bottom-3 @2xl:inset-x-3 pointer-events-none">
         {notice && (
           <div className="mb-3 text-center">

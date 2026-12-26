@@ -5,7 +5,12 @@ import type {
   Change,
   ProductDetail,
 } from "@/features/bolster-hq/products/types";
-import { openProduct } from "@/features/bolster-hq/products/useProducts";
+import {
+  openProduct,
+  useProducts,
+} from "@/features/bolster-hq/products/useProducts";
+import { useAgentState } from "../agents/agentState";
+import { workOn } from "../localWork";
 import { useInPanel } from "./inPanel";
 import { Markable } from "./Markable";
 import { putInMessage } from "./toMessage";
@@ -27,6 +32,35 @@ export function DesignSide({
 }) {
   const { id } = change;
   const { takesWords } = useInPanel();
+  const sessionId = workOn(id)?.sessionId ?? "";
+  const agent = useAgentState(sessionId);
+  const productId = detail.product.id;
+
+  // Refresh the canvas on open and while the coding agent is working so newly drawn
+  // mock-ups appear live even across multi-instance deployments or brief SSE drops.
+  useEffect(() => {
+    void useProducts
+      .getState()
+      .refresh(productId)
+      .catch(() => {});
+  }, [productId]);
+  useEffect(() => {
+    if (agent === "idle") return;
+    const timer = window.setInterval(() => {
+      void useProducts
+        .getState()
+        .refresh(productId)
+        .catch(() => {});
+    }, 3_000);
+    return () => {
+      window.clearInterval(timer);
+      void useProducts
+        .getState()
+        .refresh(productId)
+        .catch(() => {});
+    };
+  }, [agent, productId]);
+
   const open = useOpenSeries((s) => s[id]);
   // The canvas is drawn anew when it gets another function.
   const openSeries = useCallback(

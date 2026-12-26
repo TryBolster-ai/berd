@@ -8,7 +8,7 @@ description: Use when designing, redesigning, mocking up, or iterating on UI scr
 Bolster HQ includes a live side-by-side **Design Canvas** in the coding session sidebar (**Sidebar -> Design**), working like Claude's sidebar Design mode:
 
 1. **Inspect** the product's Design System tokens, screens, and existing mock-ups with `design_canvas_get`.
-2. **Draw** responsive Desktop (`1280x800`) + Phone (`390x780`) mock-ups directly onto the canvas with `design_canvas_draw` — the person sees every screen appear live beside the chat, switches Design Systems or light/dark mode, and pins inline comments/boxes on elements.
+2. **Draw fast, one screen at a time**: call `design_canvas_draw` for the first screen within your first 2 tool calls so the person sees designs appear live on the infinite canvas within seconds. Never read dozens of files or write long prose essays before drawing; keep chat updates to 1–2 short lines.
 3. **Iterate** new versions in-place by passing `seriesId` to `design_canvas_draw` (`Version 2`, `Version 3`, ...).
 4. **Build in code** once the person asks to implement a mock-up from the canvas.
 
