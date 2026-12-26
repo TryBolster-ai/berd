@@ -1,44 +1,142 @@
-import { Tabs } from "./parts";
+import type { ReactNode } from "react";
+import { CountBadge } from "./parts";
 import type { Product, ProductTab } from "./types";
-import { openProduct } from "./useProducts";
+import { openProduct, useProducts } from "./useProducts";
 
-/** The pages of a product. While its product manager is not on yet, the setup comes
-    first, with the chat beside it: a question asked on Design is answered there. */
+type TopSection = "setup" | "overview" | "build" | "settings";
+
+function activeSection(
+  tab: ProductTab | null,
+  settings: boolean,
+): TopSection | null {
+  if (settings) return "settings";
+  if (tab === "setup") return "setup";
+  if (tab === "health" || tab === "spec" || tab === "design") return "overview";
+  if (tab === "work" || tab === "chat" || tab === "code") return "build";
+  return null;
+}
+
+/** Unified underlined navigation bar for a product: Overview, Build, and Settings
+    (plus Set up while its product manager is not on yet). */
 export function ProductTabs({
   product,
   tab,
+  settings = false,
+  action,
 }: {
   product: Product;
-  /** null while something else is open over them, such as the settings. */
+  /** null while something else is open over them, such as settings. */
   tab: ProductTab | null;
+  settings?: boolean;
+  /** Optional single primary action aligned on the right on desktop. */
+  action?: ReactNode;
 }) {
-  const tabs: { id: ProductTab; name: string }[] = [
-    { id: "chat", name: "Chat" },
-    { id: "design", name: "Design" },
-    { id: "spec", name: "Spec" },
+  const active = activeSection(tab, settings);
+  const openCodingId = useProducts((s) =>
+    s.place.page === "product" && s.place.productId === product.id
+      ? s.place.codingId
+      : undefined,
+  );
+  const items: {
+    id: TopSection;
+    name: string;
+    badge?: number;
+    onOpen: () => void;
+  }[] = [
+    ...(product.stage !== "on"
+      ? [
+          {
+            id: "setup" as const,
+            name: "Set up",
+            onOpen: () =>
+              openProduct(product.id, {
+                tab: "setup",
+                changeId: undefined,
+                settings: false,
+              }),
+          },
+        ]
+      : []),
     {
-      id: "work",
-      name: product.needsYou ? `Work (${product.needsYou})` : "Work",
-    },
-    { id: "code", name: "Code" },
-    { id: "health", name: "Health" },
-  ];
-  if (product.stage !== "on") tabs.unshift({ id: "setup", name: "Set up" });
-  return (
-    <Tabs
-      label="Pages of this product"
-      value={tab}
-      onChange={(id) =>
+      id: "overview",
+      name: "Overview",
+      onOpen: () =>
         openProduct(product.id, {
-          tab: id,
+          tab: "health",
+          healthTab: "usage",
           changeId: undefined,
           settings: false,
-          // Coming back to Code shows the conversation that was open there. Pressed while it
-          // is open, the tab goes to everything that is being coded, like its arrow.
-          ...(id === "code" && tab === "code" && { codingId: undefined }),
-        })
-      }
-      tabs={tabs}
-    />
+        }),
+    },
+    {
+      id: "build",
+      name: "Build",
+      badge: product.needsYou,
+      onOpen: () => {
+        if (openCodingId && tab !== "code") {
+          openProduct(product.id, {
+            tab: "code",
+            changeId: undefined,
+            settings: false,
+          });
+          return;
+        }
+        openProduct(product.id, {
+          tab: "work",
+          changeId: undefined,
+          settings: false,
+          ...(tab === "code" && { codingId: undefined }),
+        });
+      },
+    },
+    {
+      id: "settings",
+      name: "Settings",
+      onOpen: () =>
+        openProduct(product.id, {
+          changeId: undefined,
+          settings: true,
+        }),
+    },
+  ];
+
+  return (
+    <div className="flex items-end justify-between gap-4 mt-3">
+      <nav
+        aria-label="Pages of this product"
+        className="flex-1 sm:flex-initial grid sm:flex items-center sm:gap-1.5"
+        style={{
+          gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
+        }}
+      >
+        {items.map((item) => {
+          const isCurrent = item.id === active;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={item.onOpen}
+              aria-current={isCurrent ? "page" : undefined}
+              className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-3 pt-2 pb-2.5 text-xs sm:text-sm whitespace-nowrap border-b-2 transition-colors"
+              style={{
+                borderBottomColor: isCurrent ? "var(--b-pitch)" : "transparent",
+                color: isCurrent ? "var(--b-pitch)" : "var(--b-pitch-600)",
+                fontWeight: isCurrent ? 500 : 400,
+              }}
+            >
+              <span>{item.name}</span>
+              {item.badge ? (
+                <CountBadge
+                  count={item.badge}
+                  tone="info"
+                  label={`${item.badge} ${item.badge === 1 ? "thing needs" : "things need"} you`}
+                />
+              ) : null}
+            </button>
+          );
+        })}
+      </nav>
+      {action && <div className="hidden sm:flex pb-2 shrink-0">{action}</div>}
+    </div>
   );
 }

@@ -1,5 +1,6 @@
-import { useEffect } from "react";
+import { lazy, useEffect, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
+import { OpensLater } from "../components/OpensLater";
 import { isTauriRuntime } from "../platform/bridge";
 import { AllProducts } from "./AllProducts";
 import { ChatTab } from "./chat/ChatTab";
@@ -7,22 +8,34 @@ import { CodeTab } from "./code/CodeTab";
 import { DesignTab } from "./design/DesignTab";
 import { SystemsPage } from "./design/SystemsPage";
 import { HealthTab } from "./health/HealthTab";
-import { moment, useAction, usePersonName } from "./parts";
+import { moment, Pill, plural, useAction, usePersonName } from "./parts";
 import { ProductNeeds } from "./ProductNeeds";
 import { ProductTabs } from "./ProductTabs";
 import { SettingsPage } from "./setup/SettingsPage";
 import { SetupPage } from "./setup/SetupPage";
 import { SpecTab } from "./setup/SpecTab";
-import type { ProductDetail, ProductTab } from "./types";
+import type {
+  HealthTab as HealthTabId,
+  ProductDetail,
+  ProductTab,
+} from "./types";
 import {
+  mayBeCoded,
   openAllProducts,
   openProduct,
   productApi,
   useAllPaused,
   useProducts,
 } from "./useProducts";
+import { AskForChangeDialog } from "./work/AskForChangeDialog";
 import { ReviewPage } from "./work/ReviewPage";
 import { WorkTab } from "./work/WorkTab";
+
+const ReportBugDialog = lazy(() =>
+  import("./health/ReportBugDialog").then((m) => ({
+    default: m.ReportBugDialog,
+  })),
+);
 
 /** Everything under Products in the sidebar. */
 export function ProductsView() {
@@ -50,9 +63,11 @@ function ProductPage({ productId }: { productId: string }) {
         {error || "Loading…"}
       </div>
     );
-  // The setup is gone from the moment the product is turned on. Its chat is there then.
-  const tab =
-    place.tab === "setup" && detail.product.stage === "on" ? "chat" : place.tab;
+  // Once the product is turned on, Overview takes the place of setup.
+  const tab: ProductTab =
+    place.tab === "setup" && detail.product.stage === "on"
+      ? "health"
+      : place.tab;
   if (tab === "setup" && !place.changeId && !place.settings)
     return <SetupPage detail={detail} />;
 
@@ -60,14 +75,24 @@ function ProductPage({ productId }: { productId: string }) {
   const coding = tab === "code" && !change && !place.settings;
   const fullHeightCoding =
     coding && Boolean(place.codingId) && isTauriRuntime();
+  const hideHeader = fullHeightCoding || Boolean(change && !place.settings);
+
   return (
-    <div className="h-full flex flex-col">
-      {!fullHeightCoding && (
-        <Header detail={detail} tab={tab} settings={Boolean(place.settings)} />
+    <div
+      className="h-full flex flex-col"
+      style={{ background: "var(--b-page)" }}
+    >
+      {!hideHeader && (
+        <Header
+          detail={detail}
+          tab={tab}
+          healthTab={place.healthTab}
+          settings={Boolean(place.settings)}
+        />
       )}
       {/* On every page of it, because without these none of them does its work. The setup
           has it too, below its own header. */}
-      <div className="shrink-0 px-5 pt-4 empty:hidden">
+      <div className="shrink-0 px-4 sm:px-7 pt-4 empty:hidden">
         <ProductNeeds
           product={detail.product}
           page={coding ? "coding" : "product"}
@@ -94,106 +119,304 @@ function ProductPage({ productId }: { productId: string }) {
   );
 }
 
+function subViewLabel(
+  tab: ProductTab,
+  healthTab: HealthTabId,
+  settings: boolean,
+): {
+  label: string;
+  back: () => Partial<Parameters<typeof openProduct>[1]>;
+} | null {
+  if (settings) return null;
+  if (tab === "spec")
+    return {
+      label: "Master spec",
+      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+    };
+  if (tab === "design")
+    return {
+      label: "Master design",
+      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+    };
+  if (tab === "health" && healthTab === "bugs")
+    return {
+      label: "Bugs",
+      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+    };
+  if (tab === "health" && healthTab === "sessions")
+    return {
+      label: "Customer sessions",
+      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+    };
+  if (tab === "health" && healthTab === "competitors")
+    return {
+      label: "Competitors",
+      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+    };
+  if (tab === "chat")
+    return {
+      label: "Product chat",
+      back: () => ({ tab: "work", settings: false }),
+    };
+  if (tab === "code")
+    return {
+      label: "Coding desk",
+      back: () => ({ tab: "work", codingId: undefined, settings: false }),
+    };
+  return null;
+}
+
 function Header({
   detail,
   tab,
+  healthTab,
   settings,
 }: {
   detail: ProductDetail;
   tab: ProductTab;
+  healthTab: HealthTabId;
   settings: boolean;
 }) {
-  const { product } = detail;
+  const { product, changes } = detail;
   const nameOf = usePersonName();
   const { busy, error, run } = useAction();
   const allPaused = useAllPaused();
-  const facts = [
+  const [reportingBug, setReportingBug] = useState(false);
+  const [askingChange, setAskingChange] = useState(false);
+
+  const subView = subViewLabel(tab, healthTab, settings);
+  const activeCodingCount = changes.filter(
+    (c) => c.status === "coding" || c.status === "building",
+  ).length;
+  const readyCount = changes.filter((c) => c.status === "ready").length;
+  const primaryRepo =
+    product.repos.find((r) => r.access === "change")?.repo ??
+    product.repos[0]?.repo;
+
+  const isBuildTab = !settings && (tab === "work" || tab === "code");
+  const statusPill =
     product.stage === "on"
-      ? `Product manager: @${product.handle}`
-      : "No product manager yet",
-    `Responsible: ${product.responsibleId ? nameOf(product.responsibleId) : "any admin"}`,
-    ...(product.paused || allPaused
-      ? [allPaused ? "Everything is paused" : "Paused"]
-      : product.nextCheckAt
-        ? [`Next check ${moment(product.nextCheckAt)}`]
-        : []),
-  ];
+      ? product.paused || allPaused
+        ? {
+            label: allPaused ? "Everything paused" : "Paused",
+            short: "Paused",
+            tone: "plain" as const,
+          }
+        : { label: "Manager on", short: "On", tone: "info" as const }
+      : product.stage === "setup"
+        ? { label: "Setting up", short: "Setup", tone: "warn" as const }
+        : { label: "No manager yet", short: "Off", tone: "plain" as const };
+
+  const facts = isBuildTab
+    ? [
+        primaryRepo ?? `@${product.handle}`,
+        ...(activeCodingCount > 0
+          ? [`${plural(activeCodingCount, "active coding session")}`]
+          : []),
+        ...(readyCount > 0 ? [`${readyCount} ready to review`] : []),
+        ...(product.paused || allPaused
+          ? [allPaused ? "Everything is paused" : "Paused"]
+          : []),
+      ]
+    : [
+        product.stage === "on"
+          ? `@${product.handle}`
+          : "No product manager yet",
+        `Responsible: ${product.responsibleId ? nameOf(product.responsibleId) : "any admin"}`,
+        ...(product.paused || allPaused
+          ? [allPaused ? "Everything is paused" : "Paused"]
+          : product.nextCheckAt
+            ? [`Next check ${moment(product.nextCheckAt)}`]
+            : []),
+      ];
+
+  const isOverviewRoot = !settings && tab === "health" && healthTab === "usage";
+  const isBuildRoot = !settings && tab === "work";
+  const canStartCoding = mayBeCoded(product) && product.mayDecide;
+
+  const primaryAction = isOverviewRoot ? (
+    <button
+      type="button"
+      onClick={() => setReportingBug(true)}
+      className="b-btn b-btn-bolster"
+    >
+      <FaIcon name="bug" className="w-3 h-3" />
+      Report a bug
+    </button>
+  ) : isBuildRoot && canStartCoding ? (
+    <button
+      type="button"
+      onClick={() =>
+        openProduct(product.id, {
+          tab: "code",
+          codingId: undefined,
+          changeId: undefined,
+          settings: false,
+        })
+      }
+      className="b-btn b-btn-bolster"
+    >
+      <FaIcon name="plus" className="w-3 h-3" />
+      Start coding
+    </button>
+  ) : isBuildRoot && product.stage === "on" ? (
+    <button
+      type="button"
+      onClick={() => setAskingChange(true)}
+      className="b-btn b-btn-bolster"
+    >
+      <FaIcon name="plus" className="w-3 h-3" />
+      Ask for a change
+    </button>
+  ) : null;
+
+  const mobileSub = settings
+    ? "Settings"
+    : subView
+      ? subView.label
+      : tab === "work"
+        ? (primaryRepo ?? "Build")
+        : `@${product.handle} · Overview`;
+
   return (
     <header
-      className="px-5 pt-3.5 pb-2.5 shrink-0"
+      className="px-4 sm:px-7 pt-3 sm:pt-4 pb-0 shrink-0"
       style={{
         background: "var(--b-white)",
         borderBottom: "1px solid var(--b-line-card)",
       }}
     >
-      <div className="flex items-center gap-3">
+      {/* Desktop breadcrumb */}
+      <nav
+        aria-label="Breadcrumb"
+        className="hidden sm:flex items-center gap-1.5 text-xs mb-1.5"
+        style={{ color: "var(--b-pitch-600)" }}
+      >
         <button
           type="button"
           onClick={openAllProducts}
-          aria-label="All products"
-          className="b-icon-btn b-hover-btn lg:hidden -ml-1.5"
+          className="hover:underline"
         >
-          <FaIcon name="arrowLeft" className="w-4 h-4" />
+          Products
         </button>
-        <h1 className="b-h text-xl flex-1 flex items-center gap-2 min-w-0">
-          <FaIcon
-            name="box"
-            className="w-4 h-4 shrink-0"
-            style={{ color: "var(--b-pitch-600)" }}
-          />
-          <span className="truncate">{product.name}</span>
-        </h1>
-        {/* While everything is paused, this would change nothing anybody can see. */}
-        {product.stage === "on" && product.mayDecide && !allPaused && (
+        <span aria-hidden>/</span>
+        {subView ? (
+          <>
+            <button
+              type="button"
+              onClick={() => openProduct(product.id, subView.back())}
+              className="hover:underline"
+            >
+              {product.name}
+            </button>
+            <span aria-hidden>/</span>
+            <span style={{ color: "var(--b-pitch)" }}>{subView.label}</span>
+          </>
+        ) : (
+          <span style={{ color: "var(--b-pitch)" }}>{product.name}</span>
+        )}
+      </nav>
+
+      {/* Title row */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
-            disabled={busy}
             onClick={() =>
-              run(() =>
-                productApi.update(product.id, { paused: !product.paused }),
-              )
+              subView
+                ? openProduct(product.id, subView.back())
+                : openAllProducts()
             }
-            className="b-btn b-btn-secondary"
+            aria-label={subView ? `Back to ${product.name}` : "All products"}
+            className="sm:hidden w-8 h-8 rounded-(--b-radius) grid place-items-center shrink-0 b-hover-btn"
+            style={{
+              border: "1px solid var(--b-line-card)",
+              color: "var(--b-pitch)",
+            }}
           >
-            <FaIcon
-              name={product.paused ? "play" : "pause"}
-              className="w-3 h-3"
-            />
-            {product.paused ? "Go on" : "Pause"}
+            <FaIcon name="arrowLeft" className="w-3.5 h-3.5" />
           </button>
-        )}
-        <button
-          type="button"
-          onClick={() =>
-            openProduct(product.id, {
-              changeId: undefined,
-              settings: !settings,
-            })
-          }
-          aria-label="Settings for this product"
-          aria-pressed={settings}
-          title="Settings for this product"
-          className={`b-btn ${settings ? "b-btn-selected" : "b-btn-secondary"}`}
-          style={{ width: 32, padding: 0 }}
-        >
-          <FaIcon name="settings" className="w-3.5 h-3.5" />
-        </button>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <h1 className="b-h text-lg sm:text-xl truncate">
+                {product.name}
+              </h1>
+              <span className="hidden sm:inline-flex">
+                <Pill tone={statusPill.tone}>{statusPill.label}</Pill>
+              </span>
+            </div>
+            <p
+              className="hidden sm:block text-xs mt-1 truncate"
+              style={{ color: "var(--b-pitch-600)" }}
+            >
+              {facts.join(" · ")}
+            </p>
+            <p
+              className="sm:hidden text-xs truncate"
+              style={{ color: "var(--b-pitch-600)" }}
+            >
+              {mobileSub}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="sm:hidden">
+            <Pill tone={statusPill.tone}>{statusPill.short}</Pill>
+          </span>
+          {/* While everything is paused, this would change nothing anybody can see. */}
+          {product.stage === "on" && product.mayDecide && !allPaused && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                run(() =>
+                  productApi.update(product.id, { paused: !product.paused }),
+                )
+              }
+              className="hidden sm:inline-flex b-btn b-btn-secondary"
+            >
+              <FaIcon
+                name={product.paused ? "play" : "pause"}
+                className="w-3 h-3"
+              />
+              {product.paused ? "Go on" : "Pause"}
+            </button>
+          )}
+        </div>
       </div>
-      <p className="text-xs mt-1" style={{ color: "var(--b-pitch-600)" }}>
-        {facts.join(" · ")}
-      </p>
+
       {error && (
         <p
           role="alert"
-          className="text-xs"
+          className="text-xs mt-1.5"
           style={{ color: "var(--b-danger-ink)" }}
         >
           {error}
         </p>
       )}
-      <div className="mt-2.5">
-        <ProductTabs product={product} tab={settings ? null : tab} />
-      </div>
+
+      <ProductTabs
+        product={product}
+        tab={settings ? null : tab}
+        settings={settings}
+        action={primaryAction}
+      />
+
+      {reportingBug && (
+        <OpensLater>
+          <ReportBugDialog
+            productId={product.id}
+            onClose={() => setReportingBug(false)}
+          />
+        </OpensLater>
+      )}
+      {askingChange && (
+        <AskForChangeDialog
+          product={product}
+          onClose={() => setAskingChange(false)}
+        />
+      )}
     </header>
   );
 }

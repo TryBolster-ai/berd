@@ -14,7 +14,7 @@ import {
 import { ProductNeeds } from "../ProductNeeds";
 import { ProductTabs } from "../ProductTabs";
 import type { PmMessage, ProductDetail } from "../types";
-import { openAllProducts, openProduct, productApi } from "../useProducts";
+import { openAllProducts, productApi } from "../useProducts";
 import { BaselineStep } from "./BaselineStep";
 import { BusyLine, Button, useWhoDecides } from "./pieces";
 import { CountStep, NorthStarStep, ReposStep } from "./SetupSteps";
@@ -63,7 +63,7 @@ function SetupHeader({ detail }: { detail: ProductDetail }) {
     : "It";
   return (
     <header
-      className="px-5 pt-3 pb-2.5 shrink-0"
+      className="px-4 sm:px-7 pt-3 sm:pt-4 pb-0 shrink-0"
       style={{
         background: "var(--b-white)",
         borderBottom: "1px solid var(--b-line-card)",
@@ -72,7 +72,7 @@ function SetupHeader({ detail }: { detail: ProductDetail }) {
       <button
         type="button"
         onClick={openAllProducts}
-        className="flex items-center gap-2 py-1 text-xs"
+        className="flex items-center gap-2 py-1 text-xs hover:underline"
         style={{ color: "var(--b-pitch-600)" }}
       >
         <FaIcon name="arrowLeft" className="w-3 h-3" />
@@ -85,7 +85,7 @@ function SetupHeader({ detail }: { detail: ProductDetail }) {
               Set up a product manager for {product.name}
             </h1>
             {!off && setup.left.length > 0 && (
-              <Pill tone="you">{plural(setup.left.length, "thing")} left</Pill>
+              <Pill tone="warn">{plural(setup.left.length, "thing")} left</Pill>
             )}
           </div>
           <Muted className="block">
@@ -97,22 +97,8 @@ function SetupHeader({ detail }: { detail: ProductDetail }) {
             <ErrorText>{lastProblem(messages)}</ErrorText>
           )}
         </div>
-        {/* The settings are open before it is on, because a product nobody set up is
-            removed there. */}
-        <button
-          type="button"
-          onClick={() => openProduct(product.id, { settings: true })}
-          aria-label="Settings for this product"
-          title="Settings for this product"
-          className="b-btn b-btn-secondary"
-          style={{ width: 32, padding: 0 }}
-        >
-          <FaIcon name="settings" className="w-3.5 h-3.5" />
-        </button>
       </div>
-      <div className="mt-2">
-        <ProductTabs product={product} tab="setup" />
-      </div>
+      <ProductTabs product={product} tab="setup" />
     </header>
   );
 }

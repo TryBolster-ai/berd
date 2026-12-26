@@ -10,13 +10,35 @@ export { Pill, type Tone };
 
 /* Pieces every page of a product uses, so that they look and act the same. */
 
+/** A compact numeric or status count badge. */
+export function CountBadge({
+  count,
+  tone = "plain",
+  label,
+}: {
+  count: number;
+  tone?: "plain" | "info" | "warn" | "bad";
+  label?: string;
+}) {
+  if (!count) return null;
+  return (
+    <span
+      className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-xs font-medium tabular-nums shrink-0"
+      style={TONES[tone]}
+      title={label}
+    >
+      {count}
+    </span>
+  );
+}
+
 /** How many things wait for a person. Nothing when none do. */
 export function YouCount({ count }: { count: number }) {
   if (!count) return null;
   return (
     <span
-      className="text-[11px] leading-4 font-medium rounded-full px-1.5 shrink-0"
-      style={TONES.you}
+      className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full text-xs font-medium tabular-nums shrink-0"
+      style={TONES.info}
       title={`${count} ${count === 1 ? "thing needs" : "things need"} you`}
     >
       {count}
@@ -56,7 +78,16 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={cn("b-card p-5 space-y-3 min-w-0", className)}>
+    <section
+      className={cn(
+        "rounded-(--b-radius-card) p-5 space-y-3 min-w-0",
+        className,
+      )}
+      style={{
+        background: "var(--b-white)",
+        border: "1px solid var(--b-line-card)",
+      }}
+    >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h2 className="b-h text-base flex items-center gap-2">{title}</h2>
         {help && <Muted className="flex-1 min-w-40">{help}</Muted>}

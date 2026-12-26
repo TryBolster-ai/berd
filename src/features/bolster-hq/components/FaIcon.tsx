@@ -108,7 +108,6 @@ import {
   faPaintRoller,
   faPalette,
   faPaperclip,
-  faParachuteBox,
   faPause,
   faPen,
   faPenNib,
@@ -148,6 +147,19 @@ import {
   FontAwesomeIcon,
   type FontAwesomeIconProps,
 } from "@fortawesome/react-fontawesome";
+
+/** Crisp hot-air-balloon icon for the Deploy button. */
+const faHotAirBalloon: IconDefinition = {
+  prefix: "fas",
+  iconName: "parachute-box",
+  icon: [
+    512,
+    512,
+    [],
+    "e001",
+    "M256 16C149.96 16 64 96.59 64 196c0 68.1 40.9 124.2 88.4 166.9 10.6 9.5 19.6 21.8 23.6 35.1h160c4-13.3 13-25.6 23.6-35.1C407.1 320.2 448 264.1 448 196 448 96.59 362.04 16 256 16zm-64 334.6c-41.8-38.4-76-85.8-76-154.6 0-58.1 39.2-108.9 94.8-127.6-24.1 33.4-38.8 79.3-38.8 127.6 0 58.3 16.5 113.1 42.1 154.6H192zm64 0c-22.2-35.9-36-92.8-36-154.6 0-61.8 13.8-118.7 36-154.6 22.2 35.9 36 92.8 36 154.6 0 61.8-13.8 118.7-36 154.6zm64 0h-22.1c25.6-41.5 42.1-96.3 42.1-154.6 0-48.3-14.7-94.2-38.8-127.6C356.8 87.1 396 137.9 396 196c0 68.8-34.2 116.2-76 154.6zM192 432v32c0 17.67 14.33 32 32 32h64c17.67 0 32-14.33 32-32v-32H192z",
+  ],
+};
 
 const FREE_ICONS = {
   alignCenter: faAlignCenter,
@@ -236,7 +248,7 @@ const FREE_ICONS = {
   panelLeft: faBarsStaggered,
   panelRight: faTableColumns,
   paperclip: faPaperclip,
-  parachute: faParachuteBox,
+  parachute: faHotAirBalloon,
   pause: faPause,
   pencil: faPen,
   penTool: faPenNib,

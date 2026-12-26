@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { ErrorText } from "../../workflows/fields";
-import { Muted, plural, Section, useAction } from "../parts";
+import { plural, Section, useAction } from "../parts";
 import type { Change } from "../types";
 import { productApi } from "../useProducts";
 import { Patch } from "./Patch";
 
 /** The files a change touches. The lines themselves come from GitHub, so they are only
-    fetched when someone asks. They are kept here and not in the store, because nobody
-    else needs them and they are gone when the page is left. */
+    fetched when someone asks. */
 export function ChangedFiles({ change }: { change: Change }) {
   const { files } = change;
   const [patches, setPatches] = useState<Map<string, string> | null>(null);
@@ -21,8 +20,8 @@ export function ChangedFiles({ change }: { change: Change }) {
     });
   return (
     <Section
-      title="Files"
-      help={`${plural(files.length, "file")}, ${plural(added, "line")} added and ${removed} removed`}
+      title="Changed files"
+      help={`${plural(files.length, "file")} · +${added} −${removed}`}
       end={
         !patches && (
           <button
@@ -37,21 +36,26 @@ export function ChangedFiles({ change }: { change: Change }) {
       }
     >
       <ErrorText>{error}</ErrorText>
-      <ul>
+      <ul className="divide-y divide-(--b-line-card)">
         {files.map((file) => (
-          <li
-            key={file.path}
-            className="py-2.5 border-t border-(--b-line-card) space-y-2"
-          >
-            <div className="flex items-start justify-between gap-3 text-xs">
-              <span className="min-w-0 break-all">{file.path}</span>
-              <Muted className="shrink-0">
+          <li key={file.path} className="py-2.5 first:pt-0 last:pb-0 space-y-2">
+            <div className="flex items-center justify-between gap-3 text-xs">
+              <span
+                className="min-w-0 font-medium break-all"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                {file.path}
+              </span>
+              <span className="inline-flex items-center gap-2 shrink-0 tabular-nums font-medium">
                 <span className="sr-only">{file.added} added, </span>
                 <span className="sr-only">{file.removed} removed</span>
-                <span aria-hidden>
-                  +{file.added} −{file.removed}
+                <span aria-hidden style={{ color: "var(--b-blueprint)" }}>
+                  +{file.added}
                 </span>
-              </Muted>
+                <span aria-hidden style={{ color: "var(--b-danger-ink)" }}>
+                  −{file.removed}
+                </span>
+              </span>
             </div>
             {patches && (
               <Patch

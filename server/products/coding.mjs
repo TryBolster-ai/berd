@@ -3,6 +3,7 @@ import { LONGEST, waitsForTests } from "../shared/products/changes.mjs";
 import { branchOf } from "./branch.mjs";
 import { writeBrief } from "./brief.mjs";
 import { ProductError, Stopped } from "./errors.mjs";
+import { merge3Way } from "./merge3Way.mjs";
 import { addsKey, holdsKey } from "./offLimits.mjs";
 import { undoWords } from "./pull.mjs";
 import { mustBeChangeable } from "./repos.mjs";
@@ -401,26 +402,81 @@ export function createCoding({
           }
         }
         const remoteHead = await client.head(change.branch);
-        const commitParent =
-          remoteHead ??
-          parentSha ??
-          baseSha ??
-          (await client.head(repo.baseBranch));
+        const latestBase = await client.head(repo.baseBranch);
+        const commitParent = remoteHead ?? parentSha ?? baseSha ?? latestBase;
         if (!commitParent) {
           throw new ProductError(
             `${repo.repo} has no branch ${repo.baseBranch}`,
             409,
           );
         }
-        // Layer the workspace diff onto the exact tree it was diffed against (`parentSha`
-        // or `baseSha`), while parenting the new commit on `commitParent` (`remoteHead` when
-        // the branch already exists) so retries or follow-up sends always fast-forward cleanly.
+        // Automatically rebase & 3-way-merge onto the newest `repo.baseBranch` whenever
+        // `main` has moved ahead since the workspace started, so Deploy / Push & merge
+        // succeeds on the first click without stale-branch conflicts.
         const treeSourceCommit = parentSha ?? baseSha ?? commitParent;
-        const { tree: parentTree } = await client.commitInfo(treeSourceCommit);
+        let baseTreeCommit = treeSourceCommit;
+        let commitParents = [commitParent];
+        let changedOnMain = new Set();
+        let baseFileMap = null;
+        let latestFileMap = null;
+        if (latestBase && latestBase !== treeSourceCommit) {
+          const upstreamDelta = await client
+            .compare(treeSourceCommit, latestBase)
+            .catch(() => null);
+          if (upstreamDelta && Array.isArray(upstreamDelta.files)) {
+            changedOnMain = new Set(
+              upstreamDelta.files.map((f) => String(f.filename || "")),
+            );
+            baseTreeCommit = latestBase;
+            commitParents =
+              remoteHead && remoteHead !== latestBase
+                ? [remoteHead, latestBase]
+                : [latestBase];
+          }
+        }
+        const { tree: parentTree } = await client.commitInfo(baseTreeCommit);
         const treeEntries = [];
+        const conflictingPaths = [];
         for (const item of workspaceFiles) {
           const cleanPath = String(item.path).trim().replace(/^\/+/, "");
           const mode = item.executable ? "100755" : "100644";
+          const touchedOnMain =
+            baseTreeCommit === latestBase && changedOnMain.has(cleanPath);
+          if (touchedOnMain) {
+            if (item.action === "delete" || item.encoding === "base64") {
+              conflictingPaths.push(cleanPath);
+              continue;
+            }
+            if (!baseFileMap) {
+              const [bf, lf] = await Promise.all([
+                client.filesAt(treeSourceCommit),
+                client.filesAt(latestBase),
+              ]);
+              baseFileMap = new Map(bf.map((f) => [f.path, f.sha]));
+              latestFileMap = new Map(lf.map((f) => [f.path, f.sha]));
+            }
+            const baseBlobSha = baseFileMap.get(cleanPath);
+            const latestBlobSha = latestFileMap.get(cleanPath);
+            const [baseText, latestText] = await Promise.all([
+              baseBlobSha ? client.blob(baseBlobSha) : Promise.resolve(""),
+              latestBlobSha ? client.blob(latestBlobSha) : Promise.resolve(""),
+            ]);
+            const merged = merge3Way(
+              baseText,
+              String(item.content ?? ""),
+              latestText,
+            );
+            if (!merged.ok) {
+              conflictingPaths.push(cleanPath);
+              continue;
+            }
+            treeEntries.push({
+              path: cleanPath,
+              mode,
+              text: merged.content,
+            });
+            continue;
+          }
           if (item.action === "delete") {
             treeEntries.push({
               path: cleanPath,
@@ -444,11 +500,17 @@ export function createCoding({
             });
           }
         }
+        if (conflictingPaths.length > 0) {
+          throw new ProductError(
+            `Merge conflict with latest ${repo.baseBranch} in: ${conflictingPaths.slice(0, 6).join(", ")}. Bring these files up to date with ${repo.baseBranch} and try again.`,
+            409,
+          );
+        }
         const author = await store.personOf(personId);
         sha = await client.commit({
           branch: change.branch,
           isNew: !remoteHead,
-          parents: [commitParent],
+          parents: commitParents,
           baseTree: parentTree.sha,
           files: treeEntries,
           message: `${title}\n\n${what}`,

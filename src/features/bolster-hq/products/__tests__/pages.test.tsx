@@ -32,12 +32,31 @@ function open(own: Partial<Product>, home: Partial<ProductsHome> = {}) {
     stage: "on",
     paused: false,
     responsibleId: null,
-    settings: { designSystemId: "s1" },
-    spec: { northStar: null },
+    covers: "",
+    words: [],
+    settings: {
+      build: "ask",
+      changeLimitUsd: 10,
+      deepLimitUsd: 40,
+      monthLimitUsd: 100,
+      designSystemId: "s1",
+      agents: {},
+    },
+    spec: {
+      purpose: "",
+      always: "",
+      goal: "",
+      northStar: null,
+      oldNorthStars: [],
+      updatedBy: null,
+      updatedAt: null,
+    },
     repos: [],
     needsYou: 0,
     nextCheckAt: "2026-01-05T06:00:00Z",
     mayDecide: true,
+    usage: [],
+    keeps: { confirmed: 0, unread: 0 },
     ...own,
   } as unknown as Product;
   const detail = {
@@ -47,6 +66,13 @@ function open(own: Partial<Product>, home: Partial<ProductsHome> = {}) {
     screens: [],
     mockups: [],
     keeps: [],
+    bugs: [],
+    releases: [],
+    people: [],
+    routines: [],
+    competitors: { readAt: null, names: [], rows: [] },
+    lessons: [],
+    spentThisMonth: 0,
     busy: null,
     setup: {
       repos: false,
@@ -82,20 +108,31 @@ beforeEach(() => {
 });
 
 describe("the pages of a product", () => {
-  it("open on the setup until it is on, with the chat beside it", async () => {
+  it("open on the setup until it is on, with Build and Product chat beside it", async () => {
     const user = userEvent.setup();
     open({ stage: "setup" });
     expect(button("Set up")).toHaveAttribute("aria-current", "page");
-    await user.click(button("Chat"));
+    await user.click(button("Build"));
+    await user.click(button("Product chat"));
     expect(screen.getByRole("log", { name: "Messages" })).toBeInTheDocument();
     expect(screen.getByText(/builds nothing you ask for/)).toBeInTheDocument();
   });
 
-  it("open on the chat once it is on", () => {
+  it("open on Overview once it is on, with Overview, Build, and Settings tabs", () => {
     open({});
     noButton("Set up");
-    expect(button("Chat")).toHaveAttribute("aria-current", "page");
+    expect(button("Overview")).toHaveAttribute("aria-current", "page");
+    const pages = within(
+      screen.getByRole("navigation", { name: "Pages of this product" }),
+    );
+    expect(pages.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Overview",
+      "Build",
+      "Settings",
+    ]);
     expect(screen.getByText(/Next check/)).toBeInTheDocument();
+    expect(screen.getByText("Master spec")).toBeInTheDocument();
+    expect(screen.getByText("Master design")).toBeInTheDocument();
   });
 
   it("say at the top of each what is not connected yet", async () => {
@@ -104,7 +141,7 @@ describe("the pages of a product", () => {
     open({});
     expect(button("Connect GitHub")).toBeInTheDocument();
     noButton("Connect an AI account");
-    await user.click(button("Design"));
+    await user.click(button("Build"));
     expect(button("Connect GitHub")).toBeInTheDocument();
   });
 
@@ -118,10 +155,40 @@ describe("the pages of a product", () => {
   it("keep what somebody has written while they look at another one", async () => {
     const user = userEvent.setup();
     open({});
+    await user.click(button("Build"));
+    await user.click(button("Product chat"));
     await user.type(screen.getByLabelText(/Ask @visits/), "Show the tide");
-    await user.click(button("Design"));
-    await user.click(button("Chat"));
+    await user.click(button("Overview"));
+    await user.click(button("Build"));
+    await user.click(button("Product chat"));
     expect(screen.getByLabelText(/Ask @visits/)).toHaveValue("Show the tide");
+  });
+
+  it("opens Master spec, Master design, and Settings under the 3-tab header", async () => {
+    const user = userEvent.setup();
+    open({});
+    const [openSpec] = screen.getAllByRole("button", {
+      name: "Open & iterate",
+    });
+    await user.click(openSpec);
+    expect(useProducts.getState().place).toMatchObject({ tab: "spec" });
+    expect(button("Overview")).toHaveAttribute("aria-current", "page");
+    expect(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText(
+        "Master spec",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(button("Overview"));
+    await user.click(
+      screen.getAllByRole("button", { name: "Open & iterate" })[1],
+    );
+    expect(useProducts.getState().place).toMatchObject({ tab: "design" });
+    expect(button("Overview")).toHaveAttribute("aria-current", "page");
+
+    await user.click(button("Settings"));
+    expect(useProducts.getState().place).toMatchObject({ settings: true });
+    expect(button("Settings")).toHaveAttribute("aria-current", "page");
   });
 });
 
@@ -138,15 +205,15 @@ describe("a product without a product manager", () => {
   const withRepo = (over = {}) =>
     ({ repos: [{ ...repo, ...over }] }) as unknown as Partial<Product>;
 
-  it("opens on the code when that may be changed, with all its pages", async () => {
+  it("opens on Build when code may be changed, with Set up, Overview, Build, and Settings", async () => {
     const user = userEvent.setup();
     open({ stage: "off", ...withRepo() });
-    expect(button("Code")).toHaveAttribute("aria-current", "page");
+    expect(button("Build")).toHaveAttribute("aria-current", "page");
     expect(
       pages()
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Set up", "Chat", "Design", "Spec", "Work", "Code", "Health"]);
+    ).toEqual(["Set up", "Overview", "Build", "Settings"]);
     // The setup is still there for whoever wants a product manager.
     await user.click(button("Set up"));
     expect(screen.getByText("What a product manager does")).toBeInTheDocument();
@@ -165,17 +232,16 @@ describe("a product without a product manager", () => {
     );
   });
 
-  it("asks for GitHub on the Code tab, and for no AI account", async () => {
+  it("asks for GitHub on Coding desk, and for no AI account", async () => {
     const user = userEvent.setup();
     setConnected({});
-    open({ stage: "off" });
-    await user.click(button("Code"));
+    open({ stage: "off", ...withRepo() });
     expect(button("Connect GitHub")).toBeInTheDocument();
     expect(
       screen.getByText(/opens the pull request there/),
     ).toBeInTheDocument();
     noButton("Connect an AI account");
-    await user.click(button("Chat"));
+    await user.click(button("Overview"));
     expect(button("Connect an AI account")).toBeInTheDocument();
   });
 

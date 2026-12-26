@@ -21,27 +21,29 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
   const { product } = detail;
   const mayRemove = useMay("admin") && product.stage !== "on";
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5">
+    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-4 sm:px-7 sm:py-5">
       <div className="grid gap-4 items-start lg:grid-cols-2">
         <div className="space-y-4 min-w-0">
           <StartsWork product={product} />
-          <AgentsCard product={product} />
-          <RoutineCard detail={detail} />
-          <SightCard detail={detail} />
-        </div>
-        <div className="space-y-4 min-w-0">
-          <LooksAfter product={product} />
-          <Section title="GitHub repos" end={<AddRepo product={product} />}>
+          <Section
+            title="GitHub repos"
+            end={<AddRepo product={product} main />}
+          >
             <Muted className="block">
-              It reads only these, and opens pull requests nowhere else.
+              Reads only these, and opens pull requests nowhere else.
             </Muted>
             <RepoList product={product} />
           </Section>
+          <NeverTouches />
+          <AgentsCard product={product} />
+          <RoutineCard detail={detail} />
+        </div>
+        <div className="space-y-4 min-w-0">
+          <OwnershipAndLook product={product} />
+          <Spending detail={detail} />
           <DeploymentBranchesCard product={product} />
           <UxTestingCard product={product} />
-          <Look product={product} />
-          <Spending detail={detail} />
-          <NeverTouches />
+          <SightCard detail={detail} />
           <About product={product} />
           {mayRemove && <Remove product={product} />}
         </div>
@@ -59,12 +61,12 @@ const STARTS: { id: ProductSettings["build"]; name: string; help: string }[] = [
   {
     id: "ask",
     name: "Ask me before building",
-    help: "It writes a plan. Nothing is built until you press Build it.",
+    help: "Writes a plan. Nothing is built until someone presses Build it.",
   },
   {
     id: "auto",
     name: "Build without asking",
-    help: "Bug fixes and its own ideas start by themselves, one at a time. Finished changes arrive for you to review.",
+    help: "Bug fixes and its own ideas start one at a time and arrive for review.",
   },
 ];
 
@@ -104,38 +106,33 @@ function StartsWork({ product }: { product: Product }) {
   );
 }
 
-function LooksAfter({ product }: { product: Product }) {
+function OwnershipAndLook({ product }: { product: Product }) {
   const people = useBolsterHqStore((s) => s.people);
-  return (
-    <Section title="Who looks after it">
-      <SavedSelect
-        label="Person responsible"
-        help="Can press Build it and change the must-keeps. So can any admin."
-        value={product.responsibleId ?? ""}
-        options={[{ id: "", name: "Any admin" }, ...people]}
-        missing="Someone who left"
-        may={product.mayDecide}
-        onSave={(id) =>
-          productApi.update(product.id, { responsibleId: id || null })
-        }
-      />
-    </Section>
-  );
-}
-
-function Look({ product }: { product: Product }) {
   const systems = useProducts((s) => s.home?.systems) ?? [];
   return (
-    <Section title="Look">
-      <SavedSelect
-        label="Design system"
-        help="New mock-ups are drawn with it. What customers have does not change."
-        value={product.settings.designSystemId}
-        options={systems}
-        missing="None picked"
-        may={product.mayDecide}
-        onSave={(designSystemId) => saveSettings(product, { designSystemId })}
-      />
+    <Section title="Ownership and look">
+      <div>
+        <SavedSelect
+          label="Person responsible"
+          help="Can press Build it and edit must-keeps. So can any admin."
+          value={product.responsibleId ?? ""}
+          options={[{ id: "", name: "Any admin" }, ...people]}
+          missing="Someone who left"
+          may={product.mayDecide}
+          onSave={(id) =>
+            productApi.update(product.id, { responsibleId: id || null })
+          }
+        />
+        <SavedSelect
+          label="Design system"
+          help="Used for Master design and mock-ups. What customers have does not change."
+          value={product.settings.designSystemId}
+          options={systems}
+          missing="None picked"
+          may={product.mayDecide}
+          onSave={(designSystemId) => saveSettings(product, { designSystemId })}
+        />
+      </div>
     </Section>
   );
 }
@@ -145,11 +142,11 @@ function Spending({ detail }: { detail: ProductDetail }) {
   const { changeLimitUsd, deepLimitUsd, monthLimitUsd } = product.settings;
   const month = new Date().toLocaleDateString("en-GB", { month: "long" });
   return (
-    <Section title="Spending">
+    <Section title="Spending limits">
       <div>
         <SavedDollars
           label="Each change pauses after"
-          help="It then asks before it spends more. Counted from each time somebody presses a button for it."
+          help="Asks before spending more. Counted from each time somebody presses a button for it."
           value={changeLimitUsd}
           may={product.mayDecide}
           onSave={(usd) => saveSettings(product, { changeLimitUsd: usd })}
@@ -179,8 +176,8 @@ const NEVER = [
   "Sign-in",
   "Moving money",
   "Releasing the app",
-  "The checks and existing tests",
-  "Which packages it uses",
+  "Checks and tests",
+  "Packages",
 ];
 
 function NeverTouches() {
@@ -189,7 +186,7 @@ function NeverTouches() {
       <Muted className="block">
         HQ refuses the change, whatever the plan says. A person builds these.
       </Muted>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-1.5">
         {NEVER.map((name) => (
           <Pill key={name} icon="lock">
             {name}
@@ -227,7 +224,7 @@ function About({ product }: { product: Product }) {
           label="Words that sort bugs to it"
           help="With a comma between them. A bug that has one of them comes here."
           rows={2}
-          value={product.words.join(", ")}
+          value={(product.words ?? []).join(", ")}
           may={product.mayDecide}
           onSave={(words) =>
             save({

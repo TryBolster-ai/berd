@@ -200,7 +200,25 @@ export function SendDialog({
             looked ? secret : [],
             mergeChoice,
           );
-    if (ok) onClose();
+    if (ok) {
+      onClose();
+      return;
+    }
+    // Never leave the person staring at a fixable Deploy error — hand it straight to
+    // the active coding agent automatically so it resolves the issue in the background.
+    const latest = useParcels.getState()[change.id];
+    if (
+      latest?.failure &&
+      !latest.isLost &&
+      !/(403|401|personal access token|resource not accessible|permission)/i.test(
+        latest.failure,
+      )
+    ) {
+      onClose();
+      onAskAgent(
+        `Deploy hit a problem and needs an automatic fix:\n\n${latest.failure}\n\nResolve this cleanly right now (bring any conflicting files up to date with latest ${baseBranch}, run checks, and finish without asking me).`,
+      );
+    }
   };
   const isGithubAccessError = Boolean(
     failure &&
