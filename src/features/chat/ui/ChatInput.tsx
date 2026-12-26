@@ -1832,14 +1832,20 @@ export function ChatInput({
                             type="button"
                             onClick={() => handleSteerQueuedMessage("all")}
                             className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium text-current opacity-75 hover:bg-surface-chat-responding-pill-fg/15 hover:opacity-100"
-                            aria-label="Steer all"
-                            title="Steer with all queued messages"
+                            aria-label={t("toolbar.steerAll", {
+                              defaultValue: "Steer all",
+                            })}
+                            title={t("toolbar.steerAllQueued", {
+                              defaultValue: "Steer with all queued messages",
+                            })}
                           >
                             <IconCornerDownLeft
                               className="size-3"
                               aria-hidden="true"
                             />
-                            Steer all
+                            {t("toolbar.steerAll", {
+                              defaultValue: "Steer all",
+                            })}
                           </button>
                         </div>
                       ) : null}

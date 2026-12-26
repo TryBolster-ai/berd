@@ -1,9 +1,39 @@
 import { readPicks } from "./agents.mjs";
 import { ProductError } from "./errors.mjs";
 import { isTimezone, nextRun, readTime, ROUTINES } from "./schedule.mjs";
-import { needed, newId, nowIso, text, toKeep } from "./store.mjs";
+import {
+  DEFAULT_DEPLOY,
+  needed,
+  newId,
+  nowIso,
+  text,
+  toKeep,
+} from "./store.mjs";
 
 const BRANCH = /^[\w./-]{1,120}$/;
+const RELEASE_NUM = /^release-(\d{4,})$/i;
+
+function nextReleaseNumberFrom(deploy) {
+  let maxNum = Math.max(1000, Number(deploy?.nextReleaseNumber || 1001) - 1);
+  for (const target of deploy?.releaseTargets ?? []) {
+    const match = RELEASE_NUM.exec(
+      String(target?.branch ?? target?.name ?? ""),
+    );
+    if (match) maxNum = Math.max(maxNum, Number(match[1]));
+  }
+  return maxNum + 1;
+}
+
+function expandEndpointTemplate(template, branch) {
+  const clean = text(template, 300) || DEFAULT_DEPLOY.endpointTemplate;
+  const slug = branch
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return clean
+    .replaceAll("{branch}", slug || branch)
+    .replaceAll("{name}", slug || branch);
+}
 
 /** What people decide about a product: its settings, repos, spec and must-keeps. */
 export function createSpec({ db, store, github, findModel }) {
@@ -108,6 +138,66 @@ export function createSpec({ db, store, github, findModel }) {
           throw new ProductError("That design system is gone");
         settings.designSystemId = id;
       }
+      if (wanted.deploy && typeof wanted.deploy === "object") {
+        const currentDeploy = {
+          ...DEFAULT_DEPLOY,
+          ...(product.settings?.deploy ?? {}),
+        };
+        const branchName = (value, fallback) => {
+          const clean = text(value, 120) || fallback;
+          if (!BRANCH.test(clean))
+            throw new ProductError(`"${clean}" is not a valid branch name`);
+          return clean;
+        };
+        const nextNum =
+          wanted.deploy.nextReleaseNumber !== undefined
+            ? Math.max(
+                1001,
+                Math.floor(Number(wanted.deploy.nextReleaseNumber) || 1001),
+              )
+            : currentDeploy.nextReleaseNumber;
+        settings.deploy = {
+          ...currentDeploy,
+          ...(wanted.deploy.autoManage !== undefined
+            ? { autoManage: Boolean(wanted.deploy.autoManage) }
+            : {}),
+          ...(wanted.deploy.liveBranch !== undefined
+            ? {
+                liveBranch: branchName(
+                  wanted.deploy.liveBranch,
+                  currentDeploy.liveBranch,
+                ),
+              }
+            : {}),
+          ...(wanted.deploy.stagingBranch !== undefined
+            ? {
+                stagingBranch: branchName(
+                  wanted.deploy.stagingBranch,
+                  currentDeploy.stagingBranch,
+                ),
+              }
+            : {}),
+          ...(wanted.deploy.nextBranch !== undefined
+            ? {
+                nextBranch: branchName(
+                  wanted.deploy.nextBranch,
+                  currentDeploy.nextBranch,
+                ),
+              }
+            : {}),
+          ...(wanted.deploy.endpointTemplate !== undefined
+            ? {
+                endpointTemplate:
+                  text(wanted.deploy.endpointTemplate, 300) ||
+                  DEFAULT_DEPLOY.endpointTemplate,
+              }
+            : {}),
+          nextReleaseNumber: nextNum,
+          releaseTargets: Array.isArray(currentDeploy.releaseTargets)
+            ? currentDeploy.releaseTargets
+            : [],
+        };
+      }
       const agents = await readPicks(wanted.agents, findModel);
       if (Object.keys({ ...settings, ...agents }).length)
         await store.updateJson(product.id, "settings_json", (now) => ({
@@ -202,6 +292,100 @@ export function createSpec({ db, store, github, findModel }) {
         id,
         product.id,
       ]);
+      store.announce(product.id);
+    },
+
+    /** Creates an isolated single-release staging branch (`release-1xxx`) cleanly off the
+        product's live branch and provisions its staging endpoint URL. */
+    async createReleaseTarget(product, input = {}) {
+      const deploy = {
+        ...DEFAULT_DEPLOY,
+        ...(product.settings?.deploy ?? {}),
+        releaseTargets: Array.isArray(product.settings?.deploy?.releaseTargets)
+          ? product.settings.deploy.releaseTargets
+          : [],
+      };
+      const repo =
+        (input.repoId
+          ? product.repos.find((r) => r.id === input.repoId)
+          : null) ??
+        product.repos.find((r) => r.access === "change") ??
+        product.repos[0];
+      const nextNum = nextReleaseNumberFrom(deploy);
+      const rawName = text(input.name, 80) || `release-${nextNum}`;
+      if (!BRANCH.test(rawName))
+        throw new ProductError(
+          `"${rawName}" is not a valid release branch name`,
+        );
+      if (deploy.releaseTargets.some((t) => t.branch === rawName))
+        throw new ProductError(`Release target "${rawName}" already exists`);
+      const fromBranch =
+        text(input.fromBranch, 120) ||
+        deploy.liveBranch ||
+        repo?.liveBranch ||
+        repo?.baseBranch ||
+        "main";
+
+      if (repo) {
+        const client = await github.open(repo);
+        const sourceSha =
+          (await client.head(fromBranch)) ??
+          (await client.head(repo.liveBranch)) ??
+          (await client.head(repo.baseBranch));
+        if (!sourceSha)
+          throw new ProductError(
+            `${repo.repo} has no branch ${fromBranch}`,
+            409,
+          );
+        await client.ensureBranch(rawName, sourceSha);
+      }
+
+      const match = RELEASE_NUM.exec(rawName);
+      const bumpedNumber = match
+        ? Math.max(nextNum + 1, Number(match[1]) + 1)
+        : nextNum + 1;
+      const target = {
+        id: newId("reltarget"),
+        name: rawName,
+        branch: rawName,
+        fromBranch,
+        endpointUrl:
+          text(input.endpointUrl, 300) ||
+          expandEndpointTemplate(deploy.endpointTemplate, rawName),
+        createdAt: nowIso(),
+      };
+      await store.updateJson(product.id, "settings_json", (now) => {
+        const prev = { ...DEFAULT_DEPLOY, ...(now.deploy ?? {}) };
+        const prevTargets = Array.isArray(prev.releaseTargets)
+          ? prev.releaseTargets
+          : [];
+        return {
+          ...now,
+          deploy: {
+            ...prev,
+            nextReleaseNumber: bumpedNumber,
+            releaseTargets: [target, ...prevTargets].slice(0, 40),
+          },
+        };
+      });
+      store.announce(product.id);
+      return { target, nextReleaseNumber: bumpedNumber };
+    },
+
+    async removeReleaseTarget(product, targetId) {
+      await store.updateJson(product.id, "settings_json", (now) => {
+        const prev = { ...DEFAULT_DEPLOY, ...(now.deploy ?? {}) };
+        const prevTargets = Array.isArray(prev.releaseTargets)
+          ? prev.releaseTargets
+          : [];
+        return {
+          ...now,
+          deploy: {
+            ...prev,
+            releaseTargets: prevTargets.filter((t) => t.id !== targetId),
+          },
+        };
+      });
       store.announce(product.id);
     },
 

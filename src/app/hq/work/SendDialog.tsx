@@ -2,9 +2,14 @@ import { LONGEST } from "@hq-shared/products/changes.mjs";
 import { useState } from "react";
 import { openApp } from "@/features/bolster-hq/apps/useApps";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
-import { Muted } from "@/features/bolster-hq/products/parts";
+import { Muted, useAction } from "@/features/bolster-hq/products/parts";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
-import type { Change } from "@/features/bolster-hq/products/types";
+import type {
+  Change,
+  DeployTargetChoice,
+  Product,
+} from "@/features/bolster-hq/products/types";
+import { productApi } from "@/features/bolster-hq/products/useProducts";
 import {
   ErrorText,
   INPUT_CLASS,
@@ -38,6 +43,7 @@ const DOING: Record<SendStep, string> = {
     It can be closed while it sends: the header says that it is on its way, and here is how
     far it is and why it failed when it did. */
 export function SendDialog({
+  product,
   change,
   work,
   baseBranch,
@@ -47,6 +53,7 @@ export function SendDialog({
   onClose,
   onAskAgent,
 }: {
+  product?: Product;
   change: Change;
   work: LocalWork;
   baseBranch: string;
@@ -60,6 +67,19 @@ export function SendDialog({
   const parcel = useParcels((s) => s[change.id]);
   // Sending runs the project's own Git hooks.
   const isLookedAt = useIsLookedAt(change.id);
+  const deployConfig = product?.settings.deploy;
+  const autoManage = Boolean(deployConfig?.autoManage);
+  const [selectedTarget, setSelectedTarget] = useState<DeployTargetChoice>(
+    () => ({
+      kind: "next",
+      branch: deployConfig?.nextBranch ?? "next",
+    }),
+  );
+  const {
+    busy: creatingRelease,
+    error: releaseError,
+    run: runCreateRelease,
+  } = useAction();
   const [suggested] = useState<Words>(() => ({
     title: change.title,
     what: lastSummary(
@@ -80,22 +100,90 @@ export function SendDialog({
     !leak &&
     (looked || !secret.length);
 
+  const deployOptions: Array<{
+    key: string;
+    choice: DeployTargetChoice;
+    label: string;
+    branch: string;
+    detail: string;
+  }> =
+    autoManage && deployConfig
+      ? [
+          {
+            key: "next",
+            choice: { kind: "next", branch: deployConfig.nextBranch },
+            label: "Next (default)",
+            branch: deployConfig.nextBranch,
+            detail: "One-way testing ground",
+          },
+          {
+            key: "staging",
+            choice: { kind: "staging", branch: deployConfig.stagingBranch },
+            label: "Staging",
+            branch: deployConfig.stagingBranch,
+            detail: `Auto-rolls up into ${deployConfig.nextBranch}`,
+          },
+          {
+            key: "live",
+            choice: { kind: "live", branch: deployConfig.liveBranch },
+            label: "Live",
+            branch: deployConfig.liveBranch,
+            detail: `Auto-rolls up into ${deployConfig.stagingBranch} & ${deployConfig.nextBranch}`,
+          },
+          ...(deployConfig.releaseTargets ?? []).map((target) => ({
+            key: `release:${target.id}`,
+            choice: {
+              kind: "release" as const,
+              branch: target.branch,
+              targetId: target.id,
+            },
+            label: target.name,
+            branch: target.branch,
+            detail: target.endpointUrl || "Isolated release branch",
+          })),
+        ]
+      : [];
+
+  const activeKey =
+    selectedTarget.kind === "release" && selectedTarget.targetId
+      ? `release:${selectedTarget.targetId}`
+      : selectedTarget.kind;
+
+  const createRelease = () => {
+    if (!product) return;
+    void runCreateRelease(async () => {
+      const res = await productApi.createReleaseTarget(product.id, {});
+      setSelectedTarget({
+        kind: "release",
+        branch: res.target.branch,
+        targetId: res.target.id,
+      });
+    });
+  };
+
   const send = async (mergeChoice: MergeChoice = false) => {
     const trimmed = {
       title: words.title.trim(),
       what: words.what.trim(),
       tryIt: words.tryIt.trim(),
     };
-    if (
-      await sendWork(
-        change,
-        trimmed,
-        baseBranch,
-        looked ? secret : [],
-        mergeChoice,
-      )
-    )
-      onClose();
+    const ok = autoManage
+      ? await sendWork(
+          change,
+          trimmed,
+          baseBranch,
+          looked ? secret : [],
+          mergeChoice,
+          selectedTarget,
+        )
+      : await sendWork(
+          change,
+          trimmed,
+          baseBranch,
+          looked ? secret : [],
+          mergeChoice,
+        );
+    if (ok) onClose();
   };
   const isGithubAccessError = Boolean(
     failure &&
@@ -156,6 +244,70 @@ export function SendDialog({
           . The tests run, and then a person merges it. Whoever can read{" "}
           {work.repo} can read this too.
         </p>
+        {autoManage && deployConfig && (
+          <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className="text-xs font-medium"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                Deploy target
+              </span>
+              {product?.mayDecide && (
+                <Button
+                  kind="quiet"
+                  icon="plus"
+                  disabled={creatingRelease || Boolean(step)}
+                  onClick={createRelease}
+                >
+                  New release-{deployConfig.nextReleaseNumber}
+                </Button>
+              )}
+            </div>
+            <div className="grid gap-1.5 sm:grid-cols-3">
+              {deployOptions.map((opt) => {
+                const picked = activeKey === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    aria-pressed={picked}
+                    onClick={() => setSelectedTarget(opt.choice)}
+                    className="text-left rounded-(--b-radius) px-2.5 py-2 border transition"
+                    style={
+                      picked
+                        ? {
+                            borderColor: "var(--b-focus)",
+                            background: "var(--b-selected-bg)",
+                          }
+                        : {
+                            borderColor: "var(--b-line-card)",
+                            background: "var(--b-white)",
+                          }
+                    }
+                  >
+                    <div
+                      className="text-xs font-medium truncate"
+                      style={{ color: "var(--b-pitch)" }}
+                    >
+                      {opt.label}{" "}
+                      <span
+                        className="font-normal"
+                        style={{ color: "var(--b-pitch-600)" }}
+                      >
+                        ({opt.branch})
+                      </span>
+                    </div>
+                    <Muted className="block truncate mt-0.5">
+                      {opt.detail}
+                    </Muted>
+                  </button>
+                );
+              })}
+            </div>
+            <ErrorText>{releaseError}</ErrorText>
+          </div>
+        )}
         <Labelled label="Title">
           <input
             value={words.title}

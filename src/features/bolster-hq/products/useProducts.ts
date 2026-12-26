@@ -10,6 +10,8 @@ import type {
   Change,
   CodingStart,
   Competitors,
+  DeployTargetChoice,
+  DeployTargetKind,
   DesignSystem,
   HealthTab,
   Mockup,
@@ -18,6 +20,7 @@ import type {
   ProductRepo,
   ProductsHome,
   ProductTab,
+  ReleaseTarget,
   RoutineKind,
   SystemValues,
 } from "./types";
@@ -291,6 +294,27 @@ export const productApi = {
     change(id, "PATCH", `/${id}/repos/${repoId}`, repo),
   removeRepo: (id: string, repoId: string) =>
     change(id, "DELETE", `/${id}/repos/${repoId}`),
+  createReleaseTarget: (
+    id: string,
+    input: {
+      repoId?: string;
+      name?: string;
+      fromBranch?: string;
+      endpointUrl?: string;
+    } = {},
+  ) =>
+    change<{ target: ReleaseTarget; nextReleaseNumber: number }>(
+      id,
+      "POST",
+      `/${id}/release-targets`,
+      input,
+    ),
+  removeReleaseTarget: (id: string, targetId: string) =>
+    change<{ ok: boolean }>(
+      id,
+      "DELETE",
+      `/${id}/release-targets/${encodeURIComponent(targetId)}`,
+    ),
 
   /** Its routines keep the time of whoever sets it up, until somebody changes that. */
   startSetup: (id: string) =>
@@ -450,14 +474,19 @@ export const productApi = {
       tryIt?: string;
       mergeWhenReady?: boolean;
       mergeNow?: boolean;
+      deployTarget?: DeployTargetChoice;
     },
   ) =>
-    change<{ changeId: string; prNumber: number; prUrl: string; sha?: string }>(
-      change_.productId,
-      "POST",
-      `/changes/${change_.id}/send`,
-      work,
-    ),
+    change<{
+      changeId: string;
+      prNumber: number;
+      prUrl: string;
+      sha?: string;
+      deployedBranch?: string;
+      deployedTarget?: DeployTargetKind;
+      deployedUrl?: string;
+      rolledUpTo?: string[];
+    }>(change_.productId, "POST", `/changes/${change_.id}/send`, work),
   /** Merges exactly the version that is on the screen. `anyway` is the person's second
       yes, which the server wants when a check did not pass. */
   merge: async (change_: Change, { anyway }: { anyway?: boolean } = {}) => {

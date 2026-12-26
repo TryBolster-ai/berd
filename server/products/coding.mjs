@@ -81,6 +81,7 @@ export function createCoding({
   pulls,
   look,
   mergeFor,
+  promoteBranch,
 }) {
   /** The repo a change is made in. One that was begun stays where its branch is. */
   function repoFor(product, repoId, change = null) {
@@ -458,7 +459,56 @@ export function createCoding({
           409,
         );
       }
-      const { files } = await client.compare(repo.baseBranch, sha);
+      const deployCfg = product.settings?.deploy;
+      let targetBranch = repo.baseBranch;
+      let deployedTarget =
+        targetBranch === repo.liveBranch ? "live" : "staging";
+      let deployedUrl;
+      if (deployCfg?.autoManage) {
+        const choice = typed.deployTarget ?? { kind: "next" };
+        if (choice.kind === "live") {
+          targetBranch =
+            deployCfg.liveBranch || repo.liveBranch || repo.baseBranch;
+          deployedTarget = "live";
+        } else if (choice.kind === "staging") {
+          targetBranch = deployCfg.stagingBranch || "develop";
+          deployedTarget = "staging";
+        } else if (choice.kind === "release") {
+          const found = (deployCfg.releaseTargets ?? []).find(
+            (t) =>
+              (choice.targetId && t.id === choice.targetId) ||
+              (choice.branch && t.branch === choice.branch),
+          );
+          if (!found)
+            throw new ProductError(
+              "Selected release target was not found",
+              404,
+            );
+          targetBranch = found.branch;
+          deployedTarget = "release";
+          deployedUrl = found.endpointUrl;
+        } else {
+          targetBranch = deployCfg.nextBranch || "next";
+          deployedTarget = "next";
+        }
+        if (
+          !deployedUrl &&
+          deployedTarget !== "live" &&
+          deployCfg.endpointTemplate
+        ) {
+          deployedUrl = deployCfg.endpointTemplate.replaceAll(
+            "{branch}",
+            targetBranch,
+          );
+        }
+        const liveSeed =
+          (await client.head(deployCfg.liveBranch || repo.liveBranch)) ??
+          (await client.head(repo.baseBranch));
+        if (liveSeed) await client.ensureBranch(targetBranch, liveSeed);
+      }
+
+      const targetRepo = { ...repo, baseBranch: targetBranch };
+      const { files } = await client.compare(targetBranch, sha);
       if (!files.length)
         throw new ProductError(
           "Nothing is different from what is there already",
@@ -472,23 +522,29 @@ export function createCoding({
           409,
         );
 
-      const next = { ...change, title, plan: planFor(change, { what, tryIt }) };
+      const nextPlan = {
+        ...planFor(change, { what, tryIt }),
+        deployedBranch: targetBranch,
+        deployedTarget,
+        ...(deployedUrl ? { deployedUrl } : {}),
+      };
+      const next = { ...change, title, plan: nextPlan };
       const about = {
         summary: { seen: what, how: tryIt },
-        checks: pulls.toKnow(repo, files),
+        checks: pulls.toKnow(targetRepo, files),
         by: `Made by a person on their own computer with ${agentName(change.coder.harness)}, in Bolster HQ`,
       };
       // What was typed now counts, also when an earlier one is there.
       if (known)
         await client.changePull(
           known.number,
-          await pulls.words(next, repo, about),
+          await pulls.words(next, targetRepo, about),
         );
       try {
         const pull = await pulls.offer(next, {
           ...about,
           client,
-          repo,
+          repo: targetRepo,
           branch: change.branch,
           sha,
           files,
@@ -505,18 +561,75 @@ export function createCoding({
             repairs: 1,
           },
         });
+        const rolledUpTo = [];
         if (typed.mergeNow && mergeFor) {
           const sentChange = await store.change(change.id);
           await mergeFor(personId, sentChange, product, {
             sha,
             anyway: true,
+            targetBranch,
           });
+          // Automatic roll-up when auto-managed deployment branches are enabled:
+          // Live -> Staging -> Next; Staging -> Next; Next & isolated release-1xxx stay one-way/isolated.
+          if (deployCfg?.autoManage && promoteBranch) {
+            const liveB = deployCfg.liveBranch || repo.liveBranch;
+            const stagingB = deployCfg.stagingBranch || "develop";
+            const nextB = deployCfg.nextBranch || "next";
+            if (deployedTarget === "live") {
+              if (
+                stagingB &&
+                stagingB !== liveB &&
+                (await promoteBranch(repo, personId, {
+                  fromBranch: liveB,
+                  toBranch: stagingB,
+                  message: `Roll up ${liveB} into ${stagingB} after deploying "${title}"`,
+                }))
+              ) {
+                rolledUpTo.push(stagingB);
+              }
+              const sourceForNext = stagingB || liveB;
+              if (
+                nextB &&
+                nextB !== sourceForNext &&
+                (await promoteBranch(repo, personId, {
+                  fromBranch: sourceForNext,
+                  toBranch: nextB,
+                  message: `Roll up ${sourceForNext} into ${nextB} after deploying "${title}"`,
+                }))
+              ) {
+                rolledUpTo.push(nextB);
+              }
+            } else if (deployedTarget === "staging") {
+              if (
+                nextB &&
+                nextB !== stagingB &&
+                (await promoteBranch(repo, personId, {
+                  fromBranch: stagingB,
+                  toBranch: nextB,
+                  message: `Roll up ${stagingB} into ${nextB} after deploying "${title}"`,
+                }))
+              ) {
+                rolledUpTo.push(nextB);
+              }
+            }
+          }
         }
         const hasWorkspaceFiles = Array.isArray(workspaceFiles);
+        const includeDeployMeta = Boolean(
+          deployCfg?.autoManage || typed.deployTarget,
+        );
         return {
           changeId: change.id,
           prNumber: pull.number,
           prUrl: pull.html_url,
+          ...(includeDeployMeta
+            ? {
+                deployedBranch: targetBranch,
+                deployedTarget,
+                ...(deployedUrl ? { deployedUrl } : {}),
+              }
+            : {}),
+          ...(rolledUpTo.length ? { rolledUpTo } : {}),
           ...(hasWorkspaceFiles ? { sha } : {}),
         };
       } catch (err) {

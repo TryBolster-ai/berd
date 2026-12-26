@@ -10,6 +10,7 @@ import { AddProductDialog } from "./AddProductDialog";
 import {
   type LocalChangeAttention,
   type LocalChangeSummary,
+  type LocalCommitState,
   needsYouNow,
   useLocalChangesSummary,
 } from "../store/localChangesSummary";
@@ -32,6 +33,30 @@ export const ATTENTION_ICON: Record<
   ready: { icon: "check", color: "var(--b-green-900)" },
   working: { icon: "refresh", spin: true },
   idle: { icon: "code" },
+};
+
+/** Commit/progress status shown on product session rows in the Stuff sidebar so people
+    can tell at a glance whether a session is committed, uncommitted, or in progress. */
+export const COMMIT_STATE_ICON: Record<
+  LocalCommitState,
+  { icon: FaIconName; color: string; spin?: boolean; label: string }
+> = {
+  in_progress: {
+    icon: "refresh",
+    color: "var(--b-blue-800, var(--b-pitch-600))",
+    spin: true,
+    label: "In progress",
+  },
+  uncommitted: {
+    icon: "pencil",
+    color: "var(--b-orange-900)",
+    label: "Uncommitted",
+  },
+  committed: {
+    icon: "checkCircle",
+    color: "var(--b-green-900)",
+    label: "Committed",
+  },
 };
 
 /** The products `isListed` names, any product with active changes on this computer, and the
@@ -186,13 +211,14 @@ function LocalChangeNavRow({
   item: LocalChangeSummary;
   active: boolean;
 }) {
-  const { icon, color, spin } = ATTENTION_ICON[item.attention];
+  const { icon, color, spin, label } = COMMIT_STATE_ICON[item.commitState];
   const urgent = needsYouNow(item.attention);
+  const branchSuffix = item.deployedBranch ? ` · ${item.deployedBranch}` : "";
   return (
     <button
       type="button"
       aria-current={active || undefined}
-      title={`${item.title} — ${item.status}`}
+      title={`${item.title} — ${label} · ${item.status}${branchSuffix}`}
       onClick={() =>
         openProduct(item.productId, { tab: "code", codingId: item.changeId })
       }
@@ -212,7 +238,7 @@ function LocalChangeNavRow({
           spin={spin}
           className="w-3 h-3 shrink-0"
           style={{
-            color: active ? undefined : (color ?? "var(--b-pitch-500)"),
+            color: active ? undefined : color,
           }}
         />
         <span className={`truncate ${urgent ? "font-medium" : ""}`}>
@@ -222,11 +248,7 @@ function LocalChangeNavRow({
       <span
         className="text-[11px] shrink-0 truncate max-w-24"
         style={{
-          color: active
-            ? "inherit"
-            : urgent
-              ? (color ?? "var(--b-pitch)")
-              : "var(--b-pitch-500)",
+          color: active ? "inherit" : urgent ? color : "var(--b-pitch-500)",
         }}
       >
         {item.status}

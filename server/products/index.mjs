@@ -10,7 +10,7 @@ import { createCompetitors } from "./competitors.mjs";
 import { createDesign } from "./design.mjs";
 import { Stopped } from "./errors.mjs";
 import { createFollow } from "./follow.mjs";
-import { createGitHub, createMerger } from "./github.mjs";
+import { createBranchPromoter, createGitHub, createMerger } from "./github.mjs";
 import { createHqProduct } from "./hqProduct.mjs";
 import { createIntake } from "./intake.mjs";
 import { createManager } from "./manager.mjs";
@@ -142,6 +142,7 @@ export function createProducts({
     },
   });
   const { look } = follow;
+  const promoteBranch = createBranchPromoter({ connections });
   const coding = createCoding({
     store,
     work,
@@ -150,6 +151,7 @@ export function createProducts({
     pulls,
     look,
     mergeFor: (...args) => merge(...args),
+    promoteBranch,
   });
   // Given only to routes (Merge) and follow (for a person's upfront "merge once the checks
   // pass" on that exact version), never to any agent. It used to be given to routes alone.

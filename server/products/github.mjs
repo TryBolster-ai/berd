@@ -111,6 +111,57 @@ export const createMerger =
   };
 
 /**
+ * Human-only branch roll-up promoter (e.g. Live -> Staging -> Next). Stands apart from
+ * `createGitHub` for the same reason as `createMerger`: agents can never merge branches.
+ */
+export const createBranchPromoter =
+  ({ connections }) =>
+  async (
+    { connectionId, repo },
+    personId,
+    { fromBranch, toBranch, message },
+  ) => {
+    if (!fromBranch || !toBranch || fromBranch === toBranch) return false;
+    const call = await callerOf(connections, connectionId, personId);
+    const base = pathOf(repo);
+    const missing = (err) => {
+      if (err.answered === 404) return null;
+      throw err;
+    };
+    const fromSha = (
+      await call("GET", `${base}/git/ref/heads/${at(fromBranch)}`).catch(
+        missing,
+      )
+    )?.object?.sha;
+    if (!fromSha) return false;
+    const toSha = (
+      await call("GET", `${base}/git/ref/heads/${at(toBranch)}`).catch(missing)
+    )?.object?.sha;
+    if (!toSha) {
+      await call("POST", `${base}/git/refs`, {
+        ref: `refs/heads/${toBranch}`,
+        sha: fromSha,
+      });
+      return true;
+    }
+    if (toSha === fromSha) return false;
+    try {
+      await call("POST", `${base}/merges`, {
+        base: toBranch,
+        head: fromBranch,
+        commit_message:
+          message ||
+          `Roll up ${fromBranch} into ${toBranch} (Bolster HQ auto-managed deploy)`,
+      });
+      return true;
+    } catch (err) {
+      // 204 No Content (already up to date) or 409 conflict: never block the primary deploy.
+      if (err.answered === 204 || err.answered === 409) return false;
+      throw err;
+    }
+  };
+
+/**
  * GitHub for product managers, and for what people code themselves, through the
  * connections an admin made in Apps. The token stays in the vault: neither this code nor
  * any model sees it.
@@ -246,6 +297,16 @@ export function createGitHub({ connections }) {
               missing,
             )
           )?.object.sha ?? null,
+        /** Ensures a branch exists on GitHub, creating it from `fromSha` if missing. */
+        async ensureBranch(branch, fromSha) {
+          const existing = await this.head(branch);
+          if (existing) return existing;
+          await call("POST", `${base}/git/refs`, {
+            ref: `refs/heads/${branch}`,
+            sha: fromSha,
+          });
+          return fromSha;
+        },
         commitInfo: (sha) => call("GET", `${base}/git/commits/${sha}`),
         tree: (sha) => call("GET", `${base}/git/trees/${sha}?recursive=1`),
         /** Every file of a commit by its path, with the id of what is in it, or null when

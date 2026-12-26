@@ -4,7 +4,7 @@ import { Pill, type Tone, TONES } from "../components/Pill";
 import { downloadBlob } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { errorMessage } from "../workflows/fields";
-import type { Change } from "./types";
+import type { Change, DeployTargetKind } from "./types";
 
 export { Pill, type Tone };
 
@@ -234,6 +234,53 @@ export function ChangeStatusPill({ change }: { change: Change }) {
     <span className="inline-flex items-center gap-1 shrink-0">
       <Pill>Deep</Pill>
       <Pill tone={tone}>{name}</Pill>
+    </span>
+  );
+}
+
+const DEPLOY_TARGET_META: Record<
+  DeployTargetKind,
+  { label: string; tone: Tone }
+> = {
+  live: { label: "Live", tone: "you" },
+  staging: { label: "Staging", tone: "info" },
+  next: { label: "Next", tone: "warn" },
+  release: { label: "Release", tone: "info" },
+};
+
+/** Shows which deployment branch a change is deployed to (Live, Staging, Next, or an
+    isolated release-1xxx branch). Renders nothing when not yet deployed. */
+export function DeployBranchPill({
+  branch,
+  target,
+  status,
+  url,
+}: {
+  branch?: string | null;
+  target?: DeployTargetKind | null;
+  status?: Change["status"];
+  url?: string | null;
+}) {
+  const inferredTarget: DeployTargetKind | null =
+    target ??
+    (status === "live" ? "live" : status === "merged" ? "staging" : null);
+  if (!branch && !inferredTarget) return null;
+  const meta = inferredTarget ? DEPLOY_TARGET_META[inferredTarget] : null;
+  const label =
+    meta && branch
+      ? branch.toLowerCase() === meta.label.toLowerCase()
+        ? meta.label
+        : `${meta.label} · ${branch}`
+      : (branch ?? meta?.label ?? "");
+  if (!label) return null;
+  return (
+    <span
+      title={url ? `Deployed to ${label} (${url})` : `Deployed to ${label}`}
+      className="inline-flex shrink-0"
+    >
+      <Pill tone={meta?.tone ?? "plain"} icon="branch">
+        {label}
+      </Pill>
     </span>
   );
 }

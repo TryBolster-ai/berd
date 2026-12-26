@@ -27,6 +27,16 @@ export const neededLine = (value, what, most) =>
     most,
   );
 
+export const DEFAULT_DEPLOY = {
+  autoManage: false,
+  liveBranch: "main",
+  stagingBranch: "develop",
+  nextBranch: "next",
+  endpointTemplate: "https://{branch}.staging.bolsterbuilt.com",
+  nextReleaseNumber: 1001,
+  releaseTargets: [],
+};
+
 export const DEFAULT_SETTINGS = {
   build: "ask",
   changeLimitUsd: 10,
@@ -36,6 +46,7 @@ export const DEFAULT_SETTINGS = {
   /** Picked models by role, as agents.mjs describes them. */
   agents: {},
   designSystemId: "system-bolster",
+  deploy: DEFAULT_DEPLOY,
 };
 const EMPTY_SPEC = {
   purpose: "",
@@ -75,24 +86,37 @@ const toRepo = (r) => ({
   note: r.note,
 });
 
-const toProduct = (r, repos) => ({
-  id: r.id,
-  name: r.name,
-  handle: r.handle,
-  covers: r.covers,
-  words: JSON.parse(r.words_json),
-  position: Number(r.position),
-  stage: r.stage,
-  paused: Boolean(r.paused),
-  responsibleId: r.responsible_id,
-  settings: { ...DEFAULT_SETTINGS, ...JSON.parse(r.settings_json) },
-  spec: { ...EMPTY_SPEC, ...JSON.parse(r.spec_json) },
-  competitors: JSON.parse(r.competitors_json),
-  setup: JSON.parse(r.setup_json),
-  repos: repos.filter((repo) => repo.product_id === r.id).map(toRepo),
-  setupBy: r.setup_by,
-  setupAt: r.setup_at,
-});
+const toProduct = (r, repos) => {
+  const parsedSettings = JSON.parse(r.settings_json);
+  return {
+    id: r.id,
+    name: r.name,
+    handle: r.handle,
+    covers: r.covers,
+    words: JSON.parse(r.words_json),
+    position: Number(r.position),
+    stage: r.stage,
+    paused: Boolean(r.paused),
+    responsibleId: r.responsible_id,
+    settings: {
+      ...DEFAULT_SETTINGS,
+      ...parsedSettings,
+      deploy: {
+        ...DEFAULT_DEPLOY,
+        ...(parsedSettings?.deploy ?? {}),
+        releaseTargets: Array.isArray(parsedSettings?.deploy?.releaseTargets)
+          ? parsedSettings.deploy.releaseTargets
+          : [],
+      },
+    },
+    spec: { ...EMPTY_SPEC, ...JSON.parse(r.spec_json) },
+    competitors: JSON.parse(r.competitors_json),
+    setup: JSON.parse(r.setup_json),
+    repos: repos.filter((repo) => repo.product_id === r.id).map(toRepo),
+    setupBy: r.setup_by,
+    setupAt: r.setup_at,
+  };
+};
 
 export const toKeep = (r) => ({
   id: r.id,

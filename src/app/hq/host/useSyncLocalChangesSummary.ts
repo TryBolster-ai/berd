@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import {
   type LocalChangeAttention,
   type LocalChangeSummary,
+  type LocalCommitState,
   useLocalChangesSummary,
 } from "@/features/bolster-hq/store/localChangesSummary";
 import { useProducts } from "@/features/bolster-hq/products/useProducts";
@@ -9,10 +10,10 @@ import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import { usePermissionQuestionStore } from "@/features/chat/stores/permissionQuestionStore";
 import { agentStateOf } from "../agents/agentState";
-import { useLocalWork } from "../localWork";
+import { isSessionArchived, useLocalWork } from "../localWork";
 import { useParcels } from "../sendWork";
 import { usePreparing } from "../startWork";
-import { isOver, whereItStands } from "../work/whereItStands";
+import { whereItStands } from "../work/whereItStands";
 import { statusWords } from "../work/words";
 
 /** Keeps `useLocalChangesSummary` up to date with every active change on this computer so
@@ -47,7 +48,9 @@ export function useSyncLocalChangesSummary() {
           (one.sessionId
             ? agentStateOf(one.sessionId, chats, questions)
             : null) ?? "idle";
-        if (standing && isOver(standing) && agent === "idle") continue;
+        // Sessions stay persistent in the Stuff sidebar until manually archived or
+        // auto-archived 10 days after merge (previously dropped as soon as merged).
+        if (isSessionArchived(one, change)) continue;
 
         const preparing = preparingById[changeId];
         const parcel = parcelsById[changeId];
@@ -66,6 +69,19 @@ export function useSyncLocalChangesSummary() {
           agent === "working" ||
           Boolean(preparing && !preparing.failure) ||
           Boolean(parcel?.step);
+
+        let commitState: LocalCommitState = "uncommitted";
+        if (isWorking) {
+          commitState = "in_progress";
+        } else if (
+          standing === "merged" ||
+          standing === "live" ||
+          standing === "tests" ||
+          standing === "ready" ||
+          (Boolean(one.sent) && standing !== "here")
+        ) {
+          commitState = "committed";
+        }
 
         let attention: LocalChangeAttention = "idle";
         if (agent === "waiting" || preparing?.failure?.runs) {
@@ -92,7 +108,10 @@ export function useSyncLocalChangesSummary() {
           title: change?.title ?? one.branch ?? "Change",
           status,
           attention,
+          commitState,
           isWorking,
+          deployedBranch: change?.plan?.deployedBranch ?? one.deployedBranch,
+          deployedTarget: change?.plan?.deployedTarget ?? one.deployedTarget,
           createdAt: change?.createdAt ?? "",
         });
       }

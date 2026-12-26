@@ -1,5 +1,8 @@
 import { create } from "zustand";
-import type { Change } from "@/features/bolster-hq/products/types";
+import type {
+  Change,
+  DeployTargetChoice,
+} from "@/features/bolster-hq/products/types";
 import { productApi } from "@/features/bolster-hq/products/useProducts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { type FileChange, sendBranch } from "@/shared/api/git";
@@ -76,13 +79,21 @@ export function sendWork(
   baseBranch: string,
   lookedAt: string[] = [],
   mergeChoice: MergeChoice = false,
+  deployTarget?: DeployTargetChoice,
 ): Promise<boolean> {
   const before = underWay.get(change.id);
   if (before) return before;
   const { id } = change;
   changeWork(id, { words });
   editParcel(id, { failure: undefined, isLost: undefined });
-  const sent = send(change, words, baseBranch, lookedAt, mergeChoice)
+  const sent = send(
+    change,
+    words,
+    baseBranch,
+    lookedAt,
+    mergeChoice,
+    deployTarget,
+  )
     .then(
       () => {
         changeWork(id, { words: undefined });
@@ -107,6 +118,7 @@ async function send(
   baseBranch: string,
   lookedAt: string[],
   mergeChoice: MergeChoice,
+  deployTarget?: DeployTargetChoice,
 ) {
   const mergeWhenReady = mergeChoice === true || mergeChoice === "whenReady";
   const mergeNow = mergeChoice === "now";
@@ -132,9 +144,15 @@ async function send(
       ...words,
       ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
       ...(mergeNow ? { mergeNow: true } : {}),
+      ...(deployTarget ? { deployTarget } : {}),
+    });
+    changeWork(change.id, {
+      ...(reply.sha ? { sent: reply.sha } : {}),
+      ...(reply.deployedBranch ? { deployedBranch: reply.deployedBranch } : {}),
+      ...(reply.deployedTarget ? { deployedTarget: reply.deployedTarget } : {}),
+      ...(reply.deployedUrl ? { deployedUrl: reply.deployedUrl } : {}),
     });
     if (reply.sha) {
-      changeWork(change.id, { sent: reply.sha });
       await hqMarkWorkspaceSent(work.folder, work.branch, reply.sha);
     }
     return;
@@ -149,13 +167,21 @@ async function send(
   changeWork(change.id, { sent: sha });
 
   at("opening");
-  await productApi.sendCode(change, {
+  const reply = await productApi.sendCode(change, {
     claim,
     sha,
     ...words,
     ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
     ...(mergeNow ? { mergeNow: true } : {}),
+    ...(deployTarget ? { deployTarget } : {}),
   });
+  if (reply.deployedBranch || reply.deployedTarget || reply.deployedUrl) {
+    changeWork(change.id, {
+      ...(reply.deployedBranch ? { deployedBranch: reply.deployedBranch } : {}),
+      ...(reply.deployedTarget ? { deployedTarget: reply.deployedTarget } : {}),
+      ...(reply.deployedUrl ? { deployedUrl: reply.deployedUrl } : {}),
+    });
+  }
 }
 
 function mayBeRead(files: FileChange[], lookedAt: string[]) {

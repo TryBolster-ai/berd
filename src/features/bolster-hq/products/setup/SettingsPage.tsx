@@ -7,6 +7,7 @@ import { money, Muted, Pill, Section, useAction } from "../parts";
 import type { Product, ProductDetail, ProductSettings } from "../types";
 import { openAllProducts, productApi, useProducts } from "../useProducts";
 import { AgentsCard } from "./AgentsCard";
+import { DeploymentBranchesCard } from "./DeploymentBranchesCard";
 import { SavedDollars, SavedSelect, SavedText } from "./fields";
 import { Button, Choices } from "./pieces";
 import { AddRepo, RepoList } from "./Repos";
@@ -35,6 +36,7 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
             </Muted>
             <RepoList product={product} />
           </Section>
+          <DeploymentBranchesCard product={product} />
           <Look product={product} />
           <Spending detail={detail} />
           <NeverTouches />

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { DeployTargetKind } from "../products/types";
 import { openProduct, useProducts } from "../products/useProducts";
 import { useBolsterHqStore } from "./useBolsterHqStore";
 
@@ -11,13 +12,18 @@ export type LocalChangeAttention =
   | "working"
   | "idle";
 
+export type LocalCommitState = "in_progress" | "uncommitted" | "committed";
+
 export interface LocalChangeSummary {
   changeId: string;
   productId: string;
   title: string;
   status: string;
   attention: LocalChangeAttention;
+  commitState: LocalCommitState;
   isWorking: boolean;
+  deployedBranch?: string;
+  deployedTarget?: DeployTargetKind;
 }
 
 const ATTENTION_PRIORITY: Record<LocalChangeAttention, number> = {

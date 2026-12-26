@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { DeployTargetKind } from "@/features/bolster-hq/products/types";
 import type { AgentStart } from "@/shared/api/agentStartGuard";
 import { canonicalizeAuthorizedWorkspaceDirectory } from "@/shared/api/pathResolver";
 import { isPathWithin } from "@/shared/lib/pathIdentity";
@@ -52,6 +53,46 @@ export interface LocalWork {
   /** An agent was working on this change when HQ last closed or restarted for an update, so
       its turn was cut off and can go on with one click. */
   wasAtIt?: boolean;
+  /** Manually archived by the person. Archived sessions are hidden from the Stuff sidebar
+      and collapsed under Archived in Build. */
+  archivedAt?: string;
+  /** Manually unarchived by the person, overriding 10-day post-merge auto-archive. */
+  unarchivedAt?: string;
+  /** Deployment branch this session was last deployed to (e.g. next, develop, main, release-1001). */
+  deployedBranch?: string;
+  /** Target kind for the last deployment. */
+  deployedTarget?: DeployTargetKind;
+  /** Staging/live endpoint URL for the last deployment, if available. */
+  deployedUrl?: string;
+}
+
+/** Merged sessions auto-archive after this many days unless unarchived manually. */
+export const AUTO_ARCHIVE_DAYS = 10;
+const AUTO_ARCHIVE_MS = AUTO_ARCHIVE_DAYS * 24 * 60 * 60 * 1000;
+
+/** Whether a product coding session is archived: either explicitly archived by the person,
+    or merged/live for at least 10 days (unless manually unarchived). */
+export function isSessionArchived(
+  work: Pick<LocalWork, "archivedAt" | "unarchivedAt">,
+  change?: {
+    status?: string;
+    mergedAt?: string | null;
+    liveAt?: string | null;
+  } | null,
+  nowMs = Date.now(),
+): boolean {
+  if (work.archivedAt) return true;
+  if (work.unarchivedAt) return false;
+  if (change && (change.status === "merged" || change.status === "live")) {
+    const doneAt = change.liveAt ?? change.mergedAt;
+    if (doneAt) {
+      const parsed = Date.parse(doneAt);
+      if (Number.isFinite(parsed) && nowMs - parsed >= AUTO_ARCHIVE_MS) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 interface CodeState {
@@ -94,6 +135,18 @@ export const forgetWork = (changeId: string) =>
   useLocalWork.setState((s) => {
     const { [changeId]: _gone, ...work } = s.work;
     return { work };
+  });
+
+export const archiveWork = (changeId: string) =>
+  changeWork(changeId, {
+    archivedAt: new Date().toISOString(),
+    unarchivedAt: undefined,
+  });
+
+export const unarchiveWork = (changeId: string) =>
+  changeWork(changeId, {
+    archivedAt: undefined,
+    unarchivedAt: new Date().toISOString(),
   });
 
 /** The branch that a change counts from. */

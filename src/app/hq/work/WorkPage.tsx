@@ -358,7 +358,7 @@ export function WorkPage({
 
       {dialog === "send" && files && (
         <SendDialog
-          {...{ change, work, baseBranch, files, isHq }}
+          {...{ product, change, work, baseBranch, files, isHq }}
           mayMerge={product.mayDecide}
           onClose={close}
           onAskAgent={hand}

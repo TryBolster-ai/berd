@@ -510,6 +510,17 @@ export function createRoutes(products) {
       "/:id/repos/:repoId",
       async (ask) => spec.removeRepo(await decide(ask), ask.params.repoId),
     ],
+    [
+      "POST",
+      "/:id/release-targets",
+      async (ask) => spec.createReleaseTarget(await decide(ask), ask.body),
+    ],
+    [
+      "DELETE",
+      "/:id/release-targets/:targetId",
+      async (ask) =>
+        spec.removeReleaseTarget(await decide(ask), ask.params.targetId),
+    ],
 
     [
       "POST",

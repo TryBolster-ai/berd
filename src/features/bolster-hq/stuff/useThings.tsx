@@ -7,7 +7,7 @@ import { useModPages } from "../mods/ModHost";
 import { modItemId } from "../lib/sidebarLayout";
 import { openExternalUrl } from "../platform/bridge";
 import { YouCount } from "../products/parts";
-import { ATTENTION_ICON } from "../products/SidebarProducts";
+import { COMMIT_STATE_ICON } from "../products/SidebarProducts";
 import {
   isListed,
   openAllProducts,
@@ -125,19 +125,23 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
                   icon: iconName,
                   color,
                   spin,
-                } = ATTENTION_ICON[item.attention];
+                  label,
+                } = COMMIT_STATE_ICON[item.commitState];
+                const branchSuffix = item.deployedBranch
+                  ? ` · ${item.deployedBranch}`
+                  : "";
                 return {
                   id: `code:${item.changeId}`,
                   kind: "Change",
                   title: item.title,
-                  tooltip: `${item.title} — ${item.status}`,
+                  tooltip: `${item.title} — ${label} · ${item.status}${branchSuffix}`,
                   medium: needsYouNow(item.attention),
                   icon: (
                     <FaIcon
                       name={iconName}
                       spin={spin}
                       className="w-3.5 h-3.5 shrink-0"
-                      style={{ color: color ?? "var(--b-pitch-500)" }}
+                      style={{ color }}
                     />
                   ),
                   open: () =>

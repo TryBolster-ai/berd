@@ -1724,3 +1724,80 @@ test("coding agents can inspect and draw responsive mock-ups onto the Design Can
   const newest = canvas.mockups.find((m) => m.version === 2);
   assert.equal(newest.desktopHtml, "<main>Desktop v2</main>");
 });
+
+test("deployment branches auto-manage config, isolated release-1xxx targets, and deploy targeting", async () => {
+  const id = await withRepo();
+
+  // 1. Enable auto-manage deployment branches in product settings.
+  await ok("PATCH", `/${id}`, "ana", {
+    settings: {
+      deploy: {
+        autoManage: true,
+        liveBranch: "main",
+        stagingBranch: "develop",
+        nextBranch: "next",
+        endpointTemplate: "https://{branch}.staging.bolsterbuilt.com",
+        nextReleaseNumber: 1001,
+      },
+    },
+  });
+  let prod = (await detail(id)).product;
+  assert.equal(prod.settings.deploy.autoManage, true);
+  assert.equal(prod.settings.deploy.liveBranch, "main");
+  assert.equal(prod.settings.deploy.stagingBranch, "develop");
+  assert.equal(prod.settings.deploy.nextBranch, "next");
+  assert.equal(prod.settings.deploy.nextReleaseNumber, 1001);
+
+  // 2. Create two isolated release targets and verify auto-incrementing release-1001 -> release-1002.
+  const firstRelease = await ok("POST", `/${id}/release-targets`, "ana", {});
+  assert.equal(firstRelease.target.name, "release-1001");
+  assert.equal(firstRelease.target.branch, "release-1001");
+  assert.equal(
+    firstRelease.target.endpointUrl,
+    "https://release-1001.staging.bolsterbuilt.com",
+  );
+  assert.equal(firstRelease.nextReleaseNumber, 1002);
+  assert.ok(github.refs.has("release-1001"));
+
+  const secondRelease = await ok("POST", `/${id}/release-targets`, "ana", {});
+  assert.equal(secondRelease.target.name, "release-1002");
+  assert.equal(secondRelease.nextReleaseNumber, 1003);
+  assert.ok(github.refs.has("release-1002"));
+
+  // 3. Remove the second release target.
+  await ok(
+    "DELETE",
+    `/${id}/release-targets/${encodeURIComponent(secondRelease.target.id)}`,
+    "ana",
+    {},
+  );
+  prod = (await detail(id)).product;
+  assert.equal(prod.settings.deploy.releaseTargets.length, 1);
+  assert.equal(prod.settings.deploy.releaseTargets[0].branch, "release-1001");
+
+  // 4. Deploy with autoManage enabled and no explicit target -> defaults to Next (`next`).
+  const start = await ok("POST", `/${id}/code`, "ana", {
+    title: "Add feature to next",
+    harness: "antigravity",
+  });
+  const baseSha = github.refs.get("main");
+  const nextReply = await ok("POST", `/changes/${start.changeId}/send`, "ana", {
+    claim: start.claim,
+    baseSha,
+    workspaceFiles: [
+      {
+        path: "src/NextFeature.tsx",
+        action: "upsert",
+        content: "export const n = 1;\n",
+      },
+    ],
+    title: "Add feature to next",
+    what: "Deploys to next by default",
+  });
+  assert.equal(nextReply.deployedBranch, "next");
+  assert.equal(nextReply.deployedTarget, "next");
+  assert.equal(nextReply.deployedUrl, "https://next.staging.bolsterbuilt.com");
+  const nextChange = await changeOf(id, start.changeId);
+  assert.equal(nextChange.plan.deployedBranch, "next");
+  assert.equal(nextChange.plan.deployedTarget, "next");
+});

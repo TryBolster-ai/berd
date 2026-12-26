@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   ChangeStatusPill,
+  DeployBranchPill,
   Muted,
   Section,
 } from "@/features/bolster-hq/products/parts";
@@ -12,7 +13,13 @@ import type {
 import { openProduct } from "@/features/bolster-hq/products/useProducts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { useAgentState } from "../agents/agentState";
-import { type LocalWork, useLocalWork } from "../localWork";
+import {
+  archiveWork,
+  isSessionArchived,
+  type LocalWork,
+  unarchiveWork,
+  useLocalWork,
+} from "../localWork";
 import { useParcels } from "../sendWork";
 import { usePreparing } from "../startWork";
 import { whereItStands } from "../work/whereItStands";
@@ -47,22 +54,61 @@ export function useWorkHere({ product, changes }: ProductDetail): HereItem[] {
 }
 
 export function WorkHere({ items }: { items: HereItem[] }) {
+  const [showArchived, setShowArchived] = useState(false);
   if (!items.length) return null;
+  const active = items.filter(
+    (item) => !isSessionArchived(item.work, item.change),
+  );
+  const archived = items.filter((item) =>
+    isSessionArchived(item.work, item.change),
+  );
   return (
-    <Section title="On this computer">
-      <ul>
-        {items.map((item) => (
-          <HereRow key={item.changeId} item={item} />
-        ))}
-      </ul>
+    <Section
+      title="On this computer"
+      help="Sessions stay here until you archive them, or 10 days after they are merged"
+    >
+      {active.length > 0 && (
+        <ul>
+          {active.map((item) => (
+            <HereRow key={item.changeId} item={item} archived={false} />
+          ))}
+        </ul>
+      )}
+      {archived.length > 0 && (
+        <div
+          className={
+            active.length > 0 ? "pt-2 border-t border-(--b-line-card)" : ""
+          }
+        >
+          <button
+            type="button"
+            onClick={() => setShowArchived((v) => !v)}
+            className="text-xs font-medium hover:underline"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
+            {showArchived
+              ? `Hide archived (${archived.length})`
+              : `Archived (${archived.length})`}
+          </button>
+          {showArchived && (
+            <ul className="mt-2">
+              {archived.map((item) => (
+                <HereRow key={item.changeId} item={item} archived />
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </Section>
   );
 }
 
 function HereRow({
   item: { changeId, work, change, baseBranch },
+  archived,
 }: {
   item: HereItem;
+  archived: boolean;
 }) {
   const me = useBolsterHqStore((s) => s.currentUserId);
   const agent = useAgentState(work.sessionId);
@@ -71,6 +117,9 @@ function HereRow({
   const [leaving, setLeaving] = useState(false);
   const standing = change ? whereItStands(change, work, me) : null;
   const title = change?.title ?? work.branch;
+  const deployedBranch = change?.plan?.deployedBranch ?? work.deployedBranch;
+  const deployedTarget = change?.plan?.deployedTarget ?? work.deployedTarget;
+  const deployedUrl = change?.plan?.deployedUrl ?? work.deployedUrl;
   const open = () =>
     openProduct(work.productId, { tab: "code", codingId: changeId });
   return (
@@ -91,14 +140,31 @@ function HereRow({
           {statusWords({ work, preparing, parcel, agent, standing })}
         </Muted>
       </div>
-      {change && <ChangeStatusPill change={change} />}
-      <Button
-        kind="quiet"
-        icon="trash"
-        aria-label={`Take “${title}” off this computer`}
-        title="Take it off this computer"
-        onClick={() => setLeaving(true)}
-      />
+      <div className="flex items-center gap-1.5 shrink-0">
+        <DeployBranchPill
+          branch={deployedBranch}
+          target={deployedTarget}
+          status={change?.status}
+          url={deployedUrl}
+        />
+        {change && <ChangeStatusPill change={change} />}
+        <Button
+          kind="quiet"
+          icon={archived ? "undo" : "archive"}
+          aria-label={archived ? `Unarchive “${title}”` : `Archive “${title}”`}
+          title={archived ? "Unarchive session" : "Archive session"}
+          onClick={() =>
+            archived ? unarchiveWork(changeId) : archiveWork(changeId)
+          }
+        />
+        <Button
+          kind="quiet"
+          icon="trash"
+          aria-label={`Take “${title}” off this computer`}
+          title="Take it off this computer"
+          onClick={() => setLeaving(true)}
+        />
+      </div>
       {leaving && (
         <CleanUpDialog
           {...{ changeId, work, standing, baseBranch }}

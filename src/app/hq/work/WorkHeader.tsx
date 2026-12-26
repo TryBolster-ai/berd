@@ -23,7 +23,14 @@ import {
 import { AsksPick } from "../agents/AsksPick";
 import { modeFor } from "../agents/howItWorks";
 import { wordsOf } from "../failure";
-import { keepHow, type LocalWork } from "../localWork";
+import {
+  archiveWork,
+  isSessionArchived,
+  keepHow,
+  type LocalWork,
+  unarchiveWork,
+  useLocalWork,
+} from "../localWork";
 
 /** Compact single-line header above the conversation: product breadcrumb (`Product > Code`)
     on the left, and the sidebar toggle, send button, and overflow menu on the right.
@@ -189,6 +196,8 @@ function More({
   onCleanUp: () => void;
 }) {
   const { prUrl } = change;
+  const work = useLocalWork((s) => s.work[change.id]);
+  const archived = work ? isSessionArchived(work, change) : false;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -211,6 +220,15 @@ function More({
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />
+        {work && (
+          <DropdownMenuItem
+            onSelect={() =>
+              archived ? unarchiveWork(change.id) : archiveWork(change.id)
+            }
+          >
+            {archived ? "Unarchive session" : "Archive session"}
+          </DropdownMenuItem>
+        )}
         {onDrop && (
           <DropdownMenuItem onSelect={onDrop}>Drop it</DropdownMenuItem>
         )}

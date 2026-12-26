@@ -84,6 +84,7 @@ const session = (
   title: "Fix sidebar layout",
   status: "Working",
   attention: "working",
+  commitState: "in_progress",
   isWorking: true,
   ...overrides,
 });

@@ -39,6 +39,37 @@ export type AgentRole = "plan" | "build" | "check";
     uses, and a product uses HQ's pick. */
 export type AgentPicks = Partial<Record<AgentRole, PickedModel | null>>;
 
+export interface ReleaseTarget {
+  id: string;
+  name: string;
+  branch: string;
+  fromBranch: string;
+  endpointUrl: string;
+  createdAt: string;
+}
+
+export interface ProductDeployConfig {
+  /** Auto-manage Live (main/master), Staging (develop), and Next (next/nextnext) with automatic roll-up. */
+  autoManage: boolean;
+  liveBranch: string;
+  stagingBranch: string;
+  nextBranch: string;
+  /** URL template for auto-provisioned isolated release endpoints, e.g. "https://{branch}.staging.bolsterbuilt.com". */
+  endpointTemplate: string;
+  /** Auto-incrementing counter for release-1xxx branches (starts at 1001). */
+  nextReleaseNumber: number;
+  /** Isolated single-release staging targets branched cleanly off liveBranch. */
+  releaseTargets: ReleaseTarget[];
+}
+
+export type DeployTargetKind = "next" | "staging" | "live" | "release";
+
+export interface DeployTargetChoice {
+  kind: DeployTargetKind;
+  branch?: string;
+  targetId?: string;
+}
+
 export interface ProductSettings {
   /** Ask before building anything, or start on fixes and its own ideas by itself. */
   build: "ask" | "auto";
@@ -48,6 +79,7 @@ export interface ProductSettings {
   monthLimitUsd: number;
   designSystemId: string;
   agents: AgentPicks;
+  deploy?: ProductDeployConfig;
 }
 
 export interface ProductRepo {
@@ -167,6 +199,10 @@ export interface ChangePlan {
   writtenAt?: string;
   deep?: boolean;
   others?: string[];
+  /** Deployment target branch this change was deployed or merged into (e.g. next, develop, main, release-1001). */
+  deployedBranch?: string;
+  deployedTarget?: DeployTargetKind;
+  deployedUrl?: string;
 }
 
 export interface ChangeStep {

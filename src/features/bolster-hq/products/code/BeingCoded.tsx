@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { ChangeStatusPill, Muted, Section, usePersonName } from "../parts";
+import {
+  ChangeStatusPill,
+  DeployBranchPill,
+  Muted,
+  Section,
+  usePersonName,
+} from "../parts";
 import type { Change } from "../types";
 import { CheckLines, CodingNow, GitHubButton } from "../work/changeParts";
 import { codedBy, openChange } from "../work/changes";
@@ -46,7 +52,15 @@ export function BeingCoded({
                   {codedBy(change, nameOf)}
                 </Muted>
               </div>
-              <ChangeStatusPill change={change} />
+              <div className="flex items-center gap-1.5 shrink-0">
+                <DeployBranchPill
+                  branch={change.plan?.deployedBranch}
+                  target={change.plan?.deployedTarget}
+                  status={change.status}
+                  url={change.plan?.deployedUrl}
+                />
+                <ChangeStatusPill change={change} />
+              </div>
             </div>
             <HowFar change={change} />
             <div className="flex flex-wrap gap-2 empty:hidden">
