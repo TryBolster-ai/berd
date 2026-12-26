@@ -3,12 +3,16 @@ import type { Change } from "@/features/bolster-hq/products/types";
 import { productApi } from "@/features/bolster-hq/products/useProducts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { type FileChange, sendBranch } from "@/shared/api/git";
+import {
+  hqCollectWorkspaceSend,
+  hqMarkWorkspaceSent,
+} from "@/shared/api/hqWorkspace";
 import { agentStateOf } from "./agents/agentState";
 import { PEOPLE_READ } from "./agents/whatPeopleRead";
 import { goneOn, wordsOf } from "./failure";
 import { leakIn, oftenSecret } from "./leak";
 import { changeWork, type LocalWork, type Words, workOn } from "./localWork";
-import { changesIn } from "./workFolder";
+import { changesIn, isManagedWork } from "./workFolder";
 
 export type { Words } from "./localWork";
 
@@ -113,6 +117,24 @@ async function send(
   const claim = await claimFor(change, work);
 
   at("sending");
+  if (isManagedWork(work)) {
+    const payload = await hqCollectWorkspaceSend(work.folder);
+    at("opening");
+    const reply = await productApi.sendCode(change, {
+      claim,
+      baseSha: payload.baseSha,
+      parentSha: payload.parentSha,
+      workspaceFiles: payload.files,
+      ...words,
+      ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
+    });
+    if (reply.sha) {
+      changeWork(change.id, { sent: reply.sha });
+      await hqMarkWorkspaceSent(work.folder, work.branch, reply.sha);
+    }
+    return;
+  }
+
   const { sha } = await sendBranch(
     work.folder,
     work.branch,

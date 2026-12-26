@@ -123,6 +123,7 @@ describe("useProviderModels", () => {
       "databricks_v2",
     ]);
     expect(result.current.modelCacheRefreshProviderIds).toEqual([
+      "bolster-hq",
       "claude-acp",
       "antigravity-acp",
       "codex-acp",
@@ -149,6 +150,7 @@ describe("useProviderModels", () => {
       "anthropic",
     ]);
     expect(result.current.modelCacheRefreshProviderIds).toEqual([
+      "bolster-hq",
       "claude-acp",
       "antigravity-acp",
       "codex-acp",

@@ -3,6 +3,7 @@
     nor the server has that, so the names stand here again. A test checks that both say the
     same. */
 const AGENT_NAMES = {
+  "bolster-hq": "Bolster HQ",
   goose: "Goose",
   "claude-acp": "Claude Code",
   "antigravity-acp": "Antigravity",

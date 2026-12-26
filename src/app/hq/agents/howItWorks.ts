@@ -76,7 +76,9 @@ export interface HowItWorks {
   effort?: EffortChoice;
 }
 
-/** The first choice, while nobody picked another. */
+/** The built-in company-wide coding harness, chosen first while nobody picked another.
+    It used to default to `CLAUDE_CODE`, which required a separate local install and sign-in. */
+export const BOLSTER_HQ = "bolster-hq";
 export const CLAUDE_CODE = "claude-acp";
 
 export const MODES: Record<PermissionMode, { name: string; help: string }> = {

@@ -34,9 +34,21 @@ export function createFakeGitHub(repo, files) {
     trees.set(sha, new Map(entries));
     return sha;
   };
-  const putCommit = (tree, parents, message, date = new Date()) => {
+  const putCommit = (
+    tree,
+    parents,
+    message,
+    date = new Date(),
+    author = null,
+  ) => {
     const sha = shaOf(["commit", tree, parents, message, commits.size]);
-    commits.set(sha, { tree, parents, message, date: date.toISOString() });
+    commits.set(sha, {
+      tree,
+      parents,
+      message,
+      date: date.toISOString(),
+      ...(author ? { author } : {}),
+    });
     return sha;
   };
   const filesAt = (sha) =>
@@ -198,6 +210,17 @@ export function createFakeGitHub(repo, files) {
     ],
     [
       "POST",
+      /^\/git\/blobs$/,
+      (_, { body }) => {
+        const bytes =
+          body.encoding === "base64"
+            ? Buffer.from(body.content ?? "", "base64")
+            : Buffer.from(String(body.content ?? ""), "utf8");
+        return ok({ sha: putBlob(bytes) }, 201);
+      },
+    ],
+    [
+      "POST",
       /^\/git\/trees$/,
       (_, { body }) => {
         const tree = new Map(trees.get(body.base_tree));
@@ -212,7 +235,31 @@ export function createFakeGitHub(repo, files) {
       "POST",
       /^\/git\/commits$/,
       (_, { body }) =>
-        ok({ sha: putCommit(body.tree, body.parents, body.message) }, 201),
+        ok(
+          {
+            sha: putCommit(
+              body.tree,
+              body.parents,
+              body.message,
+              new Date(),
+              body.author ?? null,
+            ),
+          },
+          201,
+        ),
+    ],
+    [
+      "GET",
+      /^\/tarball\/(\w+)$/,
+      ([sha]) =>
+        commits.has(sha)
+          ? new Response(null, {
+              status: 302,
+              headers: {
+                location: `https://codeload.github.com/${repo}/legacy.tar.gz/${sha}`,
+              },
+            })
+          : none(),
     ],
     [
       "POST",
@@ -408,11 +455,17 @@ export function createFakeGitHub(repo, files) {
       new Response(
         `2026-12-23T11:20:46.5370219Z ${logs[pathname.split("/").pop() - 1]}\n2026-12-23T11:20:46.5370219Z ##[error]Process completed with exit code 1.\n`,
       ),
+    archiveAt: () =>
+      new Response(new Uint8Array([0x1f, 0x8b, 0x08, 0x00]), {
+        status: 200,
+        headers: { "content-type": "application/gzip" },
+      }),
     /** What was asked, as "GET /path". */
     asked: [],
     filesOn: (branch) => filesAt(refs.get(branch)),
     parentsOf: (branch) => commits.get(refs.get(branch)).parents,
     messageOf: (branch) => commits.get(refs.get(branch)).message,
+    authorOf: (branch) => commits.get(refs.get(branch)).author ?? null,
     /** What a push from somebody's computer does: the first one makes the branch. */
     push(branch, changes, message = "Work") {
       if (!refs.has(branch)) refs.set(branch, refs.get("main"));

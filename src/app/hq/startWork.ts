@@ -1,12 +1,17 @@
 import { LONGEST } from "@hq-shared/products/changes.mjs";
 import { create } from "zustand";
 import { runChatRuntimeStartup } from "@/app/lib/chatRuntimeStartup";
+import {
+  getStoredAuthToken,
+  resolveControlPlaneBaseUrl,
+} from "@/features/bolster-hq/platform/bridge";
 import type {
   Change,
   CodingStart,
   ProductRepo,
 } from "@/features/bolster-hq/products/types";
 import { productApi } from "@/features/bolster-hq/products/useProducts";
+import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
 import { openStoredSession } from "@/features/chat/lib/openStoredSession";
 import { setPermissionMode } from "@/features/chat/lib/permissionMode";
@@ -20,14 +25,17 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { acpSetSessionConfigOption } from "@/shared/api/acp";
 import { isAcpSessionNotFoundError } from "@/shared/api/acpErrors";
 import { fetchRepo } from "@/shared/api/git";
+import { hqPrepareWorkspace } from "@/shared/api/hqWorkspace";
 import { pathExists } from "@/shared/api/system";
 import type { ChatAttachmentDraft } from "@/shared/types/messages";
 import {
+  BOLSTER_HQ,
   type EffortChoice,
   type HowItWorks,
   resolveEffortOptionId,
   targetOf,
 } from "./agents/howItWorks";
+import { syncHqHarnessAuth } from "./agents/syncHqHarnessAuth";
 import { type Failure, failureOf, goneOn } from "./failure";
 import {
   changeWork,
@@ -43,7 +51,7 @@ import {
   loadUnsentAttachments,
   stageUnsentAttachments,
 } from "./unsentAttachments";
-import { copyOf, makeWorkFolder } from "./workFolder";
+import { copyOf, isManagedWork, makeWorkFolder } from "./workFolder";
 
 /** What a person wants done on this computer. */
 export interface Wish {
@@ -227,12 +235,38 @@ async function prepare(start: CodingStart, wish: Wish): Promise<boolean> {
         changeId,
         usePreparing.getState()[changeId]?.failure?.runs ?? [],
       );
-    await fetchRepo(at("fetching").repoFolder);
-    changeWork(changeId, { folder: await folderFor(at("folder"), start) });
+    const fetchingWork = at("fetching");
+    if (isManagedWork(fetchingWork)) {
+      const serverUrl = resolveControlPlaneBaseUrl(
+        useBolsterHqStore.getState().controlPlaneUrl,
+      );
+      const prepared = await hqPrepareWorkspace({
+        changeId,
+        serverUrl,
+        authToken: getStoredAuthToken(),
+        repo: start.repo,
+        branch: start.branch,
+        baseBranch: start.baseBranch,
+        isPushed: start.isPushed,
+      });
+      at("folder");
+      changeWork(changeId, {
+        folder: prepared.folder,
+        ...(prepared.sentSha && !fetchingWork.sent
+          ? { sent: prepared.sentSha }
+          : {}),
+      });
+    } else {
+      await fetchRepo(fetchingWork.repoFolder);
+      changeWork(changeId, { folder: await folderFor(at("folder"), start) });
+    }
     // Each time, also in a folder that was there: the agent can have written such a file.
     // Every start is looked at once more on its way (mayStart.ts). Here the person sees the
     // files on the page they are on, and before anything is called.
     await mustBeLookedAt(at("folder"));
+    if (how.harness === BOLSTER_HQ) {
+      await syncHqHarnessAuth();
+    }
     const title = wish.change?.title ?? titleFrom(words);
     const sessionId = await conversationFor(at("agent"), title);
     changeWork(changeId, { sessionId });

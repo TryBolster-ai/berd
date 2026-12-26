@@ -69,6 +69,7 @@ import { handleAppRoute } from "./apps/routes.mjs";
 import { aiApps } from "./models/apps.mjs";
 import { ownApps } from "./services/apps.mjs";
 import { createModelCatalog } from "./models/catalog.mjs";
+import { handleCodingAiProxy } from "./models/codingProxy.mjs";
 import { KEY_REFUSED, PROVIDERS, providerById } from "./models/providers.mjs";
 import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
@@ -1318,11 +1319,41 @@ export function createHqServer(adapter = db, options = {}) {
       const productReply = await products.handleRoute({
         req,
         pathname,
+        query: url.searchParams,
         userId: auth.userId,
         readBody: () => readJsonBody(req),
       });
+      if (productReply?.body?.__archiveStream) {
+        setCors(res);
+        res.writeHead(productReply.status, productReply.body.headers);
+        for await (const chunk of productReply.body.__archiveStream) {
+          res.write(chunk);
+        }
+        return res.end();
+      }
       if (productReply)
         return sendJson(res, productReply.status, productReply.body);
+
+      if (
+        await handleCodingAiProxy({
+          req,
+          res,
+          pathname,
+          query: url.searchParams,
+          resolveUserId: async (token) => {
+            if (!token) return auth.userId;
+            if (token === auth.token && auth.userId) return auth.userId;
+            const session = await adapter.getAuthSession(token);
+            return session?.userId ?? (!requireAuth ? auth.userId : null);
+          },
+          catalog: modelCatalog,
+          vault,
+          modelGateway,
+          sendJson,
+        })
+      ) {
+        return;
+      }
 
       const stuffReply = await handleStuffRoute({
         req,

@@ -31,6 +31,7 @@ describe("onboarding catalog", () => {
       WORK_TYPES.length,
     );
     expect(CURATED_HARNESS_IDS).toEqual([
+      "bolster-hq",
       "goose",
       "claude-acp",
       "antigravity-acp",

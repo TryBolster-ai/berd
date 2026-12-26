@@ -72,6 +72,7 @@ describe("provider catalog selectors", () => {
       "Databricks AI Gateway",
     );
     expect(getAgentProviders().map((provider) => provider.id)).toEqual([
+      "bolster-hq",
       "goose",
       "claude-acp",
       "antigravity-acp",

@@ -3,6 +3,15 @@ import type { ProviderCatalogEntry } from "@/shared/types/providers";
 
 export const CURATED_PROVIDER_CATALOG: ProviderCatalogEntry[] = [
   {
+    id: "bolster-hq",
+    displayName: "Bolster HQ",
+    category: "agent",
+    description: "Built-in company-wide Bolster HQ coding harness",
+    setupMethod: "none",
+    group: "default",
+    aliases: ["bolster-hq", "bolster"],
+  },
+  {
     id: "goose",
     displayName: "Goose",
     category: "agent",

@@ -3,7 +3,7 @@ import { LONGEST, waitsForTests } from "../shared/products/changes.mjs";
 import { branchOf } from "./branch.mjs";
 import { writeBrief } from "./brief.mjs";
 import { ProductError, Stopped } from "./errors.mjs";
-import { addsKey } from "./offLimits.mjs";
+import { addsKey, holdsKey } from "./offLimits.mjs";
 import { undoWords } from "./pull.mjs";
 import { mustBeChangeable } from "./repos.mjs";
 import { needed, neededLine, nowIso, text } from "./store.mjs";
@@ -170,10 +170,11 @@ export function createCoding({ store, work, design, github, pulls, look }) {
     change.prNumber !== null &&
     change.sha === sha &&
     (waitsForTests(change) || change.status === "ready");
-  const sentOf = ({ id, prNumber, prUrl }) => ({
+  const sentOf = ({ id, prNumber, prUrl, sha }, withSha = false) => ({
     changeId: id,
     prNumber,
     prUrl,
+    ...(withSha && sha ? { sha } : {}),
   });
 
   /** The pull request there is, also one that an agent opened itself although it was told
@@ -246,6 +247,28 @@ export function createCoding({ store, work, design, github, pulls, look }) {
       return startOf(product, taken, repo, known);
     },
 
+    /** Streams a `.tar.gz` snapshot of the base branch (or the change's pushed branch)
+        through HQ's company-wide GitHub connection so nobody needs a local Git setup. */
+    async archive(change, product, { ref = "base" } = {}) {
+      const repo = repoFor(product, null, change);
+      const client = await github.open(repo);
+      const baseSha = await client.head(repo.baseBranch);
+      if (!baseSha)
+        throw new ProductError(
+          `${repo.repo} has no branch ${repo.baseBranch}`,
+          409,
+        );
+      const branchSha = change.branch ? await client.head(change.branch) : null;
+      const sha = ref === "branch" && branchSha ? branchSha : baseSha;
+      const stream = await client.tarballStream(sha);
+      return {
+        stream,
+        sha,
+        baseSha,
+        branchSha: branchSha ?? "",
+      };
+    },
+
     /** A sign of life with a few words for the others in HQ. */
     async step(change, personId, { claim, text: words }) {
       const line = neededLine(words, "What it is doing", 120);
@@ -266,8 +289,13 @@ export function createCoding({ store, work, design, github, pulls, look }) {
      * It can be asked twice for the same, because an answer gets lost when HQ is updated
      * in that moment. Then the pull request that is there is the answer.
      */
-    async send(change, product, personId, { claim, sha, ...typed }) {
-      if (wasSent(change, sha)) return sentOf(change);
+    async send(
+      change,
+      product,
+      personId,
+      { claim, sha: pushedSha, workspaceFiles, baseSha, parentSha, ...typed },
+    ) {
+      if (pushedSha && wasSent(change, pushedSha)) return sentOf(change);
       // Not while the tests run. A newer version sent in that moment used to be marked with
       // what the tests said about the one before. Going on with it takes it out of the tests.
       const isTheirs = change.status === "coding" && change.claim === claim;
@@ -281,11 +309,101 @@ export function createCoding({ store, work, design, github, pulls, look }) {
       // First of all: once it is merged, its branch can be gone, and nothing is different
       // any more. Neither says what happened.
       const known = await pullOf(change, client, personId);
-      if ((await client.head(change.branch)) !== sha)
+
+      let sha = pushedSha;
+      if (Array.isArray(workspaceFiles)) {
+        if (!workspaceFiles.length)
+          throw new ProductError(
+            "Nothing is different from what is there already",
+            409,
+          );
+        for (const item of workspaceFiles) {
+          const cleanPath = String(item?.path ?? "")
+            .trim()
+            .replace(/^\/+/, "");
+          if (
+            !cleanPath ||
+            cleanPath.split("/").includes("..") ||
+            cleanPath.startsWith(".git/")
+          ) {
+            throw new ProductError(
+              `Invalid file path: ${cleanPath || "(empty)"}`,
+            );
+          }
+          if (
+            item.action !== "delete" &&
+            item.encoding !== "base64" &&
+            typeof item.content === "string" &&
+            holdsKey(item.content)
+          ) {
+            throw new ProductError(
+              `There is a key or password in ${cleanPath}. Take it out of the file before sending`,
+              409,
+            );
+          }
+        }
+        const remoteHead = await client.head(change.branch);
+        if (remoteHead && parentSha && remoteHead !== parentSha) {
+          throw new ProductError(
+            "Somebody else sent a newer version of this branch meanwhile. Start again or take their version first",
+            409,
+          );
+        }
+        const commitParent =
+          remoteHead ??
+          parentSha ??
+          baseSha ??
+          (await client.head(repo.baseBranch));
+        if (!commitParent) {
+          throw new ProductError(
+            `${repo.repo} has no branch ${repo.baseBranch}`,
+            409,
+          );
+        }
+        const { tree: parentTree } = await client.commitInfo(commitParent);
+        const treeEntries = [];
+        for (const item of workspaceFiles) {
+          const cleanPath = String(item.path).trim().replace(/^\/+/, "");
+          const mode = item.executable ? "100755" : "100644";
+          if (item.action === "delete") {
+            treeEntries.push({
+              path: cleanPath,
+              mode: "100644",
+              type: "blob",
+              sha: null,
+            });
+          } else if (item.encoding === "base64") {
+            const blobSha = await client.createBlob(String(item.content ?? ""));
+            treeEntries.push({
+              path: cleanPath,
+              mode,
+              type: "blob",
+              sha: blobSha,
+            });
+          } else {
+            treeEntries.push({
+              path: cleanPath,
+              mode,
+              text: String(item.content ?? ""),
+            });
+          }
+        }
+        const author = await store.personOf(personId);
+        sha = await client.commit({
+          branch: change.branch,
+          isNew: !remoteHead,
+          parents: [commitParent],
+          baseTree: parentTree.sha,
+          files: treeEntries,
+          message: `${title}\n\n${what}`,
+          author,
+        });
+      } else if ((await client.head(change.branch)) !== sha) {
         throw new ProductError(
           "Not everything has arrived on GitHub yet. Try again",
           409,
         );
+      }
       const { files } = await client.compare(repo.baseBranch, sha);
       if (!files.length)
         throw new ProductError(
@@ -332,16 +450,19 @@ export function createCoding({ store, work, design, github, pulls, look }) {
             repairs: 1,
           },
         });
+        const hasWorkspaceFiles = Array.isArray(workspaceFiles);
         return {
           changeId: change.id,
           prNumber: pull.number,
           prUrl: pull.html_url,
+          ...(hasWorkspaceFiles ? { sha } : {}),
         };
       } catch (err) {
         if (!(err instanceof Stopped)) throw err;
         const now = await store.change(change.id);
         // Sent twice at the same moment, and the other one was first.
-        if (wasSent(now, sha)) return sentOf(now);
+        if (wasSent(now, sha))
+          return sentOf(now, Array.isArray(workspaceFiles));
         throw whyNotYours(now, personId);
       }
     },

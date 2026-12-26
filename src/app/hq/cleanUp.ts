@@ -7,6 +7,7 @@ import {
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { stopSession } from "@/features/chat/lib/stopSession";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
+import { hqRemoveWorkspace } from "@/shared/api/hqWorkspace";
 import { pathExists } from "@/shared/api/system";
 import { stopTryout } from "@/shared/api/tryout";
 import { PEOPLE_READ } from "./agents/whatPeopleRead";
@@ -15,7 +16,7 @@ import { forgetSide } from "./side/side";
 import { stopShowing, whenPrepared } from "./startWork";
 import { clearUnsentAttachments } from "./unsentAttachments";
 import { whereItStands } from "./work/whereItStands";
-import { copyOf, removeWorkFolder } from "./workFolder";
+import { copyOf, isManagedWork, removeWorkFolder } from "./workFolder";
 
 /**
  * Takes a change away from this computer: the others see that nobody goes on with it, the
@@ -41,9 +42,13 @@ export async function cleanUp(changeId: string): Promise<void> {
   if (sessionId) await stopSession(sessionId);
   if (folder) {
     await stopTryout(folder);
-    const place = await copyOf(work).catch(() => null);
-    if (place) await removeWorkFolder(place);
-    else if (await pathExists(folder)) sayWhatIsLeft(work);
+    if (isManagedWork(work)) {
+      await hqRemoveWorkspace(changeId, folder);
+    } else {
+      const place = await copyOf(work).catch(() => null);
+      if (place) await removeWorkFolder(place, changeId);
+      else if (await pathExists(folder)) sayWhatIsLeft(work);
+    }
   }
   clearUnsentAttachments(changeId);
   forgetWork(changeId);

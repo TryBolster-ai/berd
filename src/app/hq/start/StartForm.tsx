@@ -39,17 +39,17 @@ import { AsksPick } from "../agents/AsksPick";
 import { EffortPick } from "../agents/EffortPick";
 import { useAgentChoice } from "../agents/useAgentChoice";
 import { startEngine } from "../agents/useEngine";
+import { workOn } from "../localWork";
 import { startWork } from "../startWork";
-import { RepoFolderLine } from "./RepoFolderLine";
-import { useRepoFolder } from "./useRepoFolder";
+import { HQ_MANAGED_REPO } from "../workFolder";
 
 const mayChange = ({ repos }: Product) =>
   repos.filter((repo) => repo.access === "change");
 
 /** Everything that is asked before an agent begins: what should change, pictures and files,
-    which agent and thinking effort, how much it asks, and where the code is. After the first
-    time that is one field and a button. What was typed is kept while the person looks at
-    something else.
+    which agent and thinking effort, and how much it asks. Git and GitHub run inside Bolster HQ
+    using the company's GitHub connection — it used to ask for a local `git clone` folder on
+    this computer first. What was typed is kept while the person looks at something else.
 
     The change opens as soon as HQ knows it, and shows the rest of the way. */
 export function StartForm({
@@ -138,7 +138,7 @@ function StartWith({
   }, []);
 
   const agent = useAgentChoice();
-  const place = useRepoFolder(repo.repo);
+  const existingFolder = change ? workOn(change.id)?.folder : undefined;
   const { busy, error, run } = useAction();
   const { how, engine } = agent;
 
@@ -160,9 +160,9 @@ function StartWith({
     handleMentionConfirm,
   } = useMentionHandlers({
     personas: [],
-    fileMentionProjectDirs: place.folder ? [place.folder] : undefined,
+    fileMentionProjectDirs: existingFolder ? [existingFolder] : undefined,
     skillsEnabled: false,
-    fileMentionsEnabled: Boolean(place.folder),
+    fileMentionsEnabled: Boolean(existingFolder),
     text,
     setText,
     textareaRef,
@@ -199,20 +199,20 @@ function StartWith({
   const fallbackAttachmentPrompt =
     attachments.length > 0 ? `Look at ${attachments[0].name}` : "";
   const words = text.trim() || usually || fallbackAttachmentPrompt;
-  const ready = Boolean(words && how && place.folder && attachingCount === 0);
+  const ready = Boolean(words && how && attachingCount === 0);
 
   if (agent.nobody) return <AgentSetup />;
 
   const start = () =>
     run(async () => {
-      if (!how || !place.folder || !words || attachingCount > 0) return;
+      if (!how || !words || attachingCount > 0) return;
       const pendingAttachments =
         attachments.length > 0 ? [...attachments] : undefined;
       const { changeId } = await startWork({
         productId: product.id,
         change,
         repo,
-        repoFolder: place.folder,
+        repoFolder: HQ_MANAGED_REPO,
         how,
         words,
         attachments: pendingAttachments,
@@ -412,7 +412,9 @@ function StartWith({
           ))}
         </select>
       )}
-      <RepoFolderLine repo={repo.repo} place={place} />
+      <Muted className="block">
+        Git and GitHub for {repo.repo} run inside Bolster HQ automatically.
+      </Muted>
       {/* The branch is named after the title and keeps that name, so what stands there
           can not be taken back when the change is sent under another one. */}
       {!change && (

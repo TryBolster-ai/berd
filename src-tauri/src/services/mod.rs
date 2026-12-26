@@ -19,6 +19,7 @@ pub(crate) mod e2e_mode;
 pub(crate) mod env_key;
 pub(crate) mod goose_config;
 pub(crate) mod hq_release;
+pub(crate) mod hq_workspace;
 pub(crate) mod installation_cohort;
 #[cfg(target_os = "macos")]
 pub(crate) mod installer_media;

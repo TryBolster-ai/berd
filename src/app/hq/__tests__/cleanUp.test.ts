@@ -12,6 +12,7 @@ import { cleanUp } from "../cleanUp";
 import { keepWork, type LocalWork, useLocalWork, workOn } from "../localWork";
 import { showTab, sideOf } from "../side/side";
 import { fileTab } from "../side/tabs";
+import { HQ_MANAGED_REPO } from "../workFolder";
 
 const {
   done,
@@ -19,6 +20,7 @@ const {
   stopSession,
   stopTryout,
   removeWorktree,
+  hqRemoveWorkspace,
   archiveSession,
   pathExists,
 } = vi.hoisted(() => {
@@ -31,6 +33,7 @@ const {
     stopSession: step("agent"),
     stopTryout: step("tryout"),
     removeWorktree: step("folder"),
+    hqRemoveWorkspace: step("hq-folder"),
     archiveSession: step("conversation"),
     pathExists: vi.fn(async (_path: string) => true),
   };
@@ -47,6 +50,7 @@ vi.mock("@/shared/api/git", () => ({
     throw "error: unable to locate repository; .git file broken";
   },
 }));
+vi.mock("@/shared/api/hqWorkspace", () => ({ hqRemoveWorkspace }));
 vi.mock("@/shared/api/system", () => ({ pathExists }));
 vi.mock("@/shared/api/tryout", () => ({ stopTryout }));
 vi.mock("@/features/chat/lib/stopSession", () => ({ stopSession }));
@@ -107,6 +111,28 @@ it("ends what runs in the folder before it takes the folder away", async () => {
     "/repos/app-worktrees/tide",
     true,
   );
+  expect(workOn("c1")).toBeUndefined();
+});
+
+it("removes built-in HQ workspaces directly without calling local git", async () => {
+  keepWork("c1", {
+    ...work,
+    repoFolder: HQ_MANAGED_REPO,
+    folder: "/hq-workspaces/c1/work",
+  });
+  await cleanUp("c1");
+  expect(removeWorktree).not.toHaveBeenCalled();
+  expect(hqRemoveWorkspace).toHaveBeenCalledWith(
+    "c1",
+    "/hq-workspaces/c1/work",
+  );
+  expect(done).toEqual([
+    "ready",
+    "agent",
+    "tryout",
+    "hq-folder",
+    "conversation",
+  ]);
   expect(workOn("c1")).toBeUndefined();
 });
 

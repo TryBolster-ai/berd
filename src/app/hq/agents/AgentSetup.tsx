@@ -9,14 +9,14 @@ import {
   useDoctorReportFreshnessFetching,
 } from "@/shared/api/useDoctorReport";
 import { BerdLook } from "../BerdLook";
-import { CLAUDE_CODE } from "./howItWorks";
+import { BOLSTER_HQ, CLAUDE_CODE } from "./howItWorks";
 import { useSignInsReadAgain } from "./useSignInsReadAgain";
 
-/** Where people sign in to the agents on this computer, Claude Code first. The agent's own
-    program does that, in the browser, and HQ is not told how.
+/** Where people sign in to optional personal agents on this computer, Claude Code first. The
+    agent's own program does that, in the browser, and HQ is not told how.
 
-    Goose is left out: it has no sign-in of its own but needs an account for its models,
-    which is set up in classic Berd. */
+    Bolster HQ's built-in harness needs no separate install or personal AI sign-in, and Goose
+    is left out because its models are set up in classic Berd. */
 export function AgentSetup() {
   const entries = useProviderCatalogStore((s) => s.entries);
   const { agentReadiness, agentChecks } = useAgentProviderStatus();
@@ -25,7 +25,7 @@ export function AgentSetup() {
   const isRead = useDoctorReport().isFetching;
   const isReadInFull = useDoctorReportFreshnessFetching();
   const agents = getAgentProvidersFromEntries(entries).filter(
-    ({ id }) => id !== "goose",
+    ({ id }) => id !== "goose" && id !== BOLSTER_HQ,
   );
   const first = agents.find(({ id }) => id === CLAUDE_CODE);
   const others = agents.filter((agent) => agent !== first);

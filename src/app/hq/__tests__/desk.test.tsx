@@ -301,12 +301,15 @@ beforeEach(() => {
 });
 
 describe("starting", () => {
-  it("begins with Claude Code, which asks before risky steps, in the copy that was found", async () => {
+  it("begins with Bolster HQ when ready (or Claude Code fallback) and built-in Git without requiring a local clone", async () => {
+    agents.ready = new Set(["bolster-hq", "goose", "claude-acp", "codex-acp"]);
     show([]);
-    expect(await screen.findByText("Agent: claude-acp")).toBeVisible();
+    expect(await screen.findByText("Agent: bolster-hq")).toBeVisible();
     expect(button("Asks when it is risky")).toBeVisible();
     expect(
-      await screen.findByText(/beside \/Users\/ada\/repos\/app/),
+      await screen.findByText(
+        /Git and GitHub for harbour\/app run inside Bolster HQ automatically/,
+      ),
     ).toBeVisible();
     expect(button("Start")).toBeDisabled();
 
@@ -319,8 +322,8 @@ describe("starting", () => {
         productId: "boats",
         change: null,
         repo,
-        repoFolder: "/Users/ada/repos/app",
-        how: { harness: "claude-acp", mode: "risky" },
+        repoFolder: "hq-managed",
+        how: { harness: "bolster-hq", mode: "risky" },
         words: "Show the tide",
         attachments: undefined,
       }),
@@ -364,7 +367,6 @@ describe("starting", () => {
     startWork.mockRejectedValue(new Error("This product is paused"));
     show([]);
     const words = screen.getByRole("textbox", { name: "What should change?" });
-    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
     await userEvent.type(words, "Show the tide");
     await userEvent.click(button("Start"));
     expect(await screen.findByText("This product is paused")).toBeVisible();
@@ -380,7 +382,6 @@ describe("starting", () => {
         }),
     );
     show([]);
-    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
     const words = screen.getByRole("textbox", { name: "What should change?" });
     await userEvent.type(words, "Show the tide{Enter}");
     await userEvent.type(words, " and the wind");
@@ -391,34 +392,24 @@ describe("starting", () => {
     expect(words).toHaveValue("and the wind");
   });
 
-  it("goes on with the good copy when the one picked after it is wrong", async () => {
-    show([]);
-    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
-    await userEvent.type(
-      screen.getByRole("textbox", { name: "What should change?" }),
-      "Show the tide",
-    );
-    pickFolder.mockResolvedValue("/Users/ada/repos/other");
-    git.getOriginUrl.mockResolvedValue("git@github.com:harbour/other.git");
-    await userEvent.click(button("Pick another copy"));
-    expect(
-      await screen.findByText(/This folder belongs to harbour\/other/),
-    ).toBeVisible();
-    expect(screen.getByText(/beside \/Users\/ada\/repos\/app/)).toBeVisible();
-    expect(button("Start")).toBeEnabled();
-  });
-
-  it("asks for the copy when none is found, and does not start without", async () => {
+  it("starts without any local git clone on this computer", async () => {
     git.getOriginUrl.mockResolvedValue(null);
     show([]);
     expect(
-      await screen.findByText("Where is your copy of harbour/app?"),
-    ).toBeVisible();
+      screen.queryByText("Where is your copy of harbour/app?"),
+    ).not.toBeInTheDocument();
     await userEvent.type(
       screen.getByRole("textbox", { name: "What should change?" }),
       "Show the tide{Enter}",
     );
-    expect(startWork).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(startWork).toHaveBeenCalledWith(
+        expect.objectContaining({
+          repoFolder: "hq-managed",
+          words: "Show the tide",
+        }),
+      ),
+    );
   });
 
   it("lists what is here apart from what is on other computers", async () => {
@@ -486,7 +477,6 @@ describe("a change that is not on this computer", () => {
       screen.getByText("Cole Reed is coding this with Codex"),
     ).toBeVisible();
     expect(screen.getByText(/they can no longer send it/)).toBeVisible();
-    await screen.findByText(/beside \/Users\/ada\/repos\/app/);
     expect(startWork).not.toHaveBeenCalled();
 
     await userEvent.click(button("Take it over"));

@@ -96,6 +96,7 @@ export function recommendationsForWorkTypes(
 }
 
 export const CURATED_HARNESS_IDS = [
+  "bolster-hq",
   "goose",
   "claude-acp",
   "antigravity-acp",

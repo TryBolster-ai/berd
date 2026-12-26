@@ -15,6 +15,7 @@ import { leakIn, oftenSecret } from "../leak";
 import { changeWork, type LocalWork, type Words } from "../localWork";
 import { type SendStep, sendWork, useParcels } from "../sendWork";
 import { useIsLookedAt } from "../useLook";
+import { isManagedWork } from "../workFolder";
 import { Lines } from "./Lines";
 import { lastSummary } from "./lastSummary";
 
@@ -128,8 +129,12 @@ export function SendDialog({
       <div className="space-y-4">
         <p className="text-sm">
           <Lines files={files} /> lines go to {work.repo} on GitHub as a pull
-          request, with your own sign-in there. The tests run, and then a person
-          merges it. Whoever can read {work.repo} can read this too.
+          request,{" "}
+          {isManagedWork(work)
+            ? "through Bolster HQ"
+            : "with your own sign-in there"}
+          . The tests run, and then a person merges it. Whoever can read{" "}
+          {work.repo} can read this too.
         </p>
         <Labelled label="Title">
           <input

@@ -4,8 +4,9 @@ import { HqServerError } from "@/features/bolster-hq/platform/bridge";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { keepWork, type LocalWork, useLocalWork, workOn } from "../localWork";
 import { isSending, sendWork, useParcels } from "../sendWork";
+import { HQ_MANAGED_REPO } from "../workFolder";
 
-const { done, server, git, agent } = vi.hoisted(() => {
+const { done, server, git, hqWs, agent } = vi.hoisted(() => {
   const done: string[] = [];
   const step = (name: string) =>
     vi.fn((..._args: unknown[]): Promise<unknown> => {
@@ -20,6 +21,11 @@ const { done, server, git, agent } = vi.hoisted(() => {
       sendCode: step("ask for it"),
     },
     git: { getChangesSince: step("look"), sendBranch: step("push") },
+    hqWs: {
+      hqWorkspaceChanges: step("hq-look"),
+      hqCollectWorkspaceSend: step("hq-collect"),
+      hqMarkWorkspaceSent: step("hq-mark"),
+    },
     agent: { state: "idle" as string | null },
   };
 });
@@ -27,6 +33,7 @@ vi.mock("@/features/bolster-hq/products/useProducts", () => ({
   productApi: server,
 }));
 vi.mock("@/shared/api/git", () => git);
+vi.mock("@/shared/api/hqWorkspace", () => hqWs);
 vi.mock("@/shared/api/system", () => ({ pathExists: async () => true }));
 vi.mock("../agents/agentState", () => ({ agentStateOf: () => agent.state }));
 
@@ -95,6 +102,75 @@ describe("sending what was coded here", () => {
     });
     expect(workOn("c1")).toEqual({ ...work, sent: "abc" });
     expect(useParcels.getState()).toEqual({});
+  });
+
+  it("commits and pushes built-in HQ workspaces straight through Bolster HQ without calling local git", async () => {
+    const managed: LocalWork = {
+      ...work,
+      repoFolder: HQ_MANAGED_REPO,
+      folder: "/hq-workspaces/c1/work",
+      harness: "bolster-hq",
+    };
+    keepWork("c1", managed);
+    hqWs.hqWorkspaceChanges.mockImplementation(async () => {
+      done.push("hq-look");
+      return [file("src/map.ts")];
+    });
+    hqWs.hqCollectWorkspaceSend.mockImplementation(async () => {
+      done.push("hq-collect");
+      return {
+        baseSha: "base111",
+        parentSha: "base111",
+        files: [
+          {
+            path: "src/map.ts",
+            action: "upsert",
+            encoding: "utf8",
+            content: "export const tide = 1;\n",
+          },
+        ],
+      };
+    });
+    server.sendCode.mockImplementation(async () => {
+      done.push("ask for it");
+      return {
+        changeId: "c1",
+        prNumber: 7,
+        prUrl: "https://github.com/harbour/app/pull/7",
+        sha: "newsha999",
+      };
+    });
+
+    expect(await sendWork(coding, words, "main")).toBe(true);
+    expect(git.getChangesSince).not.toHaveBeenCalled();
+    expect(git.sendBranch).not.toHaveBeenCalled();
+    expect(done).toEqual([
+      "hq-look",
+      "still mine?",
+      "hq-collect",
+      "ask for it",
+      "hq-mark",
+    ]);
+    expect(server.sendCode).toHaveBeenCalledWith(coding, {
+      claim: "mine",
+      baseSha: "base111",
+      parentSha: "base111",
+      workspaceFiles: [
+        {
+          path: "src/map.ts",
+          action: "upsert",
+          encoding: "utf8",
+          content: "export const tide = 1;\n",
+        },
+      ],
+      ...words,
+    });
+    expect(hqWs.hqMarkWorkspaceSent).toHaveBeenCalledWith(
+      "/hq-workspaces/c1/work",
+      "hq/boats/tide",
+      "newsha999",
+    );
+    expect(workOn("c1")?.sent).toBe("newsha999");
   });
 
   it("takes it again when it was sent before", async () => {

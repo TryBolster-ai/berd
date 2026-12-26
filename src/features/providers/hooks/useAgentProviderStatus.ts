@@ -36,7 +36,10 @@ function currentGooseReadiness(): AgentProviderReadiness {
 function initialReadiness(
   gooseReadiness: AgentProviderReadiness = currentGooseReadiness(),
 ): Map<string, AgentProviderReadiness> {
-  return new Map<string, AgentProviderReadiness>([["goose", gooseReadiness]]);
+  return new Map<string, AgentProviderReadiness>([
+    ["bolster-hq", "ready"],
+    ["goose", gooseReadiness],
+  ]);
 }
 
 // Derive per-agent readiness from the doctor report. The crate identifies
@@ -58,7 +61,7 @@ export function readinessFromReport(
     // the served backend: leave the seeded value untouched. In BYO-key builds
     // that seed can still be "not_ready" when no default model provider has
     // been configured.
-    if (providerId === "goose") continue;
+    if (providerId === "goose" || providerId === "bolster-hq") continue;
 
     const provider = CURATED_PROVIDER_CATALOG_BY_ID.get(providerId);
 

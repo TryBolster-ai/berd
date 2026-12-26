@@ -52,6 +52,17 @@ export function useAgentModelPickerState({
 
   const pickerAgents = useMemo(() => {
     const visible = new Map<string, AgentPickerOption>();
+    const bolsterReadiness = agentReadiness.get("bolster-hq");
+    if (bolsterReadiness) {
+      visible.set("bolster-hq", {
+        id: "bolster-hq",
+        label:
+          getCatalogEntryFromEntries(catalogEntries, "bolster-hq")
+            ?.displayName ?? "Bolster HQ",
+        readiness: bolsterReadiness,
+        ...(bolsterReadiness === "ready" ? {} : { setupAction: "connect" }),
+      });
+    }
     const gooseReadiness = agentReadiness.get("goose") ?? "not_ready";
 
     visible.set("goose", {
@@ -69,7 +80,7 @@ export function useAgentModelPickerState({
           catalogEntries,
           provider.id,
         ) ?? (!catalogLoaded ? provider.id : null);
-      if (!agentId || agentId === "goose") {
+      if (!agentId || agentId === "goose" || agentId === "bolster-hq") {
         continue;
       }
 

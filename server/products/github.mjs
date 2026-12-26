@@ -6,9 +6,10 @@ const PATIENCE_MS = 60_000;
 /** Who the vault's log says asked. */
 const ACTOR = "product-manager";
 
-/** Where GitHub keeps the output of its tests. */
+/** Where GitHub keeps the output of its tests and its repository archives. */
 const LOG_HOSTS =
   /\.(blob\.core\.windows\.net|actions\.githubusercontent\.com)$/;
+const ARCHIVE_HOSTS = /(^|\.)codeload\.github\.com$/;
 const FAILED = ["failure", "timed_out", "startup_failure"];
 /** Ended without looking at anything, which its team decided. */
 const LEFT_OUT = ["skipped", "neutral"];
@@ -261,6 +262,38 @@ export function createGitHub({ connections }) {
             (await call("GET", `${base}/git/blobs/${sha}`)).content,
             "base64",
           ).toString("utf8"),
+        createBlob: async (base64Content) =>
+          (
+            await call("POST", `${base}/git/blobs`, {
+              content: base64Content,
+              encoding: "base64",
+            })
+          ).sha,
+        /** Streams a `.tar.gz` archive of `sha` from GitHub without exposing the vault token. */
+        async tarballStream(sha) {
+          const location = await call(
+            "GET",
+            `${base}/tarball/${encodeURIComponent(sha)}`,
+          ).then(
+            () => null,
+            (err) => err.location,
+          );
+          const url = URL.canParse(location ?? "") ? new URL(location) : null;
+          if (url?.protocol !== "https:" || !ARCHIVE_HOSTS.test(url.hostname)) {
+            throw new ProductError(
+              `Could not download code archive for ${repo}`,
+              502,
+            );
+          }
+          const res = await inTime(fetch(url));
+          if (!res.ok || !res.body) {
+            throw new ProductError(
+              `GitHub archive download answered ${res.status}`,
+              502,
+            );
+          }
+          return res.body;
+        },
         /** Many files with few requests, by their blob ids. What is not text, or too
             large for GitHub to give whole, is left out. */
         async texts(shas) {
@@ -303,7 +336,15 @@ export function createGitHub({ connections }) {
             `{ path, mode, text }` for what was written. For what the repo holds already
             they are `{ path, mode, type, sha }`, so that it stays the same to the last byte
             and nothing has to be read. sha is null for a file to remove. */
-        async commit({ branch, isNew, parents, baseTree, files, message }) {
+        async commit({
+          branch,
+          isNew,
+          parents,
+          baseTree,
+          files,
+          message,
+          author,
+        }) {
           const tree = await call("POST", `${base}/git/trees`, {
             base_tree: baseTree,
             tree: files.map(({ text, ...file }) =>
@@ -312,10 +353,18 @@ export function createGitHub({ connections }) {
                 : file,
             ),
           });
+          const hasAuthor =
+            author?.name?.trim() && author?.email?.trim()
+              ? {
+                  name: author.name.trim(),
+                  email: author.email.trim(),
+                }
+              : undefined;
           const commit = await call("POST", `${base}/git/commits`, {
             message,
             tree: tree.sha,
             parents,
+            ...(hasAuthor ? { author: hasAuthor } : {}),
           });
           if (isNew)
             await call("POST", `${base}/git/refs`, {

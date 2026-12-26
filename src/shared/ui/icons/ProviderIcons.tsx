@@ -1,6 +1,27 @@
 import { useId, type ReactNode } from "react";
 import { GooseIcon } from "./GooseIcon";
 
+export function BolsterHqIcon({ className = "" }: { className?: string }) {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <title>Bolster HQ</title>
+      <rect width="24" height="24" rx="5.5" fill="#E9F518" />
+      <path
+        d="M6.5 5.5H17.5V12.5H13V18.5H6.5V5.5ZM9.75 8.75V15.25H10.75V10.25H14.25V8.75H9.75Z"
+        fill="#111111"
+        fillRule="evenodd"
+      />
+    </svg>
+  );
+}
+
 export function ClaudeIcon({ className = "" }: { className?: string }) {
   return (
     <svg
@@ -442,6 +463,8 @@ export function PiIcon({ className = "" }: { className?: string }) {
 }
 
 const PROVIDER_ICON_MAP: Record<string, (className: string) => ReactNode> = {
+  "bolster-hq": (className) => <BolsterHqIcon className={className} />,
+  bolster: (className) => <BolsterHqIcon className={className} />,
   goose: (className) => (
     <GooseIcon className={`${className} text-foreground`} />
   ),

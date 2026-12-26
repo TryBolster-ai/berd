@@ -28,7 +28,7 @@ const MAX_PATCHES_BYTES: usize = 20 * 1024 * 1024;
 const BIG_FILE: &str = "core.bigFileThreshold=4m";
 pub(super) const REMOTE_BRANCHES: &str = "origin/";
 
-#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileChange {
     /// Of a renamed file the new name.

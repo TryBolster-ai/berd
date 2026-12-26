@@ -7,6 +7,7 @@ import { useSessionHost } from "@/features/chat/hooks/useSessionHost";
 import { useCompletionNotifications } from "@/shared/hooks/useCompletionNotifications";
 import { useShellTheme } from "@/shared/theme/ThemeProvider";
 import { AgentSetupDialog } from "./agents/AgentSetup";
+import { syncHqHarnessAuth } from "./agents/syncHqHarnessAuth";
 import { ClosingGuard } from "./host/ClosingGuard";
 import { openWork } from "./host/openWork";
 import { StartQuestion } from "./host/StartQuestion";
@@ -28,6 +29,14 @@ export default function HqCodingHost() {
   useCompletionNotifications(openWork);
   useQuestionToasts(openWork);
   useSyncLocalChangesSummary();
+
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
+  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
+  useEffect(() => {
+    void currentUserId;
+    void controlPlaneUrl;
+    void syncHqHarnessAuth();
+  }, [currentUserId, controlPlaneUrl]);
 
   const [settingUp, setSettingUp] = useState(false);
   useSettingsRequests(useCallback(() => setSettingUp(true), []));

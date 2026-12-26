@@ -8,6 +8,7 @@ import { CURATED_HARNESS_IDS, type CuratedHarnessId } from "../model";
 import { OnboardingShell } from "./OnboardingShell";
 
 const PROVIDER_ICON_SIZES: Record<CuratedHarnessId, string> = {
+  "bolster-hq": "size-[96px]",
   goose: "size-[100px]",
   "claude-acp": "size-[92px]",
   "antigravity-acp": "size-[94px]",

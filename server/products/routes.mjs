@@ -304,6 +304,25 @@ export function createRoutes(products) {
       },
     ],
     [
+      "GET",
+      "/changes/:id/code/archive",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        const archive = await coding.archive(change, product, {
+          ref: ask.query?.get?.("ref") || "base",
+        });
+        return {
+          __archiveStream: archive.stream,
+          headers: {
+            "Content-Type": "application/gzip",
+            "X-Hq-Sha": archive.sha,
+            "X-Hq-Base-Sha": archive.baseSha,
+            "X-Hq-Branch-Sha": archive.branchSha,
+          },
+        };
+      },
+    ],
+    [
       "POST",
       "/changes/:id/send",
       async (ask) => {
@@ -637,7 +656,7 @@ export function createRoutes(products) {
   ];
 
   /** Returns null when the path is not one of these. */
-  return async ({ req, pathname, userId, readBody }) => {
+  return async ({ req, pathname, query, userId, readBody }) => {
     if (pathname !== PREFIX && !pathname.startsWith(`${PREFIX}/`)) return null;
     const path = pathname.slice(PREFIX.length);
     for (const [method, pattern, answer] of routes) {
@@ -647,7 +666,7 @@ export function createRoutes(products) {
       try {
         return {
           status: 200,
-          body: (await answer({ userId, params, body })) ?? { ok: true },
+          body: (await answer({ userId, params, body, query })) ?? { ok: true },
         };
       } catch (err) {
         // The rest is the server's to answer. It passes on the words alone.

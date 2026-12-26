@@ -426,20 +426,30 @@ export const productApi = {
   codeStep: async (changeId: string, step: { claim: string; text: string }) => {
     await call<unknown>("POST", `/changes/${changeId}/code/step`, step);
   },
-  /** Asks for the pull request, once the branch is on GitHub. `title` and `what` can be
-      read by anybody there. Safe to repeat. */
+  /** Commits and pushes workspace changes directly through Bolster HQ's GitHub connection
+      (or opens the pull request when `sha` was already pushed). `title` and `what` can be
+      read by anybody on GitHub. Safe to repeat. */
   sendCode: (
     change_: Change,
     work: {
       claim: string;
-      sha: string;
+      sha?: string;
+      baseSha?: string;
+      parentSha?: string;
+      workspaceFiles?: Array<{
+        path: string;
+        action: "upsert" | "delete";
+        encoding?: "utf8" | "base64";
+        content?: string;
+        executable?: boolean;
+      }>;
       title: string;
       what: string;
       tryIt?: string;
       mergeWhenReady?: boolean;
     },
   ) =>
-    change<{ changeId: string; prNumber: number; prUrl: string }>(
+    change<{ changeId: string; prNumber: number; prUrl: string; sha?: string }>(
       change_.productId,
       "POST",
       `/changes/${change_.id}/send`,

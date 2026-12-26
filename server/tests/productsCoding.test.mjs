@@ -34,6 +34,7 @@ before(() => {
     const { hostname, pathname, searchParams } = new URL(url);
     if (hostname === "127.0.0.1") return realFetch(url, init);
     if (hostname === new URL(LOGS).hostname) return github.logAt(pathname);
+    if (hostname === "codeload.github.com") return github.archiveAt(pathname);
     if (hostname !== "api.github.com") throw new Error(`Not for ${url}`);
     const method = init.method ?? "GET";
     const answer = () =>
@@ -1487,4 +1488,99 @@ test("mergeWhenReady stops and asks a person on red checks, sensitive files, or 
     [retaken.changeId],
   );
   assert.equal(row.merge_when_ready_by, null);
+});
+
+test("streams repository archive and commits workspaceFiles directly through Bolster HQ without local Git", async () => {
+  const id = await withRepo();
+  const start = await begin(id, {
+    title: "Built-in Git change",
+    harness: "bolster-hq",
+  });
+
+  // 1. Archive endpoint streams tarball with commit headers via HQ's GitHub connection.
+  const archiveRes = await fetch(
+    `${hq.base}/products/changes/${start.changeId}/code/archive?ref=base`,
+    { headers: { Authorization: `Bearer ${hq.tokens.ana}` } },
+  );
+  assert.equal(archiveRes.status, 200);
+  const baseSha = archiveRes.headers.get("x-hq-sha");
+  assert.equal(baseSha, github.refs.get("main"));
+  const gzBytes = new Uint8Array(await archiveRes.arrayBuffer());
+  assert.equal(gzBytes[0], 0x1f);
+  assert.equal(gzBytes[1], 0x8b);
+
+  // 2. Rejects secrets before touching GitHub.
+  const leakErr = await refused(
+    409,
+    "POST",
+    `/changes/${start.changeId}/send`,
+    "ana",
+    {
+      claim: start.claim,
+      baseSha,
+      parentSha: baseSha,
+      workspaceFiles: [
+        {
+          path: "src/secret.ts",
+          action: "upsert",
+          encoding: "utf8",
+          content: "const k = 'sk-ant-api03-1234567890abcdefghijklmnop';\n",
+        },
+      ],
+      ...WORDS,
+    },
+  );
+  assert.match(leakErr, /key or password/i);
+  assert.equal(github.refs.has(start.branch), false);
+
+  // 3. Commits text, binary, and deleted files directly to GitHub under the signed-in HQ user's identity.
+  const reply = await ok("POST", `/changes/${start.changeId}/send`, "ana", {
+    claim: start.claim,
+    baseSha,
+    parentSha: baseSha,
+    workspaceFiles: [
+      {
+        path: "src/Board.tsx",
+        action: "upsert",
+        encoding: "utf8",
+        content: "export const Board = () => 'Day';\n",
+      },
+      {
+        path: "src/logo.png",
+        action: "upsert",
+        encoding: "base64",
+        content: LOGO.toString("base64"),
+      },
+      {
+        path: "src/Month.tsx",
+        action: "delete",
+      },
+    ],
+    ...WORDS,
+  });
+  assert.ok(reply.sha);
+  assert.equal(reply.prNumber, 1);
+  assert.equal(github.refs.get(start.branch), reply.sha);
+  assert.deepEqual(github.authorOf(start.branch), {
+    name: "ana",
+    email: "ana@example.test",
+  });
+  const committedFiles = github.filesOn(start.branch);
+  assert.equal(
+    committedFiles.get("src/Board.tsx"),
+    "export const Board = () => 'Day';\n",
+  );
+  assert.equal(committedFiles.has("src/Month.tsx"), false);
+  assert.deepEqual(committedFiles.get("src/logo.png"), LOGO);
+});
+
+test("built-in Bolster HQ coding AI proxy requires HQ sign-in and exposes company models", async () => {
+  const unauth = await hq.call("GET", "/ai/coding/models");
+  assert.equal(unauth.status, 401);
+
+  process.env.ANTHROPIC_API_KEY = "sk-ant-company-test";
+  const authed = await hq.call("GET", "/ai/coding/models", { as: "ben" });
+  assert.equal(authed.status, 200);
+  assert.ok(Array.isArray(authed.body.models));
+  assert.ok(authed.body.models.some((m) => String(m).startsWith("claude-")));
 });

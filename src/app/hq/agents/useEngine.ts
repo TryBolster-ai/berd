@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { runChatRuntimeStartup } from "@/app/lib/chatRuntimeStartup";
 import { wordsOf } from "../failure";
+import { syncHqHarnessAuth } from "./syncHqHarnessAuth";
 
 interface Engine {
   state: "starting" | "ready" | "failed";
@@ -16,6 +17,7 @@ export async function startEngine(): Promise<void> {
     useEngineState.setState({ state: "starting", why: "" });
   try {
     await runChatRuntimeStartup();
+    await syncHqHarnessAuth();
     useEngineState.setState({ state: "ready" });
   } catch (error) {
     useEngineState.setState({ state: "failed", why: wordsOf(error) });

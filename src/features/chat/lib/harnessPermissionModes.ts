@@ -53,6 +53,13 @@ const MODES_BY_HARNESS: Record<
   string,
   Partial<Record<PermissionMode, GooseMode>>
 > = {
+  "bolster-hq": {
+    ask: "approve",
+    edits: "smart_approve",
+    risky: "risky_approve",
+    plan: "chat",
+    auto: "auto",
+  },
   goose: { ask: "approve", plan: "chat", auto: "auto" },
   "claude-acp": {
     ask: "approve",

@@ -1,13 +1,19 @@
 import { useState } from "react";
 import { useAgentProviderStatus } from "@/features/providers/hooks/useAgentProviderStatus";
 import { useLocalWork } from "../localWork";
-import { CLAUDE_CODE, type HowItWorks, modeFor } from "./howItWorks";
+import {
+  BOLSTER_HQ,
+  CLAUDE_CODE,
+  type HowItWorks,
+  modeFor,
+} from "./howItWorks";
 import { useEngine } from "./useEngine";
 
 /** Which agent a person starts with and how much it asks: what they pick here, or else
-    their last choice on this computer, or else Claude Code, or else any that can be used.
-    One that cannot be used any more, such as after signing out, is passed over, and with it
-    how much that one asked: nobody said that another one may do as much. */
+    their last choice on this computer, or else the built-in Bolster HQ harness (falling back
+    to Claude Code or any ready agent when Bolster HQ is absent in tests). It used to prefer
+    Claude Code first. One that cannot be used any more, such as after signing out, is passed
+    over, and with it how much that one asked: nobody said that another one may do as much. */
 export function useAgentChoice() {
   const engine = useEngine();
   const { readyAgentIds, loading } = useAgentProviderStatus();
@@ -21,7 +27,11 @@ export function useAgentChoice() {
   );
   const harness =
     wanted?.harness ??
-    (readyAgentIds.has(CLAUDE_CODE) ? CLAUDE_CODE : [...readyAgentIds][0]);
+    (readyAgentIds.has(BOLSTER_HQ)
+      ? BOLSTER_HQ
+      : readyAgentIds.has(CLAUDE_CODE)
+        ? CLAUDE_CODE
+        : [...readyAgentIds][0]);
   const how: HowItWorks | null =
     known && harness
       ? {

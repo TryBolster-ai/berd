@@ -1,7 +1,7 @@
 {
   "repo": "https://github.com/TryBolster-ai/goose.git",
   "ref": "bolster-hq",
-  "commit": "7b18cf163490f515719226cd1ae4ed1bd0812b11",
+  "commit": "ff9b58687cabf275d61f2688ae60d061aa6a7c0f",
   "package": "goose-cli",
   "bin": "goose"
 }

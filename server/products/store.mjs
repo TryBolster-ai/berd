@@ -479,5 +479,16 @@ export function createStore({ db, broadcast, may }) {
       ]);
       return row?.name ?? "Someone";
     },
+
+    async personOf(userId) {
+      const row = await db.queryOne(
+        "SELECT name, email FROM users WHERE id = ?",
+        [String(userId ?? "")],
+      );
+      return {
+        name: row?.name || "Bolster HQ",
+        email: row?.email || "hq@bolsterbuilt.com",
+      };
+    },
   };
 }
