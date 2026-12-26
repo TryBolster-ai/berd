@@ -1,4 +1,4 @@
-import { useCallback, type RefObject } from "react";
+import { useCallback, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import type {
@@ -145,6 +145,7 @@ interface ConversationComposerCapabilityProps {
     onCreated?: (projectId: string) => void;
   }) => void;
   onRecallLastUserMessage?: () => string | null;
+  toolbarAccessory?: ReactNode;
   attachmentDropTargetRef?: RefObject<HTMLDivElement | null>;
   onAttachmentDragOverChange?: (isDragOver: boolean) => void;
 }
@@ -154,6 +155,7 @@ export function ConversationComposerCapability({
   renderingPolicy,
   onCreateProject,
   onRecallLastUserMessage,
+  toolbarAccessory,
   attachmentDropTargetRef,
   onAttachmentDragOverChange,
 }: ConversationComposerCapabilityProps) {
@@ -270,6 +272,7 @@ export function ConversationComposerCapability({
       surface={renderingPolicy.presentation.surface}
       innerBareSurface={renderingPolicy.presentation.innerBareSurface}
       controls={controls}
+      toolbarAccessory={toolbarAccessory}
       queuedMessageAccessory={
         workspaceAccessory || showMonitorStatus ? (
           <>

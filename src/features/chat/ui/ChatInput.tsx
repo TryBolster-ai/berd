@@ -289,6 +289,7 @@ export function ChatInput({
   attachmentsEnabled = true,
   className,
   queuedMessageAccessory,
+  toolbarAccessory,
   personaPicker,
   agentModelPicker,
   reasoningEffort,
@@ -2003,6 +2004,7 @@ export function ChatInput({
                 }}
                 remoteHostPicker={remoteHostPicker}
                 reasoningEffort={reasoningEffort}
+                toolbarAccessory={toolbarAccessory}
                 onRequestComposerFocus={() => textareaRef.current?.focus()}
                 contextUsage={{
                   contextTokens,
@@ -2016,6 +2018,7 @@ export function ChatInput({
                 }}
                 composerActions={{
                   canSend,
+                  canSteer: canSteerCurrentMessage,
                   isStreaming,
                   attachmentsEnabled: scopedControls.attachments,
                   onAttachFiles: handleAttachFiles,
@@ -2023,6 +2026,7 @@ export function ChatInput({
                   disabled,
                   sendDisabledReason,
                   onSend: handleSend,
+                  onSteer: handleSteerCurrentMessage,
                   onStop,
                   voiceEnabled: scopedControls.voice && dictation.isEnabled,
                   voiceStarting: scopedControls.voice && dictation.isStarting(),

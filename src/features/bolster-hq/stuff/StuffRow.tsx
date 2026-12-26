@@ -54,7 +54,9 @@ export function StuffRow({
           thing?.icon
         )}
       </span>
-      <span className={`truncate ${isFolder(row.id) ? "font-medium" : ""}`}>
+      <span
+        className={`truncate ${isFolder(row.id) || thing?.medium ? "font-medium" : ""}`}
+      >
         {title}
       </span>
       {(thing?.end || count > 0) && (
@@ -132,7 +134,13 @@ export function StuffRow({
           {label}
         </a>
       ) : (
-        <button type="button" tabIndex={-1} onClick={onOpen} className={face}>
+        <button
+          type="button"
+          tabIndex={-1}
+          title={thing?.tooltip}
+          onClick={onOpen}
+          className={face}
+        >
           {label}
         </button>
       )}

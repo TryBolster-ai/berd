@@ -113,15 +113,23 @@ vi.mock("@/features/chat/ui/ChatView", () => ({
   ChatView: ({
     sessionId,
     readOnlyStatus,
+    composerToolbarAccessory,
   }: {
     sessionId: string;
     readOnlyStatus?: string;
+    composerToolbarAccessory?: React.ReactNode;
   }) => (
     <>
       <p>The conversation {sessionId}</p>
       <p>{readOnlyStatus}</p>
+      <div data-testid="composer-toolbar-accessory">
+        {composerToolbarAccessory}
+      </div>
     </>
   ),
+}));
+vi.mock("@/features/terminal/ui/TerminalPanel", () => ({
+  TerminalPanel: ({ cwd }: { cwd: string }) => <p>Terminal at {cwd}</p>,
 }));
 vi.mock("@/features/chat/lib/sessionActivation", () => ({
   activateSession: vi.fn(),
@@ -306,11 +314,6 @@ describe("starting", () => {
     show([]);
     expect(await screen.findByText("Agent: bolster-hq")).toBeVisible();
     expect(button("Asks when it is risky")).toBeVisible();
-    expect(
-      await screen.findByText(
-        /Git and GitHub for harbour\/app run inside Bolster HQ automatically/,
-      ),
-    ).toBeVisible();
     expect(button("Start")).toBeDisabled();
 
     await userEvent.type(
@@ -331,11 +334,17 @@ describe("starting", () => {
     expect(useProducts.getState().place).toMatchObject({ codingId: "c1" });
   });
 
-  it("says who can read the title, before there is one", async () => {
+  it("does not show the Git and GitHub or title visibility messages under the composer", async () => {
     show([]);
+    await screen.findByRole("textbox", { name: "What should change?" });
     expect(
-      await screen.findByText(/^Whoever can read harbour\/app on GitHub/),
-    ).toBeVisible();
+      screen.queryByText(
+        /Git and GitHub for harbour\/app run inside Bolster HQ automatically/,
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/^Whoever can read harbour\/app on GitHub/),
+    ).not.toBeInTheDocument();
   });
 
   it("begins with what the person used last, as long as it can be used", async () => {
@@ -633,9 +642,23 @@ describe("a change on this computer", () => {
     const header = screen.getByRole("banner");
     expect(header).toHaveTextContent("Show the tide");
     expect(header).toHaveTextContent("Your turn");
-    expect(button("Changes files, asks for the rest")).toBeVisible();
+    // Permissions live in the composer toolbar, not the header.
+    expect(
+      within(screen.getByTestId("composer-toolbar-accessory")).getByRole(
+        "button",
+        { name: "Changes files, asks for the rest" },
+      ),
+    ).toBeVisible();
+    expect(
+      within(header).queryByRole("button", {
+        name: "Changes files, asks for the rest",
+      }),
+    ).not.toBeInTheDocument();
     await waitFor(() => expect(button("Send")).toBeEnabled());
-    expect(button("Preview")).toBeVisible();
+    expect(
+      within(header).getByRole("button", { name: /^Sidebar/ }),
+    ).toBeVisible();
+    noButton("Terminal");
     // Nothing is said below it while it is simply being coded.
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(git.getChangesSince).toHaveBeenCalledWith(
@@ -644,10 +667,10 @@ describe("a change on this computer", () => {
     );
   });
 
-  it("offers to stop the agent in the place of Send while it is at it", async () => {
+  it("hides Send while working and does not show a duplicate Stop the agent button in the header", async () => {
     showWork();
     act(() => useChatStore.getState().setChatState("s1", "thinking"));
-    expect(button("Stop the agent")).toBeVisible();
+    noButton("Stop the agent");
     noButton("Send");
     expect(screen.getByRole("banner")).toHaveTextContent("Working");
   });
@@ -660,6 +683,7 @@ describe("a change on this computer", () => {
     const panel = within(
       screen.getByRole("complementary", { name: "Beside the conversation" }),
     );
+    await userEvent.click(panel.getByRole("tab", { name: "Changes" }));
     const changes = panel.getByRole("tabpanel", { name: /^Changes/ });
     expect(changes).toHaveTextContent("src/map.ts");
     expect(within(changes).getByText("+tide")).toBeVisible();
@@ -684,6 +708,7 @@ describe("a change on this computer", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /9 added/ }),
     );
+    await userEvent.click(screen.getByRole("tab", { name: "Changes" }));
     noButton("Open src/map.ts");
     noButton("Open docs/old.md");
     await userEvent.click(button("Open docs/tide.md"));
@@ -701,7 +726,7 @@ describe("a change on this computer", () => {
       return starting;
     });
     showWork();
-    await userEvent.click(button("Preview"));
+    await userEvent.click(screen.getByRole("button", { name: /^Sidebar/ }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Show it" }),
     );
@@ -1005,7 +1030,7 @@ describe("a change on this computer", () => {
     // An agent that was picked meanwhile waits for the same files.
     act(() => void ask("c1", [hook]));
     await act(() => useQuestions.getState().c1.give(false));
-    await userEvent.click(button("Preview"));
+    await userEvent.click(screen.getByRole("button", { name: /^Sidebar/ }));
     const panel = within(screen.getByRole("complementary"));
     await userEvent.click(
       await panel.findByRole("button", { name: "Show it" }),
@@ -1024,7 +1049,7 @@ describe("a change on this computer", () => {
     tryout.startTryout.mockResolvedValue({ url, state: "starting", log: "" });
     showWork();
     const page = within(await screen.findByRole("alert"));
-    await userEvent.click(button("Preview"));
+    await userEvent.click(screen.getByRole("button", { name: /^Sidebar/ }));
     const panel = within(screen.getByRole("complementary"));
     await userEvent.click(
       await panel.findByRole("button", { name: "Show it" }),
@@ -1045,7 +1070,7 @@ describe("a change on this computer", () => {
     ).toBeVisible();
     expect(loadSessionMessagesAndPrepare).not.toHaveBeenCalled();
     expect(button("Send")).toBeDisabled();
-    await userEvent.click(button("Preview"));
+    await userEvent.click(screen.getByRole("button", { name: /^Sidebar/ }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Show it" }),
     );
@@ -1257,7 +1282,8 @@ describe("after it was sent", () => {
   it("says who has it now, also when its folder is gone", async () => {
     system.pathExists.mockResolvedValue(false);
     showWork({ coder: { personId: "cole", harness: "codex-acp" } });
-    await userEvent.click(button("Changes"));
+    await userEvent.click(screen.getByRole("button", { name: /^Sidebar/ }));
+    await userEvent.click(screen.getByRole("tab", { name: "Changes" }));
     expect(
       await screen.findByText("This change has no folder on this computer"),
     ).toBeVisible();

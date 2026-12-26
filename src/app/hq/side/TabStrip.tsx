@@ -24,6 +24,7 @@ const NAMES: Record<(typeof FIXED)[number], string> = {
   preview: "Preview",
   design: "Design",
   changes: "Changes",
+  terminal: "Terminal",
 };
 
 interface Tab {

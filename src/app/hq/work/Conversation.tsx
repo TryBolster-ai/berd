@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { activateSession } from "@/features/chat/lib/sessionActivation";
@@ -38,6 +38,9 @@ export function Conversation({
   isOver,
   isHeld,
   occupied,
+  toolbarAccessory,
+  onToggleTerminal,
+  onRunShellCommand,
   onGone,
 }: {
   changeId: string;
@@ -50,6 +53,12 @@ export function Conversation({
   isHeld: boolean;
   /** How much of the window's width stands beside it. */
   occupied: number;
+  /** Permissions control rendered inside the composer toolbar. */
+  toolbarAccessory?: ReactNode;
+  /** Toggles the terminal tab in the side panel on ⌘J. */
+  onToggleTerminal?: () => void;
+  /** Runs a shell command from the transcript in the side panel's terminal. */
+  onRunShellCommand?: (command: string) => void;
   /** Goes on without what was said, which is no longer on this computer. */
   onGone: () => void;
 }) {
@@ -76,6 +85,10 @@ export function Conversation({
         sessionId={sessionId}
         activeSession={session}
         composerControls={CONTROLS}
+        composerToolbarAccessory={toolbarAccessory}
+        hideBuiltInTerminal
+        onExternalTerminalToggle={onToggleTerminal}
+        onExternalRunShellCommand={onRunShellCommand}
         readOnlyStatus={
           isOver
             ? "This change is finished. Start a new one for what comes next"

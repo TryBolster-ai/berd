@@ -2490,6 +2490,39 @@ describe("ChatInput", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it("steers a draft when clicking the toolbar steer button during streaming", async () => {
+    const onSend = vi.fn();
+    const onSteerMessage = vi.fn();
+    const onStop = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ChatInput
+        onSend={onSend}
+        onSteerMessage={onSteerMessage}
+        onStop={onStop}
+        canSteerMessage
+        isStreaming
+      />,
+    );
+
+    const input = screen.getByRole("textbox");
+    expect(
+      screen.queryByRole("button", { name: /^steer$/i }),
+    ).not.toBeInTheDocument();
+
+    await user.type(input, "force this through");
+    await user.click(screen.getByRole("button", { name: /^steer$/i }));
+
+    expect(onSteerMessage).toHaveBeenCalledWith(
+      "force this through",
+      undefined,
+      undefined,
+    );
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onStop).not.toHaveBeenCalled();
+    expect(input).toHaveValue("");
+  });
+
   it("steers queued message from the queue bar", async () => {
     const onSteerQueuedMessage = vi.fn();
     const user = userEvent.setup();

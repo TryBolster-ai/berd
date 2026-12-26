@@ -189,11 +189,18 @@ export function connectStuff() {
 }
 
 /* Which folders are open is each person's own, and kept with those of Files, by the id
-   that a file has there. */
-const keptAs = (id: string) => (isFileId(id) ? id.slice("file:".length) : id);
+   that a file has there. Products with coding sessions start open and remember when
+   someone closes them. */
+const isProductId = (id: string) => id.startsWith("product:");
+const keptAs = (id: string) =>
+  isFileId(id)
+    ? id.slice("file:".length)
+    : isProductId(id)
+      ? `closed:${id}`
+      : id;
 
 export const isOpenIn = (kept: ReadonlySet<string>) => (id: string) =>
-  kept.has(keptAs(id));
+  isProductId(id) ? !kept.has(keptAs(id)) : kept.has(keptAs(id));
 
 export const setOpen = (id: string, open: boolean) =>
-  setFoldersOpen([keptAs(id)], open);
+  setFoldersOpen([keptAs(id)], isProductId(id) ? !open : open);

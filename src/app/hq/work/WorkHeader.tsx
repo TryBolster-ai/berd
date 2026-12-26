@@ -1,8 +1,7 @@
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { openExternalUrl } from "@/features/bolster-hq/platform/bridge";
 import { Muted } from "@/features/bolster-hq/products/parts";
-import { Button } from "@/features/bolster-hq/products/setup/pieces";
 import type { Change } from "@/features/bolster-hq/products/types";
 import { openChange } from "@/features/bolster-hq/products/work/changes";
 import {
@@ -32,22 +31,17 @@ export function WorkHeader({
   work,
   status,
   children,
-  onTerminal,
   onDrop,
   onCleanUp,
-  onError,
 }: {
   change: Change;
   work: LocalWork;
   status: string;
   /** The buttons for this moment. */
   children: ReactNode;
-  /** Opens or closes the terminal in this change's folder. */
-  onTerminal?: () => void;
   /** Missing where it cannot be dropped any more. */
   onDrop?: () => void;
   onCleanUp: () => void;
-  onError: (words: string) => void;
 }) {
   return (
     <header
@@ -70,17 +64,6 @@ export function WorkHeader({
         <span title={status}>{status}</span>
       </Muted>
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
-        <Asks work={work} onError={onError} />
-        {onTerminal && (
-          <Button
-            kind="quiet"
-            icon="terminal"
-            title="Terminal (⌘J)"
-            onClick={onTerminal}
-          >
-            <span className="@max-4xl/work:sr-only">Terminal</span>
-          </Button>
-        )}
         {children}
         <More {...{ change, onDrop, onCleanUp }} />
       </div>
@@ -89,7 +72,7 @@ export function WorkHeader({
 }
 
 /** Can be changed at any moment, also while the agent is at it. */
-function Asks({
+export function Asks({
   work: { sessionId, harness },
   onError,
 }: {
@@ -156,25 +139,5 @@ function More({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-/** Ends what the agent does. It can go on afterwards, with everything that was said. It names
-    the agent, because the app that runs beside the conversation can be stopped too. */
-export function StopButton({ onStop }: { onStop: () => Promise<unknown> }) {
-  const [stopping, setStopping] = useState(false);
-  return (
-    <Button
-      kind="main"
-      icon="stop"
-      title="Stop the agent"
-      disabled={stopping}
-      onClick={() => {
-        setStopping(true);
-        void onStop().finally(() => setStopping(false));
-      }}
-    >
-      <span className="@max-3xl/work:sr-only">Stop the agent</span>
-    </Button>
   );
 }

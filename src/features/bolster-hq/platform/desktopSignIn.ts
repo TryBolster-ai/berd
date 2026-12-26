@@ -1,4 +1,9 @@
-import { callHqServer, openExternalUrl, setStoredAuthToken } from "./bridge";
+import {
+  callHqServer,
+  isTauriRuntime,
+  openExternalUrl,
+  setStoredAuthToken,
+} from "./bridge";
 
 const ASK_EVERY_MS = 1_500;
 /** As long as the server keeps it. */
@@ -23,16 +28,34 @@ export async function signInFromDesktop(
   signal: AbortSignal,
   serverUrl?: string,
 ) {
-  const { authUrl, pollId } = await callHqServer<{
-    authUrl: string;
-    pollId: string;
-  }>(
-    "GET",
-    "/api/v1/auth/google/start?mode=desktop&format=json",
-    undefined,
-    serverUrl,
-  );
-  await openExternalUrl(authUrl);
+  // In a browser or HQ's embedded preview webview, calling `window.open` after an
+  // async request is blocked by WebKit's popup blocker. Open a blank tab synchronously
+  // inside the click gesture and navigate it once `authUrl` arrives.
+  const popup =
+    !isTauriRuntime() && typeof window !== "undefined"
+      ? window.open("", "_blank")
+      : null;
+  let authUrl: string;
+  let pollId: string;
+  try {
+    ({ authUrl, pollId } = await callHqServer<{
+      authUrl: string;
+      pollId: string;
+    }>(
+      "GET",
+      "/api/v1/auth/google/start?mode=desktop&format=json",
+      undefined,
+      serverUrl,
+    ));
+  } catch (error) {
+    popup?.close();
+    throw error;
+  }
+  if (popup && !popup.closed) {
+    popup.location.href = authUrl;
+  } else {
+    await openExternalUrl(authUrl);
+  }
   const until = Date.now() + GIVE_UP_MS;
   while (Date.now() < until) {
     await new Promise((done) => setTimeout(done, ASK_EVERY_MS));

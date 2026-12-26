@@ -26,6 +26,7 @@ import { showEmptyPage } from "./showPage";
 import { closeSide, type TabKey, useSide } from "./side";
 import { PANEL_ID, TabStrip, tabId } from "./TabStrip";
 import { openedIn } from "./tabs";
+import { TerminalTab } from "./TerminalTab";
 import type { PanelRoom } from "./usePanelSize";
 
 interface SidePanelProps {
@@ -175,6 +176,16 @@ function InFront({
     );
   if (front === "design") return <DesignSide {...{ detail, change }} />;
   if (front === "preview") return <PreviewTab preview={preview} />;
+  if (front === "terminal")
+    return hasFolder ? (
+      <TerminalTab
+        changeId={change.id}
+        sessionId={work.sessionId}
+        cwd={work.folder}
+      />
+    ) : (
+      <NoFolder changeId={change.id} />
+    );
   return hasFolder ? (
     <ChangesTab difference={difference} folder={work.folder} />
   ) : (

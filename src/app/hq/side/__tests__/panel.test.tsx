@@ -43,6 +43,9 @@ vi.mock(
   "@/shared/api/browser",
   () => import("../../browser/__tests__/fakeBrowser"),
 );
+vi.mock("@/features/terminal/ui/TerminalPanel", () => ({
+  TerminalPanel: ({ cwd }: { cwd: string }) => <p>Terminal at {cwd}</p>,
+}));
 const { picture } = vi.hoisted(() => ({
   picture: new File(["x"], "mark-up.png", { type: "image/png" }),
 }));
@@ -168,7 +171,7 @@ beforeEach(() => {
 });
 
 describe("the row of tabs", () => {
-  it("has the three that are always there, then what somebody opened", async () => {
+  it("has the four fixed tabs, then what somebody opened", async () => {
     render(<Desk />);
     expect(isOpen()).toBe(false);
     await show(fileTab("/code/tide/docs/Plan.html"));
@@ -177,6 +180,7 @@ describe("the row of tabs", () => {
       "Preview",
       "Design",
       "Changes",
+      "Terminal",
       "Plan.html",
       "New page",
     ]);
@@ -190,7 +194,12 @@ describe("the row of tabs", () => {
     openPage("c1", { url }, "preview:c1");
     render(<Desk state={{ is: "running", url, log: "" }} />);
     await show("changes");
-    expect(names()).toEqual(["Preview, running", "Design", "Changes"]);
+    expect(names()).toEqual([
+      "Preview, running",
+      "Design",
+      "Changes",
+      "Terminal",
+    ]);
   });
 
   it("goes along with the arrow keys, Home and End, and round at the ends", async () => {
@@ -204,7 +213,8 @@ describe("the row of tabs", () => {
     expect(tab("Design")).toHaveFocus();
     expect(screen.getByRole("tabpanel", { name: "Design" })).toBeVisible();
     await keys("{End}");
-    expect(tab("Changes")).toHaveFocus();
+    expect(tab("Terminal")).toHaveFocus();
+    expect(screen.getByText("Terminal at /code/tide")).toBeVisible();
     await keys("{ArrowRight}");
     expect(tab("Preview")).toHaveFocus();
     await keys("{ArrowLeft}{Home}");
@@ -223,7 +233,7 @@ describe("the row of tabs", () => {
     );
     expect(tab("example.com")).toHaveFocus();
     await keys("{Backspace}");
-    expect(names()).toEqual(["Preview", "Design", "Changes"]);
+    expect(names()).toEqual(["Preview", "Design", "Changes", "Terminal"]);
     expect(tab("Changes")).toHaveFocus();
     await keys("{Backspace}");
     expect(isOpen()).toBe(true);
@@ -257,24 +267,26 @@ describe("the row of tabs", () => {
   });
 });
 
-describe("the buttons in the header", () => {
-  it("open the panel on their tab, and close it when that is in front", async () => {
+describe("the sidebar button in the header", () => {
+  it("opens the panel on the last active tab, and closes it when open", async () => {
     render(<Desk />);
-    const changes = screen.getByRole("button", { name: /^Changes/ });
-    await userEvent.click(changes);
-    expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
-    expect(changes).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const sidebar = screen.getByRole("button", { name: /^Sidebar/ });
+    await userEvent.click(sidebar);
     expect(tab("Preview")).toHaveAttribute("aria-selected", "true");
-    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(sidebar).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(tab("Changes"));
+    expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(sidebar);
     expect(isOpen()).toBe(false);
+    await userEvent.click(sidebar);
+    expect(tab("Changes")).toHaveAttribute("aria-selected", "true");
   });
 
-  it("get the keyboard when the panel closes under it, and not from who writes", async () => {
+  it("gets the keyboard when the panel closes under it, and not from who writes", async () => {
     render(<Desk />);
     await show("design");
     await keys("{Meta>}\\{/Meta}");
-    expect(screen.getByRole("button", { name: "Preview" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: /^Sidebar/ })).toHaveFocus();
     await show("design");
     screen.getByRole("textbox", { name: "Message" }).focus();
     await keys("{Meta>}\\{/Meta}");
@@ -413,7 +425,7 @@ describe("the keys", () => {
     expect(tab("New page")).toHaveAttribute("aria-selected", "true");
     await show("design");
     await keys("{Meta>}{Shift>}b{/Shift}{/Meta}");
-    expect(names()).toHaveLength(4);
+    expect(names()).toHaveLength(5);
     expect(tab("New page")).toHaveAttribute("aria-selected", "true");
     await keys("{Meta>}{Shift>}b{/Shift}{/Meta}");
     expect(isOpen()).toBe(false);
@@ -425,9 +437,9 @@ describe("the keys", () => {
     await show(pageTab(openPage("c1", { url: "https://example.com/" })));
     await show(pageTab(openPage("c1", { url: "https://example.org/" })));
     await keys("{Meta>}w{/Meta}");
-    expect(names()).toHaveLength(4);
+    expect(names()).toHaveLength(5);
     await keys("{Meta>}w{/Meta}");
-    expect(names()).toEqual(["Preview", "Design", "Changes"]);
+    expect(names()).toEqual(["Preview", "Design", "Changes", "Terminal"]);
     await keys("{Meta>}w{/Meta}");
     expect(isOpen()).toBe(false);
     // With the panel shut it does nothing, and nobody else gets to hear of it.
@@ -445,6 +457,7 @@ describe("the keys", () => {
     "preview",
     "design",
     "changes",
+    "terminal",
   ] as const)("Cmd+W on %s, which has no ✕, closes the panel", async (key) => {
     render(<Desk />);
     await show(key);
@@ -460,7 +473,7 @@ describe("the keys", () => {
     render(<Desk />);
     await show(pageTab(openPage("c1", { url: "https://example.com/" })));
     await act_(() => void fireEvent.keyDown(window, { key: "w", ...how }));
-    expect(names()).toHaveLength(4);
+    expect(names()).toHaveLength(5);
   });
 
   it("leave everything as it is under a dialog, and Cmd+W does not close HQ either", async () => {
@@ -508,7 +521,7 @@ describe("the keys", () => {
     await from("search");
     expect(useBolsterHqStore.getState().commandPaletteOpen).toBe(true);
     await from("close");
-    expect(names()).toHaveLength(3);
+    expect(names()).toHaveLength(4);
   });
 
   it("show a page that another one opened", async () => {

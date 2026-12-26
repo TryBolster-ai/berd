@@ -91,7 +91,8 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
       // as nobody who may change the sidebar gives it another.
       if (row.file && (row.nested || (!mayArrange && row.position === null)))
         return void moveFileBy(row.file, by, (f) => showsInFiles(tree, f));
-      if (mayArrange) void stuffActions.put(movesBy(tree, row.id, by) ?? []);
+      if (!row.nested && mayArrange)
+        void stuffActions.put(movesBy(tree, row.id, by) ?? []);
     },
     rename: ({ id, title: name, file }) => {
       if (file) {
@@ -127,7 +128,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
     const line = (e.target as Element).closest<HTMLElement>("[data-line]");
     setMenuFor(line?.dataset.line ?? null);
     const row = rows.find((r) => r.key === line?.dataset.line);
-    if (!row || (!row.file && !mayArrange)) e.preventDefault();
+    if (!row || (!row.file && (!mayArrange || row.nested))) e.preventDefault();
   };
   const chosen = rows.find((r) => r.key === menuFor);
   const more = (file: HqFile) =>
@@ -144,7 +145,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
               more: more(chosen.file),
               ownMove: mayArrange,
             })
-          : chosen
+          : chosen && !chosen.nested
             ? placeEntries(chosen, menu)
             : []
       }
@@ -219,11 +220,11 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
                     active={row.id === activeId}
                     dragged={held?.id === row.id}
                     over={at}
-                    entries={placeEntries(row, menu)}
+                    entries={row.nested ? [] : placeEntries(row, menu)}
                     onToggle={() => toggle(row, !row.open)}
                     onOpen={() => openRow(row)}
                     onPointerDown={(e) => {
-                      if (mayArrange) drag(e, row, land);
+                      if (mayArrange && !row.nested) drag(e, row, land);
                     }}
                   />
                 )}

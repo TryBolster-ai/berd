@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import { AnimatePresence } from "motion/react";
 import { IconLayoutSidebarLeftCollapse } from "@tabler/icons-react";
@@ -97,6 +98,14 @@ interface ChatViewProps {
   readOnlyStatus?: string;
   /** What a host leaves out of the composer because it decides it elsewhere. */
   composerControls?: ChatInputControls;
+  /** Optional control rendered inside the composer toolbar beside the model picker. */
+  composerToolbarAccessory?: ReactNode;
+  /** Hides ChatView's built-in bottom terminal when the host renders it in its own panel. */
+  hideBuiltInTerminal?: boolean;
+  /** Handles ⌘J terminal toggle when the host renders the terminal externally. */
+  onExternalTerminalToggle?: () => void;
+  /** Runs a shell command in the host's external terminal when provided. */
+  onExternalRunShellCommand?: (command: string) => void;
   onCreatePersona?: () => void;
   onCreateProject?: (options?: {
     onCreated?: (projectId: string) => void;
@@ -118,6 +127,10 @@ export function ChatView({
   activeSession,
   readOnlyStatus: assertedReadOnlyStatus,
   composerControls,
+  composerToolbarAccessory,
+  hideBuiltInTerminal = false,
+  onExternalTerminalToggle,
+  onExternalRunShellCommand,
   onCreatePersona,
   onCreateProject,
   onOpenProjectSettings,
@@ -543,6 +556,10 @@ export function ChatView({
   }, [effectiveSession?.id, setRightRailOpen, terminalInRightRail]);
 
   const handleToggleTerminal = useCallback(() => {
+    if (hideBuiltInTerminal) {
+      onExternalTerminalToggle?.();
+      return;
+    }
     if (terminalInRightRail && !isRightRailOpen) {
       openRightRailForTerminal();
       terminal.expand();
@@ -550,7 +567,9 @@ export function ChatView({
     }
     terminal.toggle();
   }, [
+    hideBuiltInTerminal,
     isRightRailOpen,
+    onExternalTerminalToggle,
     openRightRailForTerminal,
     terminal.expand,
     terminal.toggle,
@@ -559,10 +578,19 @@ export function ChatView({
 
   const handleRunShellCommand = useCallback(
     (command: string, options?: { newTerminal?: boolean }) => {
+      if (hideBuiltInTerminal) {
+        onExternalRunShellCommand?.(command);
+        return;
+      }
       openRightRailForTerminal();
       terminal.runCommand(command, options);
     },
-    [openRightRailForTerminal, terminal.runCommand],
+    [
+      hideBuiltInTerminal,
+      onExternalRunShellCommand,
+      openRightRailForTerminal,
+      terminal.runCommand,
+    ],
   );
 
   const handleOpenTerminalAtPath = useCallback(
@@ -767,6 +795,7 @@ export function ChatView({
             },
           }}
           onCreateProject={onCreateProject}
+          toolbarAccessory={composerToolbarAccessory}
           onRecallLastUserMessage={
             isReadOnly ? undefined : handleRecallLastUserMessage
           }
@@ -801,7 +830,12 @@ export function ChatView({
         composerBinding.admissionBlocked ? undefined : composerBinding.onSend
       }
       onRunShellCommand={
-        !isReadOnly && terminalAvailable ? handleRunShellCommand : undefined
+        !isReadOnly &&
+        (hideBuiltInTerminal
+          ? Boolean(onExternalRunShellCommand)
+          : terminalAvailable)
+          ? handleRunShellCommand
+          : undefined
       }
       onEditProject={onOpenProjectSettings}
       onChangeFolder={onTimelineChangeFolder}
@@ -936,7 +970,10 @@ export function ChatView({
             ref={conversationDropTargetRef}
             className={cn(
               "relative flex min-h-0 flex-1 flex-col overflow-visible rounded-md bg-card",
-              terminal.visible && !terminal.isFloating && "min-h-[280px]",
+              !hideBuiltInTerminal &&
+                terminal.visible &&
+                !terminal.isFloating &&
+                "min-h-[280px]",
             )}
           >
             {isAgentBuilderSession ? (
@@ -978,7 +1015,8 @@ export function ChatView({
               </div>
             ) : null}
           </div>
-          {terminal.visible &&
+          {!hideBuiltInTerminal &&
+          terminal.visible &&
           terminal.isFloating &&
           terminalDockPreview?.region === "chatColumn" ? (
             <TerminalDockPreview
@@ -986,7 +1024,7 @@ export function ChatView({
               surface="chatColumn"
             />
           ) : null}
-          {terminal.visible && !terminalInRightRail ? (
+          {!hideBuiltInTerminal && terminal.visible && !terminalInRightRail ? (
             <div
               ref={terminalRootRef}
               className={cn(

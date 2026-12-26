@@ -39,10 +39,7 @@ export function AsksPick({
             className="w-3 h-3 shrink-0"
             style={{ color: never ? "var(--b-orange-900)" : undefined }}
           />
-          {/* In a narrow header the title of the change needs the room more. */}
-          <span className="truncate @max-4xl/work:sr-only">
-            {MODES[mode].name}
-          </span>
+          <span className="truncate">{MODES[mode].name}</span>
           <FaIcon name="chevronDown" className="w-2.5 h-2.5 shrink-0" />
         </button>
       </DropdownMenuTrigger>
