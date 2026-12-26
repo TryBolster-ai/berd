@@ -9,7 +9,7 @@ import {
 import { toast } from "sonner";
 import { AppWindow } from "./apps/AppDialog";
 import { AppsView } from "./apps/AppsView";
-import { connectApps } from "./apps/useApps";
+import { connectApps, openAppsMarketplace } from "./apps/useApps";
 import { CodingShortcutsDialog } from "./components/CodingShortcutsDialog";
 import { CommandPalette } from "./components/CommandPalette";
 import { CompanySetupScreen } from "./components/CompanySetupScreen";
@@ -643,7 +643,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                               type="button"
                               onClick={() =>
                                 item.id === "apps"
-                                  ? switchView("apps")
+                                  ? openAppsMarketplace()
                                   : openSettings(item.id)
                               }
                               className="w-full flex items-center gap-2 px-2.5 py-2 rounded-(--b-radius) text-sm leading-5 font-medium transition"

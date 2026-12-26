@@ -41,6 +41,18 @@ const PLACES: Record<string, AppCategory> = {
   s3: "Files & docs",
 };
 
+/** Websites for built-in HQ integrations that are not separate entries in `CATALOG`. */
+const BUILTIN_SITES: Record<
+  string,
+  { url: string; name: string; catalogId: string }
+> = {
+  bolster: {
+    url: "https://app.bolsterbuilt.com",
+    name: "Bolster",
+    catalogId: "bolster",
+  },
+};
+
 /**
  * Everything in the marketplace, each app once. GitHub used to be in it twice: as a tool
  * to connect, and as a website for the sidebar. Now both are in one window.
@@ -55,6 +67,10 @@ export function marketApps(
 
   const connectable = outside.map((app): MarketApp => {
     const listed = CATALOG.find((a) => a.id === logoOf(app.id));
+    const fallbackSite = BUILTIN_SITES[app.id] ?? null;
+    const site = listed
+      ? { url: listed.url, name: listed.name, catalogId: listed.id }
+      : fallbackSite;
     return {
       id: app.id,
       name: app.name,
@@ -62,10 +78,8 @@ export function marketApps(
       category: listed?.category ?? PLACES[app.id] ?? "Automation",
       logo: logoOf(app.id),
       also: listed ? `${listed.name} ${listed.tagline}` : "",
-      site: listed
-        ? { url: listed.url, name: listed.name, catalogId: listed.id }
-        : null,
-      item: listed ? linkTo(listed.id) : null,
+      site,
+      item: site?.catalogId ? linkTo(site.catalogId) : null,
       outside: app,
     };
   });

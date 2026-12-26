@@ -53,6 +53,7 @@ beforeEach(() => {
     });
     return answer();
   });
+  vi.spyOn(window, "open").mockImplementation(() => null);
   useBolsterHqStore.setState({
     controlPlaneUrl: "http://hq.test",
     sidebarItems: [],
@@ -104,6 +105,7 @@ describe("the marketplace", () => {
       "anthropic",
       "openai",
       "google",
+      "bolster",
     ]);
     expect(companies.filter((a) => !hasLogo(a.logo ?? ""))).toEqual([]);
   });
@@ -126,26 +128,35 @@ describe("the marketplace", () => {
   });
 
   // Not under "All apps": hundreds of cards make each look at the page slow.
-  it("has the same card for each, and a button only for who may use it", () => {
+  it("has the same card for each, pin toggles, and a button only for who may use it", () => {
     setConnected({ github: [{}] });
+    useApps.setState({ pageMode: "marketplace" });
     const { unmount } = render(<AppsView />);
     fireEvent.click(screen.getByText("Featured"));
     const works = within(screen.getByLabelText("Works with HQ"));
     expect(works.getAllByRole("article")).toHaveLength(OUTSIDE.length);
     expect(works.getByText("Connected")).toBeInTheDocument();
     noButton("Connect GitHub");
+    expect(button("Pin GitHub to sidebar")).toBeInTheDocument();
+    fireEvent.click(button("Pin GitHub to sidebar"));
+    expect(button("Unpin GitHub from sidebar")).toBeInTheDocument();
+    fireEvent.click(button("Unpin GitHub from sidebar"));
+    expect(button("Pin GitHub to sidebar")).toBeInTheDocument();
     expect(button("Connect Anthropic")).toBeInTheDocument();
     expect(button("Connect Google sign-in")).toBeInTheDocument();
     unmount();
 
     person([]);
+    useApps.setState({ pageMode: "marketplace" });
     render(<AppsView />);
     fireEvent.click(screen.getByText("Featured"));
     noButton(/^Connect /);
+    noButton(/Pin .* to sidebar/);
     expect(button("Anthropic")).toBeInTheDocument();
   });
 
   it("finds an app by its other name, in whatever tab", () => {
+    useApps.setState({ pageMode: "marketplace" });
     render(<AppsView />);
     fireEvent.click(screen.getByText("Mods"));
     const find = (value: string) =>
@@ -155,9 +166,72 @@ describe("the marketplace", () => {
     find("gemini");
     expect(button("Google")).toBeInTheDocument();
     find("companycam");
-    expect(button("Add CompanyCam")).toBeInTheDocument();
+    expect(button("Pin CompanyCam to sidebar")).toBeInTheDocument();
     act(() => person([]));
-    noButton("Add CompanyCam");
+    noButton("Pin CompanyCam to sidebar");
+  });
+});
+
+describe("the multifunction add app launcher", () => {
+  it("pins tools from the dock, adds websites, asks HQ agents, and opens integrations", async () => {
+    const user = userEvent.setup();
+    useApps.setState({ pageMode: "launcher" });
+    useBolsterHqStore.setState({
+      agents: [
+        {
+          id: "ceo",
+          handle: "@ceo",
+          name: "Bolton",
+          harness: "Bolster HQ",
+          private: false,
+          memberIds: [],
+          status: "idle",
+          unread: false,
+          task: "Ready",
+          x: 0,
+          y: 0,
+        },
+      ],
+    });
+    render(<AppsView />);
+
+    // Quick-pin dock checkbox pins and unpins tools straight to the sidebar.
+    await user.click(button("Pin QuickBooks to sidebar"));
+    expect(
+      useBolsterHqStore
+        .getState()
+        .sidebarItems.some((i) => i.title === "QuickBooks"),
+    ).toBe(true);
+    await user.click(button("Unpin QuickBooks from sidebar"));
+    expect(
+      useBolsterHqStore
+        .getState()
+        .sidebarItems.some((i) => i.title === "QuickBooks"),
+    ).toBe(false);
+
+    // Entering a URL with Pin to sidebar checked pins the website.
+    const bar = screen.getByLabelText(
+      "Ask HQ anything, search tools, or enter a website",
+    );
+    await user.type(bar, "linear.app{Enter}");
+    expect(
+      useBolsterHqStore
+        .getState()
+        .sidebarItems.some((i) => i.url === "https://linear.app/"),
+    ).toBe(true);
+
+    // Entering a natural-language question opens the HQ agent DM.
+    act(() => useApps.setState({ pageMode: "launcher" }));
+    await user.clear(bar);
+    await user.type(bar, "Summarize open blockers{Enter}");
+    expect(useBolsterHqStore.getState().activeDmId).toBe("agent:ceo");
+
+    // Clicking Integrations opens the full Marketplace, and Back returns to the launcher.
+    act(() => useApps.setState({ pageMode: "launcher" }));
+    await user.click(button("Integrations"));
+    expect(useApps.getState().pageMode).toBe("marketplace");
+    await user.click(button("Back"));
+    expect(useApps.getState().pageMode).toBe("launcher");
   });
 });
 

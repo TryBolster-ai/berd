@@ -3,6 +3,7 @@ import { FaIcon } from "../components/FaIcon";
 import { useMay } from "../lib/permissions";
 import { useMods } from "../mods/useMods";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { AddAppLauncher } from "./AddAppLauncher";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { addAppsTo, useAddingTo } from "./addingTo";
 import { AppCard, ModCard } from "./AppCard";
@@ -10,21 +11,22 @@ import { useAddToSidebar } from "./AppDialog";
 import { AppsUnread } from "./AppNeeds";
 import { APP_CATEGORIES, type AppCategory } from "./catalog";
 import { type MarketApp, useMarket } from "./market";
-import { useApps } from "./useApps";
+import { closeAppsView, useApps } from "./useApps";
 
 type Tab = "All apps" | "Featured" | "Mods" | AppCategory;
 const TABS: Tab[] = ["All apps", "Featured", ...APP_CATEGORIES, "Mods"];
 
-/* The marketplace, laid out like Bolster's: tabs on the left, apps on the right.
-
-   It is the one place for everything outside HQ. Apps that HQ can be connected to come
-   first, because pages depend on them. The others are websites for everyone's sidebar.
-   Mods are changes to HQ that people here have published. Connections used to be under
-   Integrations in Settings, next to buttons that connected nothing. */
+/* Apps & Integrations in Bolster HQ:
+   - Opens on the Bolster App Mode multifunction command bar + quick-pin tool dock
+     (`AddAppLauncher`) when pressing "+ Add app" in the sidebar.
+   - Switches to the full two-column Integrations & App Marketplace when pressing
+     "Integrations", "See all", or opening Apps & integrations from Settings. */
 export function AppsView() {
+  const pageMode = useApps((s) => s.pageMode);
   const [tab, setTab] = useState<Tab>("All apps");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
+  const [addingStart, setAddingStart] = useState("");
   const mayEdit = useMay("sidebar");
   const add = useAddToSidebar();
   const folder = useAddingTo((s) => s.folder);
@@ -33,6 +35,35 @@ export function AppsView() {
   const mods = useMods((s) => s.mods).filter((m) => m.live);
   const apps = useMarket();
   const loaded = useApps((s) => s.loaded);
+
+  if (pageMode === "launcher") {
+    return (
+      <>
+        <AddAppLauncher
+          apps={apps}
+          totalCount={apps.length + mods.length}
+          onOpenMarketplace={(initialQuery = "") => {
+            if (initialQuery) setQuery(initialQuery);
+            useApps.setState({ pageMode: "marketplace" });
+          }}
+          onOpenAddWebsite={(initialUrl = "") => {
+            setAddingStart(initialUrl);
+            setAdding(true);
+          }}
+        />
+        {adding && (
+          <AddLinkDialog
+            start={addingStart || query.trim()}
+            onAdd={({ title, url }) => add({ name: title, url })}
+            onClose={() => {
+              setAdding(false);
+              setAddingStart("");
+            }}
+          />
+        )}
+      </>
+    );
+  }
 
   const isIn = (app: MarketApp, t: Tab) =>
     t === "All apps" ||
@@ -65,6 +96,15 @@ export function AppsView() {
     <div className="h-full overflow-y-auto b-scroll">
       <div className="p-6 space-y-5 max-w-6xl mx-auto">
         <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => useApps.setState({ pageMode: "launcher" })}
+            className="b-btn b-btn-ghost -ml-2"
+            title="Back to quick-pin launcher"
+          >
+            <FaIcon name="arrowLeft" className="w-3.5 h-3.5" />
+            Back
+          </button>
           <div className="mr-auto">
             <h1 className="b-h text-2xl">Apps</h1>
             <p className="text-sm" style={{ color: "var(--b-pitch-500)" }}>
@@ -76,13 +116,24 @@ export function AppsView() {
           {mayEdit && (
             <button
               type="button"
-              onClick={() => setAdding(true)}
+              onClick={() => {
+                setAddingStart("");
+                setAdding(true);
+              }}
               className="b-btn b-btn-bolster"
             >
               <FaIcon name="plus" className="w-3.5 h-3.5" />
               Add a website
             </button>
           )}
+          <button
+            type="button"
+            onClick={closeAppsView}
+            className="b-btn b-btn-secondary"
+          >
+            <FaIcon name="x" className="w-3 h-3" />
+            Close
+          </button>
         </div>
 
         <div className="flex flex-col md:flex-row items-stretch md:items-start gap-5">
@@ -184,9 +235,12 @@ export function AppsView() {
       </div>
       {adding && (
         <AddLinkDialog
-          start={query.trim()}
+          start={addingStart || query.trim()}
           onAdd={({ title, url }) => add({ name: title, url })}
-          onClose={() => setAdding(false)}
+          onClose={() => {
+            setAdding(false);
+            setAddingStart("");
+          }}
         />
       )}
     </div>

@@ -207,35 +207,51 @@ const drag = async (from: Element, to: Element, part = 0.5) => {
 };
 
 describe("Stuff in the sidebar", () => {
-  it("is there until someone turns it off, which gives the sections back", async () => {
+  it("renders without a separate sidebar editor and manages pinned apps via right-click", async () => {
     const user = userEvent.setup();
+    act(() => {
+      hq().changeSidebar([
+        {
+          item: {
+            id: "link:linear",
+            kind: "link",
+            title: "Linear",
+            url: "https://linear.app",
+            appId: "linear",
+            position: 10,
+            hidden: false,
+          },
+          patch: {},
+        },
+      ]);
+    });
     show();
 
-    const flip = async () => {
-      await user.click(screen.getByRole("button", { name: "Edit sidebar" }));
-      await user.click(screen.getByRole("switch", { name: "Stuff" }));
-      await user.click(screen.getByRole("button", { name: "Done" }));
-    };
+    expect(
+      screen.queryByRole("button", { name: "Edit sidebar" }),
+    ).not.toBeInTheDocument();
+
     // Side by side, and not under a heading for each kind.
-    expect(lines()).toEqual(["general", "bugs", "Plan"]);
+    expect(lines()).toEqual(["Linear", "general", "bugs", "Plan"]);
     // One's own things are not part of it.
     expect(
       screen.getByRole("button", { name: "Direct messages" }),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: /^HQ canvas/ })).toBeVisible();
 
-    await flip();
-    expect(screen.queryByRole("tree", { name: "Stuff" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Channels" })).toBeVisible();
+    // Right-click a pinned link in Stuff to rename and unpin it.
+    fireEvent.contextMenu(line("Linear"), { clientX: 40, clientY: 40 });
+    await user.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const nameInput = await screen.findByRole("textbox", { name: /^Name/ });
+    await user.clear(nameInput);
+    await user.type(nameInput, "Linear Tracker{Enter}");
+    await waitFor(() => expect(lines()).toContain("Linear Tracker"));
 
-    await flip();
-    expect(lines()).toContain("general");
-    // Said outright, because a server takes what it is not told for "not hidden".
-    expect(hq().sidebarItems).toContainEqual({
-      id: "stuff",
-      kind: "builtin",
-      hidden: false,
-    });
+    fireEvent.contextMenu(line("Linear Tracker"), { clientX: 40, clientY: 40 });
+    await user.click(
+      screen.getByRole("menuitem", { name: "Unpin from sidebar" }),
+    );
+    await waitFor(() => expect(lines()).not.toContain("Linear Tracker"));
   });
 
   it("makes a folder and puts a channel in it", async () => {
@@ -438,18 +454,23 @@ describe("Stuff in the sidebar", () => {
     expect(lines().slice(0, 2)).toEqual(["Marketing", "bugs3"]);
   });
 
-  it("leaves the old order as it was when the first items change places", async () => {
+  it("leaves the old order as it was when the first items change places via right-click", async () => {
     const user = userEvent.setup();
     turnOn();
     show();
     const order = () => arrangeSidebar(hq().sidebarItems, []).map((i) => i.id);
     const before = order();
-    await user.click(screen.getByRole("button", { name: "Edit sidebar" }));
-    await user.click(
-      screen.getByRole("button", { name: "Move HQ canvas down" }),
-    );
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^HQ canvas/ }), {
+      clientX: 30,
+      clientY: 30,
+    });
+    await user.click(screen.getByRole("menuitem", { name: "Move down" }));
     expect(order().slice(0, 2)).toEqual([before[1], before[0]]);
-    await user.click(screen.getByRole("button", { name: "Move My day down" }));
+    fireEvent.contextMenu(screen.getByRole("button", { name: /^My day/ }), {
+      clientX: 30,
+      clientY: 30,
+    });
+    await user.click(screen.getByRole("menuitem", { name: "Move down" }));
     expect(order()).toEqual(before);
   });
 

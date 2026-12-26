@@ -1,4 +1,5 @@
 import { addAppsTo } from "../apps/addingTo";
+import { openAppsLauncher } from "../apps/useApps";
 import { hasFileServer } from "../files/api";
 import { ask } from "../files/drive/dialogs";
 import { newEntries } from "../files/drive/NewMenu";
@@ -79,7 +80,7 @@ export function addEntries(
       label: "App",
       icon: "grid",
       onSelect: () => {
-        useBolsterHqStore.getState().switchView("apps");
+        openAppsLauncher();
         addAppsTo(
           into === null
             ? null
@@ -140,6 +141,32 @@ export function placeEntries(
       icon: "undo",
       onSelect: () => void stuffActions.remove(id),
     }),
+    ...when(
+      id.startsWith("link:"),
+      {
+        label: "Rename",
+        icon: "pencil",
+        onSelect: afterMenu(() =>
+          openDialog({
+            kind: "renameLink",
+            linkId: id.slice("link:".length),
+            title: name,
+          }),
+        ),
+      },
+      LINE,
+      {
+        label: "Unpin from sidebar",
+        icon: "pin",
+        danger: true,
+        onSelect: afterMenu(() => {
+          useBolsterHqStore
+            .getState()
+            .removeSidebarItem(id.slice("link:".length));
+          if (tree.places.has(id)) void stuffActions.remove(id);
+        }),
+      },
+    ),
     ...when(
       isFolder(id),
       {

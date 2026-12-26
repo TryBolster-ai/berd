@@ -27,7 +27,8 @@ const ICONS = new Map<string, FaIconName>([
 /** Has no website in the catalog, so it goes by the logo of the place it is set up in. */
 const BORROWED = new Map([["google-sign-in", "google-admin"]]);
 
-export const hasLogo = (appId: string) => LOGOS.has(appId);
+export const hasLogo = (appId: string) =>
+  appId === "bolster" || LOGOS.has(appId);
 
 function lettersOf(name: string) {
   const words = name

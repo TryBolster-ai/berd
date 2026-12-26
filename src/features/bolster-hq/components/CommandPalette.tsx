@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { openAppsLauncher, openAppsMarketplace } from "../apps/useApps";
 import { hasFileServer } from "../files/api";
 import { makeNew } from "../files/drive/actions";
 import { openDialog } from "../files/drive/dialogs";
@@ -181,12 +182,20 @@ export function CommandPalette() {
         },
       },
       {
+        id: "nav-add-app",
+        group: "Workspace",
+        label: "Add app",
+        meta: "Pin tools to your sidebar, enter a website, or ask HQ",
+        icon: "action",
+        onSelect: () => openAppsLauncher(),
+      },
+      {
         id: "nav-apps",
         group: "Workspace",
         label: "Open apps",
         meta: "Connect GitHub, an AI account and other integrations",
         icon: "action",
-        onSelect: () => switchView("apps"),
+        onSelect: () => openAppsMarketplace(),
       },
       {
         id: "nav-settings",

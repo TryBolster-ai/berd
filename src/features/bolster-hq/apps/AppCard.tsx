@@ -1,24 +1,42 @@
 import type { ReactNode } from "react";
+import { toast } from "sonner";
+import { FaIcon } from "../components/FaIcon";
 import { Pill } from "../components/Pill";
 import { useMay } from "../lib/permissions";
 import type { HqMod } from "../mods/types";
+import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { useAddToSidebar } from "./AppDialog";
 import { AppLogo } from "./AppLogo";
 import { type MarketApp, stateOf } from "./market";
 import { openApp, useApps } from "./useApps";
 
 /** One app in the marketplace. All cards are the same: pressing one opens its window, and
-    on the right is how it stands with HQ, or the one thing to do about it. */
+    on the right is how it stands with HQ plus a one-click Pin button to add or remove its
+    shortcut in everyone's sidebar. */
 export function AppCard({ app }: { app: MarketApp }) {
   const mayConnect = useMay("admin");
   const mayEdit = useMay("sidebar");
   const add = useAddToSidebar();
+  const remove = useBolsterHqStore((s) => s.removeSidebarItem);
   // Without the list, GitHub looks like any website. Adding that put a link in the sidebar
   // of somebody who thought that GitHub was connected.
   const unread = useApps((s) => s.failed && !s.loaded);
   const state = stateOf(app);
-  const { name, outside, site } = app;
+  const { name, outside, site, item } = app;
   const open = () => openApp(app.id);
+  const canPin = Boolean(mayEdit && !unread && site);
+  const pinned = Boolean(item);
+
+  const togglePin = () => {
+    if (!site) return;
+    if (item) {
+      remove(item.id);
+      toast.message(`Removed ${name} from sidebar`);
+    } else {
+      add(site);
+    }
+  };
+
   return (
     <Card
       logo={<AppLogo appId={app.logo} name={name} />}
@@ -26,18 +44,85 @@ export function AppCard({ app }: { app: MarketApp }) {
       detail={app.detail}
       onOpen={open}
     >
-      {state ? (
-        <Pill tone={state.tone} icon={state.icon}>
-          {state.text}
-        </Pill>
-      ) : outside ? (
-        mayConnect && <CardButton label="Connect" of={name} onClick={open} />
-      ) : (
-        mayEdit &&
-        !unread &&
-        site && <CardButton label="Add" of={name} onClick={() => add(site)} />
-      )}
+      <div className="relative z-1 flex shrink-0 items-center gap-1.5">
+        {outside ? (
+          <>
+            {state ? (
+              <Pill tone={state.tone} icon={state.icon}>
+                {state.text}
+              </Pill>
+            ) : (
+              mayConnect && (
+                <CardButton label="Connect" of={name} onClick={open} />
+              )
+            )}
+            {canPin && (
+              <PinButton
+                name={name}
+                pinned={pinned}
+                compact
+                onToggle={togglePin}
+              />
+            )}
+          </>
+        ) : canPin ? (
+          <PinButton name={name} pinned={pinned} onToggle={togglePin} />
+        ) : (
+          state && (
+            <Pill tone={state.tone} icon={state.icon}>
+              {state.text}
+            </Pill>
+          )
+        )}
+      </div>
     </Card>
+  );
+}
+
+function PinButton({
+  name,
+  pinned,
+  compact = false,
+  onToggle,
+}: {
+  name: string;
+  pinned: boolean;
+  compact?: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pinned}
+      aria-label={
+        pinned ? `Unpin ${name} from sidebar` : `Pin ${name} to sidebar`
+      }
+      title={
+        pinned ? "Pinned to sidebar — click to unpin" : `Pin ${name} to sidebar`
+      }
+      onClick={onToggle}
+      className={
+        compact
+          ? "b-icon-btn b-icon-btn-sm transition"
+          : `b-btn transition ${pinned ? "b-btn-bolster" : "b-btn-secondary"}`
+      }
+      style={
+        compact
+          ? pinned
+            ? {
+                background: "var(--b-bolster)",
+                color: "#111111",
+              }
+            : {
+                color: "var(--b-pitch-500)",
+                border: "1px solid var(--b-line-card)",
+              }
+          : undefined
+      }
+    >
+      <FaIcon name="pin" className="w-3 h-3" />
+      {!compact && <span>{pinned ? "Pinned" : "Pin"}</span>}
+    </button>
   );
 }
 

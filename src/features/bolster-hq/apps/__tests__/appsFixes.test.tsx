@@ -311,6 +311,7 @@ describe("while HQ could not read what it is connected to", () => {
 
   it("does not say on the Apps page that there is nothing", () => {
     unread();
+    useApps.setState({ pageMode: "marketplace" });
     render(<AppsView />);
     fireEvent.click(screen.getByText("Featured"));
     expect(screen.getByText(message)).toBeInTheDocument();
@@ -325,11 +326,11 @@ describe("while HQ could not read what it is connected to", () => {
     const github = marketApps([], []).find((a) => a.id === "github");
     if (!github) throw new Error("GitHub is not in the catalog");
     const { rerender } = render(<AppCard app={github} />);
-    noButton("Add GitHub");
+    noButton("Pin GitHub to sidebar");
     // A server without it was read, so a website is all it is.
     act(() => useApps.setState({ loaded: true, failed: false }));
     rerender(<AppCard app={github} />);
-    expect(button("Add GitHub")).toBeInTheDocument();
+    expect(button("Pin GitHub to sidebar")).toBeInTheDocument();
   });
 
   it("leaves no form empty, and keeps the connection a step has", async () => {

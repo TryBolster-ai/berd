@@ -19,6 +19,8 @@ export interface Connected {
   secretName: string;
 }
 
+export type AppsPageMode = "launcher" | "marketplace";
+
 interface AppsState {
   /** False until the server has answered once. Until then nobody can say what is
       missing, so no page asks for anything. */
@@ -33,6 +35,10 @@ interface AppsState {
       closes. Kept here and not in the window, because it can come after the window was
       closed. */
   made: (Connected & { appId: string })[];
+  /** Whether the Apps page shows the multifunction launcher or the full 2-column catalog. */
+  pageMode: AppsPageMode;
+  /** The workspace view to return to when closing the Apps page. */
+  returnView: ReturnType<typeof useBolsterHqStore.getState>["view"] | null;
   refresh: () => Promise<void>;
 }
 
@@ -45,6 +51,8 @@ export const useApps = create<AppsState>((set) => ({
   apps: [],
   opened: null,
   made: [],
+  pageMode: "launcher",
+  returnView: null,
   refresh: async () => {
     try {
       const { apps } = await call<{ apps: OutsideApp[] }>("GET");
@@ -85,6 +93,40 @@ export function connectApps() {
 /** Opens the window of one app, from wherever it is needed. With several, a person picks
     one first. */
 export const openApp = (...ids: string[]) => useApps.setState({ opened: ids });
+
+/** Opens the Apps screen on the Bolster multifunction search & quick-pin launcher. */
+export const openAppsLauncher = () => {
+  const store = useBolsterHqStore.getState();
+  useApps.setState((s) => ({
+    pageMode: "launcher",
+    returnView:
+      store.view !== "apps" && store.view !== "settings"
+        ? store.view
+        : s.returnView,
+  }));
+  store.switchView("apps");
+};
+
+/** Opens the Apps screen directly on the full 2-column Integrations & App Marketplace. */
+export const openAppsMarketplace = () => {
+  const store = useBolsterHqStore.getState();
+  useApps.setState((s) => ({
+    pageMode: "marketplace",
+    returnView:
+      store.view !== "apps" && store.view !== "settings"
+        ? store.view
+        : s.returnView,
+  }));
+  store.switchView("apps");
+};
+
+/** Closes the Apps screen back to where the person came from. */
+export const closeAppsView = () => {
+  const target = useApps.getState().returnView ?? "canvas";
+  useBolsterHqStore
+    .getState()
+    .switchView(target === "apps" ? "canvas" : target);
+};
 /** Closes it, and forgets the secrets it showed. One that was made for another app
     meanwhile comes next, so that no window is taken away from a person to show it. */
 export const closeApp = () =>

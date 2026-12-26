@@ -21,6 +21,7 @@ import { holdsFiles } from "../files/kinds";
 import { canDo, type HqFile } from "../files/types";
 import { RightClickMenu } from "../files/ui/Menu";
 import { useTreeKeys } from "../lib/useTreeKeys";
+import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { filesFolderAt, type StuffSpot, useStuffDrag } from "./drag";
 import {
   addEntries,
@@ -96,14 +97,26 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
       if (file) {
         if (canDo(file, "editor"))
           openFileDialog({ kind: "rename", fileId: file.id });
-      } else if (mayArrange && isFolder(id))
+      } else if (mayArrange && isFolder(id)) {
         openDialog({ kind: "rename", id, title: name });
+      } else if (mayArrange && id.startsWith("link:")) {
+        openDialog({
+          kind: "renameLink",
+          linkId: id.slice("link:".length),
+          title: name,
+        });
+      }
     },
     remove: ({ id, title: name, file }) => {
       if (file) void trashFiles([file]);
       else if (!mayArrange) return;
       else if (isFolder(id)) void deleteFolder(tree, id, name);
-      else if (canGoBack(tree, id)) void stuffActions.remove(id);
+      else if (id.startsWith("link:")) {
+        useBolsterHqStore
+          .getState()
+          .removeSidebarItem(id.slice("link:".length));
+        if (tree.places.has(id)) void stuffActions.remove(id);
+      } else if (canGoBack(tree, id)) void stuffActions.remove(id);
     },
   });
 

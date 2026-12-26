@@ -39,6 +39,7 @@ import type { ShownThing } from "./useThings";
 export type StuffDialog =
   | { kind: "folder"; into: string | null }
   | { kind: "rename"; id: string; title: string }
+  | { kind: "renameLink"; linkId: string; title: string }
   | { kind: "place"; id: string; title: string }
   | { kind: "existing"; into: string | null }
   | {
@@ -87,6 +88,21 @@ export function StuffDialogs({
           onName={(name) => void stuffActions.rename(dialog.id, name)}
         />
       );
+    case "renameLink": {
+      const target = items.find((i) => i.id === dialog.linkId);
+      return (
+        <NameDialog
+          title="Rename pinned app"
+          name={dialog.title}
+          onClose={onClose}
+          onName={(name) => {
+            if (target) {
+              changeSidebar([{ item: target, patch: { title: name } }]);
+            }
+          }}
+        />
+      );
+    }
     case "place":
       return (
         <PlaceDialog

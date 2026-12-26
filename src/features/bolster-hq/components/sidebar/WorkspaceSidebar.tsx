@@ -1,25 +1,30 @@
 import { useMemo, useState } from "react";
 import { AppLogo } from "../../apps/AppLogo";
+import { openAppsLauncher } from "../../apps/useApps";
 import { webAddress } from "../../apps/webAddress";
+import { useHeldMenu } from "../../files/drive/touch";
+import { afterMenu, type MenuEntry, RightClickMenu } from "../../files/ui/Menu";
 import { useMay } from "../../lib/permissions";
 import {
   ABOVE_STUFF,
   arrangeSidebar,
   modItemId,
+  placesAfterMove,
   stuffItem,
 } from "../../lib/sidebarLayout";
 import { useModPages } from "../../mods/ModHost";
 import { ModSlot } from "../../mods/ModSlot";
-import { openExternalUrl, isTauriRuntime } from "../../platform/bridge";
+import { isTauriRuntime, openExternalUrl } from "../../platform/bridge";
 import { SidebarProducts } from "../../products/SidebarProducts";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { StuffSection } from "../../stuff/StuffSection";
 import type { SidebarItem } from "../../types";
+import { INPUT_CLASS, Labelled } from "../../workflows/fields";
 import { FaIcon } from "../FaIcon";
+import { HqDialog } from "../HqDialog";
 import { DirectMessages } from "./DirectMessages";
 import { NavCount, NavRow } from "./NavRow";
 import { SidebarChannels } from "./SidebarChannels";
-import { SidebarEditor } from "./SidebarEditor";
 import { SidebarFavourites, SidebarFiles } from "./SidebarFiles";
 
 /** The sidebar as the company has arranged it, hidden items included. */
@@ -39,45 +44,148 @@ export function useStuffItem() {
 }
 
 /* Everything between the top bar and Settings. The order, names and added apps
-   are the same for the whole company. Which sections are folded, and direct
-   messages, are each person's own. With "Stuff" on, all but the first items are in
-   that one section instead. */
+   are the same for the whole company, arranged directly via right-click menus and
+   dragging instead of a separate sidebar editor mode. */
 export function WorkspaceSidebar() {
-  const [editing, setEditing] = useState(false);
   const mayEdit = useMay("sidebar");
   const items = useSidebarItems();
   const view = useBolsterHqStore((s) => s.view);
-  const switchView = useBolsterHqStore((s) => s.switchView);
-
+  const changeSidebar = useBolsterHqStore((s) => s.changeSidebar);
+  const removeSidebarItem = useBolsterHqStore((s) => s.removeSidebarItem);
   const stuff = useStuffItem();
-
-  if (editing && mayEdit)
-    return (
-      <SidebarEditor
-        items={items}
-        stuff={stuff}
-        onDone={() => setEditing(false)}
-      />
-    );
+  const [menuItemId, setMenuItemId] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<SidebarItem | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const held = useHeldMenu();
 
   const isAbove = (i: SidebarItem) =>
     stuff.hidden || ABOVE_STUFF.includes(i.id);
-  const shown = groups(items.filter((i) => !i.hidden && isAbove(i)));
+  const visibleTop = items.filter((i) => !i.hidden && isAbove(i));
+  const shown = groups(visibleTop);
   // Below the first single items, where mods have always added to the top.
   const top = shown[0] && !isSection(shown[0][0]) ? 1 : 0;
+
+  const moveTopItem = (id: string, by: 1 | -1) => {
+    const idx = visibleTop.findIndex((i) => i.id === id);
+    const target = visibleTop[idx + by];
+    if (idx < 0 || !target) return;
+    const at = items.findIndex((i) => i.id === target.id);
+    const places = new Map(
+      placesAfterMove(items, id, at).map((p) => [p.id, p.position]),
+    );
+    changeSidebar(
+      items
+        .filter((i) => places.has(i.id))
+        .map((item) => ({ item, patch: { position: places.get(item.id) } })),
+    );
+  };
+
+  const contextEntriesFor = (item: SidebarItem | undefined): MenuEntry[] => {
+    if (!mayEdit) return [];
+    if (!item) {
+      return [
+        {
+          label: "Add app",
+          icon: "plus",
+          onSelect: () => openAppsLauncher(),
+        },
+      ];
+    }
+    const idx = visibleTop.findIndex((i) => i.id === item.id);
+    const entries: MenuEntry[] = [];
+    if (item.kind === "link" && item.url) {
+      const url = webAddress(item.url);
+      if (url) {
+        entries.push({
+          label: "Open in browser",
+          icon: "external",
+          onSelect: () => void openExternalUrl(url),
+        });
+      }
+      entries.push({
+        label: "Rename",
+        icon: "pencil",
+        onSelect: afterMenu(() => {
+          setRenameDraft(item.title);
+          setRenaming(item);
+        }),
+      });
+    }
+    if (idx > 0) {
+      entries.push({
+        label: "Move up",
+        icon: "arrowUp",
+        onSelect: () => moveTopItem(item.id, -1),
+      });
+    }
+    if (idx >= 0 && idx < visibleTop.length - 1) {
+      entries.push({
+        label: "Move down",
+        icon: "arrowDown",
+        onSelect: () => moveTopItem(item.id, 1),
+      });
+    }
+    entries.push({
+      label: "Add app",
+      icon: "plus",
+      onSelect: () => openAppsLauncher(),
+    });
+    if (item.kind === "link") {
+      entries.push("line", {
+        label: "Unpin from sidebar",
+        icon: "pin",
+        danger: true,
+        onSelect: () => removeSidebarItem(item.id),
+      });
+    }
+    return entries;
+  };
+
+  const aimTopMenu = (e: React.MouseEvent) => {
+    if (!mayEdit) {
+      e.preventDefault();
+      return;
+    }
+    const el = (e.target as Element).closest<HTMLElement>(
+      "[data-sidebar-item]",
+    );
+    setMenuItemId(el?.dataset.sidebarItem ?? null);
+  };
+
   const draw = (group: SidebarItem[]) => (
     <div key={group[0].id} className="space-y-0.5">
       {group.map((item) => (
-        <Item key={item.id} item={item} />
+        <div key={item.id} data-sidebar-item={item.id}>
+          <Item item={item} />
+        </div>
       ))}
     </div>
   );
 
+  const chosenItem = menuItemId
+    ? visibleTop.find((i) => i.id === menuItemId)
+    : undefined;
+
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-2.5 space-y-4">
-      {shown.slice(0, top).map(draw)}
-      <ModSlot name="sidebar.top" />
-      {shown.slice(top).map(draw)}
+      <RightClickMenu
+        entries={contextEntriesFor(chosenItem)}
+        onOpen={held.onOpen}
+      >
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: right-click context menu for top sidebar items */}
+        <div
+          {...held.handlers}
+          onPointerDown={(e) => {
+            if (e.pointerType === "touch") aimTopMenu(e);
+          }}
+          onContextMenu={aimTopMenu}
+          className="space-y-4"
+        >
+          {shown.slice(0, top).map(draw)}
+          <ModSlot name="sidebar.top" />
+          {shown.slice(top).map(draw)}
+        </div>
+      </RightClickMenu>
       {!stuff.hidden && (
         <>
           <StuffSection
@@ -98,24 +206,64 @@ export function WorkspaceSidebar() {
             icon={<FaIcon name="plus" className="w-4 h-4 shrink-0" />}
             label="Add app"
             active={view === "apps"}
-            onClick={() => switchView("apps")}
+            onClick={openAppsLauncher}
           />
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="b-icon-btn b-hover-btn"
-            style={{ color: "var(--b-pitch-600)" }}
-            title="Edit sidebar"
-            aria-label="Edit sidebar"
-          >
-            <FaIcon name="pencil" className="w-3.5 h-3.5" />
-          </button>
         </div>
       )}
       <ModSlot name="sidebar.directMessages">
         <DirectMessages />
       </ModSlot>
       <ModSlot name="sidebar.bottom" />
+
+      {renaming && (
+        <HqDialog
+          title="Rename pinned app"
+          onClose={() => setRenaming(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="b-btn b-btn-ghost"
+                onClick={() => setRenaming(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!renameDraft.trim()}
+                className="b-btn b-btn-bolster"
+                onClick={() => {
+                  const next = renameDraft.trim();
+                  if (next && next !== renaming.title) {
+                    changeSidebar([{ item: renaming, patch: { title: next } }]);
+                  }
+                  setRenaming(null);
+                }}
+              >
+                Save
+              </button>
+            </>
+          }
+        >
+          <Labelled label="Name">
+            <input
+              value={renameDraft}
+              maxLength={60}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && renameDraft.trim()) {
+                  const next = renameDraft.trim();
+                  if (next !== renaming.title) {
+                    changeSidebar([{ item: renaming, patch: { title: next } }]);
+                  }
+                  setRenaming(null);
+                }
+              }}
+              className={INPUT_CLASS}
+            />
+          </Labelled>
+        </HqDialog>
+      )}
     </div>
   );
 }
