@@ -13,10 +13,15 @@ import {
 import { useTranslation } from "react-i18next";
 import { useLocaleFormatting } from "@/shared/i18n";
 import { useSessionCostPreference } from "@/features/chat/lib/sessionCostPreference";
+import { useSubscriptionUsage } from "@/features/chat/lib/subscriptionUsage";
 import { useAnyVoiceDictationActive } from "@/features/chat/hooks/useVoiceDictation";
 import { IconPlayerStopFilled } from "@tabler/icons-react";
 import { cn } from "@/shared/lib/cn";
 import { ContextRing } from "./ContextRing";
+import {
+  quotaStatusColorClass,
+  SubscriptionUsageSection,
+} from "./SubscriptionUsageSection";
 import { Button } from "@/shared/ui/button";
 import { ComposerActionButton } from "@/shared/ui/composer-action-button";
 import {
@@ -254,8 +259,22 @@ export function ChatInputToolbar({
       compactDisplay: "short",
       maximumFractionDigits: value < 10_000 ? 1 : 0,
     });
+  const subscriptionUsage = useSubscriptionUsage({
+    selectedProvider,
+    currentModelId: currentModelId ?? currentModel ?? null,
+    isStreaming,
+  });
+  const isSubscription = subscriptionUsage.isSubscription;
+  const subscriptionLabel = !isSubscription
+    ? null
+    : subscriptionUsage.primaryRemainingPercent !== null
+      ? t("toolbar.subscriptionPercentLeft", {
+          percent: subscriptionUsage.primaryRemainingPercent,
+        })
+      : t("toolbar.subscriptionIncluded");
+
   const sessionCostPreference = useSessionCostPreference();
-  const showSessionCost = sessionCostPreference.enabled;
+  const showSessionCost = sessionCostPreference.enabled && !isSubscription;
   const hasCost =
     showSessionCost &&
     typeof accumulatedCost === "number" &&
@@ -275,6 +294,8 @@ export function ChatInputToolbar({
     : (accumulatedCost as number) > 0 && (accumulatedCost as number) < 0.005
       ? `<${formatCurrency(0.01)}`
       : formatCurrency(accumulatedCost as number);
+  const pillLabel = subscriptionLabel ?? costLabel;
+  const showUsagePill = showContextUsage || isSubscription;
 
   const handleCompactContext = () => {
     if (!canCompactContext || isCompactingContext || !onCompactContext) {
@@ -292,7 +313,7 @@ export function ChatInputToolbar({
     requestOpenSettings("behavior");
   };
 
-  if (!showContextUsage && isContextPopoverOpen) {
+  if (!showUsagePill && isContextPopoverOpen) {
     setOpenMenu(null);
   }
 
@@ -424,10 +445,15 @@ export function ChatInputToolbar({
         )}
       >
         <div className="flex items-center gap-2">
-          {showContextUsage && (
+          {showUsagePill && (
             <Popover
               open={isContextPopoverOpen}
-              onOpenChange={handleMenuOpenChange("context")}
+              onOpenChange={(open) => {
+                if (open && isSubscription) {
+                  subscriptionUsage.refresh();
+                }
+                handleMenuOpenChange("context")(open);
+              }}
             >
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -441,92 +467,125 @@ export function ChatInputToolbar({
                         isCompact ? "px-0" : "px-2.5",
                       )}
                       aria-label={
-                        costLabel
+                        pillLabel
                           ? t("toolbar.contextUsageWithCost", {
-                              cost: costLabel,
+                              cost: pillLabel,
                             })
                           : t("toolbar.contextUsage")
                       }
                     >
                       <ContextRing
                         tokens={contextTokens}
-                        limit={contextLimit}
+                        limit={contextLimit > 0 ? contextLimit : 1}
                         size={16}
                       />
-                      {!isCompact && costLabel ? (
-                        <span className="ml-1.5 text-xs tabular-nums">
-                          {costLabel}
+                      {!isCompact && pillLabel ? (
+                        <span
+                          className={cn(
+                            "ml-1.5 text-xs tabular-nums",
+                            isSubscription &&
+                              subscriptionUsage.primaryRemainingPercent !==
+                                null &&
+                              subscriptionUsage.primaryRemainingPercent <= 30 &&
+                              quotaStatusColorClass(
+                                subscriptionUsage.primaryRemainingPercent,
+                              ),
+                          )}
+                        >
+                          {pillLabel}
                         </span>
                       ) : null}
                     </Button>
                   </PopoverTrigger>
                 </TooltipTrigger>
                 <TooltipContent>
-                  {t("toolbar.contextUsageTitle", {
-                    tokens: formatNumber(contextTokens),
-                    limit: formatNumber(contextLimit),
-                  })}
+                  {showContextUsage
+                    ? t("toolbar.contextUsageTitle", {
+                        tokens: formatNumber(contextTokens),
+                        limit: formatNumber(contextLimit),
+                      })
+                    : t("toolbar.subscriptionUsage")}
                 </TooltipContent>
               </Tooltip>
               <PopoverContent
                 side="top"
                 align="end"
                 sideOffset={8}
-                className="w-60 rounded-md p-1 text-left"
+                className="w-64 rounded-md p-1 text-left"
               >
-                <div className="px-2 py-1.5 text-sm font-semibold text-foreground">
-                  {t("toolbar.contextWindow")}
-                </div>
-                <div className="space-y-2 px-2 pb-1.5">
-                  <Progress
-                    className="h-1.5 bg-muted"
-                    value={contextProgress * 100}
-                  />
-                  <div className="flex items-center justify-between gap-3 text-xs text-foreground">
-                    <div className="truncate">
-                      {t("toolbar.contextTokensBreakdown", {
-                        tokens: formatCompactTokenCount(contextTokens),
-                        limit: formatCompactTokenCount(contextLimit),
-                      })}
-                    </div>
-                    <div className="shrink-0">{usedPercentLabel}</div>
+                {isSubscription ? (
+                  <div
+                    className={cn(
+                      "px-2 py-1.5",
+                      showContextUsage && "mb-1 border-b pb-2.5",
+                    )}
+                  >
+                    <SubscriptionUsageSection
+                      usage={subscriptionUsage.usage}
+                      loading={subscriptionUsage.loading}
+                      onRefresh={subscriptionUsage.refresh}
+                    />
                   </div>
-                  {costLabel ? (
-                    <div className="flex items-center justify-between gap-3 text-xs text-foreground">
-                      <div className="truncate text-muted-foreground">
-                        {t("toolbar.sessionCost")}
+                ) : null}
+                {showContextUsage ? (
+                  <>
+                    <div className="px-2 py-1.5 text-sm font-semibold text-foreground">
+                      {t("toolbar.contextWindow")}
+                    </div>
+                    <div className="space-y-2 px-2 pb-1.5">
+                      <Progress
+                        className="h-1.5 bg-muted"
+                        value={contextProgress * 100}
+                      />
+                      <div className="flex items-center justify-between gap-3 text-xs text-foreground">
+                        <div className="truncate">
+                          {t("toolbar.contextTokensBreakdown", {
+                            tokens: formatCompactTokenCount(contextTokens),
+                            limit: formatCompactTokenCount(contextLimit),
+                          })}
+                        </div>
+                        <div className="shrink-0">{usedPercentLabel}</div>
                       </div>
-                      <div className="shrink-0 tabular-nums">{costLabel}</div>
+                      {costLabel ? (
+                        <div className="flex items-center justify-between gap-3 text-xs text-foreground">
+                          <div className="truncate text-muted-foreground">
+                            {t("toolbar.sessionCost")}
+                          </div>
+                          <div className="shrink-0 tabular-nums">
+                            {costLabel}
+                          </div>
+                        </div>
+                      ) : null}
+                      {compactionControlsSupported ? (
+                        <div className="flex items-center gap-1 pt-0.5">
+                          <Button
+                            type="button"
+                            variant="subtle"
+                            size="xs"
+                            className="min-w-0 flex-1 justify-center"
+                            onClick={handleCompactContext}
+                            disabled={!canCompactContext || isCompactingContext}
+                          >
+                            {isCompactingContext
+                              ? t("toolbar.compacting")
+                              : t("toolbar.compactNow")}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            className="shrink-0 rounded-sm"
+                            onClick={handleOpenAutoCompactSettings}
+                            aria-label={t("toolbar.settings")}
+                            tooltip={t("toolbar.settings")}
+                          >
+                            <Settings2 className="size-4" />
+                          </Button>
+                        </div>
+                      ) : null}
                     </div>
-                  ) : null}
-                  {compactionControlsSupported ? (
-                    <div className="flex items-center gap-1 pt-0.5">
-                      <Button
-                        type="button"
-                        variant="subtle"
-                        size="xs"
-                        className="min-w-0 flex-1 justify-center"
-                        onClick={handleCompactContext}
-                        disabled={!canCompactContext || isCompactingContext}
-                      >
-                        {isCompactingContext
-                          ? t("toolbar.compacting")
-                          : t("toolbar.compactNow")}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        className="shrink-0 rounded-sm"
-                        onClick={handleOpenAutoCompactSettings}
-                        aria-label={t("toolbar.settings")}
-                        tooltip={t("toolbar.settings")}
-                      >
-                        <Settings2 className="size-4" />
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
+                  </>
+                ) : null}
               </PopoverContent>
             </Popover>
           )}

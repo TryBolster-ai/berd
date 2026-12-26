@@ -579,6 +579,8 @@ pub fn run() {
             commands::hq_subscription_oauth::hq_reserve_oauth_loopback,
             commands::hq_subscription_oauth::hq_wait_oauth_loopback,
             commands::hq_subscription_oauth::hq_cancel_oauth_loopback,
+            commands::hq_subscription_oauth::hq_get_local_subscription_usage,
+            commands::hq_subscription_oauth::hq_read_local_github_token,
             commands::bolster_hq::bolster_hq_load_workspace,
             commands::bolster_hq::bolster_hq_save_workspace,
             commands::bolster_hq::bolster_hq_brain_remember,

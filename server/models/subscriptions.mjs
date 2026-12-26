@@ -823,3 +823,133 @@ export function chatCompletionsToCodexResponses(body) {
       : {}),
   };
 }
+
+function clampPercent(val) {
+  if (!Number.isFinite(val)) return 0;
+  return Math.max(0, Math.min(100, Math.round(val)));
+}
+
+function windowLabelFromSeconds(sec) {
+  const s = Number(sec || 0);
+  if (s > 0 && s <= 21_600) return { label: "5h limit", window: "5h" };
+  if (s > 21_600 && s <= 172_800) return { label: "24h limit", window: "24h" };
+  if (s >= 500_000) return { label: "Weekly limit", window: "weekly" };
+  return { label: "Rate limit", window: "other" };
+}
+
+/** Queries live subscription quota remaining (`% left` and reset times) for a Vault-stored
+    Anthropic, OpenAI ChatGPT, or Google subscription credential. */
+export async function fetchSubscriptionQuota(providerId, cred) {
+  if (!cred || cred.kind !== "subscription") return null;
+
+  if (providerId === "anthropic") {
+    const res = await fetch("https://api.anthropic.com/api/oauth/usage", {
+      headers: {
+        Authorization: `Bearer ${cred.accessToken}`,
+        "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": "claude-code/2.0",
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data !== "object") return null;
+    const buckets = [];
+    const pushClaudeWindow = (id, label, winKey, node) => {
+      if (!node || typeof node !== "object") return;
+      const used = Number(node.utilization_precise ?? node.utilization ?? NaN);
+      if (!Number.isFinite(used)) return;
+      buckets.push({
+        id,
+        label,
+        window: winKey,
+        remainingPercent: clampPercent(100 - used),
+        resetsAt: typeof node.resets_at === "string" ? node.resets_at : null,
+      });
+    };
+    pushClaudeWindow("claude-weekly", "Weekly limit", "weekly", data.seven_day);
+    pushClaudeWindow("claude-5h", "5h limit", "5h", data.five_hour);
+    pushClaudeWindow(
+      "claude-opus",
+      "Opus weekly limit",
+      "weekly",
+      data.seven_day_opus,
+    );
+    pushClaudeWindow(
+      "claude-sonnet",
+      "Sonnet weekly limit",
+      "weekly",
+      data.seven_day_sonnet,
+    );
+    return {
+      provider: "anthropic",
+      planLabel: "Claude Subscription",
+      groups: buckets.length
+        ? [{ name: "Claude Models", modelHint: "claude", buckets }]
+        : [],
+      fetchedAtMs: Date.now(),
+    };
+  }
+
+  if (providerId === "openai") {
+    const headers = {
+      Authorization: `Bearer ${cred.accessToken}`,
+      "User-Agent": "codex-cli",
+    };
+    if (cred.accountId) headers["ChatGPT-Account-Id"] = cred.accountId;
+    const res = await fetch("https://chatgpt.com/backend-api/wham/usage", {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (!data || typeof data !== "object") return null;
+    const buckets = [];
+    const pushCodexWindow = (id, node, fallbackLabel) => {
+      if (!node || typeof node !== "object") return;
+      const used = Number(node.used_percent ?? NaN);
+      if (!Number.isFinite(used)) return;
+      const meta = node.limit_window_seconds
+        ? windowLabelFromSeconds(node.limit_window_seconds)
+        : { label: fallbackLabel, window: "other" };
+      const resetEpoch = Number(node.reset_at ?? 0);
+      buckets.push({
+        id,
+        label: meta.label,
+        window: meta.window,
+        remainingPercent: clampPercent(100 - used),
+        resetsAt:
+          resetEpoch > 0 ? new Date(resetEpoch * 1000).toISOString() : null,
+      });
+    };
+    pushCodexWindow(
+      "codex-primary",
+      data.rate_limit?.primary_window,
+      "Primary limit",
+    );
+    pushCodexWindow(
+      "codex-secondary",
+      data.rate_limit?.secondary_window,
+      "Weekly limit",
+    );
+    const planRaw =
+      typeof data.plan_type === "string" && data.plan_type
+        ? `ChatGPT ${data.plan_type.charAt(0).toUpperCase()}${data.plan_type.slice(1)}`
+        : "ChatGPT Subscription";
+    return {
+      provider: "openai",
+      planLabel: planRaw,
+      groups: buckets.length
+        ? [{ name: "GPT Models", modelHint: "gpt", buckets }]
+        : [],
+      fetchedAtMs: Date.now(),
+    };
+  }
+
+  return {
+    provider: providerId,
+    planLabel: "Google Gemini Subscription",
+    groups: [],
+    fetchedAtMs: Date.now(),
+  };
+}

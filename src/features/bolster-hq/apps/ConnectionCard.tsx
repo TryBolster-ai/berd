@@ -202,7 +202,12 @@ function Actions({
               }}
             />
           )}
-          <SecretInputs form={form} value={secrets} onChange={setSecrets} />
+          <SecretInputs
+            appId={app.id}
+            form={form}
+            value={secrets}
+            onChange={setSecrets}
+          />
         </div>
       ) : (
         <p>

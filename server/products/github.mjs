@@ -142,10 +142,17 @@ export function createGitHub({ connections }) {
         .map(({ id, name }) => ({ id, name }));
     },
 
-    /** Repositories a connection can reach, the ones worked on last first. */
+    /** Repositories a connection can reach (including private organization repos), the ones
+        worked on last first. */
     async repos(connectionId) {
       const call = await caller(connectionId);
-      return (await pages(call, "/user/repos?sort=pushed", 3)).map((r) => ({
+      return (
+        await pages(
+          call,
+          "/user/repos?sort=pushed&visibility=all&affiliation=owner,collaborator,organization_member",
+          5,
+        )
+      ).map((r) => ({
         name: r.full_name,
         defaultBranch: r.default_branch,
         private: r.private,

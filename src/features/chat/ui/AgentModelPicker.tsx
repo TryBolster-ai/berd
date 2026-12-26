@@ -19,6 +19,11 @@ import { requestOpenSettings } from "@/features/settings/lib/settingsEvents";
 import { useComposerPickerCloseFocus } from "@/features/chat/hooks/useComposerPickerCloseFocus";
 import { useStarredModels } from "../hooks/useStarredModels";
 import { recordModelSelection } from "@/features/chat/lib/modelRecency";
+import { useSubscriptionUsage } from "@/features/chat/lib/subscriptionUsage";
+import {
+  QuotaMiniRing,
+  SubscriptionUsageSection,
+} from "./SubscriptionUsageSection";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { ComposerActionButton } from "@/shared/ui/composer-action-button";
@@ -220,6 +225,12 @@ export function AgentModelPicker({
   });
   const modelListRef = useRef<RecommendedModelListHandle>(null);
   const [providerRevealed, setProviderRevealed] = useState(false);
+  const [usageExpanded, setUsageExpanded] = useState(false);
+  const subscriptionUsage = useSubscriptionUsage({
+    selectedProvider: selectedAgentId,
+    currentModelId: currentModelId ?? currentModelName ?? null,
+    isStreaming: false,
+  });
   const [resolvedContentAlign, setResolvedContentAlign] =
     useState<PopoverContentAlign>("start");
   const [latchedReasoningEffortConfig, setLatchedReasoningEffortConfig] =
@@ -875,17 +886,56 @@ export function AgentModelPicker({
             </div>
           </div>
 
-          {showSwitchProviderFooter ? (
-            <div className="shrink-0 border-t px-1 py-1">
-              <button
-                type="button"
-                data-picker-footer-action
-                onClick={() => setProviderRevealed(true)}
-                className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              >
-                <IconArrowsExchange className="size-3.5" />
-                <span>{t("toolbar.switchAgent")}</span>
-              </button>
+          {subscriptionUsage.isSubscription || showSwitchProviderFooter ? (
+            <div className="shrink-0 border-t px-1 py-1 space-y-1">
+              {subscriptionUsage.isSubscription ? (
+                <>
+                  <button
+                    type="button"
+                    data-picker-footer-action
+                    onClick={() => {
+                      const next = !usageExpanded;
+                      setUsageExpanded(next);
+                      if (next) subscriptionUsage.refresh();
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <span>{t("toolbar.viewUsage")}</span>
+                    {subscriptionUsage.primaryRemainingPercent !== null ? (
+                      <span className="flex items-center gap-1.5 tabular-nums text-foreground">
+                        <span>
+                          {t("toolbar.subscriptionPercentLeft", {
+                            percent: subscriptionUsage.primaryRemainingPercent,
+                          })}
+                        </span>
+                        <QuotaMiniRing
+                          percent={subscriptionUsage.primaryRemainingPercent}
+                        />
+                      </span>
+                    ) : null}
+                  </button>
+                  {usageExpanded ? (
+                    <div className="rounded-sm bg-muted/40 px-2.5 py-2">
+                      <SubscriptionUsageSection
+                        usage={subscriptionUsage.usage}
+                        loading={subscriptionUsage.loading}
+                        onRefresh={subscriptionUsage.refresh}
+                      />
+                    </div>
+                  ) : null}
+                </>
+              ) : null}
+              {showSwitchProviderFooter ? (
+                <button
+                  type="button"
+                  data-picker-footer-action
+                  onClick={() => setProviderRevealed(true)}
+                  className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                >
+                  <IconArrowsExchange className="size-3.5" />
+                  <span>{t("toolbar.switchAgent")}</span>
+                </button>
+              ) : null}
             </div>
           ) : null}
         </div>

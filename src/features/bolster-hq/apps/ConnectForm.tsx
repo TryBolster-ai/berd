@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isTauriRuntime } from "../platform/bridge";
 import {
   ErrorText,
   errorMessage,
@@ -103,7 +104,12 @@ export function ConnectForm({
           />
         </Labelled>
       ))}
-      <SecretInputs form={form} value={secrets} onChange={setSecrets} />
+      <SecretInputs
+        appId={app.id}
+        form={form}
+        value={secrets}
+        onChange={setSecrets}
+      />
       <ErrorText>{error}</ErrorText>
     </form>
   );
@@ -112,14 +118,38 @@ export function ConnectForm({
 /** The secrets of an app. They go straight to the vault and are never shown again, here
     or to an agent. */
 export function SecretInputs({
+  appId,
   form,
   value,
   onChange,
 }: {
+  appId?: string;
   form: AppForm;
   value: SecretInput;
   onChange: (next: SecretInput) => void;
 }) {
+  const [ghImporting, setGhImporting] = useState(false);
+  const [ghMessage, setGhMessage] = useState("");
+  const [ghError, setGhError] = useState("");
+
+  const importLocalGhToken = async () => {
+    setGhImporting(true);
+    setGhMessage("");
+    setGhError("");
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const token = await invoke<string>("hq_read_local_github_token");
+      onChange({ ...value, secret: token });
+      setGhMessage(
+        "Loaded your Mac's GitHub login (includes private org repos) — click Save / Connect below.",
+      );
+    } catch (err) {
+      setGhError(errorMessage(err));
+    } finally {
+      setGhImporting(false);
+    }
+  };
+
   return (["secret", "webhookSecret"] as const).map((key) => {
     const spec = form[key];
     return (
@@ -130,6 +160,26 @@ export function SecretInputs({
           optional={!spec.required}
           help={spec.help}
         >
+          {key === "secret" && appId === "github" && isTauriRuntime() && (
+            <div className="mb-2 space-y-1.5">
+              <button
+                type="button"
+                disabled={ghImporting}
+                onClick={() => void importLocalGhToken()}
+                className="b-btn b-btn-secondary text-xs"
+              >
+                {ghImporting
+                  ? "Reading GitHub login…"
+                  : "Use GitHub login from this Mac (includes private repos)"}
+              </button>
+              {ghMessage && (
+                <p className="text-xs" style={{ color: "var(--b-pitch-600)" }}>
+                  {ghMessage}
+                </p>
+              )}
+              <ErrorText>{ghError}</ErrorText>
+            </div>
+          )}
           <input
             type="password"
             autoComplete="off"

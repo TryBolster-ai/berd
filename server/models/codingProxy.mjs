@@ -5,6 +5,7 @@ import { PROVIDERS, isKeyRefused, providerById } from "./providers.mjs";
 import {
   chatCompletionsToCodexResponses,
   ensureFreshCredential,
+  fetchSubscriptionQuota,
   GOOGLE_CODE_ASSIST_ENDPOINT,
   isSubscriptionSecret,
   mergeAnthropicBeta,
@@ -500,6 +501,34 @@ export async function handleCodingAiProxy({
     sendJson(res, 200, {
       defaultModel: models[0] ?? null,
       models,
+    });
+    return true;
+  }
+
+  // 1b. Live company subscription quota status (`% left` and reset times) so Bolster HQ shows
+  // real subscription limits instead of estimated token cents whenever a subscription is active.
+  if (pathname === `${PREFIX}/subscriptions/usage` && req.method === "GET") {
+    const entries = await Promise.all(
+      ["anthropic", "openai", "google"].map(async (id) => {
+        const creds = await findProviderKey(id).catch(() => null);
+        if (!creds)
+          return [id, { connected: false, isSubscription: false, usage: null }];
+        const isSub = creds.cred?.kind === "subscription";
+        const usage = isSub
+          ? await fetchSubscriptionQuota(id, creds.cred).catch(() => null)
+          : null;
+        return [
+          id,
+          {
+            connected: true,
+            isSubscription: isSub,
+            usage,
+          },
+        ];
+      }),
+    );
+    sendJson(res, 200, {
+      providers: Object.fromEntries(entries),
     });
     return true;
   }

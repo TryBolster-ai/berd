@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ConnectionSelect } from "../../apps/ConnectionSelect";
-import { bestOf, useConnections } from "../../apps/useApps";
+import { bestOf, openApp, useConnections } from "../../apps/useApps";
 import { FaIcon } from "../../components/FaIcon";
 import { HqDialog } from "../../components/HqDialog";
 import {
@@ -287,6 +287,28 @@ function RepoPicker({
               </label>
             ))}
           </div>
+          {repos && repos.length > 0 && !repos.some((r) => r.private) && (
+            <div
+              className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-(--b-radius) px-3 py-2 text-xs"
+              style={{
+                background: "var(--b-cement-100)",
+                border: "1px solid var(--b-line-card)",
+                color: "var(--b-pitch-600)",
+              }}
+            >
+              <span>
+                Only public repos are showing — this GitHub token doesn’t
+                include private organization repos yet.
+              </span>
+              <button
+                type="button"
+                onClick={() => openApp("github")}
+                className="b-btn b-btn-secondary text-xs"
+              >
+                Update GitHub access
+              </button>
+            </div>
+          )}
         </>
       )}
     </fieldset>
