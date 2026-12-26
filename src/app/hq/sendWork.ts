@@ -73,6 +73,12 @@ const underWay = new Map<string, Promise<boolean>>();
  */
 export type MergeChoice = boolean | "whenReady" | "now";
 
+export interface SendUxOptions {
+  uxTest?: boolean;
+  autoHeal?: boolean;
+  onUxReviewPrompt?: (prompt: string) => void;
+}
+
 export function sendWork(
   change: Change,
   words: Words,
@@ -80,6 +86,7 @@ export function sendWork(
   lookedAt: string[] = [],
   mergeChoice: MergeChoice = false,
   deployTarget?: DeployTargetChoice,
+  uxOptions?: SendUxOptions,
 ): Promise<boolean> {
   const before = underWay.get(change.id);
   if (before) return before;
@@ -93,6 +100,7 @@ export function sendWork(
     lookedAt,
     mergeChoice,
     deployTarget,
+    uxOptions,
   )
     .then(
       () => {
@@ -119,6 +127,7 @@ async function send(
   lookedAt: string[],
   mergeChoice: MergeChoice,
   deployTarget?: DeployTargetChoice,
+  uxOptions?: SendUxOptions,
 ) {
   const mergeWhenReady = mergeChoice === true || mergeChoice === "whenReady";
   const mergeNow = mergeChoice === "now";
@@ -145,6 +154,10 @@ async function send(
       ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
       ...(mergeNow ? { mergeNow: true } : {}),
       ...(deployTarget ? { deployTarget } : {}),
+      ...(uxOptions?.uxTest !== undefined ? { uxTest: uxOptions.uxTest } : {}),
+      ...(uxOptions?.autoHeal !== undefined
+        ? { autoHeal: uxOptions.autoHeal }
+        : {}),
     });
     changeWork(change.id, {
       ...(reply.sha ? { sent: reply.sha } : {}),
@@ -154,6 +167,9 @@ async function send(
     });
     if (reply.sha) {
       await hqMarkWorkspaceSent(work.folder, work.branch, reply.sha);
+    }
+    if (reply.uxReviewPrompt && uxOptions?.onUxReviewPrompt) {
+      uxOptions.onUxReviewPrompt(reply.uxReviewPrompt);
     }
     return;
   }
@@ -174,6 +190,10 @@ async function send(
     ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
     ...(mergeNow ? { mergeNow: true } : {}),
     ...(deployTarget ? { deployTarget } : {}),
+    ...(uxOptions?.uxTest !== undefined ? { uxTest: uxOptions.uxTest } : {}),
+    ...(uxOptions?.autoHeal !== undefined
+      ? { autoHeal: uxOptions.autoHeal }
+      : {}),
   });
   if (reply.deployedBranch || reply.deployedTarget || reply.deployedUrl) {
     changeWork(change.id, {
@@ -181,6 +201,9 @@ async function send(
       ...(reply.deployedTarget ? { deployedTarget: reply.deployedTarget } : {}),
       ...(reply.deployedUrl ? { deployedUrl: reply.deployedUrl } : {}),
     });
+  }
+  if (reply.uxReviewPrompt && uxOptions?.onUxReviewPrompt) {
+    uxOptions.onUxReviewPrompt(reply.uxReviewPrompt);
   }
 }
 

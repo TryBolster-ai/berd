@@ -69,6 +69,13 @@ export function SendDialog({
   const isLookedAt = useIsLookedAt(change.id);
   const deployConfig = product?.settings.deploy;
   const autoManage = Boolean(deployConfig?.autoManage);
+  const uxConfig = product?.settings.uxTesting;
+  const [uxTest, setUxTest] = useState(
+    () => uxConfig?.enabledByDefault ?? true,
+  );
+  const [autoHeal, setAutoHeal] = useState(
+    () => uxConfig?.autoHealByDefault ?? false,
+  );
   const [selectedTarget, setSelectedTarget] = useState<DeployTargetChoice>(
     () => ({
       kind: "next",
@@ -167,22 +174,32 @@ export function SendDialog({
       what: words.what.trim(),
       tryIt: words.tryIt.trim(),
     };
-    const ok = autoManage
-      ? await sendWork(
-          change,
-          trimmed,
-          baseBranch,
-          looked ? secret : [],
-          mergeChoice,
-          selectedTarget,
-        )
-      : await sendWork(
-          change,
-          trimmed,
-          baseBranch,
-          looked ? secret : [],
-          mergeChoice,
-        );
+    const uxOptions =
+      product?.settings.uxTesting || !uxTest || autoHeal
+        ? {
+            uxTest,
+            autoHeal: uxTest && autoHeal,
+            onUxReviewPrompt: onAskAgent,
+          }
+        : undefined;
+    const ok =
+      autoManage || uxOptions
+        ? await sendWork(
+            change,
+            trimmed,
+            baseBranch,
+            looked ? secret : [],
+            mergeChoice,
+            autoManage ? selectedTarget : undefined,
+            uxOptions,
+          )
+        : await sendWork(
+            change,
+            trimmed,
+            baseBranch,
+            looked ? secret : [],
+            mergeChoice,
+          );
     if (ok) onClose();
   };
   const isGithubAccessError = Boolean(
@@ -337,6 +354,48 @@ export function SendDialog({
             className={INPUT_CLASS}
           />
         </Labelled>
+        <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
+          <label className="flex items-start gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={uxTest}
+              onChange={(e) => setUxTest(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="font-medium" style={{ color: "var(--b-pitch)" }}>
+                Run automated UX review on live preview
+              </span>
+              <Muted className="block mt-0.5">
+                Diffs this deploy against its target branch, walks affected User
+                Flows in the live preview, and records video + annotated
+                screenshots.
+              </Muted>
+            </span>
+          </label>
+          {uxTest && (
+            <label className="flex items-start gap-2 text-sm pl-6 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoHeal}
+                onChange={(e) => setAutoHeal(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                <span
+                  className="font-medium"
+                  style={{ color: "var(--b-pitch)" }}
+                >
+                  Auto-heal discovered UX issues
+                </span>
+                <Muted className="block mt-0.5">
+                  Automatically fixes UX confusion, bugs, inconsistency, or
+                  clutter found during the walkthrough and re-verifies.
+                </Muted>
+              </span>
+            </label>
+          )}
+        </div>
         {leak && (
           <ErrorText>
             There is a key or password in {leak}. It has to come out before this

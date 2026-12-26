@@ -18,6 +18,7 @@ import { CHECKS, CheckText, MockupButton } from "./changeParts";
 import { codedBy, didItWork, repoOf, storyOf } from "./changes";
 import { HqRelease } from "./HqRelease";
 import { PlanBody } from "./PlanCard";
+import { UxReviewCard } from "./UxReviewCard";
 import { YourCall } from "./YourCall";
 
 interface Props {
@@ -43,6 +44,9 @@ export function ReviewPage({ detail, change }: Props) {
         <div className="p-5 grid gap-4 items-start xl:grid-cols-[minmax(0,1fr)_20.5rem] xl:grid-rows-[auto_1fr]">
           <div className="space-y-4 min-w-0">
             <WhatChanges detail={detail} change={change} />
+            {change.plan?.uxReview && (
+              <UxReviewCard review={change.plan.uxReview} />
+            )}
             <Checks change={change} />
           </div>
           <div className="space-y-4 min-w-0 xl:col-start-2 xl:row-start-1 xl:row-span-2">
@@ -65,6 +69,9 @@ export function ReviewPage({ detail, change }: Props) {
           >
             <PlanBody detail={detail} change={change} inFull />
           </Section>
+          {change.plan?.uxReview && (
+            <UxReviewCard review={change.plan.uxReview} />
+          )}
           {change.checks.length > 0 && <Checks change={change} />}
           {files}
           {done && <Afterwards detail={detail} change={change} />}

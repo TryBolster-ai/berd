@@ -13,6 +13,7 @@ import { Button, Choices } from "./pieces";
 import { AddRepo, RepoList } from "./Repos";
 import { RoutineCard } from "./RoutineCard";
 import { SightCard } from "./SightCard";
+import { UxTestingCard } from "./UxTestingCard";
 
 /** Everything about a product that people decide and rarely change. Everyone may read it.
     Only its responsible person and admins can change it. */
@@ -37,6 +38,7 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
             <RepoList product={product} />
           </Section>
           <DeploymentBranchesCard product={product} />
+          <UxTestingCard product={product} />
           <Look product={product} />
           <Spending detail={detail} />
           <NeverTouches />

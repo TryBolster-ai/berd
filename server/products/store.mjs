@@ -3,6 +3,7 @@ import { FIRST_PRODUCTS } from "./catalog.mjs";
 import { ProductError } from "./errors.mjs";
 import { mondayOf } from "./impact.mjs";
 import { byUrgency } from "./sorting.mjs";
+import { DEFAULT_UX_TESTING } from "./uxReview.mjs";
 
 export const newId = (kind) =>
   `${kind}-${crypto.randomBytes(8).toString("hex")}`;
@@ -47,6 +48,7 @@ export const DEFAULT_SETTINGS = {
   agents: {},
   designSystemId: "system-bolster",
   deploy: DEFAULT_DEPLOY,
+  uxTesting: DEFAULT_UX_TESTING,
 };
 const EMPTY_SPEC = {
   purpose: "",
@@ -54,6 +56,7 @@ const EMPTY_SPEC = {
   goal: "",
   northStar: null,
   oldNorthStars: [],
+  userFlows: [],
   updatedBy: null,
   updatedAt: null,
 };
@@ -108,8 +111,18 @@ const toProduct = (r, repos) => {
           ? parsedSettings.deploy.releaseTargets
           : [],
       },
+      uxTesting: {
+        ...DEFAULT_UX_TESTING,
+        ...(parsedSettings?.uxTesting ?? {}),
+      },
     },
-    spec: { ...EMPTY_SPEC, ...JSON.parse(r.spec_json) },
+    spec: {
+      ...EMPTY_SPEC,
+      ...JSON.parse(r.spec_json),
+      userFlows: Array.isArray(JSON.parse(r.spec_json)?.userFlows)
+        ? JSON.parse(r.spec_json).userFlows
+        : [],
+    },
     competitors: JSON.parse(r.competitors_json),
     setup: JSON.parse(r.setup_json),
     repos: repos.filter((repo) => repo.product_id === r.id).map(toRepo),

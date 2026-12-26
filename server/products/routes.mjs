@@ -341,6 +341,15 @@ export function createRoutes(products) {
         return coding.send(change, product, ask.userId || "local", ask.body);
       },
     ],
+    [
+      "POST",
+      "/changes/:id/ux-review",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        const uxReview = await spec.recordUxReview(change, product, ask.body);
+        return { uxReview };
+      },
+    ],
     // The only way in which HQ merges.
     [
       "POST",
@@ -489,6 +498,39 @@ export function createRoutes(products) {
       async (ask) => {
         await admin(ask);
         await spec.remove(await store.get(ask.params.id));
+      },
+    ],
+    [
+      "POST",
+      "/:id/user-flows",
+      async (ask) => {
+        const product = await decide(ask);
+        const flow = await spec.upsertUserFlow(
+          product,
+          ask.userId || "local",
+          ask.body,
+        );
+        return { flow };
+      },
+    ],
+    [
+      "PATCH",
+      "/:id/user-flows/:flowId",
+      async (ask) => {
+        const product = await decide(ask);
+        const flow = await spec.upsertUserFlow(product, ask.userId || "local", {
+          ...ask.body,
+          id: ask.params.flowId,
+        });
+        return { flow };
+      },
+    ],
+    [
+      "DELETE",
+      "/:id/user-flows/:flowId",
+      async (ask) => {
+        await spec.removeUserFlow(await decide(ask), ask.params.flowId);
+        return { ok: true };
       },
     ],
     [

@@ -16,6 +16,7 @@ import { EditKeep, KeepDialog } from "./KeepDialog";
 import { NorthStarDialog } from "./NorthStarDialog";
 import { BusyLine, Button, sentence, useWhoDecides } from "./pieces";
 import { StartCount } from "./SetupSteps";
+import { UserFlowsSection } from "./UserFlowsSection";
 
 /** What the product is for and what every change has to leave alone. This is the one
     copy, and the product manager reads it before each plan. */
@@ -32,7 +33,10 @@ export function SpecTab({ detail }: { detail: ProductDetail }) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5">
       <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_327px]">
-        <MustKeeps detail={detail} />
+        <div className="space-y-4 min-w-0">
+          <MustKeeps detail={detail} />
+          <UserFlowsSection detail={detail} />
+        </div>
         <div className="space-y-4 min-w-0">
           {busy && <BusyLine>{busy}</BusyLine>}
           <SpecText

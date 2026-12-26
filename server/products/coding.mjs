@@ -8,6 +8,7 @@ import { undoWords } from "./pull.mjs";
 import { mustBeChangeable } from "./repos.mjs";
 import { needed, neededLine, nowIso, text } from "./store.mjs";
 import { failingByItself, wordsOfTests } from "./testResults.mjs";
+import { buildUxAgentPrompt, buildUxReviewPlan } from "./uxReview.mjs";
 
 /** Why it was changed, when nobody wrote a plan. The person's own words say what it does,
     and who they are is nobody's business: anybody may be able to read this on GitHub. */
@@ -522,13 +523,26 @@ export function createCoding({
           409,
         );
 
+      const uxReview = buildUxReviewPlan({
+        product,
+        diffFiles: files,
+        targetBranch,
+        previewUrl: deployedUrl || null,
+        uxTest: typed.uxTest,
+        autoHeal: typed.autoHeal,
+      });
       const nextPlan = {
         ...planFor(change, { what, tryIt }),
         deployedBranch: targetBranch,
         deployedTarget,
         ...(deployedUrl ? { deployedUrl } : {}),
+        uxReview,
       };
       const next = { ...change, title, plan: nextPlan };
+      const uxReviewPrompt =
+        uxReview.enabled && uxReview.status === "queued"
+          ? buildUxAgentPrompt({ product, change: next, review: uxReview })
+          : "";
       const about = {
         summary: { seen: what, how: tryIt },
         checks: pulls.toKnow(targetRepo, files),
@@ -618,6 +632,8 @@ export function createCoding({
         const includeDeployMeta = Boolean(
           deployCfg?.autoManage || typed.deployTarget,
         );
+        const includeUxMeta =
+          typed.uxTest !== undefined || typed.autoHeal !== undefined;
         return {
           changeId: change.id,
           prNumber: pull.number,
@@ -627,6 +643,12 @@ export function createCoding({
                 deployedBranch: targetBranch,
                 deployedTarget,
                 ...(deployedUrl ? { deployedUrl } : {}),
+              }
+            : {}),
+          ...(includeUxMeta
+            ? {
+                uxReview,
+                ...(uxReviewPrompt ? { uxReviewPrompt } : {}),
               }
             : {}),
           ...(rolledUpTo.length ? { rolledUpTo } : {}),

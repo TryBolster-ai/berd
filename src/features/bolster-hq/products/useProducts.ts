@@ -23,6 +23,8 @@ import type {
   ReleaseTarget,
   RoutineKind,
   SystemValues,
+  UserFlow,
+  UxReviewState,
 } from "./types";
 
 const call = <T>(method: string, path: string, body?: unknown) =>
@@ -335,6 +337,23 @@ export const productApi = {
     id: string,
     patch: { purpose?: string; always?: string; goal?: string },
   ) => change(id, "PATCH", `/${id}/spec`, patch),
+  upsertUserFlow: (
+    id: string,
+    flow: Partial<Omit<UserFlow, "updatedAt" | "updatedBy">> & { name: string },
+  ) => change<{ flow: UserFlow }>(id, "POST", `/${id}/user-flows`, flow),
+  removeUserFlow: (id: string, flowId: string) =>
+    change<{ ok: boolean }>(
+      id,
+      "DELETE",
+      `/${id}/user-flows/${encodeURIComponent(flowId)}`,
+    ),
+  recordUxReview: (change_: Change, review: Partial<UxReviewState>) =>
+    change<{ uxReview: UxReviewState }>(
+      change_.productId,
+      "POST",
+      `/changes/${change_.id}/ux-review`,
+      review,
+    ),
   addKeep: (id: string, keep: { text: string; place: string; why: string }) =>
     change(id, "POST", `/${id}/keeps`, keep),
   updateKeep: (
@@ -475,6 +494,8 @@ export const productApi = {
       mergeWhenReady?: boolean;
       mergeNow?: boolean;
       deployTarget?: DeployTargetChoice;
+      uxTest?: boolean;
+      autoHeal?: boolean;
     },
   ) =>
     change<{
@@ -486,6 +507,8 @@ export const productApi = {
       deployedTarget?: DeployTargetKind;
       deployedUrl?: string;
       rolledUpTo?: string[];
+      uxReview?: UxReviewState;
+      uxReviewPrompt?: string;
     }>(change_.productId, "POST", `/changes/${change_.id}/send`, work),
   /** Merges exactly the version that is on the screen. `anyway` is the person's second
       yes, which the server wants when a check did not pass. */

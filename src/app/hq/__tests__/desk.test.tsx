@@ -818,7 +818,9 @@ describe("a change on this computer", () => {
       git.getChangesSince.mockResolvedValue([{ ...file, path: ".env" }]);
       showWork();
       const dialog = await openIt();
-      await userEvent.click(within(dialog).getByRole("checkbox"));
+      await userEvent.click(
+        within(dialog).getByRole("checkbox", { name: /often hold passwords/i }),
+      );
 
       // The branch arrived on GitHub. Git needs a moment to compare with it.
       git.getChangesSince.mockReturnValue(new Promise(() => {}));
@@ -827,7 +829,9 @@ describe("a change on this computer", () => {
         changeWork("c1", { sent: "abc" });
       });
       expect(dialog).toBeInTheDocument();
-      expect(within(dialog).getByRole("checkbox")).toBeChecked();
+      expect(
+        within(dialog).getByRole("checkbox", { name: /often hold passwords/i }),
+      ).toBeChecked();
     });
 
     it("still has what was typed after HQ started again", async () => {
