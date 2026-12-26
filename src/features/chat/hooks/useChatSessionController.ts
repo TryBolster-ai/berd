@@ -2940,55 +2940,113 @@ export function useChatSessionController({
     ],
   );
 
-  const steerQueuedMessage = useCallback(async () => {
-    const queuedMessage = queue.queuedMessage;
-    if (!queuedMessage || !sessionId || readOnly) {
-      return false;
-    }
-
-    if (!supportsNativeSteering) {
-      if (
-        isRunCancellationPending ||
-        (chatState !== "thinking" && chatState !== "streaming")
-      ) {
+  const steerQueuedMessage = useCallback(
+    async (recordId?: string | "all") => {
+      if (!sessionId || readOnly) {
         return false;
       }
-      // Harnesses without native mid-turn steer interrupt the current turn and
-      // leave the head record in the queue so useMessageQueue dispatches it as
-      // soon as cancellation settles (LAWS/CHAT.md).
-      return stopStreaming();
-    }
 
-    const accepted = await steerMessage(
-      queuedMessage.text,
-      queuedMessage.attachments,
-      {
-        ...queuedMessage.sendOptions,
-        // Same telemetry anchor as dispatchSend: steerCore fires this only
-        // once the backend acknowledges the steer (the provisional append is
-        // rolled back otherwise), so a rejected steer emits nothing and the
-        // retained record can still emit when it later drains or re-steers.
-        onUserMessageCommitted: () => {
-          queuedMessage.sendOptions?.onUserMessageCommitted?.();
-          fireChatSendTelemetry(undefined, queuedMessage.attachments);
+      const records = queue.queuedRecords ?? [];
+      if (recordId === "all") {
+        if (records.length === 0) {
+          return false;
+        }
+        if (!supportsNativeSteering) {
+          if (
+            isRunCancellationPending ||
+            (chatState !== "thinking" && chatState !== "streaming")
+          ) {
+            return false;
+          }
+          return stopStreaming();
+        }
+        const combinedText = records
+          .map((r) => r.payload.text.trim())
+          .filter(Boolean)
+          .join("\n\n");
+        const combinedAttachments = records.flatMap(
+          (r) => r.payload.attachments ?? [],
+        );
+        const firstOptions = records[0]?.payload.sendOptions;
+        const accepted = await steerMessage(
+          combinedText,
+          combinedAttachments.length > 0 ? combinedAttachments : undefined,
+          {
+            ...firstOptions,
+            onUserMessageCommitted: () => {
+              for (const r of records) {
+                r.payload.sendOptions?.onUserMessageCommitted?.();
+              }
+              fireChatSendTelemetry(
+                undefined,
+                combinedAttachments.length > 0
+                  ? combinedAttachments
+                  : undefined,
+              );
+            },
+          },
+        );
+        if (accepted) {
+          for (const r of records) {
+            queue.dismiss(r.id);
+          }
+        }
+        return accepted;
+      }
+
+      const targetRecord = recordId
+        ? records.find((r) => r.id === recordId)
+        : undefined;
+      const queuedMessage = targetRecord?.payload ?? queue.queuedMessage;
+      if (!queuedMessage) {
+        return false;
+      }
+
+      if (!supportsNativeSteering) {
+        if (
+          isRunCancellationPending ||
+          (chatState !== "thinking" && chatState !== "streaming")
+        ) {
+          return false;
+        }
+        // Harnesses without native mid-turn steer interrupt the current turn and
+        // leave the head record in the queue so useMessageQueue dispatches it as
+        // soon as cancellation settles (LAWS/CHAT.md).
+        return stopStreaming();
+      }
+
+      const accepted = await steerMessage(
+        queuedMessage.text,
+        queuedMessage.attachments,
+        {
+          ...queuedMessage.sendOptions,
+          // Same telemetry anchor as dispatchSend: steerCore fires this only
+          // once the backend acknowledges the steer (the provisional append is
+          // rolled back otherwise), so a rejected steer emits nothing and the
+          // retained record can still emit when it later drains or re-steers.
+          onUserMessageCommitted: () => {
+            queuedMessage.sendOptions?.onUserMessageCommitted?.();
+            fireChatSendTelemetry(undefined, queuedMessage.attachments);
+          },
         },
-      },
-    );
-    if (accepted) {
-      queue.dismiss();
-    }
-    return accepted;
-  }, [
-    chatState,
-    fireChatSendTelemetry,
-    isRunCancellationPending,
-    queue,
-    readOnly,
-    sessionId,
-    steerMessage,
-    stopStreaming,
-    supportsNativeSteering,
-  ]);
+      );
+      if (accepted) {
+        queue.dismiss(targetRecord?.id);
+      }
+      return accepted;
+    },
+    [
+      chatState,
+      fireChatSendTelemetry,
+      isRunCancellationPending,
+      queue,
+      readOnly,
+      sessionId,
+      steerMessage,
+      stopStreaming,
+      supportsNativeSteering,
+    ],
+  );
 
   const steerDraftMessage = useCallback(
     async (

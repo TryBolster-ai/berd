@@ -242,7 +242,6 @@ export function ChatCanvasCard({
                     "[--shimmer-ink:var(--color-surface-chat-responding-pill-fg)]",
                   )}
                 >
-                  <ActiveChatBerdIndicator size={14} />
                   <LoadingBerd
                     chatState={
                       chatState as

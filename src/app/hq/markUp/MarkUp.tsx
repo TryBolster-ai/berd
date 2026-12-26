@@ -14,7 +14,6 @@ import { CommentField } from "./CommentField";
 import { drawMarkUp } from "./drawMarkUp";
 import { markUpInWords, NAMES } from "./inWords";
 import { MarkedPicture } from "./MarkedPicture";
-import { MarkList } from "./MarkList";
 import { dropMarkUp, editMarks, type OpenMarkUp, useMarkUp } from "./markUps";
 
 /** The box comes first, because most of what people want changed has edges. */
@@ -162,14 +161,6 @@ function Open({
           borderTop: "1px solid var(--b-line-card)",
         }}
       >
-        {marks.length ? (
-          <MarkList marks={marks} onMarks={change} />
-        ) : (
-          <Muted className="block">
-            Draw on the picture and say what should change. Or put it in the
-            message as it is.
-          </Muted>
-        )}
         {(cannotPut || onlyWords) && (
           <Muted className="block">{cannotPut || onlyWords}</Muted>
         )}

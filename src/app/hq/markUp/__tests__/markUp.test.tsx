@@ -65,10 +65,6 @@ const drag = (...path: [number, number][]) =>
 const drawBox = (x: number, y: number) =>
   drag([x, y], [x + 20, y + 10], [x + 40, y + 20]);
 const field = () => screen.queryByLabelText("What should change here?");
-const comments = () =>
-  screen
-    .queryAllByRole("textbox", { name: /^Comment/ })
-    .map((input) => (input as HTMLInputElement).value);
 const put = () =>
   userEvent.click(
     screen.getByRole("button", { name: "Put it in the message" }),
@@ -76,7 +72,7 @@ const put = () =>
 
 describe("marking up a picture", () => {
   it("has the box in hand and asks at each mark what should change", async () => {
-    open();
+    const { onPut } = open();
     expect(screen.getByRole("button", { name: "Box" })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -94,30 +90,46 @@ describe("marking up a picture", () => {
       clientY: 300,
     });
     await userEvent.keyboard("Too much room{Enter}");
-    expect(comments()).toEqual(["Make it green", "Too much room"]);
+    await put();
+    expect(onPut).toHaveBeenCalledWith(
+      expect.stringContaining("1. Box near the top left: Make it green"),
+      file,
+    );
+    expect(onPut).toHaveBeenCalledWith(
+      expect.stringContaining("2. Point in the middle: Too much room"),
+      file,
+    );
   });
 
   it("keeps what was typed when somebody goes on without Return", async () => {
-    open();
+    const { onPut } = open();
     drawBox(30, 30);
     await userEvent.keyboard("Half a sent");
     await userEvent.click(screen.getByRole("button", { name: "Line" }));
     expect(field()).toBeNull();
-    expect(comments()).toEqual(["Half a sent"]);
+    await put();
+    expect(onPut).toHaveBeenCalledWith(
+      expect.stringContaining("1. Box near the top left: Half a sent"),
+      file,
+    );
   });
 
   it("takes a slip back: Escape, a press that is no box, and undo", async () => {
-    open();
+    const { onPut } = open();
     drawBox(30, 30);
     await userEvent.keyboard("Oh no{Escape}");
     drag([50, 50], [51, 50]);
-    expect(comments()).toEqual([]);
+    expect(
+      screen.getByRole("button", { name: "Undo the last mark" }),
+    ).toBeDisabled();
     drawBox(30, 30);
     drawBox(300, 30);
     await userEvent.click(
       screen.getByRole("button", { name: "Undo the last mark" }),
     );
-    expect(comments()).toHaveLength(1);
+    await put();
+    expect(vi.mocked(drawMarkUp).mock.calls[0][1]).toHaveLength(1);
+    expect(onPut).toHaveBeenCalledOnce();
   });
 
   it("never draws outside the picture", async () => {
@@ -132,22 +144,6 @@ describe("marking up a picture", () => {
       expect(y > 0 && y < 600).toBe(true);
     }
     expect(onPut).toHaveBeenCalledOnce();
-  });
-
-  it("changes and removes comments in the list", async () => {
-    open();
-    for (const x of [30, 300, 600]) {
-      drawBox(x, 30);
-      await userEvent.keyboard(`At ${x}{Enter}`);
-    }
-    await userEvent.type(
-      screen.getByRole("textbox", { name: "Comment 3" }),
-      " px",
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Remove mark 2" }),
-    );
-    expect(comments()).toEqual(["At 30", "At 600 px"]);
   });
 
   it("puts one file and the words in the message, and is gone", async () => {
@@ -181,7 +177,9 @@ describe("marking up a picture", () => {
     await put();
     expect(await screen.findByRole("alert")).toHaveTextContent(/Try again/);
     expect(onPut).not.toHaveBeenCalled();
-    expect(comments()).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Undo the last mark" }),
+    ).toBeEnabled();
   });
 
   it("is still there after a look at something else, until it is cancelled", async () => {
@@ -194,7 +192,9 @@ describe("marking up a picture", () => {
     const { rerender, container } = render(<MarkUp changeId="c2" {...props} />);
     expect(container).toBeEmptyDOMElement();
     rerender(<MarkUp changeId="c1" {...props} />);
-    expect(comments()).toEqual(["Make it green"]);
+    expect(
+      screen.getByRole("button", { name: "Undo the last mark" }),
+    ).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalledOnce();
     expect(container).toBeEmptyDOMElement();

@@ -28,7 +28,15 @@ export function Markable({
       takePicture: async () => {
         if (pageId) return pictureOf({ page: pageId });
         if (!place.current) throw new Error("It is not on the screen any more");
-        return pictureOf({ element: place.current });
+        const el = place.current;
+        el.dataset.capturing = "true";
+        // Flush layout so the canvas toolbar is hidden before the snapshot is taken.
+        void el.offsetHeight;
+        try {
+          return await pictureOf({ element: el });
+        } finally {
+          delete el.dataset.capturing;
+        }
       },
     });
     return () => onMarkable(null);

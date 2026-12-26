@@ -72,7 +72,7 @@ export function Canvas({
           />
         )}
       </div>
-      <div className="absolute inset-x-2 bottom-3 @2xl:inset-x-3 pointer-events-none">
+      <div className="absolute inset-x-2 bottom-3 @2xl:inset-x-3 pointer-events-none [[data-capturing=true]_&]:hidden">
         {notice && (
           <div className="mb-3 text-center">
             <span
