@@ -5,7 +5,9 @@
 //! assertion (the screen may still dim or turn off), and `-w <pid>` releases it by itself if
 //! HQ ends or restarts for an update.
 
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
 #[derive(Default)]
