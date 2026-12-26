@@ -47,17 +47,57 @@ let vaultCache: {
   fetchedAt: number;
 } | null = null;
 
-const LOCAL_SUBSCRIPTION_PROVIDERS = new Set([
-  "antigravity",
-  "claude-acp",
-  "codex-acp",
-  "cursor-agent",
-]);
+export type CanonicalLocalSubscriptionProvider =
+  | "antigravity"
+  | "claude-acp"
+  | "codex-acp"
+  | "cursor-agent";
+
+const LOCAL_SUBSCRIPTION_PROVIDER_ALIASES: Record<
+  string,
+  CanonicalLocalSubscriptionProvider
+> = {
+  antigravity: "antigravity",
+  "antigravity-acp": "antigravity",
+  "ai-agent-antigravity": "antigravity",
+  agy: "antigravity",
+  neon: "antigravity",
+  "claude-acp": "claude-acp",
+  claude: "claude-acp",
+  "claude-code": "claude-acp",
+  claude_code: "claude-acp",
+  "ai-agent-claude": "claude-acp",
+  "codex-acp": "codex-acp",
+  codex: "codex-acp",
+  "codex-cli": "codex-acp",
+  codex_cli: "codex-acp",
+  "ai-agent-codex": "codex-acp",
+  "cursor-agent": "cursor-agent",
+  "cursor-acp": "cursor-agent",
+  cursor: "cursor-agent",
+  "ai-agent-cursor": "cursor-agent",
+};
+
+export function normalizeLocalSubscriptionProvider(
+  providerId: string | null | undefined,
+  fallbackProviderId?: string | null,
+): CanonicalLocalSubscriptionProvider | null {
+  for (const candidate of [providerId, fallbackProviderId]) {
+    const key = candidate?.trim().toLowerCase();
+    if (key && key in LOCAL_SUBSCRIPTION_PROVIDER_ALIASES) {
+      return LOCAL_SUBSCRIPTION_PROVIDER_ALIASES[key];
+    }
+  }
+  return null;
+}
 
 export function isLocalSubscriptionProvider(
   providerId: string | null | undefined,
+  fallbackProviderId?: string | null,
 ): boolean {
-  return Boolean(providerId && LOCAL_SUBSCRIPTION_PROVIDERS.has(providerId));
+  return (
+    normalizeLocalSubscriptionProvider(providerId, fallbackProviderId) !== null
+  );
 }
 
 export function inferVaultProviderFromModel(
@@ -184,23 +224,32 @@ async function fetchVaultUsage(
 
 export function useSubscriptionUsage({
   selectedProvider,
+  fallbackProvider,
   currentModelId,
   isStreaming = false,
 }: {
   selectedProvider?: string | null;
+  fallbackProvider?: string | null;
   currentModelId?: string | null;
   isStreaming?: boolean;
 }) {
-  const providerId = selectedProvider ?? "";
-  const isLocalSub = isLocalSubscriptionProvider(providerId);
-  const isBolsterHq = providerId === "bolster-hq";
+  const canonicalLocalProvider = normalizeLocalSubscriptionProvider(
+    selectedProvider,
+    fallbackProvider,
+  );
+  const isLocalSub = canonicalLocalProvider !== null;
+  const isBolsterHq =
+    !isLocalSub &&
+    (selectedProvider === "bolster-hq" || fallbackProvider === "bolster-hq");
   const vaultProvider = useMemo(
     () => (isBolsterHq ? inferVaultProviderFromModel(currentModelId) : null),
     [currentModelId, isBolsterHq],
   );
 
   const [usage, setUsage] = useState<SubscriptionUsageSnapshot | null>(() => {
-    if (isLocalSub) return localCache.get(providerId)?.snapshot ?? null;
+    if (canonicalLocalProvider) {
+      return localCache.get(canonicalLocalProvider)?.snapshot ?? null;
+    }
     if (isBolsterHq && vaultProvider && vaultCache) {
       return vaultCache.data[vaultProvider]?.usage ?? null;
     }
@@ -217,10 +266,10 @@ export function useSubscriptionUsage({
 
   const load = useCallback(
     async (force = false) => {
-      if (isLocalSub) {
+      if (canonicalLocalProvider) {
         setLoading(true);
         try {
-          const next = await fetchLocalUsage(providerId, force);
+          const next = await fetchLocalUsage(canonicalLocalProvider, force);
           setUsage(next);
         } finally {
           setLoading(false);
@@ -248,7 +297,7 @@ export function useSubscriptionUsage({
       setVaultIsSub(false);
       setUsage(null);
     },
-    [isBolsterHq, isLocalSub, providerId, vaultProvider],
+    [canonicalLocalProvider, isBolsterHq, vaultProvider],
   );
 
   useEffect(() => {

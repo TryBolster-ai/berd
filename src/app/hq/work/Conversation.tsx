@@ -7,6 +7,7 @@ import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import type { ChatInputControls } from "@/features/chat/types";
 import { ChatView } from "@/features/chat/ui/ChatView";
+import type { ChatAttachmentDraft } from "@/shared/types/messages";
 import { startEngine, useEngine } from "../agents/useEngine";
 import { type Failure, failureOf } from "../failure";
 import { changeWork, type LocalWork, workOn } from "../localWork";
@@ -29,8 +30,9 @@ const CONTROLS: ChatInputControls = {
     agent, and that has to wait for the files that run commands by themselves. They show here
     in its place.
 
-    Once the change is merged or dropped it can only be read. People used to write their next
-    wish into it, and the agent then worked on something that nobody could ever send. */
+    Once the change is merged or dropped its own branch can only be read. On a merged change,
+    sending in the message box begins a fresh follow-up change automatically so people are
+    never stuck on a disabled field. */
 export function Conversation({
   changeId,
   work,
@@ -41,6 +43,7 @@ export function Conversation({
   toolbarAccessory,
   onToggleTerminal,
   onRunShellCommand,
+  onFollowUpSend,
   onGone,
 }: {
   changeId: string;
@@ -59,6 +62,11 @@ export function Conversation({
   onToggleTerminal?: () => void;
   /** Runs a shell command from the transcript in the side panel's terminal. */
   onRunShellCommand?: (command: string) => void;
+  /** Starts a fresh follow-up change when the person writes into a merged conversation. */
+  onFollowUpSend?: (
+    words: string,
+    attachments?: ChatAttachmentDraft[],
+  ) => boolean | Promise<boolean>;
   /** Goes on without what was said, which is no longer on this computer. */
   onGone: () => void;
 }) {
@@ -89,9 +97,17 @@ export function Conversation({
         hideBuiltInTerminal
         onExternalTerminalToggle={onToggleTerminal}
         onExternalRunShellCommand={onRunShellCommand}
+        onFollowUpSend={
+          isOver && onFollowUpSend
+            ? (words, _personaId, attachments) =>
+                onFollowUpSend(words, attachments)
+            : undefined
+        }
         readOnlyStatus={
           isOver
-            ? "This change is finished. Start a new one for what comes next"
+            ? onFollowUpSend
+              ? "This change is finished — send a message below to start the next change"
+              : "This change is finished. Start a new one for what comes next"
             : isHeld
               ? "The agent is not ready yet"
               : undefined

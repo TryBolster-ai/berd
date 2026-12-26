@@ -8,6 +8,7 @@ import type {
   ProductDetail,
 } from "@/features/bolster-hq/products/types";
 import { useBackFromGitHub } from "@/features/bolster-hq/products/useBackFromGitHub";
+import { openProduct } from "@/features/bolster-hq/products/useProducts";
 import { DropForm } from "@/features/bolster-hq/products/work/changeParts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { ErrorText } from "@/features/bolster-hq/workflows/fields";
@@ -18,6 +19,7 @@ import { useChatStore } from "@/features/chat/stores/chatStore";
 import { getChosenPermissionMode } from "@/features/chat/stores/permissionModeStore";
 import { runCommandInTerminalSession } from "@/features/terminal/lib/terminalSessionManager";
 import { pathExists } from "@/shared/api/system";
+import type { ChatAttachmentDraft } from "@/shared/types/messages";
 import { LinkHostProvider } from "@/shared/ui/LinkHost";
 import { agentStateOf, useAgentState } from "../agents/agentState";
 import { type HowItWorks, modeFor } from "../agents/howItWorks";
@@ -139,6 +141,30 @@ export function WorkPage({
   const goOn = () => hand(work.unsent ?? `Go on with “${change.title}”`);
   const handAgain = (how: HowItWorks, agreed: boolean) =>
     hand(work.unsent ?? "", how, agreed);
+  const canStartFollowUp = standing === "merged" || standing === "live";
+  const startFollowUp = async (
+    words: string,
+    attachments?: ChatAttachmentDraft[],
+  ): Promise<boolean> => {
+    const trimmed = words.trim();
+    if (!trimmed && !attachments?.length) return false;
+    let createdId: string | null = null;
+    await run(async () => {
+      const started = await startWork({
+        productId: product.id,
+        change: null,
+        repo: { id: repo?.id ?? "", repo: work.repo },
+        repoFolder: work.repoFolder || "hq-managed",
+        how: howNow(work),
+        words: trimmed || "Follow-up change",
+        attachments: attachments?.length ? attachments : undefined,
+      });
+      createdId = started.changeId;
+    });
+    if (!createdId) return false;
+    openProduct(product.id, { tab: "code", codingId: createdId });
+    return true;
+  };
   const close = () => setDialog(null);
   const toggleTerminal = () => {
     const { isOpen, front } = sideOf(change.id);
@@ -278,13 +304,19 @@ export function WorkPage({
                 toolbarAccessory={<Asks work={work} onError={setProblem} />}
                 onToggleTerminal={hasFolder ? toggleTerminal : undefined}
                 onRunShellCommand={hasFolder ? runInSideTerminal : undefined}
+                onFollowUpSend={canStartFollowUp ? startFollowUp : undefined}
                 onGone={goOn}
               />
             )}
           </main>
           <SidePanel
             {...{ detail, change, work, preview, difference, room, hasFolder }}
-            takesWords={!over && !gettingReady && isLookedAt && hasConversation}
+            takesWords={
+              (!over || canStartFollowUp) &&
+              !gettingReady &&
+              isLookedAt &&
+              hasConversation
+            }
           />
         </div>
       </LinkHostProvider>

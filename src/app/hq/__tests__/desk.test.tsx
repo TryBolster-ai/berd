@@ -113,15 +113,25 @@ vi.mock("@/features/chat/ui/ChatView", () => ({
   ChatView: ({
     sessionId,
     readOnlyStatus,
+    onFollowUpSend,
     composerToolbarAccessory,
   }: {
     sessionId: string;
     readOnlyStatus?: string;
+    onFollowUpSend?: (text: string) => boolean | Promise<boolean>;
     composerToolbarAccessory?: React.ReactNode;
   }) => (
     <>
       <p>The conversation {sessionId}</p>
       <p>{readOnlyStatus}</p>
+      {onFollowUpSend ? (
+        <button
+          type="button"
+          onClick={() => void onFollowUpSend("Follow-up from merged composer")}
+        >
+          Send follow-up in composer
+        </button>
+      ) : null}
       <div data-testid="composer-toolbar-accessory">
         {composerToolbarAccessory}
       </div>
@@ -1298,7 +1308,11 @@ describe("after it was sent", () => {
     );
   });
 
-  it("ends the conversation once it is merged, and says what never went with it", async () => {
+  it("ends the conversation once it is merged, says what never went with it, and starts a new change when a follow-up message is sent", async () => {
+    startWork.mockResolvedValueOnce({
+      changeId: "c2",
+      prepared: Promise.resolve(true),
+    });
     showWork({ ...sent, status: "merged", mergedAt: NOW }, { sent: "abc" });
     expect(await screen.findByText(/^This change is finished/)).toBeVisible();
     await waitFor(() =>
@@ -1306,7 +1320,21 @@ describe("after it was sent", () => {
         "4 changed lines were never sent and can not go with it any more",
       ),
     );
-    noButton(/^Send/);
+    noButton(/^Send$/);
+    await userEvent.click(button("Send follow-up in composer"));
+    await waitFor(() =>
+      expect(startWork).toHaveBeenCalledWith(
+        expect.objectContaining({
+          productId: "boats",
+          change: null,
+          words: "Follow-up from merged composer",
+        }),
+      ),
+    );
+    expect(useProducts.getState().place).toMatchObject({
+      tab: "code",
+      codingId: "c2",
+    });
     await userEvent.click(button("Start a new one"));
     expect(useProducts.getState().place).toMatchObject({
       tab: "code",

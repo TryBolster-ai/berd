@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { summarizeProjectWorkspaceStartup } from "@/features/projects/lib/projectChatWorkspaces";
 import type {
   ChatInputControls,
+  ChatInputSendHandler,
   ChatInputVoiceConversation,
 } from "@/features/chat/types";
 import {
@@ -63,6 +64,8 @@ interface UseConversationComposerBindingOptions {
         readOnlyReason?: string;
         readOnlyWhenOpenInAnotherWindow?: boolean;
       };
+  /** Optional handler allowing a finished/merged read-only session to start a new follow-up conversation directly from its composer. */
+  onFollowUpSend?: ChatInputSendHandler;
   onMessageAccepted?: (sessionId: string) => void;
   onCreatePersonaRequested?: () => void;
   onWorkspaceNameRequest?: (request: WorkspaceNameRequest) => void;
@@ -70,6 +73,7 @@ interface UseConversationComposerBindingOptions {
 
 export function useConversationComposerBinding({
   target: requestedTarget,
+  onFollowUpSend,
   onMessageAccepted,
   onCreatePersonaRequested,
   onWorkspaceNameRequest,
@@ -111,25 +115,41 @@ export function useConversationComposerBinding({
     onWorkspaceNameRequest,
   });
 
-  const admissionBlockingReason =
-    target.kind === "existingSession"
+  const allowsFollowUpSend = Boolean(
+    onFollowUpSend &&
+      target.kind === "existingSession" &&
+      target.admission.readOnlyReason &&
+      !target.admission.securityConfirmationPending,
+  );
+  const admissionBlockingReason = allowsFollowUpSend
+    ? undefined
+    : target.kind === "existingSession"
       ? target.admission.blockingReason
       : undefined;
-  const admissionBlocked =
-    target.kind === "existingSession" && target.admission.blocked;
+  const admissionBlocked = allowsFollowUpSend
+    ? false
+    : target.kind === "existingSession" && target.admission.blocked;
   const rejectSend = useCallback(
     (..._args: Parameters<typeof controller.handleSend>) => false,
     [],
   );
-  const onSend = admissionBlocked ? rejectSend : controller.handleSend;
+  const onSend: ChatInputSendHandler = allowsFollowUpSend
+    ? (onFollowUpSend as ChatInputSendHandler)
+    : admissionBlocked
+      ? rejectSend
+      : controller.handleSend;
 
   return {
     controller,
     target,
+    allowsFollowUpSend,
     admissionBlockingReason,
     admissionBlocked,
     onSend,
-    onSendQueue: admissionBlocked ? undefined : controller.sendDeferredAnyway,
+    onSendQueue:
+      admissionBlocked || allowsFollowUpSend
+        ? undefined
+        : controller.sendDeferredAnyway,
     [conversationComposerBindingBrand]: true as const,
   };
 }
@@ -163,6 +183,7 @@ export function ConversationComposerCapability({
   const {
     controller,
     target,
+    allowsFollowUpSend,
     admissionBlockingReason,
     admissionBlocked,
     onSend,
@@ -237,32 +258,42 @@ export function ConversationComposerCapability({
     />
   ) : null;
   const policyControls = renderingPolicy.allowedInteractions?.controls;
-  const controls: ChatInputControls | undefined = isReadOnly
-    ? {
-        agentModelPicker: false,
-        attachments: false,
-        autoFocus: false,
-        fileMentions: false,
-        projectPicker: false,
-        skills: false,
-        voice: false,
-      }
-    : !controller.skillsEnabled || handoffActive || policyControls
+  const controls: ChatInputControls | undefined =
+    isReadOnly && !allowsFollowUpSend
       ? {
-          ...policyControls,
-          ...(!controller.skillsEnabled ? { skills: false } : {}),
-          ...(handoffActive ? { autoFocus: false } : {}),
+          agentModelPicker: false,
+          attachments: false,
+          autoFocus: false,
+          fileMentions: false,
+          projectPicker: false,
+          skills: false,
+          voice: false,
         }
-      : undefined;
+      : isReadOnly && allowsFollowUpSend
+        ? {
+            ...policyControls,
+            agentModelPicker: false,
+            autoFocus: false,
+            projectPicker: false,
+            skills: false,
+          }
+        : !controller.skillsEnabled || handoffActive || policyControls
+          ? {
+              ...policyControls,
+              ...(!controller.skillsEnabled ? { skills: false } : {}),
+              ...(handoffActive ? { autoFocus: false } : {}),
+            }
+          : undefined;
   const isDisabled = isPendingConversation
     ? controller.projectMetadataPending
     : admissionBlocked ||
       controller.projectMetadataPending ||
       controller.isCompactingContext;
   // Only what the person could type themselves is added for them, so not to a conversation
-  // that can only be read, to a box that is switched off, or to one that is still sliding
-  // into place. A new chat has no conversation yet that anything could be meant for.
-  const canBeWrittenIn = !isReadOnly && !isDisabled && !handoffActive;
+  // that can only be read (unless sending starts a follow-up change), to a box that is switched off,
+  // or to one that is still sliding into place. A new chat has no conversation yet that anything could be meant for.
+  const canBeWrittenIn =
+    (!isReadOnly || allowsFollowUpSend) && !isDisabled && !handoffActive;
   return (
     <ChatInput
       sessionId={

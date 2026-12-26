@@ -122,6 +122,7 @@ export function ChatInputToolbar({
     currentModelId,
     currentModelProviderId,
     currentModel,
+    currentExecutionTarget,
     availableModels = [],
     favoriteModels,
     modelsLoading = false,
@@ -267,6 +268,8 @@ export function ChatInputToolbar({
     });
   const subscriptionUsage = useSubscriptionUsage({
     selectedProvider,
+    fallbackProvider:
+      currentExecutionTarget?.harnessId ?? currentModelProviderId ?? null,
     currentModelId: currentModelId ?? currentModel ?? null,
     isStreaming,
   });

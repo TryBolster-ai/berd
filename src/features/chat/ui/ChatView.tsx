@@ -87,7 +87,7 @@ import {
 } from "@/features/security/ui/SecurityConfirmationPanel";
 
 import { PermissionQuestionPanel } from "./PermissionQuestionPanel";
-import type { ChatInputControls } from "../types";
+import type { ChatInputControls, ChatInputSendHandler } from "../types";
 
 const CHAT_RESPONDING_PILL_CLASS =
   "rounded-full bg-surface-chat-responding-pill-bg text-surface-chat-responding-pill-fg shadow-[var(--shadow-chat)] [--shimmer-ink:var(--color-surface-chat-responding-pill-fg)]";
@@ -96,6 +96,8 @@ interface ChatViewProps {
   sessionId: string;
   activeSession?: ChatSession | null;
   readOnlyStatus?: string;
+  /** Optional handler allowing a finished/merged read-only session to start a new follow-up conversation when a message is sent. */
+  onFollowUpSend?: ChatInputSendHandler;
   /** What a host leaves out of the composer because it decides it elsewhere. */
   composerControls?: ChatInputControls;
   /** Optional control rendered inside the composer toolbar beside the model picker. */
@@ -126,6 +128,7 @@ export function ChatView({
   sessionId: requestedSessionId,
   activeSession,
   readOnlyStatus: assertedReadOnlyStatus,
+  onFollowUpSend,
   composerControls,
   composerToolbarAccessory,
   hideBuiltInTerminal = false,
@@ -190,6 +193,7 @@ export function ChatView({
       sessionSnapshot: selectedSession,
       readOnlyReason: readOnlyStatus,
     },
+    onFollowUpSend,
     onCreatePersonaRequested: onCreatePersona,
     onWorkspaceNameRequest,
   });

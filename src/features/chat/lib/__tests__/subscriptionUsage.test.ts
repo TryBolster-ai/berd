@@ -3,15 +3,27 @@ import {
   formatResetCountdown,
   inferVaultProviderFromModel,
   isLocalSubscriptionProvider,
+  normalizeLocalSubscriptionProvider,
   selectPrimaryRemainingPercent,
   type SubscriptionUsageSnapshot,
 } from "../subscriptionUsage";
 
 describe("subscriptionUsage helpers", () => {
-  it("identifies local subscription providers and suppresses retail dollar cost", () => {
+  it("identifies local subscription providers (including antigravity-acp and fallback execution targets) and suppresses retail dollar cost", () => {
     expect(isLocalSubscriptionProvider("antigravity")).toBe(true);
+    expect(isLocalSubscriptionProvider("antigravity-acp")).toBe(true);
+    expect(isLocalSubscriptionProvider("ai-agent-antigravity")).toBe(true);
+    expect(isLocalSubscriptionProvider("goose", "antigravity-acp")).toBe(true);
+    expect(normalizeLocalSubscriptionProvider("antigravity-acp")).toBe(
+      "antigravity",
+    );
+    expect(normalizeLocalSubscriptionProvider("goose", "antigravity-acp")).toBe(
+      "antigravity",
+    );
     expect(isLocalSubscriptionProvider("claude-acp")).toBe(true);
+    expect(normalizeLocalSubscriptionProvider("claude")).toBe("claude-acp");
     expect(isLocalSubscriptionProvider("codex-acp")).toBe(true);
+    expect(normalizeLocalSubscriptionProvider("codex")).toBe("codex-acp");
     expect(isLocalSubscriptionProvider("cursor-agent")).toBe(true);
     expect(isLocalSubscriptionProvider("goose")).toBe(false);
   });
