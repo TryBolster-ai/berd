@@ -47,7 +47,7 @@ import { CustomizePanel } from "./mods/CustomizePanel";
 import { OpensLater } from "./components/OpensLater";
 import { ModHost, ModPage, ReplaceableView } from "./mods/ModHost";
 import { ModSlot } from "./mods/ModSlot";
-import { connectMods, useMods } from "./mods/useMods";
+import { connectMods } from "./mods/useMods";
 import { isOnCodingPage, useOnCodingPage } from "./products/code/onCodingPage";
 import {
   jumpToNextLocalChange,
@@ -220,9 +220,6 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     (s) => s.setCommandPaletteOpen,
   );
 
-  const customizing = useMods((s) => s.panelOpen);
-  const openCustomize = useMods((s) => s.openPanel);
-  const closeCustomize = useMods((s) => s.closePanel);
   const isMacDesktop = detectRuntimePlatform() === "tauri-macos";
   const [isMacFullscreen, setIsMacFullscreen] = useState(false);
 
@@ -501,27 +498,6 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           <div className="flex items-center gap-2 shrink-0">
             <UpdateButton />
             <ModSlot name="topbar.actions" />
-            {view !== "settings" && (
-              <button
-                type="button"
-                data-mod-safe
-                onClick={() =>
-                  customizing
-                    ? closeCustomize()
-                    : openCustomize(useMods.getState().panelModId)
-                }
-                aria-pressed={customizing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-(--b-radius) text-xs font-medium"
-                style={{
-                  background: "var(--b-header-surface)",
-                  color: "var(--b-header-fg)",
-                }}
-                title="Change HQ by talking to an agent"
-              >
-                <FaIcon name="palette" className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Customize</span>
-              </button>
-            )}
             {(effectivelyOffline || waiting > 0) && (
               <button
                 type="button"

@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { HqDialog } from "../../components/HqDialog";
+import { useMods } from "../../mods/useMods";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import type { HqPerson, SidebarItem } from "../../types";
 import { AppWindow } from "../AppDialog";
@@ -211,7 +212,7 @@ describe("the multifunction add app launcher", () => {
 
     // Entering a URL with Pin to sidebar checked pins the website.
     const bar = screen.getByLabelText(
-      "Ask HQ anything, search tools, or enter a website",
+      "Ask Bolton anything, search tools, or enter a website",
     );
     await user.type(bar, "linear.app{Enter}");
     expect(
@@ -232,6 +233,11 @@ describe("the multifunction add app launcher", () => {
     expect(useApps.getState().pageMode).toBe("marketplace");
     await user.click(button("Back"));
     expect(useApps.getState().pageMode).toBe("launcher");
+
+    // Clicking Add a Mod opens the Mod builder panel.
+    await user.click(button("Add a Mod"));
+    expect(useMods.getState().panelOpen).toBe(true);
+    act(() => useMods.getState().closePanel());
   });
 });
 

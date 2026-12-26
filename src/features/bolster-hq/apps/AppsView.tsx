@@ -113,6 +113,17 @@ export function AppsView() {
                 : "Everything HQ is connected to, and the websites in everyone's sidebar."}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              closeAppsView();
+              useMods.getState().openPanel(null);
+            }}
+            className="b-btn b-btn-secondary"
+          >
+            <FaIcon name="sparkles" className="w-3.5 h-3.5" />
+            Add a Mod
+          </button>
           {mayEdit && (
             <button
               type="button"
@@ -226,6 +237,19 @@ export function AppsView() {
                     className="b-btn b-btn-secondary"
                   >
                     Add it as a website
+                  </button>
+                )}
+                {!wanted && tab === "Mods" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeAppsView();
+                      useMods.getState().openPanel(null);
+                    }}
+                    className="b-btn b-btn-bolster"
+                  >
+                    <FaIcon name="sparkles" className="w-3.5 h-3.5" />
+                    Add a Mod
                   </button>
                 )}
               </div>

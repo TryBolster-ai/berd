@@ -9,6 +9,7 @@ import { FaIcon } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
 import { dmThreadKey } from "../lib/directMessages";
 import { useMay } from "../lib/permissions";
+import { useMods } from "../mods/useMods";
 import { canUserSeeAgent, useBolsterHqStore } from "../store/useBolsterHqStore";
 import { useAddingTo } from "./addingTo";
 import { useAddToSidebar } from "./AppDialog";
@@ -540,6 +541,31 @@ export function AddAppLauncher({
               style={{ color: "var(--b-pitch)" }}
             >
               Integrations
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              closeAppsView();
+              useMods.getState().openPanel(null);
+            }}
+            className="group flex flex-col items-center gap-2 transition"
+            style={{ color: "var(--b-pitch-600)" }}
+            title="Build a custom Mod for Bolster HQ"
+          >
+            <span className="flex h-9 w-9 items-center justify-center transition group-hover:scale-110">
+              <FaIcon
+                name="sparkles"
+                className="w-5 h-5"
+                style={{ color: "var(--b-pitch-600)" }}
+              />
+            </span>
+            <span
+              className="text-xs font-medium"
+              style={{ color: "var(--b-pitch)" }}
+            >
+              Add a Mod
             </span>
           </button>
         </div>
