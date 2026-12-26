@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import boltonHeadUrl from "../assets/bolton-head.svg";
 import {
   openWorkspaceTab,
   useWorkspaceBrowser,
@@ -68,57 +69,15 @@ function normalizeLauncherUrl(raw: string): string | null {
   return webAddress(s);
 }
 
-/** Crisp SVG of Bolton's head for the Ask Bolton quick-action button. */
+/** Official Bolton head artwork for the Ask Bolton quick-action button. */
 function BoltonHeadIcon() {
   return (
-    <svg
-      width="32"
-      height="32"
-      viewBox="0 0 36 36"
-      fill="none"
+    <img
+      src={boltonHeadUrl}
+      alt=""
       aria-hidden="true"
-    >
-      {/* Yellow wavy hair */}
-      <path
-        d="M11 11.5C9.5 7 13.5 3.5 18.5 4.2C23.5 4.9 27.2 8.2 26.8 14.5C26.5 16.5 25.5 17.5 25.5 17.5L23.5 12.5C20 12.8 15.5 12.2 11 11.5Z"
-        fill="#E9F518"
-        stroke="#111111"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      {/* Head / face */}
-      <path
-        d="M11.5 12.5C11.5 12.5 11.2 23 11.5 25.5C12 29.2 15.2 31.2 19 31C22.8 30.8 25.2 28.5 25.5 24.8C27.2 24.5 28 22.8 27.6 21C27.3 19.6 26.3 19 25.4 19.2V14.5C24.5 12.6 22 11.8 18 12C14.5 12.1 12.5 12.3 11.5 12.5Z"
-        fill="#FFFFFF"
-        stroke="#111111"
-        strokeWidth="1.6"
-        strokeLinejoin="round"
-      />
-      {/* Eyes */}
-      <rect
-        x="14.6"
-        y="17.5"
-        width="1.8"
-        height="3.4"
-        rx="0.9"
-        fill="#111111"
-      />
-      <rect
-        x="19.6"
-        y="17.5"
-        width="1.8"
-        height="3.4"
-        rx="0.9"
-        fill="#111111"
-      />
-      {/* Smile */}
-      <path
-        d="M14.5 24.5C16.2 26.2 19.8 26.2 21.5 24.2"
-        stroke="#111111"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-      />
-    </svg>
+      className="h-9 w-9 object-contain"
+    />
   );
 }
 
