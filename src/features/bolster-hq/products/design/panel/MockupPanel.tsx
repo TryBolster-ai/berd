@@ -23,6 +23,7 @@ export function MockupPanel({
   isBeside,
   onShowVersion,
   onLookCloser,
+  onBuildInCode,
 }: {
   detail: ProductDetail;
   /** Newest first. */
@@ -34,6 +35,8 @@ export function MockupPanel({
   isBeside: boolean;
   onShowVersion: (mockup: Mockup) => void;
   onLookCloser: () => void;
+  /** Hands this mock-up directly to the coding agent to implement in the codebase. */
+  onBuildInCode?: (mockup: Mockup) => void;
 }) {
   const { product } = detail;
   const [newest] = versions;
@@ -71,6 +74,17 @@ export function MockupPanel({
         <Muted className="block mt-1">
           An idea. It is not part of a plan yet
         </Muted>
+      )}
+      {onBuildInCode && !shown.turnedDown && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => onBuildInCode(shown)}
+            className="b-btn b-btn-bolster w-full justify-center"
+          >
+            Build in code
+          </button>
+        </div>
       )}
       <DrawnWith productId={product.id} mockup={newest} systems={systems} />
       <PanelPart title="Versions">

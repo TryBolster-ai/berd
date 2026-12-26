@@ -148,6 +148,7 @@ export function createCoding({
       branch,
       isPushed: known.isPushed,
       brief: writeBrief({
+        productId: product.id,
         change,
         bug: bugs.find((b) => b.id === change.bugId),
         keeps: await store.keeps(product.id),

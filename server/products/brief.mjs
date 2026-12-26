@@ -62,7 +62,17 @@ ${list([
  * `failed` is what the tests on GitHub said, for a change that goes on after a red run, and
  * `undo` what to take back, for one that takes back another.
  */
+const designCanvasWords = (productId, changeId) =>
+  productId
+    ? `# Design canvas (sidebar Design mode)
+- Product ID: ${productId}${changeId ? ` | Change ID: ${changeId}` : ""}
+- Use your \`bolster-hq\` MCP tools (\`design_canvas_get\`, \`design_canvas_screen\`, \`design_canvas_draw\`, \`design_canvas_system\`) and \`.agents/skills/design-canvas/SKILL.md\`:
+  - When designing or redesigning screens, draw responsive desktop (1280px) + phone (390px) mock-ups onto the Design Canvas (passing \`productId: "${productId}"\`${changeId ? ` and \`changeId: "${changeId}"\`` : ""}) using the Design System's \`--colour-*\`, \`--type-*\`, and \`--shape-*\` CSS variables so they appear live in the sidebar Design tab.
+  - When building an approved mock-up into code, fetch its HTML and Design System via \`design_canvas_get\` and implement it using the repository's real Design System tokens, shared components, light/dark modes, and responsive layout — never hardcode raw colors or paste mock-up HTML.`
+    : "";
+
 export const writeBrief = ({
+  productId,
   change,
   bug,
   keeps,
@@ -90,6 +100,7 @@ export const writeBrief = ({
         system,
         "How screens look. The code has names of its own for these values: use those, and never type a colour or a size in by hand.",
       ),
+    designCanvasWords(productId, change?.id),
     rules({ branch, isPublic }),
   ]
     .filter(Boolean)

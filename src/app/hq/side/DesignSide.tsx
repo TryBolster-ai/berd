@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { create } from "zustand";
 import { DesignBoard } from "@/features/bolster-hq/products/design/DesignBoard";
 import type {
@@ -6,16 +6,18 @@ import type {
   ProductDetail,
 } from "@/features/bolster-hq/products/types";
 import { openProduct } from "@/features/bolster-hq/products/useProducts";
+import { useInPanel } from "./inPanel";
 import { Markable } from "./Markable";
+import { putInMessage } from "./toMessage";
 
 /** The mock-up that is open beside each change, by the id of the change. An empty one is the
     canvas with none open. Kept while HQ is open, so that looking at another tab does not
     lose it. */
 const useOpenSeries = create<Record<string, { seriesId?: string }>>(() => ({}));
 
-/** The product's canvas, open on the mock-up this change was made from. It is the same canvas
-    as on the product's Design tab, so its own pen speaks to the product manager, who draws
-    the mock-ups. "Mark up" above it speaks to the coding agent. */
+/** The product's canvas, open on the mock-up this change was made from (or the newest one
+    the coding agent just drew). Inline notes, boxes, and requests in the sidebar Design
+    canvas go directly to the coding agent when coding, matching Claude's sidebar Design mode. */
 export function DesignSide({
   detail,
   change,
@@ -24,6 +26,7 @@ export function DesignSide({
   change: Change;
 }) {
   const { id } = change;
+  const { takesWords } = useInPanel();
   const open = useOpenSeries((s) => s[id]);
   // The canvas is drawn anew when it gets another function.
   const openSeries = useCallback(
@@ -34,13 +37,33 @@ export function DesignSide({
   const ownSeries = detail.mockups.find(
     (mockup) => mockup.id === change.mockupId,
   )?.seriesId;
+  const newestMockup = detail.mockups.at(-1);
+  const prevNewestId = useRef(newestMockup?.id);
+  useEffect(() => {
+    if (newestMockup && newestMockup.id !== prevNewestId.current) {
+      prevNewestId.current = newestMockup.id;
+      useOpenSeries.setState({ [id]: { seriesId: newestMockup.seriesId } });
+    }
+  }, [id, newestMockup]);
+
+  const sendToCodingAgent = useCallback(
+    (words: string, drawing?: File) => {
+      putInMessage(id, {
+        text: words,
+        files: drawing ? [drawing] : undefined,
+      });
+    },
+    [id],
+  );
+
   return (
     <Markable of="the design canvas">
       <DesignBoard
         detail={detail}
-        seriesId={open ? open.seriesId : ownSeries}
+        seriesId={open ? open.seriesId : (ownSeries ?? newestMockup?.seriesId)}
         onOpenSeries={openSeries}
         onOpenChat={() => openProduct(detail.product.id, { tab: "chat" })}
+        onSendToCodingAgent={takesWords ? sendToCodingAgent : undefined}
         isBeside
       />
     </Markable>

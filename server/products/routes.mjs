@@ -391,6 +391,90 @@ export function createRoutes(products) {
       async ({ params }) => ({ drawings: await design.drawings(params.id) }),
     ],
     [
+      "GET",
+      "/:id/canvas",
+      async ({ params, query }) => {
+        const product = await store.get(params.id);
+        const system = await design.system(product.settings.designSystemId);
+        const screens = await design.screens(product.id);
+        const mockups = await design.mockups(product.id);
+        const seriesFilter = query?.get?.("seriesId") || "";
+        const wantHtml =
+          Boolean(seriesFilter) || query?.get?.("includeHtml") === "1";
+        const drawingsById = wantHtml
+          ? new Map((await design.drawings(product.id)).map((d) => [d.id, d]))
+          : new Map();
+        const filtered = seriesFilter
+          ? mockups.filter((m) => m.seriesId === seriesFilter)
+          : mockups;
+        return {
+          product,
+          system,
+          screens,
+          mockups: filtered.map((m) => {
+            const drawing = wantHtml ? drawingsById.get(m.id) : null;
+            return drawing
+              ? {
+                  ...m,
+                  desktopHtml: drawing.desktopHtml,
+                  phoneHtml: drawing.phoneHtml,
+                }
+              : m;
+          }),
+        };
+      },
+    ],
+    [
+      "POST",
+      "/:id/mockups",
+      async (ask) => {
+        const product = await decide(ask);
+        const { body } = ask;
+        const existing = await design.screens(product.id);
+        const before = body.seriesId
+          ? await design.newest(product.id, body.seriesId)
+          : null;
+        let screenId = before?.screen_id ?? null;
+        if (!screenId) {
+          const wantedId = String(body.screenId ?? "").trim();
+          const wantedName = String(body.screenName ?? "").trim();
+          const hit =
+            existing.find((s) => s.id === wantedId) ??
+            existing.find(
+              (s) =>
+                s.name.toLowerCase() === (wantedName || wantedId).toLowerCase(),
+            );
+          screenId = hit
+            ? hit.id
+            : await design.addScreen(
+                product.id,
+                needed(
+                  wantedName || wantedId || body.title,
+                  "A screen name",
+                  80,
+                ),
+              );
+        }
+        const mockupId = await design.addMockup(product, {
+          seriesId: body.seriesId,
+          screenId,
+          changeId: body.changeId || undefined,
+          title: body.title,
+          note: body.note,
+          desktop: body.desktopHtml ?? body.desktop,
+          phone: body.phoneHtml ?? body.phone,
+          systemId: body.systemId,
+        });
+        const row = await design.drawing(mockupId);
+        return {
+          mockupId,
+          seriesId: row?.series_id ?? mockupId,
+          version: Number(row?.version ?? 1),
+          screenId,
+        };
+      },
+    ],
+    [
       "PATCH",
       "/:id",
       async (ask) => {

@@ -1,0 +1,349 @@
+import { describeSystem } from "./describe.mjs";
+import { ProductError } from "./errors.mjs";
+import { needed } from "./store.mjs";
+
+/**
+ * Minimal MCP tools that give any coding agent (Antigravity Neon, Claude Code, Codex,
+ * Bolster HQ) live read/write access to a product's Design Canvas in the coding sidebar —
+ * matching Claude's sidebar Design mode workflow (inspect tokens & screens -> draw live
+ * responsive mockups -> iterate versions from inline canvas comments -> implement in code).
+ */
+export function productDesignAgentTools({ store, design }) {
+  async function resolveProduct(identifier) {
+    const all = await store.list();
+    const key = String(identifier ?? "").trim();
+    if (!key) return { product: null, all };
+    const lower = key.toLowerCase().replace(/^@/, "");
+    const hit =
+      all.find((p) => p.id === key) ??
+      all.find((p) => p.handle.toLowerCase() === lower) ??
+      all.find((p) => p.name.toLowerCase() === lower) ??
+      all.find((p) => p.repos.some((r) => r.repo.toLowerCase() === lower));
+    if (!hit) {
+      throw new ProductError(
+        `Product "${key}" was not found. Available products: ${all.map((p) => `${p.name} (${p.id})`).join(", ") || "none"}`,
+        404,
+      );
+    }
+    return { product: hit, all };
+  }
+
+  async function authorizeWrite(userId, product) {
+    if (!userId || userId === "local" || userId === "system") return;
+    await store.mustDecide(userId, product);
+  }
+
+  async function resolveOrCreateScreen(productId, { screenId, screenName }) {
+    const existing = await design.screens(productId);
+    const idTrim = String(screenId ?? "").trim();
+    const nameTrim = String(screenName ?? "").trim();
+    if (idTrim) {
+      const byId = existing.find((s) => s.id === idTrim);
+      if (byId) return byId;
+      const byNameFromId = existing.find(
+        (s) => s.name.toLowerCase() === idTrim.toLowerCase(),
+      );
+      if (byNameFromId) return byNameFromId;
+    }
+    if (nameTrim) {
+      const byName = existing.find(
+        (s) => s.name.toLowerCase() === nameTrim.toLowerCase(),
+      );
+      if (byName) return byName;
+    }
+    const label = nameTrim || idTrim;
+    if (!label) {
+      throw new ProductError(
+        "Provide screenName (e.g. 'All products') or an existing screenId",
+      );
+    }
+    const createdId = await design.addScreen(
+      productId,
+      needed(label, "A screen name", 80),
+    );
+    const refreshed = await design.screens(productId);
+    return (
+      refreshed.find((s) => s.id === createdId) ?? {
+        id: createdId,
+        name: label,
+      }
+    );
+  }
+
+  return [
+    {
+      name: "design_canvas_get",
+      category: "design",
+      alwaysLoaded: true,
+      description:
+        "Read a Bolster HQ product's Design Canvas: active Design System CSS variables (--colour-*, --type-*, --shape-*) and rules, screens on the canvas, and mock-up series (pass includeHtml=true or seriesId to read desktopHtml and phoneHtml).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          productId: {
+            type: "string",
+            description:
+              "Product id, handle, name, or owner/repo. Omit to list all products.",
+          },
+          seriesId: {
+            type: "string",
+            description:
+              "Optional mock-up seriesId to inspect in detail (automatically includes desktopHtml and phoneHtml).",
+          },
+          includeHtml: {
+            type: "boolean",
+            description:
+              "Set true to include desktopHtml and phoneHtml for the newest version of every mock-up.",
+          },
+        },
+      },
+      async run(args = {}) {
+        const { product, all } = await resolveProduct(args.productId);
+        if (!product) {
+          return {
+            products: all.map((p) => ({
+              id: p.id,
+              name: p.name,
+              handle: p.handle,
+              repos: p.repos.map((r) => r.repo),
+              designSystemId: p.settings.designSystemId,
+            })),
+          };
+        }
+        const system = await design.system(product.settings.designSystemId);
+        const screens = await design.screens(product.id);
+        const mockups = await design.mockups(product.id);
+        const wantHtml = Boolean(args.includeHtml || args.seriesId);
+        const drawingsById = wantHtml
+          ? new Map((await design.drawings(product.id)).map((d) => [d.id, d]))
+          : new Map();
+        const filtered = args.seriesId
+          ? mockups.filter((m) => m.seriesId === args.seriesId)
+          : mockups;
+        const newestBySeries = new Set();
+        for (const m of [...filtered].sort((a, b) => b.version - a.version)) {
+          if (!newestBySeries.has(m.seriesId)) newestBySeries.add(m.id);
+        }
+        return {
+          product: {
+            id: product.id,
+            name: product.name,
+            handle: product.handle,
+            repos: product.repos.map((r) => r.repo),
+          },
+          designSystem: system
+            ? {
+                id: system.id,
+                name: system.name,
+                rules: system.rules,
+                cssReference: describeSystem(system),
+              }
+            : null,
+          screens,
+          mockups: filtered.map((m) => {
+            const drawing =
+              wantHtml && (args.seriesId || newestBySeries.has(m.id))
+                ? drawingsById.get(m.id)
+                : null;
+            return drawing
+              ? {
+                  ...m,
+                  desktopHtml: drawing.desktopHtml,
+                  phoneHtml: drawing.phoneHtml,
+                }
+              : m;
+          }),
+        };
+      },
+    },
+    {
+      name: "design_canvas_screen",
+      category: "design",
+      alwaysLoaded: true,
+      description:
+        "Add or rename a screen row on a product's Design Canvas so mock-ups can be drawn side-by-side.",
+      inputSchema: {
+        type: "object",
+        required: ["productId", "name"],
+        properties: {
+          productId: {
+            type: "string",
+            description: "Product id, handle, name, or owner/repo",
+          },
+          name: {
+            type: "string",
+            description:
+              "Human-facing screen name (e.g. 'All products', 'Work')",
+          },
+          screenId: {
+            type: "string",
+            description: "Optional existing screenId to rename",
+          },
+        },
+      },
+      async run(args = {}, userId) {
+        const { product } = await resolveProduct(args.productId);
+        await authorizeWrite(userId, product);
+        if (args.screenId) {
+          await design.updateScreen(product.id, args.screenId, {
+            name: args.name,
+          });
+          return { ok: true, screenId: args.screenId, name: args.name };
+        }
+        const created = await resolveOrCreateScreen(product.id, {
+          screenName: args.name,
+        });
+        return { ok: true, screenId: created.id, name: created.name };
+      },
+    },
+    {
+      name: "design_canvas_draw",
+      category: "design",
+      alwaysLoaded: true,
+      description:
+        "Draw or update a live responsive UI mock-up on the Bolster HQ Design Canvas (renders immediately in the sidebar Design tab). Always pass self-contained HTML+CSS+SVG for both desktop (1280px) and phone (390px) using the product's --colour-*, --type-*, and --shape-* CSS variables (no <script> or external URLs). Pass seriesId to create the next version of an existing mock-up.",
+      inputSchema: {
+        type: "object",
+        required: ["productId", "title", "desktopHtml", "phoneHtml"],
+        properties: {
+          productId: {
+            type: "string",
+            description: "Product id, handle, name, or owner/repo",
+          },
+          screenName: {
+            type: "string",
+            description:
+              "Screen row name (e.g. 'All products'). Reuses matching screen or creates it automatically.",
+          },
+          screenId: {
+            type: "string",
+            description: "Optional existing screenId instead of screenName",
+          },
+          seriesId: {
+            type: "string",
+            description:
+              "Optional existing mock-up seriesId when iterating/redrawing a new version",
+          },
+          changeId: {
+            type: "string",
+            description:
+              "Optional coding changeId so the coding sidebar Design tab automatically focuses this mock-up",
+          },
+          title: {
+            type: "string",
+            description: "Short title for this mock-up direction",
+          },
+          note: {
+            type: "string",
+            description: "One-line summary of what changed in this version",
+          },
+          desktopHtml: {
+            type: "string",
+            description:
+              "Self-contained HTML + inline <style> + inline <svg> for 1280x800 desktop viewport",
+          },
+          phoneHtml: {
+            type: "string",
+            description:
+              "Self-contained HTML + inline <style> + inline <svg> for 390x780 mobile viewport",
+          },
+          systemId: {
+            type: "string",
+            description: "Optional design system id override",
+          },
+        },
+      },
+      async run(args = {}, userId) {
+        const { product } = await resolveProduct(args.productId);
+        await authorizeWrite(userId, product);
+        const before = args.seriesId
+          ? await design.newest(product.id, args.seriesId)
+          : null;
+        const screen = before
+          ? { id: before.screen_id, name: args.screenName || before.title }
+          : await resolveOrCreateScreen(product.id, {
+              screenId: args.screenId,
+              screenName: args.screenName || args.title,
+            });
+        const mockupId = await design.addMockup(product, {
+          seriesId: args.seriesId,
+          screenId: screen.id,
+          changeId: args.changeId || undefined,
+          title: args.title,
+          note: args.note || "",
+          desktop: args.desktopHtml ?? args.desktop,
+          phone: args.phoneHtml ?? args.phone,
+          systemId: args.systemId,
+        });
+        const row = await design.drawing(mockupId);
+        return {
+          ok: true,
+          productId: product.id,
+          screenId: screen.id,
+          mockupId,
+          seriesId: row?.series_id ?? mockupId,
+          version: Number(row?.version ?? 1),
+          title: row?.title ?? args.title,
+        };
+      },
+    },
+    {
+      name: "design_canvas_system",
+      category: "design",
+      alwaysLoaded: true,
+      description:
+        "Update a product's Design System tokens (colours, type, shape) or rules so the Design Canvas and codebase stay synced on the same Design System.",
+      inputSchema: {
+        type: "object",
+        required: ["productId"],
+        properties: {
+          productId: {
+            type: "string",
+            description: "Product id, handle, name, or owner/repo",
+          },
+          systemId: {
+            type: "string",
+            description:
+              "Optional design system id (defaults to the product's active design system)",
+          },
+          rules: {
+            type: "string",
+            description: "Optional updated plain-text design rules",
+          },
+          own: {
+            type: "object",
+            description:
+              "Optional token overrides object { colours?: { Name: { light, dark } }, type?: { Name: value }, shape?: { Name: value } }",
+          },
+        },
+      },
+      async run(args = {}, userId) {
+        const { product } = await resolveProduct(args.productId);
+        await authorizeWrite(userId, product);
+        const systemId = args.systemId || product.settings.designSystemId;
+        const current = await design.system(systemId);
+        if (!current) {
+          throw new ProductError("Design system not found", 404);
+        }
+        const mergedOwn =
+          args.own && typeof args.own === "object"
+            ? {
+                colours: { ...current.own.colours, ...args.own.colours },
+                type: { ...current.own.type, ...args.own.type },
+                shape: { ...current.own.shape, ...args.own.shape },
+              }
+            : undefined;
+        await design.updateSystem(current.id, {
+          ...(args.rules !== undefined ? { rules: args.rules } : {}),
+          ...(mergedOwn ? { own: mergedOwn } : {}),
+        });
+        const updated = await design.system(current.id);
+        return {
+          ok: true,
+          system: updated,
+          cssReference: updated ? describeSystem(updated) : "",
+        };
+      },
+    },
+  ];
+}

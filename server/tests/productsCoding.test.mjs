@@ -1617,3 +1617,79 @@ test("built-in Bolster HQ coding AI proxy requires HQ sign-in and exposes compan
   assert.ok(Array.isArray(authed.body.models));
   assert.ok(authed.body.models.some((m) => String(m).startsWith("claude-")));
 });
+
+test("coding agents can inspect and draw responsive mock-ups onto the Design Canvas over bolster-hq MCP and REST", async () => {
+  const id = await withRepo();
+  const start = await begin(id);
+  assert.match(start.brief, /design_canvas_draw/);
+  assert.match(start.brief, new RegExp(id));
+
+  // 1. Always-loaded in MCP tools/list so coding harnesses see Design Canvas tools immediately.
+  const toolsList = await hq.call("POST", "/mcp", {
+    as: "ana",
+    body: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+  });
+  assert.equal(toolsList.status, 200);
+  const toolNames = toolsList.body.result.tools.map((t) => t.name);
+  assert.ok(toolNames.includes("design_canvas_get"));
+  assert.ok(toolNames.includes("design_canvas_draw"));
+
+  // 2. Draw Version 1 on a brand-new screen row via MCP design_canvas_draw.
+  const drawV1 = await hq.call("POST", "/mcp", {
+    as: "ana",
+    body: {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: {
+        name: "design_canvas_draw",
+        arguments: {
+          productId: id,
+          changeId: start.changeId,
+          screenName: "All products",
+          title: "Compact product grid",
+          note: "Initial responsive grid",
+          desktopHtml:
+            "<main style='padding:var(--shape-card-padding)'>Desktop products</main>",
+          phoneHtml:
+            "<main style='padding:var(--shape-gap)'>Phone products</main>",
+        },
+      },
+    },
+  });
+  assert.equal(drawV1.status, 200);
+  const v1 = drawV1.body.result.structuredContent;
+  assert.equal(v1.ok, true);
+  assert.equal(v1.version, 1);
+
+  // 3. Iterate Version 2 on the same seriesId via REST POST /products/:id/mockups.
+  const v2 = await ok("POST", `/${id}/mockups`, "ana", {
+    seriesId: v1.seriesId,
+    title: "Compact product grid",
+    note: "Tighter header spacing",
+    desktopHtml: "<main>Desktop v2</main>",
+    phoneHtml: "<main>Phone v2</main>",
+  });
+  assert.equal(v2.seriesId, v1.seriesId);
+  assert.equal(v2.version, 2);
+
+  // 4. Read back via MCP design_canvas_get with includeHtml=true.
+  const readCanvas = await hq.call("POST", "/mcp", {
+    as: "ana",
+    body: {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: {
+        name: "design_canvas_get",
+        arguments: { productId: id, includeHtml: true },
+      },
+    },
+  });
+  const canvas = readCanvas.body.result.structuredContent;
+  assert.equal(canvas.screens.length, 1);
+  assert.equal(canvas.screens[0].name, "All products");
+  assert.equal(canvas.mockups.length, 2);
+  const newest = canvas.mockups.find((m) => m.version === 2);
+  assert.equal(newest.desktopHtml, "<main>Desktop v2</main>");
+});

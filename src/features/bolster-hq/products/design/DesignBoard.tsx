@@ -9,7 +9,7 @@ import { draftKey, editDraft, useDraft } from "../drafts";
 import { Empty, Muted } from "../parts";
 import { useWidth } from "../health/useWidth";
 import { uploadPicture } from "../pictures";
-import type { DesignSystem, ProductDetail, Screen } from "../types";
+import type { DesignSystem, Mockup, ProductDetail, Screen } from "../types";
 import { productApi, useProducts } from "../useProducts";
 import { Canvas } from "./canvas/Canvas";
 import { type CanvasActions, CanvasTiles } from "./canvas/CanvasTiles";
@@ -46,6 +46,7 @@ export function DesignBoard({
   seriesId,
   onOpenSeries,
   onOpenChat,
+  onSendToCodingAgent,
   isBeside = false,
 }: {
   detail: ProductDetail;
@@ -55,6 +56,8 @@ export function DesignBoard({
   onOpenSeries: (seriesId: string | undefined) => void;
   /** The product manager may ask something back there instead of drawing. */
   onOpenChat: () => void;
+  /** Hands canvas prompts, pinned comments, and Build handoffs directly to the coding agent beside the canvas. */
+  onSendToCodingAgent?: (words: string, drawing?: File) => void;
   /** Beside the conversation of a change: without "Open the change", which is this one and
       the only press that leaves the board by itself. */
   isBeside?: boolean;
@@ -163,6 +166,40 @@ export function DesignBoard({
   const drawPreview = useCallback(() => draw(PREVIEW), [draw]);
 
   const send = async ({ text, pictureIds }: Outgoing) => {
+    const drawnOn = pointed.flatMap(({ tile }) => tile ?? []);
+    const about =
+      open && (!drawnOn.length || drawnOn.includes(open)) ? open : drawnOn[0];
+    if (onSendToCodingAgent) {
+      let drawingFile: File | undefined;
+      if (marks.length) {
+        const blob = await draw().catch(() => null);
+        if (blob) {
+          drawingFile = new File([blob], "design-canvas.png", {
+            type: "image/png",
+          });
+        }
+      }
+      const targetLine =
+        about?.kind === "mockup"
+          ? `On mock-up “${about.mockup.title}” (series ${about.mockup.seriesId}, screen ${about.screen.name}):`
+          : about
+            ? `On screen “${about.screen.name}”:`
+            : `On the Design Canvas of ${product.name}:`;
+      const markLines = marks.length
+        ? pointed.map((item, index) => `${index + 1}. ${inWords(item)}`)
+        : [];
+      const prompt = [
+        targetLine,
+        ...markLines,
+        text.trim(),
+        "Update the Design Canvas with design_canvas_draw (passing seriesId when redrawing an existing mock-up).",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      onSendToCodingAgent(prompt, drawingFile);
+      setMarks(() => []);
+      return;
+    }
     const pictures = [...pictureIds];
     if (marks.length) {
       const drawing = await draw().catch(() => {
@@ -173,10 +210,6 @@ export function DesignBoard({
       // First, because the marks in words are about this one.
       pictures.unshift(await uploadPicture(drawing, "drawing.png"));
     }
-    // Drawing on another one than the open one says which is meant.
-    const drawnOn = pointed.flatMap(({ tile }) => tile ?? []);
-    const about =
-      open && (!drawnOn.length || drawnOn.includes(open)) ? open : drawnOn[0];
     await productApi.say(productId, {
       text,
       pictureIds: pictures,
@@ -202,10 +235,20 @@ export function DesignBoard({
         <OneFieldDialog
           title={`New mock-up of ${askingFor.name}`}
           label="What should it draw?"
-          help={`@${product.handle} draws it for desktop and phone. Your message is in Chat too.`}
+          help={
+            onSendToCodingAgent
+              ? "Puts your request into the coding message box so your agent draws desktop and phone mock-ups onto this canvas."
+              : `@${product.handle} draws it for desktop and phone. Your message is in Chat too.`
+          }
           button="Ask for it"
           long
           onAnswer={async (text) => {
+            if (onSendToCodingAgent) {
+              onSendToCodingAgent(
+                `Draw a new mock-up of screen “${askingFor.name}” (screenId: ${askingFor.id}) on the Design Canvas using design_canvas_draw for desktop and phone: ${text}`,
+              );
+              return;
+            }
             // Said in full, because in Chat nobody sees where it was asked.
             await productApi.say(productId, {
               text: `New mock-up of ${askingFor.name}: ${text}`,
@@ -237,8 +280,11 @@ export function DesignBoard({
               ) : adding.error ? (
                 <span role="alert">{adding.error}</span>
               ) : marks.length ? (
-                // Beside a conversation there are two message boxes, so this one has a name.
-                `Your marks and a picture of this canvas go with your next message${isBeside ? ` to @${product.handle}` : ""}`
+                onSendToCodingAgent ? (
+                  "Your marks and a snapshot of this canvas go to your coding agent"
+                ) : (
+                  `Your marks and a picture of this canvas go with your next message${isBeside ? ` to @${product.handle}` : ""}`
+                )
               ) : (
                 tool === "picture" && "Press a live screen to add its picture"
               )
@@ -280,6 +326,14 @@ export function DesignBoard({
                   isBeside={isBeside}
                   onShowVersion={(mockup) => setVersionId(mockup.id)}
                   onLookCloser={() => canvas.lookCloser(open.box)}
+                  onBuildInCode={
+                    onSendToCodingAgent
+                      ? (mockup: Mockup) =>
+                          onSendToCodingAgent(
+                            `Build the “${mockup.title}” mock-up (series ${mockup.seriesId}, version ${mockup.version}) from the Design Canvas into production code. Call design_canvas_get({ productId: "${productId}", seriesId: "${mockup.seriesId}", includeHtml: true }) first and implement it strictly using the product's Design System tokens, shared UI components, light/dark modes, and responsive desktop + phone layout (never hardcode raw colors or copy raw mock-up HTML).`,
+                          )
+                      : undefined
+                  }
                 />
               ) : open ? (
                 <LivePanel
@@ -323,7 +377,11 @@ export function DesignBoard({
               )}
               <Composer
                 draftKey={draft}
-                placeholder={`Say what to change and @${product.handle} redraws it`}
+                placeholder={
+                  onSendToCodingAgent
+                    ? "Pin notes on the canvas or describe a design change…"
+                    : `Say what to change and @${product.handle} redraws it`
+                }
                 onSend={send}
                 attachment={
                   marks.length > 0 && (
@@ -340,8 +398,17 @@ export function DesignBoard({
         </>
       ) : (
         <NoScreens
+          productName={product.name}
           handle={product.handle}
           onAdd={() => setAskingFor("screen")}
+          onDesignWithAgent={
+            onSendToCodingAgent
+              ? () =>
+                  onSendToCodingAgent(
+                    `Design the screens of ${product.name} on the Design Canvas (desktop and phone) using design_canvas_get and design_canvas_draw.`,
+                  )
+              : undefined
+          }
         />
       )}
       {adding.field}
@@ -350,18 +417,48 @@ export function DesignBoard({
   );
 }
 
-function NoScreens({ handle, onAdd }: { handle: string; onAdd: () => void }) {
+function NoScreens({
+  productName,
+  handle,
+  onAdd,
+  onDesignWithAgent,
+}: {
+  productName: string;
+  handle: string;
+  onAdd: () => void;
+  onDesignWithAgent?: () => void;
+}) {
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-5">
       <Empty
         action={
-          <button type="button" onClick={onAdd} className="b-btn b-btn-bolster">
-            Add a screen
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {onDesignWithAgent && (
+              <button
+                type="button"
+                onClick={onDesignWithAgent}
+                className="b-btn b-btn-bolster"
+              >
+                Design screens with agent
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onAdd}
+              className={
+                onDesignWithAgent
+                  ? "b-btn b-btn-secondary"
+                  : "b-btn b-btn-bolster"
+              }
+            >
+              Add a screen
+            </button>
+          </div>
         }
       >
-        There are no screens here yet. Add the screens of this product to see
-        each one as it is now, next to what @{handle} draws for it.
+        {onDesignWithAgent
+          ? `There are no screens on ${productName}'s Design Canvas yet. Ask your coding agent to generate live desktop and phone mock-ups here, or add a screen row first.`
+          : `There are no screens here yet. Add the screens of this product to see each one as it is now, next to what @${handle} draws for it.`}
       </Empty>
     </div>
   );

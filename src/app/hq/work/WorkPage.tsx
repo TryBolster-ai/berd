@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
 import { useAction } from "@/features/bolster-hq/products/parts";
 import { Button } from "@/features/bolster-hq/products/setup/pieces";
@@ -30,7 +30,7 @@ import { HeaderButtons } from "../side/HeaderButtons";
 import { useLinksToPanel } from "../side/linksToPanel";
 import { usePreview } from "../side/preview/usePreview";
 import { SidePanel } from "../side/SidePanel";
-import { closeSide, showTab, sideOf, useSide } from "../side/side";
+import { closeSide, offerTab, showTab, sideOf, useSide } from "../side/side";
 import { sideTerminalKey } from "../side/TerminalTab";
 import { usePanelKeys } from "../side/usePanelKeys";
 import { usePanelSize } from "../side/usePanelSize";
@@ -125,6 +125,27 @@ export function WorkPage({
   });
   const links = useLinksToPanel(change.id);
   usePanelKeys(change.id);
+
+  // Like Claude's sidebar Design mode: when the coding agent publishes a new mock-up onto
+  // the Design Canvas during an active coding session, reveal the Design tab automatically
+  // (unless the person explicitly closed the panel or picked another tab).
+  const seenMockupsRef = useRef({
+    changeId: change.id,
+    count: detail.mockups.length,
+  });
+  useEffect(() => {
+    if (seenMockupsRef.current.changeId !== change.id) {
+      seenMockupsRef.current = {
+        changeId: change.id,
+        count: detail.mockups.length,
+      };
+      return;
+    }
+    if (detail.mockups.length > seenMockupsRef.current.count && !over) {
+      offerTab(change.id, "design");
+    }
+    seenMockupsRef.current.count = detail.mockups.length;
+  }, [change.id, detail.mockups.length, over]);
 
   const hand = (words: string, how = howNow(work), agreed = false) =>
     void run(() =>

@@ -857,6 +857,7 @@ export function createHqServer(adapter = db, options = {}) {
       ...workflows.agentTools,
       ...mods.agentTools,
       ...files.agentTools,
+      ...products.agentTools,
     ],
     db: adapter,
     vault,

@@ -216,7 +216,10 @@ export class BolsterMcpCatalog {
       .split(/[^a-z0-9_]+/)
       .filter((t) => t.length > 1);
 
-    let candidates = this.listAllTools().filter((t) => !t.alwaysLoaded);
+    let candidates =
+      cleanCategory || terms.length > 0
+        ? this.listAllTools().filter((t) => t.name !== "discover_tools")
+        : this.listAllTools().filter((t) => !t.alwaysLoaded);
     if (cleanCategory) {
       candidates = candidates.filter((t) => t.category === cleanCategory);
     }
@@ -504,7 +507,7 @@ export class BolsterMcpCatalog {
 
       if (method === "tools/list") {
         const progressive = params.progressive !== false;
-        const tools = progressive
+        const rawTools = progressive
           ? [
               ...this.listAllTools().filter((t) => t.alwaysLoaded),
               ...this.discoverTools({
@@ -514,6 +517,12 @@ export class BolsterMcpCatalog {
               }),
             ]
           : this.listAllTools();
+        const seenNames = new Set();
+        const tools = rawTools.filter((t) => {
+          if (seenNames.has(t.name)) return false;
+          seenNames.add(t.name);
+          return true;
+        });
         return {
           jsonrpc: "2.0",
           id,

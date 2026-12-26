@@ -394,9 +394,20 @@ export function createDesign({ db, store }) {
     /** Adds a mock-up, or the next version of one with `seriesId`. */
     async addMockup(
       product,
-      { seriesId, screenId, changeId, title, note, desktop, phone, isBaseline },
+      {
+        seriesId,
+        screenId,
+        changeId,
+        title,
+        note,
+        desktop,
+        phone,
+        systemId,
+        isBaseline,
+      },
     ) {
       const clean = cleanDrawing({ desktop, phone });
+      if (systemId !== undefined) await mustHave(systemId);
       const before = seriesId ? await this.newest(product.id, seriesId) : null;
       const place = await screen(product.id, before?.screen_id ?? screenId);
       const id = newId("mockup");
@@ -416,11 +427,12 @@ export function createDesign({ db, store }) {
           text(note, 600),
           clean.desktop,
           clean.phone,
-          before?.system_id ?? product.settings.designSystemId,
+          systemId ?? before?.system_id ?? product.settings.designSystemId,
           isBaseline ? 1 : 0,
           nowIso(),
         ],
       );
+      store.announce(product.id);
       return id;
     },
 

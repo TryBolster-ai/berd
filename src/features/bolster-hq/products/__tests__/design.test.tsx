@@ -549,3 +549,47 @@ describe("design systems", () => {
     act(() => useBolsterHqStore.setState({ serverAuthenticated: false }));
   });
 });
+
+describe("sidebar Design mode beside a coding conversation", () => {
+  it("routes empty-canvas design requests, canvas feedback, and Build in code straight to the coding agent", async () => {
+    const onSendToCodingAgent = vi.fn();
+    const { rerender } = render(
+      <DesignBoard
+        detail={detail({ screens: [], mockups: [] })}
+        onOpenSeries={vi.fn()}
+        onOpenChat={vi.fn()}
+        onSendToCodingAgent={onSendToCodingAgent}
+        isBeside
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Design screens with agent" }),
+    );
+    expect(onSendToCodingAgent).toHaveBeenCalledWith(
+      expect.stringContaining("design_canvas_draw"),
+    );
+
+    onSendToCodingAgent.mockClear();
+    rerender(
+      <DesignBoard
+        detail={detail({
+          screens: [shown("one")],
+          mockups: [mockup("s1", 1)],
+        })}
+        seriesId="s1"
+        onOpenSeries={vi.fn()}
+        onOpenChat={vi.fn()}
+        onSendToCodingAgent={onSendToCodingAgent}
+        isBeside
+      />,
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Build in code" }),
+    );
+    expect(onSendToCodingAgent).toHaveBeenCalledWith(
+      expect.stringContaining("Idea s1"),
+    );
+  });
+});

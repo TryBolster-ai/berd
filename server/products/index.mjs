@@ -1,3 +1,4 @@
+import { productDesignAgentTools } from "./agentTools.mjs";
 import { bolsterApp } from "./apps.mjs";
 import { createJobs } from "../mods/backend/jobs.mjs";
 import { createAsker } from "./asker.mjs";
@@ -352,6 +353,7 @@ export function createProducts({
 
   return {
     apps: [bolsterApp({ store, intake })],
+    agentTools: productDesignAgentTools({ store, design }),
     handleRoute: createRoutes(products),
     handleData: intake.handle,
     tick,
