@@ -73,6 +73,17 @@ const PRELUDE = `(() => {
       add: (key, n = 1) => call("storage.add", key, n),
       delete: (key) => call("storage.delete", key),
     }),
+    tables: () => call("table.names"),
+    table: (name) =>
+      Object.freeze({
+        list: (query = {}) => call("table.list", String(name), query),
+        get: (id) => call("table.get", String(name), String(id)),
+        count: (where) => call("table.count", String(name), where),
+        insert: (row) => call("table.insert", String(name), row),
+        upsert: (id, row) => call("table.upsert", String(name), String(id), row),
+        delete: (id) => call("table.delete", String(name), String(id)),
+        clear: () => call("table.clear", String(name)),
+      }),
   });
   return {
     server,

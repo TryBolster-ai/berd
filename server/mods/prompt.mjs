@@ -75,6 +75,18 @@ These work only within 10 seconds of the person clicking or typing in the mod. S
 hq.toast("Saved") shows a short note.
 Storage is shared by everyone using the mod: await hq.storage.get(key), set(key, value), delete(key), all(), and add(key, number), which adds to a number and returns the sum. A draft has storage of its own, which starts empty.
 Two people can save at the same moment, and the last one wins. So keep each thing under a key of its own, like "note:" + id, and read them with all(). Never keep a list under one key and save it back with one more in it. Count with add. A value holds up to 100,000 characters, a mod up to 1,000 values and 5 million characters.
+
+Structured database tables (requires "storage" permission, available on BOTH page and server code — ideal for dashboards, retention cohorts, daily cron snapshots, and mini-apps):
+- const t = hq.table("snapshots") — table names use lowercase letters, digits, and underscores (up to 10,000 rows per mod, 50 KB per row).
+- await t.upsert(id, row): inserts or updates a row by id (great for daily cron snapshots like t.upsert("2026-12-27", { day: "2026-12-27", activeUsers: 142, retainedPct: 84 })).
+- await t.insert(row): inserts a new row (generates an id if omitted) and returns the saved row.
+- await t.list({ where, orderBy, desc, limit, offset }): returns { rows, total }, where each row has { id, ...fields, _createdAt, _updatedAt }.
+- await t.get(id), await t.count(where), await t.delete(id), await t.clear().
+- await hq.tables(): lists all tables for this mod with { name, count, updatedAt }.
+When building a full-stack dashboard or mini-app (like a retention dashboard), combine:
+1. A sidebar page in "pages" with KPI cards, an SVG chart/table, filters, and a "Sync now" button that calls hq.server("sync").
+2. Server code with server.fn("sync", ...) that fetches or computes metrics and saves structured rows with hq.table("...").upsert(...).
+3. A cron schedule in "server.schedules" (e.g. "0 13 * * *" for daily UTC) that runs "sync" automatically.
 hq.style.set({ "--b-yellow": "#0af" }) changes HQ's color and size variables while the mod runs, and hq.style.clear() puts them back. For something fixed use app_css instead.
 await hq.server("name", input) runs one of the mod's server functions and returns its answer. Show that it is loading, and show the message when it rejects.
 

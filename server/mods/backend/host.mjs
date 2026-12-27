@@ -92,6 +92,7 @@ export function createHost({
   files,
   keys,
   storage,
+  tables,
   manifest,
   space,
   userId,
@@ -232,6 +233,38 @@ export function createHost({
     "storage.delete": (key) => {
       need("storage");
       return storage.delete(space, key);
+    },
+    "table.names": () => {
+      need("storage");
+      return tables.names(space);
+    },
+    "table.list": (table, query) => {
+      need("storage");
+      return tables.list(space, table, query);
+    },
+    "table.get": (table, id) => {
+      need("storage");
+      return tables.get(space, table, id);
+    },
+    "table.count": (table, where) => {
+      need("storage");
+      return tables.count(space, table, where);
+    },
+    "table.insert": (table, row) => {
+      need("storage");
+      return tables.insert(space, table, row);
+    },
+    "table.upsert": (table, id, row) => {
+      need("storage");
+      return tables.upsert(space, table, id, row);
+    },
+    "table.delete": (table, id) => {
+      need("storage");
+      return tables.delete(space, table, id);
+    },
+    "table.clear": (table) => {
+      need("storage");
+      return tables.clear(space, table);
     },
   };
   return async (op, args) => {

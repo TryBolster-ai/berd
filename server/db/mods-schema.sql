@@ -44,6 +44,20 @@ CREATE TABLE IF NOT EXISTS hq_mod_storage (
   PRIMARY KEY (mod_id, key)
 );
 
+-- Structured database tables for mods (mini-apps, dashboards, cron snapshots).
+-- Each mod (or draft) owns isolated named tables with queryable JSON rows.
+CREATE TABLE IF NOT EXISTS hq_mod_rows (
+  mod_id TEXT NOT NULL,
+  table_name TEXT NOT NULL,
+  row_id TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (mod_id, table_name, row_id)
+);
+CREATE INDEX IF NOT EXISTS hq_mod_rows_by_table
+  ON hq_mod_rows (mod_id, table_name, updated_at);
+
 -- When a mod's server code ran and how that went. mod_id is a mod, or a person's
 -- draft of it. The last 50 that pages asked for are kept, and the last 50 that ran by
 -- themselves.

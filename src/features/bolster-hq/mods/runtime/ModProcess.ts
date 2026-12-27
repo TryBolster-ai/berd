@@ -251,6 +251,47 @@ export class ModProcess {
       case "storage.delete":
         this.need("storage");
         return modServer.storage.delete(mod, name);
+      case "table.names":
+        this.need("storage");
+        return modServer.tables.names(mod);
+      case "table.list":
+        this.need("storage");
+        return modServer.tables.list(
+          mod,
+          name,
+          (second ?? {}) as Record<string, unknown>,
+        );
+      case "table.get":
+        this.need("storage");
+        return modServer.tables.get(mod, name, String(second ?? ""));
+      case "table.count":
+        this.need("storage");
+        return modServer.tables.count(
+          mod,
+          name,
+          second as Record<string, unknown> | undefined,
+        );
+      case "table.insert":
+        this.need("storage");
+        return modServer.tables.insert(
+          mod,
+          name,
+          (second ?? {}) as Record<string, unknown>,
+        );
+      case "table.upsert":
+        this.need("storage");
+        return modServer.tables.upsert(
+          mod,
+          name,
+          String(second ?? ""),
+          (third ?? {}) as Record<string, unknown>,
+        );
+      case "table.delete":
+        this.need("storage");
+        return modServer.tables.delete(mod, name, String(second ?? ""));
+      case "table.clear":
+        this.need("storage");
+        return modServer.tables.clear(mod, name);
       default:
         throw new Error(`There is no "${op}"`);
     }

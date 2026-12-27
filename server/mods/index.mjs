@@ -7,6 +7,7 @@ import { checkManifest, readManifest } from "./manifest.mjs";
 import { MOD_GUIDE } from "./prompt.mjs";
 import { fingerprint, reviewMod } from "./review.mjs";
 import { createStorage } from "./storage.mjs";
+import { createTables } from "./tables.mjs";
 import { writeMod } from "./writer.mjs";
 
 const MAX_CHAT = 60;
@@ -40,6 +41,7 @@ export function createMods({
   may,
 }) {
   const storage = createStorage({ db });
+  const tables = createTables({ db });
   const active = new Set();
 
   const row = (id) =>
@@ -140,6 +142,7 @@ export function createMods({
     lists,
     files,
     storage,
+    tables,
     findLive,
     announce,
   });
@@ -503,6 +506,59 @@ export function createMods({
       },
       async delete(userId, id, key, isDraft) {
         await storage.delete((await running(userId, id, isDraft)).space, key);
+      },
+    },
+
+    /** Structured database tables for a mod's page, isolated per published/draft space. */
+    tables: {
+      async names(userId, id, isDraft) {
+        return tables.names((await running(userId, id, isDraft)).space);
+      },
+      async list(userId, id, table, query, isDraft) {
+        return tables.list(
+          (await running(userId, id, isDraft)).space,
+          table,
+          query,
+        );
+      },
+      async get(userId, id, table, rowId, isDraft) {
+        return tables.get(
+          (await running(userId, id, isDraft)).space,
+          table,
+          rowId,
+        );
+      },
+      async count(userId, id, table, where, isDraft) {
+        return tables.count(
+          (await running(userId, id, isDraft)).space,
+          table,
+          where,
+        );
+      },
+      async insert(userId, id, table, data, isDraft) {
+        return tables.insert(
+          (await running(userId, id, isDraft)).space,
+          table,
+          data,
+        );
+      },
+      async upsert(userId, id, table, rowId, data, isDraft) {
+        return tables.upsert(
+          (await running(userId, id, isDraft)).space,
+          table,
+          rowId,
+          data,
+        );
+      },
+      async delete(userId, id, table, rowId, isDraft) {
+        await tables.delete(
+          (await running(userId, id, isDraft)).space,
+          table,
+          rowId,
+        );
+      },
+      async clear(userId, id, table, isDraft) {
+        await tables.clear((await running(userId, id, isDraft)).space, table);
       },
     },
 

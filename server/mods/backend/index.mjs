@@ -48,6 +48,7 @@ export function createBackend({
   lists,
   files,
   storage,
+  tables,
   findLive,
   announce,
 }) {
@@ -150,6 +151,7 @@ export function createBackend({
           files,
           keys,
           storage,
+          tables,
           manifest,
           space,
           userId,
@@ -311,6 +313,7 @@ export function createBackend({
     async forget(space, actorId) {
       await keys.forget(space, actorId);
       await storage.clear(space);
+      await tables?.clear(space);
       await db.exec("DELETE FROM hq_mod_runs WHERE mod_id = ?", [space]);
     },
 

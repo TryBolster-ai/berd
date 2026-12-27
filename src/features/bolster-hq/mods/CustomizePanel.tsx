@@ -13,6 +13,27 @@ import { modApi, useMods } from "./useMods";
 const nameOf = (mod: HqMod) =>
   mod.draft?.name ?? mod.live?.manifest.name ?? "New change";
 
+const MINI_APP_STARTERS = [
+  {
+    title: "Retention dashboard",
+    summary: "Database table + daily cron job + cohort & retention chart page",
+    prompt:
+      "Build a Retention Dashboard mini-app as a sidebar page. Use a structured database table `retention_snapshots` (via hq.table) to store daily cohort/retention metrics (day, activeUsers, retainedPct, churned, newUsers), a server function `sync` scheduled on a daily cron job (0 13 * * *) that records or refreshes snapshots, and a clean dashboard page with KPI cards, an SVG trend chart, a cohort table, a manual Sync now button, and a quick form to log or import a snapshot.",
+  },
+  {
+    title: "Scheduled metrics & digest",
+    summary: "Cron job -> database table + live KPI page + channel summary",
+    prompt:
+      "Build a Scheduled Metrics & Digest mini-app as a sidebar page. Store daily metric rows in a structured database table `daily_metrics` (via hq.table), run a scheduled cron server function every weekday morning to compute/save a snapshot, and display a live KPI dashboard with an SVG chart, filterable history table, and a Run sync button.",
+  },
+  {
+    title: "Custom tracker mini-app",
+    summary: "Database table + add/edit form + filterable board in sidebar",
+    prompt:
+      "Build a Custom Tracker mini-app as a sidebar page backed by a structured database table `records` (via hq.table). Include summary counters at the top, search and status filters, an inline form to add or update rows, and delete support.",
+  },
+] as const;
+
 /* Where people change HQ by talking to an agent. It sits beside the app, not over
    it, so each change shows in place while they talk. */
 export function CustomizePanel() {
@@ -116,10 +137,46 @@ function Panel() {
       <div className="flex-1 min-h-0 overflow-y-auto b-scroll px-4 space-y-3 text-sm">
         <PageNeeds page="customize" />
         {!mod && (
-          <p style={{ color: "var(--b-pitch-500)" }}>
-            Say what you want HQ to look like or do. You see the change first,
-            and nobody else does until you publish it.
-          </p>
+          <div className="space-y-3">
+            <p style={{ color: "var(--b-pitch-500)" }}>
+              Vibecode a mini-app or tweak HQ. Mods can have their own database
+              tables, cron jobs, webhooks, and sidebar pages — you see it first
+              before publishing.
+            </p>
+            <div className="space-y-2">
+              <p
+                className="text-xs font-medium"
+                style={{ color: "var(--b-pitch-500)" }}
+              >
+                Start from a mini-app template
+              </p>
+              {MINI_APP_STARTERS.map((starter) => (
+                <button
+                  key={starter.title}
+                  type="button"
+                  onClick={() => void send(starter.prompt)}
+                  className="w-full text-left rounded-(--b-radius) p-3 transition-colors b-hover-btn"
+                  style={{
+                    background: "var(--b-white)",
+                    border: "1px solid var(--b-line-card)",
+                  }}
+                >
+                  <div
+                    className="text-sm font-medium"
+                    style={{ color: "var(--b-pitch)" }}
+                  >
+                    {starter.title}
+                  </div>
+                  <div
+                    className="text-xs mt-0.5"
+                    style={{ color: "var(--b-pitch-500)" }}
+                  >
+                    {starter.summary}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {mod?.chat.map((entry, index) => (
           <div

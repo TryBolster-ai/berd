@@ -225,4 +225,92 @@ export const modServer = {
       await own("POST", mod, "storage", { key });
     },
   },
+  tables: {
+    names: async (mod: RunningMod) =>
+      (
+        await own<{
+          tables: Array<{ name: string; count: number; updatedAt: string }>;
+        }>("GET", mod, "tables")
+      ).tables,
+    list: async (
+      mod: RunningMod,
+      table: string,
+      query?: {
+        where?: Record<string, unknown>;
+        orderBy?: string;
+        desc?: boolean;
+        limit?: number;
+        offset?: number;
+      },
+    ) => {
+      const params: Record<string, string> = { table };
+      if (query?.where && Object.keys(query.where).length > 0) {
+        params.where = JSON.stringify(query.where);
+      }
+      if (query?.orderBy) params.orderBy = query.orderBy;
+      if (query?.desc === false) params.desc = "0";
+      if (query?.limit !== undefined) params.limit = String(query.limit);
+      if (query?.offset !== undefined) params.offset = String(query.offset);
+      return own<{ rows: Record<string, unknown>[]; total: number }>(
+        "GET",
+        mod,
+        "tables",
+        undefined,
+        params,
+      );
+    },
+    get: async (mod: RunningMod, table: string, id: string) =>
+      (
+        await own<{ row: Record<string, unknown> | null }>(
+          "POST",
+          mod,
+          "tables",
+          { action: "get", table, id },
+        )
+      ).row,
+    count: async (
+      mod: RunningMod,
+      table: string,
+      where?: Record<string, unknown>,
+    ) =>
+      (
+        await own<{ count: number }>("POST", mod, "tables", {
+          action: "count",
+          table,
+          where,
+        })
+      ).count,
+    insert: async (
+      mod: RunningMod,
+      table: string,
+      row: Record<string, unknown>,
+    ) =>
+      (
+        await own<{ row: Record<string, unknown> }>("POST", mod, "tables", {
+          action: "insert",
+          table,
+          row,
+        })
+      ).row,
+    upsert: async (
+      mod: RunningMod,
+      table: string,
+      id: string,
+      row: Record<string, unknown>,
+    ) =>
+      (
+        await own<{ row: Record<string, unknown> }>("POST", mod, "tables", {
+          action: "upsert",
+          table,
+          id,
+          row,
+        })
+      ).row,
+    delete: async (mod: RunningMod, table: string, id: string) => {
+      await own("POST", mod, "tables", { action: "delete", table, id });
+    },
+    clear: async (mod: RunningMod, table: string) => {
+      await own("POST", mod, "tables", { action: "clear", table });
+    },
+  },
 };

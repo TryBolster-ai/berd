@@ -74,6 +74,36 @@ export async function handleModRoute({
       : ["values", mods.storage.all(userId, id, isDraft)];
     return ok(new JsonText(`{"${name}":${toJson(await stored)}}`));
   }
+  if (action === "tables" && req.method === "GET") {
+    const table = query.get("table");
+    if (!table) {
+      return ok({ tables: await mods.tables.names(userId, id, isDraft) });
+    }
+    let where;
+    const rawWhere = query.get("where");
+    if (rawWhere) {
+      try {
+        where = JSON.parse(rawWhere);
+      } catch {
+        throw new ModError("Invalid where filter JSON");
+      }
+    }
+    return ok(
+      mods.tables.list(
+        userId,
+        id,
+        table,
+        {
+          where,
+          orderBy: query.get("orderBy") || undefined,
+          desc: query.get("desc") !== "0",
+          limit: query.get("limit") ? Number(query.get("limit")) : undefined,
+          offset: query.get("offset") ? Number(query.get("offset")) : undefined,
+        },
+        isDraft,
+      ),
+    );
+  }
   if (action === "file" && req.method === "GET") {
     const file = mods.files.read(userId, id, query.get("path"), isDraft);
     return ok(file.then((found) => ({ file: found })));
@@ -120,6 +150,58 @@ export async function handleModRoute({
       return ok(mods.undo(userId, id));
     case "enabled":
       return ok(mods.setEnabled(userId, id, body.enabled));
+    case "tables":
+      switch (body.action) {
+        case "get":
+          return ok({
+            row: await mods.tables.get(
+              userId,
+              id,
+              body.table,
+              body.id,
+              isDraft,
+            ),
+          });
+        case "count":
+          return ok({
+            count: await mods.tables.count(
+              userId,
+              id,
+              body.table,
+              body.where,
+              isDraft,
+            ),
+          });
+        case "insert":
+          return ok({
+            row: await mods.tables.insert(
+              userId,
+              id,
+              body.table,
+              body.row,
+              isDraft,
+            ),
+          });
+        case "upsert":
+          return ok({
+            row: await mods.tables.upsert(
+              userId,
+              id,
+              body.table,
+              body.id,
+              body.row,
+              isDraft,
+            ),
+          });
+        case "delete":
+          return ok(
+            mods.tables.delete(userId, id, body.table, body.id, isDraft),
+          );
+        case "clear":
+          return ok(mods.tables.clear(userId, id, body.table, isDraft));
+        default:
+          throw new ModError(`Unknown table action "${body.action}"`);
+      }
     case "storage":
       if ("add" in body)
         return ok(
