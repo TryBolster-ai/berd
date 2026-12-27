@@ -3,7 +3,7 @@ import { HqDialog } from "../../components/HqDialog";
 import { useMay } from "../../lib/permissions";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { ErrorText } from "../../workflows/fields";
-import { money, Muted, Pill, Section, useAction } from "../parts";
+import { money, Muted, Pill, Section, Tabs, useAction } from "../parts";
 import type { Product, ProductDetail, ProductSettings } from "../types";
 import { openAllProducts, productApi, useProducts } from "../useProducts";
 import { AgentsCard } from "./AgentsCard";
@@ -15,38 +15,59 @@ import { RoutineCard } from "./RoutineCard";
 import { SightCard } from "./SightCard";
 import { UxTestingCard } from "./UxTestingCard";
 
-/** Everything about a product that people decide and rarely change. Everyone may read it.
-    Only its responsible person and admins can change it. */
+type SettingsSection = "general" | "code" | "agents";
+
+/** Everything about a product that people decide and rarely change. Grouped into three
+    focused tabs so settings stay scannable instead of a tall wall of cards. */
 export function SettingsPage({ detail }: { detail: ProductDetail }) {
   const { product } = detail;
   const mayRemove = useMay("admin") && product.stage !== "on";
+  const [section, setSection] = useState<SettingsSection>("general");
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-4 sm:px-7 sm:py-5">
-      <div className="grid gap-4 items-start lg:grid-cols-2">
-        <div className="space-y-4 min-w-0">
-          <StartsWork product={product} />
-          <Section
-            title="GitHub repos"
-            end={<AddRepo product={product} main />}
-          >
-            <Muted className="block">
-              Reads only these, and opens pull requests nowhere else.
-            </Muted>
-            <RepoList product={product} />
-          </Section>
-          <NeverTouches />
-          <AgentsCard product={product} />
-          <RoutineCard detail={detail} />
-        </div>
-        <div className="space-y-4 min-w-0">
-          <OwnershipAndLook product={product} />
-          <Spending detail={detail} />
-          <DeploymentBranchesCard product={product} />
-          <UxTestingCard product={product} />
-          <SightCard detail={detail} />
-          <About product={product} />
-          {mayRemove && <Remove product={product} />}
-        </div>
+      <div className="max-w-3xl space-y-4">
+        <Tabs
+          label="Settings section"
+          value={section}
+          onChange={setSection}
+          tabs={[
+            { id: "general", name: "General" },
+            { id: "code", name: "Code & Deploy" },
+            { id: "agents", name: "Agents & Limits" },
+          ]}
+        />
+
+        {section === "general" && (
+          <div className="space-y-4">
+            <OwnershipAndLook product={product} />
+            <About product={product} />
+            {mayRemove && <Remove product={product} />}
+          </div>
+        )}
+
+        {section === "code" && (
+          <div className="space-y-4">
+            <Section title="GitHub repos" end={<AddRepo product={product} />}>
+              <Muted className="block">
+                Reads only these, and opens pull requests nowhere else.
+              </Muted>
+              <RepoList product={product} />
+            </Section>
+            <DeploymentBranchesCard product={product} />
+            <UxTestingCard product={product} />
+            <NeverTouches />
+          </div>
+        )}
+
+        {section === "agents" && (
+          <div className="space-y-4">
+            <StartsWork product={product} />
+            <AgentsCard product={product} />
+            <Spending detail={detail} />
+            <RoutineCard detail={detail} />
+            <SightCard detail={detail} />
+          </div>
+        )}
       </div>
     </div>
   );

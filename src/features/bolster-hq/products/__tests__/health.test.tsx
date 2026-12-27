@@ -2,7 +2,6 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setConnected } from "../../apps/__tests__/connected";
-import { useApps } from "../../apps/useApps";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { daysToFix } from "../health/bugs";
 import { chartPlan, linePath, rowsFor, scaleOf } from "../health/chart";
@@ -318,34 +317,29 @@ describe("the graph", () => {
 });
 
 describe("Usage", () => {
-  it("says Not measured when nothing counts it, and still shows bugs", () => {
+  it("says Not measured when nothing counts it, without forcing a Bolster banner, and still shows bugs", () => {
     show("usage", detailOf({ bugs: [bug("a", { title: "Dates jump" })] }));
     expect(screen.getByText("Not measured")).toBeInTheDocument();
     expect(screen.queryByText("People used it last week")).toBeNull();
     expect(screen.getByText("Dates jump")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Connect Bolster" }),
-    ).toBeInTheDocument();
-  });
-
-  it("tells an admin what to send once Bolster is connected", async () => {
-    const user = userEvent.setup();
-    setConnected({ bolster: [{ status: "waiting" }] });
-    show("usage", detailOf());
-    expect(
       screen.queryByRole("button", { name: "Connect Bolster" }),
     ).toBeNull();
-    await user.click(
-      screen.getByRole("button", { name: "What Bolster has to send" }),
-    );
-    expect(useApps.getState().opened).toEqual(["bolster"]);
   });
 
-  it("offers it to nobody but admins", () => {
-    useBolsterHqStore.setState({ serverAuthenticated: true });
-    show("usage", detailOf());
-    expect(screen.getByText("Ask an admin to connect it")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Bolster/ })).toBeNull();
+  it("offers Continue setup when the product is still being set up", async () => {
+    const user = userEvent.setup();
+    show("usage", detailOf({}, { stage: "setup" }));
+    await user.click(screen.getByRole("button", { name: "Continue setup" }));
+    expect(useProducts.getState().place).toMatchObject({
+      productId: "p1",
+      tab: "setup",
+    });
+  });
+
+  it("hides Continue setup for non-deciders", () => {
+    show("usage", detailOf({}, { stage: "setup", mayDecide: false }));
+    expect(screen.queryByRole("button", { name: "Continue setup" })).toBeNull();
   });
 
   it("says above numbers that stopped that Bolster is not connected", () => {

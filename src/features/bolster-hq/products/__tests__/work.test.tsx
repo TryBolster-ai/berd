@@ -498,17 +498,17 @@ describe("the chat", () => {
 });
 
 describe("work", () => {
-  it("says plainly what is empty", () => {
+  it("says plainly what is empty and hides empty backlog/suggestions noise", () => {
     render(<WorkTab detail={detail()} />);
     for (const words of [
-      /Nothing waits for you/,
       /Nothing is being built/,
-      /Nothing is planned/,
-      /No suggestions now/,
       /Nothing yet\. A change shows here/,
       /Nothing yet\. Press Edit/,
     ])
       expect(screen.getByText(words)).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing waits for you/)).toBeNull();
+    expect(screen.queryByText(/Nothing is planned/)).toBeNull();
+    expect(screen.queryByText(/No suggestions now/)).toBeNull();
   });
 
   it("numbers what is next in the order the server builds it", () => {

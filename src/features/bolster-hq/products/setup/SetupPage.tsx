@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { usePageMissing } from "../../apps/needs";
 import { FaIcon } from "../../components/FaIcon";
 import { ErrorText } from "../../workflows/fields";
@@ -30,22 +29,10 @@ export function SetupPage({ detail }: { detail: ProductDetail }) {
         {detail.product.stage === "off" ? (
           <BeforeSetup detail={detail} />
         ) : (
-          <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_327px]">
+          <div className="grid gap-4 items-start lg:grid-cols-[minmax(0,1fr)_280px] xl:grid-cols-[minmax(0,1fr)_310px]">
             <Steps detail={detail} />
-            <div className="space-y-4 min-w-0">
+            <div className="min-w-0">
               <WhatIsLeft detail={detail} />
-              <Fact title="Until then">
-                It changes nothing else and suggests nothing.
-              </Fact>
-              <Fact title="The first 4 weeks">
-                Once customers have the count, the first 4 weeks become the
-                starting numbers. After that, each change is compared with the
-                weeks before it.
-              </Fact>
-              <Fact title="Not set in stone">
-                You can change the north star or the repos later. The old number
-                is kept, so nothing is lost.
-              </Fact>
             </div>
           </div>
         )}
@@ -225,14 +212,10 @@ function WhatIsLeft({ detail }: { detail: ProductDetail }) {
         <Muted className="block">Only {who} can turn it on.</Muted>
       )}
       <ErrorText>{error}</ErrorText>
-    </Section>
-  );
-}
-
-function Fact({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Section title={title} className="space-y-2">
-      <p className="text-sm">{children}</p>
+      <Muted className="block pt-2 border-t border-(--b-line-card)">
+        Nothing changes automatically until turned on. Repos and north star can
+        be edited anytime in Settings.
+      </Muted>
     </Section>
   );
 }

@@ -22,8 +22,10 @@ import {
   openChange,
 } from "./changes";
 
-const COLUMNS =
+const COLUMNS_WITH_WHY =
   "@4xl:grid-cols-[4.5rem_minmax(0,1.6fr)_6.5rem_minmax(0,1.4fr)_minmax(0,1fr)_3.75rem]";
+const COLUMNS_COMPACT =
+  "@4xl:grid-cols-[4.5rem_minmax(0,2.6fr)_6.5rem_minmax(0,1fr)_3.75rem]";
 
 const TONES: Record<HistoryLine["happened"], Tone> = {
   Changed: "info",
@@ -53,6 +55,8 @@ export function History({ detail }: { detail: ProductDetail }) {
       line.words.toLowerCase().includes(words),
   );
   const shown = all ? found : found.slice(0, FIRST);
+  const hasWhy = shown.some((line) => Boolean(line.why?.trim()));
+  const columns = hasWhy ? COLUMNS_WITH_WHY : COLUMNS_COMPACT;
 
   return (
     <Section
@@ -92,14 +96,20 @@ export function History({ detail }: { detail: ProductDetail }) {
       ) : (
         <div className="@container">
           <ColumnNames
-            className={COLUMNS}
-            names={["Date", "Change", "What happened", "Why", "Did it work?"]}
+            className={columns}
+            names={
+              hasWhy
+                ? ["Date", "Change", "What happened", "Why", "Did it work?"]
+                : ["Date", "Change", "What happened", "Did it work?"]
+            }
           />
           <ul>
             {shown.map((line) => (
               <Line
                 key={line.id}
                 line={line}
+                hasWhy={hasWhy}
+                columns={columns}
                 onUndo={detail.product.mayDecide ? setUndoing : undefined}
                 undoing={detail.changes.some(
                   (c) =>
@@ -130,10 +140,14 @@ export function History({ detail }: { detail: ProductDetail }) {
 
 function Line({
   line,
+  hasWhy,
+  columns,
   undoing,
   onUndo,
 }: {
   line: HistoryLine;
+  hasWhy: boolean;
+  columns: string;
   /** Another change is taking this one out, or has. */
   undoing: boolean;
   /** Missing for people the server would refuse. */
@@ -149,7 +163,7 @@ function Line({
     (change.status === "merged" || change.status === "live");
   return (
     <li
-      className={`grid gap-x-4 gap-y-1.5 items-center py-3 @4xl:py-2.5 border-t border-(--b-line-card) ${COLUMNS}`}
+      className={`grid gap-x-4 gap-y-1.5 items-center py-3 @4xl:py-2.5 border-t border-(--b-line-card) ${columns}`}
     >
       <Muted>{day(line.at)}</Muted>
       <div className="min-w-0 text-sm font-medium break-words">
@@ -168,9 +182,11 @@ function Line({
       <Cell name="What happened">
         <Pill tone={TONES[line.happened]}>{line.happened}</Pill>
       </Cell>
-      <Cell name="Why" className="text-xs">
-        {line.why}
-      </Cell>
+      {hasWhy && (
+        <Cell name="Why" className="text-xs">
+          {line.why}
+        </Cell>
+      )}
       <Cell name="Did it work?">
         {line.worked && <Muted>{line.worked}</Muted>}
       </Cell>

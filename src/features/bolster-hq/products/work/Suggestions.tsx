@@ -15,6 +15,8 @@ export function Suggestions({ detail }: { detail: ProductDetail }) {
   const ideas = detail.changes.filter((c) => c.status === "suggested");
   // Only when there is a recording to see.
   const recorded = detail.people.some((p) => p.recordingUrl);
+  // Hide empty Suggestions card to avoid visual clutter when there are no ideas yet.
+  if (!ideas.length && !recorded) return null;
   return (
     <Section
       title={<>Suggestions {ideas.length > 0 && <Pill>{ideas.length}</Pill>}</>}

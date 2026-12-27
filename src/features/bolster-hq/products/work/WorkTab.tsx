@@ -91,20 +91,14 @@ export function WorkTab({ detail }: { detail: ProductDetail }) {
         }}
       >
         <div
-          className="px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+          className="px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3"
           style={{ borderBottom: "1px solid var(--b-line-card)" }}
         >
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="b-h text-base">Coding sessions</h2>
-              {sessions.length > 0 && (
-                <Pill tone="info">{sessions.length} active</Pill>
-              )}
-            </div>
-            <Muted className="block mt-0.5">
-              Each session opens with chat, Design Canvas, preview, diff, and
-              terminal
-            </Muted>
+          <div className="min-w-0 flex items-center gap-2">
+            <h2 className="b-h text-base">Coding sessions</h2>
+            {sessions.length > 0 && (
+              <Pill tone="info">{sessions.length} active</Pill>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -143,68 +137,70 @@ export function WorkTab({ detail }: { detail: ProductDetail }) {
         )}
       </section>
 
-      {/* Needs you & Up next */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-        <section
-          aria-label="Needs you"
-          className="rounded-(--b-radius-card) p-4 sm:p-5 space-y-3 min-w-0"
-          style={{
-            background: "var(--b-white)",
-            border: "1px solid var(--b-line-card)",
-          }}
+      {/* Needs you & Up next — collapse empty Up next column so Needs you uses full width */}
+      {(needsYou.length > 0 || upNextCount > 0) && (
+        <div
+          className={
+            needsYou.length > 0 && upNextCount > 0
+              ? "grid grid-cols-1 lg:grid-cols-2 gap-4 items-start"
+              : "space-y-4"
+          }
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="b-h text-base flex items-center gap-2">
-              Needs you <CountBadge count={needsYou.length} tone="info" />
-            </h2>
-            <Muted>Only a person can merge</Muted>
-          </div>
-          {needsYou.length > 0 ? (
-            <div className="divide-y divide-(--b-line-card)">
-              {needsYou.map((change) => (
-                <WaitingRow key={change.id} change={change} detail={detail} />
-              ))}
-            </div>
-          ) : (
-            <Empty>Nothing waits for you.</Empty>
+          {needsYou.length > 0 && (
+            <section
+              aria-label="Needs you"
+              className="rounded-(--b-radius-card) p-4 sm:p-5 space-y-3 min-w-0"
+              style={{
+                background: "var(--b-white)",
+                border: "1px solid var(--b-line-card)",
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="b-h text-base flex items-center gap-2">
+                  Needs you <CountBadge count={needsYou.length} tone="info" />
+                </h2>
+                <Muted>Only a person can merge</Muted>
+              </div>
+              <div className="divide-y divide-(--b-line-card)">
+                {needsYou.map((change) => (
+                  <WaitingRow key={change.id} change={change} detail={detail} />
+                ))}
+              </div>
+            </section>
           )}
-        </section>
 
-        <section
-          aria-label="Up next"
-          className="rounded-(--b-radius-card) p-4 sm:p-5 space-y-3 min-w-0"
-          style={{
-            background: "var(--b-white)",
-            border: "1px solid var(--b-line-card)",
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="b-h text-base flex items-center gap-2">
-              Up next <CountBadge count={upNextCount} tone="plain" />
-            </h2>
-            <Muted>Fixes start before features</Muted>
-          </div>
-          {upNextCount > 0 ? (
-            <div className="divide-y divide-(--b-line-card)">
-              {queued.map((change, i) => (
-                <QueuedRow
-                  key={change.id}
-                  change={change}
-                  detail={detail}
-                  position={i + 1}
-                />
-              ))}
-              {planning.map((change) => (
-                <QueuedRow key={change.id} change={change} detail={detail} />
-              ))}
-            </div>
-          ) : (
-            <Empty>
-              Nothing is planned. Ask for a change, or pick a suggestion.
-            </Empty>
+          {upNextCount > 0 && (
+            <section
+              aria-label="Up next"
+              className="rounded-(--b-radius-card) p-4 sm:p-5 space-y-3 min-w-0"
+              style={{
+                background: "var(--b-white)",
+                border: "1px solid var(--b-line-card)",
+              }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="b-h text-base flex items-center gap-2">
+                  Up next <CountBadge count={upNextCount} tone="plain" />
+                </h2>
+                <Muted>Fixes start before features</Muted>
+              </div>
+              <div className="divide-y divide-(--b-line-card)">
+                {queued.map((change, i) => (
+                  <QueuedRow
+                    key={change.id}
+                    change={change}
+                    detail={detail}
+                    position={i + 1}
+                  />
+                ))}
+                {planning.map((change) => (
+                  <QueuedRow key={change.id} change={change} detail={detail} />
+                ))}
+              </div>
+            </section>
           )}
-        </section>
-      </div>
+        </div>
+      )}
 
       <Suggestions detail={detail} />
       <History detail={detail} />
@@ -242,7 +238,6 @@ function SessionRow({
         change.files.length > 0
           ? `${plural(change.files.length, "file")} changed`
           : null,
-        currentStep,
       ].filter(Boolean)
     : [
         `@${detail.product.handle}`,

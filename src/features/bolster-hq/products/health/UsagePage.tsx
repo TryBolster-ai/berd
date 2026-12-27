@@ -6,7 +6,6 @@ import { OpensLater } from "../../components/OpensLater";
 import { day, Muted, Pill, plural, Section } from "../parts";
 import type { ProductDetail } from "../types";
 import { openProduct, useProducts } from "../useProducts";
-import { BolsterEmpty } from "./BolsterEmpty";
 import { NorthStarCard } from "./NorthStarCard";
 import { OpenBugsCard } from "./OpenBugsCard";
 import { ReleaseList } from "./ReleaseList";
@@ -55,12 +54,14 @@ export function UsagePage({
           <UsageOverTime detail={detail} wide={wide} now={now} />
         </>
       ) : (
-        <NotMeasuredYet />
+        <NotMeasuredYet product={product} />
       )}
 
       <MastersStrip detail={detail} />
 
-      <div className={cn("grid gap-4", wide && "grid-cols-2")}>
+      <div
+        className={cn("grid gap-4", wide && usage.length > 0 && "grid-cols-2")}
+      >
         {usage.length > 0 && <NorthStarCard product={product} now={now} />}
         <OpenBugsCard detail={detail} />
       </div>
@@ -132,7 +133,7 @@ function MastersStrip({ detail }: { detail: ProductDetail }) {
   const systems = useProducts((s) => s.home?.systems) ?? [];
   const systemName =
     systems.find((s) => s.id === product.settings?.designSystemId)?.name ??
-    "Bolster";
+    "Default";
   const activeKeeps = keeps.filter((k) => !k.droppedAt);
   const unreadKeeps =
     activeKeeps.filter((k) => !k.confirmedAt).length || productKeeps.unread;
@@ -217,19 +218,39 @@ function MastersStrip({ detail }: { detail: ProductDetail }) {
   );
 }
 
-/** Bugs are not usage, so they still show under this. */
-function NotMeasuredYet() {
+/** Compact, product-agnostic notice when usage telemetry has not arrived yet.
+    Previously rendered a Bolster-specific "Connect Bolster" banner and a tall dashed box. */
+function NotMeasuredYet({ product }: { product: ProductDetail["product"] }) {
   return (
-    <BolsterEmpty>
-      <span
-        className="block font-medium mb-1"
-        style={{ color: "var(--b-pitch)" }}
-      >
-        Not measured
-      </span>
-      Usage starts to show once the first pull request, the count, is with
-      customers and Bolster's server sends the numbers here.
-    </BolsterEmpty>
+    <div
+      className="rounded-(--b-radius-card) px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+      style={{
+        background: "var(--b-white)",
+        border: "1px solid var(--b-line-card)",
+      }}
+    >
+      <div className="min-w-0">
+        <span
+          className="text-sm font-medium"
+          style={{ color: "var(--b-pitch)" }}
+        >
+          Not measured
+        </span>
+        <Muted className="block mt-0.5">
+          Usage metrics appear once analytics are connected or the counting
+          change is live.
+        </Muted>
+      </div>
+      {product.stage !== "on" && product.mayDecide && (
+        <button
+          type="button"
+          onClick={() => openProduct(product.id, { tab: "setup" })}
+          className="b-btn b-btn-secondary shrink-0"
+        >
+          Continue setup
+        </button>
+      )}
+    </div>
   );
 }
 
