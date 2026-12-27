@@ -44,6 +44,11 @@ const ADDED = [
   ["sidebar_items", "is_private", "INTEGER NOT NULL DEFAULT 0"],
   ["sidebar_items", "owner_id", "TEXT"],
   ["sidebar_items", "auth_scope", "TEXT"],
+  ["sidebar_items", "member_ids_json", "TEXT"],
+  // Private Stuff folders and their invited members.
+  ["stuff_places", "is_private", "INTEGER NOT NULL DEFAULT 0"],
+  ["stuff_places", "owner_id", "TEXT"],
+  ["stuff_places", "member_ids_json", "TEXT"],
 ];
 
 /* What holds for those columns. It can only be said once they are there, so it cannot

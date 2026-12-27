@@ -4,6 +4,8 @@ import { AppLogo } from "../../apps/AppLogo";
 import { openAppsLauncher } from "../../apps/useApps";
 import { webAddress } from "../../apps/webAddress";
 import {
+  hostLabelOf,
+  isAwayFromSaved,
   openWorkspaceTab,
   useWorkspaceBrowser,
 } from "../../browser/useWorkspaceBrowser";
@@ -27,6 +29,7 @@ import type { SidebarItem } from "../../types";
 import { INPUT_CLASS, Labelled } from "../../workflows/fields";
 import { FaIcon } from "../FaIcon";
 import { HqDialog } from "../HqDialog";
+import { InvitePeopleDialog } from "../InvitePeopleDialog";
 import { DirectMessages } from "./DirectMessages";
 import { NavCount, NavRow } from "./NavRow";
 import { SidebarChannels } from "./SidebarChannels";
@@ -44,7 +47,8 @@ export function useSidebarItems() {
         i.kind !== "link" ||
         !i.private ||
         !i.ownerId ||
-        i.ownerId === currentUserId,
+        i.ownerId === currentUserId ||
+        (i.memberIds ?? []).includes(currentUserId),
     ),
     pages.map(({ key, page }) => ({ key, title: page.title })),
   );
@@ -71,6 +75,7 @@ export function WorkspaceSidebar() {
   const [menuItemId, setMenuItemId] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<SidebarItem | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [inviting, setInviting] = useState<SidebarItem | null>(null);
   const held = useHeldMenu();
 
   const isAbove = (i: SidebarItem) =>
@@ -115,6 +120,34 @@ export function WorkspaceSidebar() {
     if (item.kind === "link" && item.url) {
       const url = webAddress(item.url);
       if (url) {
+        const nav = useWorkspaceBrowser.getState().tabNav[item.id];
+        const away = Boolean(nav && isAwayFromSaved(url, nav.url));
+        const liveUrl = away && nav ? nav.url : url;
+        if (away && nav) {
+          entries.push({
+            label: `Return to ${hostLabelOf(url)}`,
+            icon: "undo",
+            onSelect: () =>
+              useWorkspaceBrowser.getState().returnTabToSaved({
+                id: item.id,
+                title: item.title,
+                url,
+                appId: item.appId,
+                sidebarItemId: item.id,
+              }),
+          });
+          entries.push({
+            label: "Update saved tab location",
+            icon: "pin",
+            onSelect: () => {
+              changeSidebar([{ item, patch: { url: nav.url } }]);
+              toast.message(
+                `Updated saved location to ${hostLabelOf(nav.url)}`,
+              );
+            },
+          });
+          entries.push("line");
+        }
         entries.push({
           label: "Open in split view",
           icon: "panelRight",
@@ -123,7 +156,7 @@ export function WorkspaceSidebar() {
               {
                 id: item.id,
                 title: item.title,
-                url,
+                url: liveUrl,
                 appId: item.appId,
                 sidebarItemId: item.id,
               },
@@ -133,7 +166,7 @@ export function WorkspaceSidebar() {
         entries.push({
           label: "Open in external browser",
           icon: "external",
-          onSelect: () => void openExternalUrl(url),
+          onSelect: () => void openExternalUrl(liveUrl),
         });
       }
       const mayTogglePrivacy =
@@ -162,6 +195,13 @@ export function WorkspaceSidebar() {
             );
           },
         });
+        if (item.private) {
+          entries.push({
+            label: "Invite people…",
+            icon: "userPlus",
+            onSelect: afterMenu(() => setInviting(item)),
+          });
+        }
       }
       if (mayAdmin && item.appId && item.appId !== "github") {
         const isCompanyAuth = item.authScope !== "user";
@@ -347,6 +387,23 @@ export function WorkspaceSidebar() {
           </Labelled>
         </HqDialog>
       )}
+
+      {inviting && (
+        <InvitePeopleDialog
+          title={inviting.title}
+          ownerId={inviting.ownerId}
+          initialMemberIds={inviting.memberIds ?? []}
+          onClose={() => setInviting(null)}
+          onSave={(memberIds) => {
+            changeSidebar([{ item: inviting, patch: { memberIds } }]);
+            toast.message(
+              memberIds.length > 0
+                ? `Updated access for ${inviting.title}`
+                : `${inviting.title} is private to you only`,
+            );
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -457,28 +514,37 @@ function AppRow({ item }: { item: SidebarItem }) {
   const view = useBolsterHqStore((s) => s.view);
   const activeTab = useWorkspaceBrowser((s) => s.activeTab);
   const viewMode = useWorkspaceBrowser((s) => s.viewMode);
+  const nav = useWorkspaceBrowser((s) => s.tabNav[item.id]);
   if (!url) return null;
+  const away = Boolean(nav && isAwayFromSaved(url, nav.url));
+  const shownUrl = away && nav ? nav.url : url;
+  const shownLabel = away && nav?.title ? `/ ${nav.title}` : item.title;
   const active =
     activeTab?.sidebarItemId === item.id &&
     (view === "browser" || viewMode === "split");
   return (
     <NavRow
       icon={
-        <AppLogo appId={item.appId} name={item.title} url={url} size={20} />
+        <AppLogo
+          appId={away ? undefined : item.appId}
+          name={away && nav?.title ? nav.title : item.title}
+          url={shownUrl}
+          size={20}
+        />
       }
-      label={item.title}
+      label={shownLabel}
       active={active}
       end={
         item.private ? (
           <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-55" />
         ) : undefined
       }
-      href={url}
+      href={shownUrl}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) {
           if (isTauriRuntime()) {
             e.preventDefault();
-            void openExternalUrl(url);
+            void openExternalUrl(shownUrl);
           }
           return;
         }
@@ -486,8 +552,8 @@ function AppRow({ item }: { item: SidebarItem }) {
         openWorkspaceTab(
           {
             id: item.id,
-            title: item.title,
-            url,
+            title: away && nav?.title ? nav.title : item.title,
+            url: shownUrl,
             appId: item.appId,
             sidebarItemId: item.id,
           },

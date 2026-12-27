@@ -25,7 +25,11 @@ export function whoLostOrGained({ change, before, after }, snapshot) {
 
   const placeOf = (item) =>
     collection === "sidebarItems"
-      ? (uid) => !item.private || !item.ownerId || item.ownerId === uid
+      ? (uid) =>
+          !item.private ||
+          !item.ownerId ||
+          item.ownerId === uid ||
+          (item.memberIds ?? []).includes(uid)
       : collection === "tasks"
         ? (uid) =>
             !item.channelId ||

@@ -60,12 +60,27 @@ const readTitle = (value) => {
   if (!title) throw new StuffError("Give the folder a name");
   return title;
 };
-const toPlace = (row) => ({
-  id: row.id,
-  parentId: isSection(row.parent_id ?? "") ? null : (row.parent_id ?? null),
-  position: Number(row.position),
-  title: row.title,
-});
+const parseMembers = (raw) => {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
+const toPlace = (row) => {
+  const memberIds = parseMembers(row.member_ids_json);
+  return {
+    id: row.id,
+    parentId: isSection(row.parent_id ?? "") ? null : (row.parent_id ?? null),
+    position: Number(row.position),
+    title: row.title,
+    ...(row.is_private ? { private: true } : {}),
+    ...(row.owner_id ? { ownerId: row.owner_id } : {}),
+    ...(memberIds ? { memberIds } : {}),
+  };
+};
 
 /**
  * "Stuff": one section of the sidebar for channels, products, files and everything
@@ -161,7 +176,17 @@ export function createStuff({
     const isTold = (id) => {
       if (told.has(id)) return told.get(id);
       told.set(id, false);
-      const { parentId } = byId.get(id);
+      const item = byId.get(id);
+      if (
+        isFolder(id) &&
+        item.private &&
+        item.ownerId &&
+        item.ownerId !== userId &&
+        !(item.memberIds ?? []).includes(userId)
+      ) {
+        return false;
+      }
+      const { parentId } = item;
       const isInSeen =
         !parentId ||
         (maySee.has(parentId) &&
@@ -315,7 +340,11 @@ export function createStuff({
           position: readPosition(position),
         };
         await put(tx, folder);
-        return folder;
+        await tx.exec("UPDATE stuff_places SET owner_id = ? WHERE id = ?", [
+          userId,
+          folder.id,
+        ]);
+        return { ...folder, ownerId: userId };
       });
     },
 
@@ -328,6 +357,51 @@ export function createStuff({
           id,
         ]);
       });
+    },
+
+    /** Sets privacy and invited members on a Stuff folder. Allowed for the folder's
+        creator or an admin (or sidebar editors on legacy unowned folders). */
+    async setFolderAccess(userId, id, { private: isPrivate, memberIds } = {}) {
+      await mustSee(userId, [readId(id)]);
+      const isAdmin = await may(userId, "admin");
+      const maySidebar = await may(userId, "sidebar");
+      const done = await db.transaction(async (tx) => {
+        if (tx.rowLock)
+          await tx.exec("LOCK TABLE stuff_places IN EXCLUSIVE MODE");
+        const places = new Map((await rowsOf(tx)).map((p) => [p.id, p]));
+        const folder = places.get(id);
+        if (!isFolder(id) || !folder) throw gone();
+        const mayChange =
+          isAdmin ||
+          folder.ownerId === userId ||
+          (!folder.ownerId && maySidebar);
+        if (!mayChange)
+          throw new StuffError(
+            "Only the folder's creator or an admin can change who sees it",
+            403,
+          );
+        const nextPrivate =
+          typeof isPrivate === "boolean" ? isPrivate : Boolean(folder.private);
+        const nextOwner = folder.ownerId || userId;
+        const cleanedMembers = Array.isArray(memberIds)
+          ? [
+              ...new Set(
+                memberIds.map(String).filter((m) => m && m !== nextOwner),
+              ),
+            ]
+          : (folder.memberIds ?? []);
+        await tx.exec(
+          "UPDATE stuff_places SET is_private = ?, owner_id = ?, member_ids_json = ? WHERE id = ?",
+          [
+            nextPrivate ? 1 : 0,
+            nextOwner,
+            cleanedMembers.length > 0 ? JSON.stringify(cleanedMembers) : null,
+            id,
+          ],
+        );
+      });
+      broadcast("stuff_changed", {});
+      return done;
     },
 
     /** Forgets where something was put. A folder is deleted, and what is in it takes its place: that can be something

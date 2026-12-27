@@ -29,9 +29,19 @@ export async function handleStuffRoute({
       return ok();
     case "POST folders":
       return ok({ place: await stuff.addFolder(userId, await readBody()) });
-    case "PATCH folders/:id":
-      await stuff.renameFolder(userId, id, (await readBody()).title);
+    case "PATCH folders/:id": {
+      const body = await readBody();
+      if (typeof body?.title === "string") {
+        await stuff.renameFolder(userId, id, body.title);
+      }
+      if (
+        typeof body?.private === "boolean" ||
+        Array.isArray(body?.memberIds)
+      ) {
+        await stuff.setFolderAccess(userId, id, body);
+      }
       return ok();
+    }
     default:
       return { status: 404, body: { error: "Not found" } };
   }

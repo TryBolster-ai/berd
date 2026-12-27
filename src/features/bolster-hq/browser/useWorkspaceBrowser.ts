@@ -53,9 +53,47 @@ function fallbackHqView(): HqViewId {
   return "canvas";
 }
 
+export interface WorkspaceTabNav {
+  url: string;
+  title: string;
+}
+
+/** True when a tab's live URL has navigated away from its saved/pinned bookmark URL. */
+export function isAwayFromSaved(
+  savedUrl: string,
+  currentUrl?: string,
+): boolean {
+  if (!currentUrl) return false;
+  try {
+    const a = new URL(savedUrl);
+    const b = new URL(currentUrl);
+    const hostA = a.hostname.toLowerCase().replace(/^www\./, "");
+    const hostB = b.hostname.toLowerCase().replace(/^www\./, "");
+    if (hostA !== hostB) return true;
+    const pathA = a.pathname.replace(/\/+$/, "") || "/";
+    const pathB = b.pathname.replace(/\/+$/, "") || "/";
+    return pathA !== pathB || a.search !== b.search;
+  } catch {
+    return savedUrl !== currentUrl;
+  }
+}
+
+/** Short host label for "Return to app.asana.com". */
+export function hostLabelOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return url;
+  }
+}
+
 interface WorkspaceBrowserState {
   activeTab: WorkspaceBrowserTab | null;
   recentTabs: WorkspaceBrowserTab[];
+  /** Live URL & title of each open tab, kept separate from its saved bookmark URL. */
+  tabNav: Record<string, WorkspaceTabNav>;
+  /** Pending explicit navigation target for a tab (e.g. "Return to saved location"). */
+  pendingNav: Record<string, { url: string; nonce: number }>;
   viewMode: WorkspaceBrowserMode;
   splitWidth: number;
   openTab: (
@@ -69,6 +107,8 @@ interface WorkspaceBrowserState {
     id: string,
     patch: Partial<Pick<WorkspaceBrowserTab, "title" | "url">>,
   ) => void;
+  returnTabToSaved: (tab: WorkspaceBrowserTab) => void;
+  clearPendingNav: (id: string, nonce: number) => void;
   setSplitWidth: (width: number) => void;
 }
 
@@ -79,6 +119,8 @@ export const useWorkspaceBrowser = create<WorkspaceBrowserState>(
   (set, get) => ({
     activeTab: null,
     recentTabs: [],
+    tabNav: {},
+    pendingNav: {},
     viewMode: "closed",
     splitWidth:
       typeof window !== "undefined" ? readSplitWidth() : DEFAULT_SPLIT_WIDTH,
@@ -138,15 +180,50 @@ export const useWorkspaceBrowser = create<WorkspaceBrowserState>(
     },
 
     updateTabMeta: (id, patch) => {
+      set((s) => {
+        const prev = s.tabNav[id];
+        const nextUrl = patch.url ?? prev?.url ?? s.activeTab?.url ?? "";
+        const nextTitle =
+          patch.title ?? prev?.title ?? s.activeTab?.title ?? "";
+        return {
+          tabNav: {
+            ...s.tabNav,
+            [id]: { url: nextUrl, title: nextTitle },
+          },
+          activeTab:
+            s.activeTab && s.activeTab.id === id
+              ? { ...s.activeTab, ...patch }
+              : s.activeTab,
+          recentTabs: s.recentTabs.map((t) =>
+            t.id === id ? { ...t, ...patch } : t,
+          ),
+        };
+      });
+    },
+
+    returnTabToSaved: (tab) => {
+      const nonce = Date.now();
       set((s) => ({
+        tabNav: {
+          ...s.tabNav,
+          [tab.id]: { url: tab.url, title: tab.title },
+        },
+        pendingNav: {
+          ...s.pendingNav,
+          [tab.id]: { url: tab.url, nonce },
+        },
         activeTab:
-          s.activeTab && s.activeTab.id === id
-            ? { ...s.activeTab, ...patch }
-            : s.activeTab,
-        recentTabs: s.recentTabs.map((t) =>
-          t.id === id ? { ...t, ...patch } : t,
-        ),
+          s.activeTab && s.activeTab.id === tab.id ? { ...tab } : s.activeTab,
       }));
+      get().openTab(tab, get().viewMode === "split" ? "split" : "full");
+    },
+
+    clearPendingNav: (id, nonce) => {
+      set((s) => {
+        if (s.pendingNav[id]?.nonce !== nonce) return s;
+        const { [id]: _removed, ...rest } = s.pendingNav;
+        return { pendingNav: rest };
+      });
     },
 
     setSplitWidth: (width) => {

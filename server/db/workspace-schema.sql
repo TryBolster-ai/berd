@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS sidebar_items (
   hidden INTEGER NOT NULL DEFAULT 0,
   is_private INTEGER NOT NULL DEFAULT 0,
   owner_id TEXT,
-  auth_scope TEXT
+  auth_scope TEXT,
+  member_ids_json TEXT
 );
 
 -- The ids of people who were removed, so that nobody new gets one of them.

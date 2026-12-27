@@ -11,7 +11,7 @@ const ITEM_KINDS = ["builtin", "mod", "link"];
 
 /** Only http and https. Any other address could run code in everyone's HQ. The
     browser applies the same rule in apps/webAddress.ts. */
-function isWebAddress(value) {
+export function isWebAddress(value) {
   try {
     const url = new URL(String(value));
     return ["https:", "http:"].includes(url.protocol) && !url.username;

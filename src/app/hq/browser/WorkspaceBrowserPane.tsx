@@ -2,6 +2,8 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppLogo } from "@/features/bolster-hq/apps/AppLogo";
 import {
+  hostLabelOf,
+  isAwayFromSaved,
   useWorkspaceBrowser,
   type WorkspaceBrowserTab,
 } from "@/features/bolster-hq/browser/useWorkspaceBrowser";
@@ -43,13 +45,17 @@ export default function WorkspaceBrowserPane({
   const toggleSplit = useWorkspaceBrowser((s) => s.toggleSplit);
   const closeBrowser = useWorkspaceBrowser((s) => s.closeBrowser);
   const updateTabMeta = useWorkspaceBrowser((s) => s.updateTabMeta);
+  const pendingNav = useWorkspaceBrowser((s) => s.pendingNav[tab.id]);
+  const clearPendingNav = useWorkspaceBrowser((s) => s.clearPendingNav);
   const sidebarItem = useBolsterHqStore((s) =>
     tab.sidebarItemId
       ? s.sidebarItems.find((i) => i.id === tab.sidebarItemId)
       : undefined,
   );
+  const changeSidebar = useBolsterHqStore((s) => s.changeSidebar);
   const isPrivateTab = Boolean(sidebarItem?.private);
   const authScope = sidebarItem?.authScope;
+  const savedUrl = sidebarItem?.url;
 
   // Ensure the native page exists whenever a tab is opened or switched to.
   useEffect(() => {
@@ -58,6 +64,17 @@ export default function WorkspaceBrowserPane({
       openPage(WORKSPACE_CHANGE_ID, { url: tab.url }, pageId);
     }
   }, [hasBrowser, page, pageId, tab.url]);
+
+  // Honor explicit "Return to saved location" requests from the sidebar or toolbar.
+  useEffect(() => {
+    if (!pendingNav || hasBrowser === false) return;
+    if (page) {
+      movePage(pageId, { to: { url: pendingNav.url } });
+    } else {
+      openPage(WORKSPACE_CHANGE_ID, { url: pendingNav.url }, pageId);
+    }
+    clearPendingNav(tab.id, pendingNav.nonce);
+  }, [clearPendingNav, hasBrowser, page, pageId, pendingNav, tab.id]);
 
   // Keep the store's title/url in sync as the user browses inside the tab.
   useEffect(() => {
@@ -79,6 +96,9 @@ export default function WorkspaceBrowserPane({
   const urlInputRef = useRef<HTMLInputElement>(null);
 
   const currentUrl = (page && addressOutside(page)) || tab.url;
+  const awayFromSaved = Boolean(
+    savedUrl && isAwayFromSaved(savedUrl, currentUrl),
+  );
   const host = hostOf(currentUrl) || currentUrl;
   const displayTitle = page?.title?.trim() || tab.title || host;
   const loading = page?.loading ?? false;
@@ -265,8 +285,39 @@ export default function WorkspaceBrowserPane({
           )}
         </div>
 
-        {/* Right actions: copy, computer width, split/expand, open outside, more, close */}
+        {/* Right actions: return/update saved tab, copy, computer width, split/expand, open outside, more, close */}
         <div className="flex items-center gap-0.5">
+          {awayFromSaved && savedUrl && sidebarItem && (
+            <>
+              <BarButton
+                icon="undo"
+                label={`Return to ${hostLabelOf(savedUrl)}`}
+                onClick={() => {
+                  movePage(pageId, { to: { url: savedUrl } });
+                  updateTabMeta(tab.id, {
+                    url: savedUrl,
+                    title: sidebarItem.title || hostLabelOf(savedUrl),
+                  });
+                }}
+              />
+              <BarButton
+                icon="pin"
+                label="Update saved tab location"
+                onClick={() => {
+                  const full = {
+                    ...sidebarItem,
+                    title: sidebarItem.title || displayTitle,
+                    position: sidebarItem.position ?? 0,
+                    hidden: sidebarItem.hidden ?? false,
+                  };
+                  changeSidebar([{ item: full, patch: { url: currentUrl } }]);
+                  toast.message(
+                    `Updated saved location to ${hostLabelOf(currentUrl)}`,
+                  );
+                }}
+              />
+            </>
+          )}
           <BarButton
             icon="copy"
             label="Copy link"

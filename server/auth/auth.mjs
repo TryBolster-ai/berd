@@ -111,7 +111,11 @@ export function filterWorkspaceForUser(snapshot, userId) {
   );
 
   const filteredSidebarItems = (snapshot.sidebarItems || []).filter(
-    (i) => !i.private || !i.ownerId || i.ownerId === userId,
+    (i) =>
+      !i.private ||
+      !i.ownerId ||
+      i.ownerId === userId ||
+      (i.memberIds ?? []).includes(userId),
   );
 
   return {

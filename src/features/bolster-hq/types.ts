@@ -102,6 +102,8 @@ export interface SidebarItem {
   private?: boolean;
   /** User id who created or owns this browser link tab. */
   ownerId?: string;
+  /** Invited teammate ids who can also see this private browser link tab. */
+  memberIds?: string[];
   /** How credentials are shared for this web integration: company-wide via Vault
       or individual per-user sign-in. */
   authScope?: "company" | "user";

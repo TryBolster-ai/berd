@@ -2,6 +2,8 @@ import { type ReactNode, useMemo } from "react";
 import { AppLogo } from "../apps/AppLogo";
 import { webAddress } from "../apps/webAddress";
 import {
+  hostLabelOf,
+  isAwayFromSaved,
   openWorkspaceTab,
   useWorkspaceBrowser,
 } from "../browser/useWorkspaceBrowser";
@@ -82,6 +84,7 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
     openProductId && place.page === "product" ? place.productId : null;
   const lists = useWorkflows((s) => s.lists);
   const dashboards = useBolsterHqStore((s) => s.dashboards) ?? NOTHING;
+  const tabNav = useWorkspaceBrowser((s) => s.tabNav);
 
   const section = (id: string) => items.find((i) => i.id === id);
   const orderOf = (id: string) => AFTER_PAGES + (section(id)?.position ?? 0);
@@ -213,25 +216,39 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
     if (item.kind === "link") {
       const url = webAddress(item.url ?? "");
       if (!url) return [];
+      const nav = tabNav[item.id];
+      const away = Boolean(nav && isAwayFromSaved(url, nav.url));
+      const shownUrl = away && nav ? nav.url : url;
+      const shownTitle = away && nav?.title ? `/ ${nav.title}` : item.title;
       return [
         {
           ...at,
           id: `link:${item.id}`,
           kind: "Website",
+          title: shownTitle,
           icon: (
-            <AppLogo appId={item.appId} name={item.title} url={url} size={18} />
+            <AppLogo
+              appId={away ? undefined : item.appId}
+              name={away && nav?.title ? nav.title : item.title}
+              url={shownUrl}
+              size={18}
+            />
           ),
           end: item.private ? (
             <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-55" />
           ) : undefined,
-          tooltip: item.private ? `${item.title} (Private to you)` : undefined,
-          href: url,
+          tooltip: away
+            ? `${nav?.title || hostLabelOf(shownUrl)} — pinned to ${hostLabelOf(url)}`
+            : item.private
+              ? `${item.title} (Private to you)`
+              : undefined,
+          href: shownUrl,
           open: () =>
             openWorkspaceTab(
               {
                 id: item.id,
-                title: item.title,
-                url,
+                title: away && nav?.title ? nav.title : item.title,
+                url: shownUrl,
                 appId: item.appId,
                 sidebarItemId: item.id,
               },

@@ -1,7 +1,9 @@
+import { toast } from "sonner";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { fileApi } from "../api";
 import { newFrom, saveAsTemplate } from "../templates/actions";
 import { hasPdf, printFile, savePdf } from "../pdfCopy";
-import { canDo, type HqFile } from "../types";
+import { canDo, type HqFile, titleOf } from "../types";
 import { afterMenu, type MenuEntry } from "../ui/Menu";
 import { useFiles } from "../useFiles";
 import {
@@ -149,13 +151,41 @@ function allEntries(
     ],
     [
       one && {
-        label: "Share",
+        label: first.everyone === null ? "Invite people" : "Share",
         icon: "userPlus",
         keys: keyName("Mod+Alt+A"),
         onSelect: afterMenu(() =>
           openDialog({ kind: "share", fileId: first.id }),
         ),
       },
+      one &&
+        canDo(first, "owner") &&
+        !first.trashed && {
+          label:
+            first.everyone === null
+              ? "Make public (company-wide)"
+              : "Make private (only me)",
+          icon: first.everyone === null ? "globe" : "lock",
+          onSelect: () => {
+            const makePrivate = first.everyone !== null;
+            void fileApi
+              .share(
+                first.id,
+                makePrivate
+                  ? { access: "private" }
+                  : { access: "public", everyone: "editor" },
+              )
+              .then(() => {
+                void useFiles.getState().refresh();
+                toast.message(
+                  makePrivate
+                    ? `“${titleOf(first)}” is now private (use Invite people to share)`
+                    : `“${titleOf(first)}” is now public for everyone`,
+                );
+              })
+              .catch(tellProblem);
+          },
+        },
       {
         label: one ? "Copy link" : "Copy links",
         icon: "link",

@@ -2,7 +2,12 @@ import { toast } from "sonner";
 import { addAppsTo } from "../apps/addingTo";
 import { openAppsLauncher } from "../apps/useApps";
 import { webAddress } from "../apps/webAddress";
-import { openWorkspaceTab } from "../browser/useWorkspaceBrowser";
+import {
+  hostLabelOf,
+  isAwayFromSaved,
+  openWorkspaceTab,
+  useWorkspaceBrowser,
+} from "../browser/useWorkspaceBrowser";
 import { hasFileServer } from "../files/api";
 import { ask } from "../files/drive/dialogs";
 import { newEntries } from "../files/drive/NewMenu";
@@ -164,7 +169,39 @@ export function placeEntries(
           Boolean(saved.ownerId) && saved.ownerId === state.currentUserId;
         const mayTogglePrivacy =
           isAdmin || isOwner || (!saved.ownerId && mayArrange);
+        const nav = useWorkspaceBrowser.getState().tabNav[saved.id];
+        const away = Boolean(nav && isAwayFromSaved(url, nav.url));
+        const liveUrl = away && nav ? nav.url : url;
         const linkEntries: MenuEntry[] = [
+          ...(away && nav
+            ? [
+                {
+                  label: `Return to ${hostLabelOf(url)}`,
+                  icon: "undo" as const,
+                  onSelect: () =>
+                    useWorkspaceBrowser.getState().returnTabToSaved({
+                      id: saved.id,
+                      title: fullItem.title,
+                      url,
+                      appId: saved.appId,
+                      sidebarItemId: saved.id,
+                    }),
+                },
+                {
+                  label: "Update saved tab location",
+                  icon: "pin" as const,
+                  onSelect: () => {
+                    state.changeSidebar([
+                      { item: fullItem, patch: { url: nav.url } },
+                    ]);
+                    toast.message(
+                      `Updated saved location to ${hostLabelOf(nav.url)}`,
+                    );
+                  },
+                },
+                LINE,
+              ]
+            : []),
           {
             label: "Open in split view",
             icon: "panelRight",
@@ -173,7 +210,7 @@ export function placeEntries(
                 {
                   id: saved.id,
                   title: fullItem.title,
-                  url,
+                  url: liveUrl,
                   appId: saved.appId,
                   sidebarItemId: saved.id,
                 },
@@ -183,7 +220,7 @@ export function placeEntries(
           {
             label: "Open in external browser",
             icon: "external",
-            onSelect: () => void openExternalUrl(url),
+            onSelect: () => void openExternalUrl(liveUrl),
           },
         ];
         if (mayTogglePrivacy) {
@@ -210,6 +247,19 @@ export function placeEntries(
               );
             },
           });
+          if (saved.private) {
+            linkEntries.push({
+              label: "Invite people…",
+              icon: "userPlus",
+              onSelect: afterMenu(() =>
+                openDialog({
+                  kind: "inviteLink",
+                  linkId: saved.id,
+                  title: fullItem.title,
+                }),
+              ),
+            });
+          }
         }
         if (isAdmin && saved.appId && saved.appId !== "github") {
           const isCompanyAuth = saved.authScope !== "user";
@@ -259,6 +309,45 @@ export function placeEntries(
     ),
     ...when(
       isFolder(id),
+      ...(() => {
+        const folderPlace = tree.places.get(id);
+        const currentUserId = useBolsterHqStore.getState().currentUserId;
+        const isOwner =
+          Boolean(folderPlace?.ownerId) &&
+          folderPlace?.ownerId === currentUserId;
+        const mayTogglePrivacy =
+          place.mayAddProducts ||
+          isOwner ||
+          (!folderPlace?.ownerId && mayArrange);
+        if (!mayTogglePrivacy) return [];
+        const isPrivate = Boolean(folderPlace?.private);
+        const folderEntries: MenuEntry[] = [
+          {
+            label: isPrivate
+              ? "Make public (company-wide)"
+              : "Make private (only me)",
+            icon: isPrivate ? "globe" : "lock",
+            onSelect: () => {
+              void stuffActions.setAccess(id, { private: !isPrivate });
+              toast.message(
+                !isPrivate
+                  ? `“${name}” is now private to you`
+                  : `“${name}” is now public for everyone`,
+              );
+            },
+          },
+        ];
+        if (isPrivate) {
+          folderEntries.push({
+            label: "Invite people…",
+            icon: "userPlus",
+            onSelect: afterMenu(() =>
+              openDialog({ kind: "inviteFolder", id, title: name }),
+            ),
+          });
+        }
+        return folderEntries;
+      })(),
       {
         label: "Rename",
         icon: "pencil",

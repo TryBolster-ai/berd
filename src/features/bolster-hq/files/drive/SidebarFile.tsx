@@ -129,22 +129,10 @@ export const SidebarFile = memo(function SidebarFile({
         className="flex-1 min-w-0 h-full flex items-center gap-2 pl-1.5 text-left"
       >
         <span className="truncate">{titleOf(file)}</span>
-        {file.everyone === null && (
-          <FaIcon
-            name="lock"
-            className="w-2.5 h-2.5 shrink-0"
-            style={{ color: "var(--b-pitch-500)" }}
-          />
-        )}
-        {unread > 0 && (
-          <span className="ml-auto pr-1.5 flex">
-            <UnreadCount count={unread} />
-          </span>
-        )}
       </button>
       <span
         data-no-drag
-        className="hidden group-hover:flex focus-within:flex has-[[data-state=open]]:flex items-center pr-1"
+        className="hidden group-hover:flex focus-within:flex has-[[data-state=open]]:flex items-center shrink-0"
       >
         <FileMenuButton
           files={[file]}
@@ -171,6 +159,14 @@ export const SidebarFile = memo(function SidebarFile({
           </button>
         )}
       </span>
+      {(file.everyone === null || unread > 0) && (
+        <span className="shrink-0 pr-1.5 flex items-center gap-1">
+          {file.everyone === null && (
+            <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-55" />
+          )}
+          {unread > 0 && <UnreadCount count={unread} />}
+        </span>
+      )}
       <DropLine
         at={
           isOver(over, file.id, "before")

@@ -13,6 +13,7 @@ import { forgetPlaces } from "../stuff/forget.mjs";
 import { isUnusedPersonId } from "./personIds.mjs";
 import {
   adminRefusal,
+  isWebAddress,
   outcomeRefusal,
   refusal,
   sidebarProblem,
@@ -32,7 +33,12 @@ const KEEP_IDS_FOR_MS = 60 * 24 * 3600 * 1000;
 /** Whether a person may see, and so change, an item. */
 async function maySee(tx, name, item, userId) {
   if (name === "sidebarItems") {
-    return !item.private || !item.ownerId || item.ownerId === userId;
+    return (
+      !item.private ||
+      !item.ownerId ||
+      item.ownerId === userId ||
+      (item.memberIds ?? []).includes(userId)
+    );
   }
   if (COLLECTIONS[name].members) return canUserAccessChannel(item, userId);
   const owner =
@@ -168,8 +174,16 @@ async function update(tx, name, change, userId) {
       allowed.includes(field) &&
       field !== collection.key &&
       !collection.lists?.[field]
-    )
+    ) {
+      if (
+        name === "sidebarItems" &&
+        field === "url" &&
+        (before.kind !== "link" || !isWebAddress(value))
+      ) {
+        continue;
+      }
       set[field] = value;
+    }
   const lists = {};
   const stored = { ...set };
   for (const [field, place] of Object.entries(collection.lists ?? {})) {

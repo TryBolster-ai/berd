@@ -6,6 +6,7 @@ import { isTauriRuntime, openExternalUrl } from "../platform/bridge";
 import type { StuffSpot } from "./drag";
 import { AddButton } from "../files/drive/AddButton";
 import { isFolder, type StuffRow as Row } from "./tree";
+import { useStuff } from "./useStuff";
 import type { ShownThing } from "./useThings";
 
 const INDENT_PX = 14;
@@ -43,6 +44,11 @@ export function StuffRow({
   onPointerDown: (e: React.PointerEvent) => void;
 }) {
   const { thing, title, open, depth } = row;
+  const isPrivateFolder = useStuff((s) =>
+    isFolder(row.id)
+      ? Boolean(s.places.find((p) => p.id === row.id)?.private)
+      : false,
+  );
   const count = (thing?.unread ?? 0) + unread;
   const label = (
     <>
@@ -59,14 +65,18 @@ export function StuffRow({
       >
         {title}
       </span>
-      {(thing?.end || count > 0) && (
-        <span className="ml-auto pr-1.5 flex items-center gap-1">
-          {thing?.end}
-          <UnreadCount count={count} />
-        </span>
-      )}
     </>
   );
+  const rightBadges =
+    thing?.end || isPrivateFolder || count > 0 ? (
+      <span className="shrink-0 pr-1.5 flex items-center gap-1">
+        {isPrivateFolder && (
+          <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-55" />
+        )}
+        {thing?.end}
+        <UnreadCount count={count} />
+      </span>
+    ) : null;
   const face = "flex-1 min-w-0 h-full flex items-center gap-1 text-left";
   return (
     // biome-ignore lint/a11y/useFocusableInteractive: the tree keeps the focus and says which line it is on
@@ -152,7 +162,7 @@ export function StuffRow({
       {entries.length > 0 && (
         <span
           data-no-drag
-          className="hidden group-hover:flex focus-within:flex has-[[data-state=open]]:flex items-center pr-1"
+          className="hidden group-hover:flex focus-within:flex has-[[data-state=open]]:flex items-center shrink-0"
         >
           <DropMenu entries={entries}>
             <button
@@ -169,6 +179,7 @@ export function StuffRow({
           {add && <AddButton title={title} entries={add} />}
         </span>
       )}
+      {rightBadges}
     </div>
   );
 }

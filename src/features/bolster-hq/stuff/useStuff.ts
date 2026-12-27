@@ -147,6 +147,27 @@ export const stuffActions = {
       () => call("PATCH", `/folders/${encodeURIComponent(id)}`, { title }),
     );
   },
+
+  async setAccess(
+    id: string,
+    patch: { private?: boolean; memberIds?: string[] },
+  ) {
+    await change(
+      (places) =>
+        places.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                ...(typeof patch.private === "boolean"
+                  ? { private: patch.private }
+                  : {}),
+                ...(patch.memberIds ? { memberIds: patch.memberIds } : {}),
+              }
+            : p,
+        ),
+      () => call("PATCH", `/folders/${encodeURIComponent(id)}`, patch),
+    );
+  },
 };
 
 /** This is everyone's sidebar, so a server that is slow to answer must not keep people

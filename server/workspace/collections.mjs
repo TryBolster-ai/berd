@@ -180,14 +180,34 @@ export const COLLECTIONS = {
       },
       ownerId: optional("owner_id"),
       authScope: optional("auth_scope"),
+      memberIds: {
+        column: "member_ids_json",
+        store: (v) =>
+          Array.isArray(v) && v.length > 0
+            ? JSON.stringify([...new Set(v.map(String))])
+            : null,
+        load: (v) => {
+          if (!v) return undefined;
+          try {
+            const parsed = JSON.parse(v);
+            return Array.isArray(parsed) && parsed.length > 0
+              ? parsed
+              : undefined;
+          } catch {
+            return undefined;
+          }
+        },
+      },
     },
     editable: [
       "title",
+      "url",
       "position",
       "hidden",
       "private",
       "ownerId",
       "authScope",
+      "memberIds",
     ],
     removable: true,
     // Two people can both be the first to change the same built-in item. What the

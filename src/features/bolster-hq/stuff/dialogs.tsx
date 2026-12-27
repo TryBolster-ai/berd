@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { AddLinkDialog } from "../apps/AddLinkDialog";
 import { newLink } from "../apps/newLink";
 import { FaIcon } from "../components/FaIcon";
 import { HqDialog } from "../components/HqDialog";
+import { InvitePeopleDialog } from "../components/InvitePeopleDialog";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
 import { hasFileServer } from "../files/api";
 import { FileIcon } from "../files/FileIcon";
@@ -40,6 +42,8 @@ export type StuffDialog =
   | { kind: "folder"; into: string | null }
   | { kind: "rename"; id: string; title: string }
   | { kind: "renameLink"; linkId: string; title: string }
+  | { kind: "inviteLink"; linkId: string; title: string }
+  | { kind: "inviteFolder"; id: string; title: string }
   | { kind: "place"; id: string; title: string }
   | { kind: "existing"; into: string | null }
   | {
@@ -99,6 +103,48 @@ export function StuffDialogs({
             if (target) {
               changeSidebar([{ item: target, patch: { title: name } }]);
             }
+          }}
+        />
+      );
+    }
+    case "inviteLink": {
+      const target = items.find((i) => i.id === dialog.linkId);
+      if (!target) return null;
+      return (
+        <InvitePeopleDialog
+          title={dialog.title}
+          ownerId={target.ownerId}
+          initialMemberIds={target.memberIds ?? []}
+          onClose={onClose}
+          onSave={(memberIds) => {
+            changeSidebar([{ item: target, patch: { memberIds } }]);
+            toast.message(
+              memberIds.length > 0
+                ? `Updated access for ${dialog.title}`
+                : `${dialog.title} is private to you only`,
+            );
+          }}
+        />
+      );
+    }
+    case "inviteFolder": {
+      const place = tree.places.get(dialog.id);
+      return (
+        <InvitePeopleDialog
+          title={dialog.title}
+          ownerId={place?.ownerId}
+          initialMemberIds={place?.memberIds ?? []}
+          onClose={onClose}
+          onSave={(memberIds) => {
+            void stuffActions.setAccess(dialog.id, {
+              private: true,
+              memberIds,
+            });
+            toast.message(
+              memberIds.length > 0
+                ? `Updated access for “${dialog.title}”`
+                : `“${dialog.title}” is private to you only`,
+            );
           }}
         />
       );

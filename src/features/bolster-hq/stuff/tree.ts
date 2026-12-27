@@ -27,6 +27,10 @@ export interface Place {
   position: number;
   /** Only folders have one. */
   title: string;
+  /** When true on a Stuff folder, visible only to `ownerId` and `memberIds`. */
+  private?: boolean;
+  ownerId?: string;
+  memberIds?: string[];
 }
 
 /** Something that can have a place, other than files and folders. */
