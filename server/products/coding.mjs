@@ -341,6 +341,157 @@ export function createCoding({
     },
 
     /**
+     * Brings a managed zero-Git workspace up to date with the newest `repo.baseBranch`
+     * (3-way merging any local edits onto the latest base tree and pushing the synced
+     * commit onto `change.branch` so the client can refresh its base & work folders).
+     */
+    async sync(
+      change,
+      product,
+      personId,
+      { claim, baseSha, parentSha, workspaceFiles = [] } = {},
+    ) {
+      const isTheirs = change.status === "coding" && change.claim === claim;
+      if (!isTheirs) throw whyNotYours(change, personId);
+      const repo = repoFor(product, null, change);
+      const client = await github.open(repo);
+      const latestBase = await client.head(repo.baseBranch);
+      if (!latestBase) {
+        throw new ProductError(
+          `${repo.repo} has no branch ${repo.baseBranch}`,
+          409,
+        );
+      }
+      const remoteHead = await client.head(change.branch);
+      const treeSourceCommit = parentSha || baseSha || remoteHead || latestBase;
+      if (latestBase === baseSha && (!remoteHead || remoteHead === parentSha)) {
+        return {
+          upToDate: true,
+          synced: false,
+          baseSha: latestBase,
+          branchSha: remoteHead ?? latestBase,
+          upstreamFilesChanged: 0,
+          conflicts: [],
+        };
+      }
+
+      const upstreamDelta =
+        latestBase !== treeSourceCommit
+          ? await client.compare(treeSourceCommit, latestBase).catch(() => null)
+          : null;
+      const changedOnMain = new Set(
+        Array.isArray(upstreamDelta?.files)
+          ? upstreamDelta.files.map((f) => String(f.filename || ""))
+          : [],
+      );
+      const { tree: latestTree } = await client.commitInfo(latestBase);
+      const treeEntries = [];
+      const conflicts = [];
+      let baseFileMap = null;
+      let latestFileMap = null;
+
+      for (const item of Array.isArray(workspaceFiles) ? workspaceFiles : []) {
+        const cleanPath = String(item?.path ?? "")
+          .trim()
+          .replace(/^\/+/, "");
+        if (
+          !cleanPath ||
+          cleanPath.split("/").includes("..") ||
+          cleanPath.startsWith(".git/")
+        ) {
+          continue;
+        }
+        const mode = item.executable ? "100755" : "100644";
+        if (changedOnMain.has(cleanPath)) {
+          if (item.action === "delete" || item.encoding === "base64") {
+            conflicts.push(cleanPath);
+            continue;
+          }
+          if (!baseFileMap) {
+            const [bf, lf] = await Promise.all([
+              client.filesAt(treeSourceCommit),
+              client.filesAt(latestBase),
+            ]);
+            baseFileMap = new Map(bf.map((f) => [f.path, f.sha]));
+            latestFileMap = new Map(lf.map((f) => [f.path, f.sha]));
+          }
+          const baseBlobSha = baseFileMap.get(cleanPath);
+          const latestBlobSha = latestFileMap.get(cleanPath);
+          const [baseText, latestText] = await Promise.all([
+            baseBlobSha ? client.blob(baseBlobSha) : Promise.resolve(""),
+            latestBlobSha ? client.blob(latestBlobSha) : Promise.resolve(""),
+          ]);
+          const merged = merge3Way(
+            baseText,
+            String(item.content ?? ""),
+            latestText,
+          );
+          if (!merged.ok) {
+            conflicts.push(cleanPath);
+            treeEntries.push({
+              path: cleanPath,
+              mode,
+              text: `<<<<<<< local\n${String(item.content ?? "")}\n=======\n${latestText}\n>>>>>>> ${repo.baseBranch}\n`,
+            });
+            continue;
+          }
+          treeEntries.push({
+            path: cleanPath,
+            mode,
+            text: merged.content,
+          });
+          continue;
+        }
+        if (item.action === "delete") {
+          treeEntries.push({
+            path: cleanPath,
+            mode: "100644",
+            type: "blob",
+            sha: null,
+          });
+        } else if (item.encoding === "base64") {
+          const blobSha = await client.createBlob(String(item.content ?? ""));
+          treeEntries.push({
+            path: cleanPath,
+            mode,
+            type: "blob",
+            sha: blobSha,
+          });
+        } else {
+          treeEntries.push({
+            path: cleanPath,
+            mode,
+            text: String(item.content ?? ""),
+          });
+        }
+      }
+
+      const commitParents =
+        remoteHead && remoteHead !== latestBase
+          ? [remoteHead, latestBase]
+          : [latestBase];
+      const author = await store.personOf(personId);
+      const branchSha = await client.commit({
+        branch: change.branch,
+        isNew: !remoteHead,
+        parents: commitParents,
+        baseTree: latestTree.sha,
+        files: treeEntries,
+        message: `Sync with ${repo.baseBranch}`,
+        author,
+      });
+
+      return {
+        upToDate: false,
+        synced: true,
+        baseSha: latestBase,
+        branchSha,
+        upstreamFilesChanged: changedOnMain.size,
+        conflicts,
+      };
+    },
+
+    /**
      * Turns what that computer pushed into a pull request. `sha` is what was pushed there,
      * so that nothing older is taken for it, and `title` and `what` can be read by anybody
      * who can read the repo.

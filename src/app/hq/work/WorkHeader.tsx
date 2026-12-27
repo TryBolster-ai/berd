@@ -40,6 +40,9 @@ export function WorkHeader({
   change,
   status,
   children,
+  onSync,
+  syncing,
+  baseBranch,
   onDrop,
   onCleanUp,
 }: {
@@ -48,6 +51,10 @@ export function WorkHeader({
   status: string;
   /** The buttons for this moment. */
   children: ReactNode;
+  /** Pull latest commits from the base branch into a managed workspace. */
+  onSync?: () => void;
+  syncing?: boolean;
+  baseBranch?: string;
   /** Missing where it cannot be dropped any more. */
   onDrop?: () => void;
   onCleanUp: () => void;
@@ -152,7 +159,7 @@ export function WorkHeader({
       </nav>
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
         {children}
-        <More {...{ change, onDrop, onCleanUp }} />
+        <More {...{ change, onSync, syncing, baseBranch, onDrop, onCleanUp }} />
       </div>
     </header>
   );
@@ -188,10 +195,16 @@ export function Asks({
 
 function More({
   change,
+  onSync,
+  syncing,
+  baseBranch,
   onDrop,
   onCleanUp,
 }: {
   change: Change;
+  onSync?: () => void;
+  syncing?: boolean;
+  baseBranch?: string;
   onDrop?: () => void;
   onCleanUp: () => void;
 }) {
@@ -211,6 +224,13 @@ function More({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {onSync && (
+          <DropdownMenuItem disabled={syncing} onSelect={onSync}>
+            {syncing
+              ? `Pulling latest from ${baseBranch || "main"}…`
+              : `Pull latest from ${baseBranch || "main"}`}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem onSelect={() => openChange(change)}>
           See the change
         </DropdownMenuItem>

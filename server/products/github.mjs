@@ -604,6 +604,47 @@ export function createGitHub({ connections }) {
           return [words, ...more].filter(Boolean).join("\n");
         },
 
+        /** Recent commits on a branch or ref, newest first. */
+        async commits(ref, limit = 20) {
+          const perPage = Math.min(Math.max(Number(limit) || 20, 1), 100);
+          const rows = await call(
+            "GET",
+            `${base}/commits?sha=${encodeURIComponent(ref)}&per_page=${perPage}`,
+          );
+          return (Array.isArray(rows) ? rows : []).map((row) => ({
+            sha: row.sha,
+            shortSha: String(row.sha ?? "").slice(0, 8),
+            message: row.commit?.message ?? "",
+            author: row.commit?.author?.name ?? row.author?.login ?? "unknown",
+            date: row.commit?.author?.date ?? "",
+          }));
+        },
+        /** Read a single file at any ref, branch, or commit SHA. */
+        async fileAt(ref, filePath) {
+          const clean = String(filePath ?? "")
+            .trim()
+            .replace(/^\/+/, "");
+          if (!clean || clean.split("/").includes("..")) {
+            throw new ProductError(`Invalid file path: ${filePath}`);
+          }
+          const res = await call(
+            "GET",
+            `${base}/contents/${at(clean)}?ref=${encodeURIComponent(ref)}`,
+          );
+          if (!res || res.type !== "file") {
+            throw new ProductError(`${clean} is not a file at ${ref}`, 404);
+          }
+          const raw = String(res.content ?? "").replace(/\s+/g, "");
+          const buf = Buffer.from(raw, "base64");
+          const isBinary = buf.includes(0);
+          return {
+            path: res.path ?? clean,
+            sha: res.sha ?? "",
+            size: res.size ?? buf.length,
+            encoding: isBinary ? "base64" : "utf8",
+            content: isBinary ? raw : buf.toString("utf8"),
+          };
+        },
         /** What `to` has that `from` does not: every commit, and up to 300 files. */
         async compare(from, to) {
           const page = (n) =>

@@ -355,7 +355,7 @@ export function createProducts({
 
   return {
     apps: [bolsterApp({ store, intake })],
-    agentTools: productDesignAgentTools({ store, design, spec }),
+    agentTools: productDesignAgentTools({ store, design, spec, github }),
     handleRoute: createRoutes(products),
     handleData: intake.handle,
     tick,

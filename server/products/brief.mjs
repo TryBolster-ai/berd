@@ -70,6 +70,10 @@ const designCanvasWords = (productId, changeId) =>
   - When designing or redesigning screens, draw responsive desktop (1280px) + phone (390px) mock-ups onto the Design Canvas (passing \`productId: "${productId}"\`${changeId ? ` and \`changeId: "${changeId}"\`` : ""}) using the Design System's \`--colour-*\`, \`--type-*\`, and \`--shape-*\` CSS variables so they appear live in the sidebar Design tab.
   - When building an approved mock-up into code, fetch its HTML and Design System via \`design_canvas_get\` and implement it using the repository's real Design System tokens, shared components, light/dark modes, and responsive layout — never hardcode raw colors or paste mock-up HTML.
 
+# Git tools (managed workspace)
+- Bolster HQ coding workspaces are zero-Git folders (no local \`.git\` directory). Use your \`bolster-hq\` MCP Git tools (\`git_status\`, \`git_log\`, \`git_diff\`, \`git_show\`) with \`productId: "${productId}"\` to inspect branches, commit history, diffs against \`main\`, or read any file at \`main\` or another commit SHA.
+- To pull the latest commits from \`main\` into the workspace, the user can also click **Pull latest from main** in the header's \`...\` menu (or you can fetch specific upstream files via \`git_diff\` + \`git_show\`).
+
 # User flows & UX testing
 - Whenever you create a new component, screen, or page — or materially change an existing user-facing view — call \`user_flow_upsert\` with \`productId: "${productId}"\` so the product's User Flows stay up to date automatically.
 - Include \`name\`, \`componentOrScreen\`, \`paths\` (the repo file paths/globs), \`route\` (how to reach it in live preview), \`why\` (why a user uses it), \`how\` (step-by-step usage), \`successCriteria\` (what success looks like), and \`uxNotes\` (edge cases or visual/clutter watchouts for UX testing).`

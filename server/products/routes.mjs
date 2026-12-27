@@ -335,6 +335,14 @@ export function createRoutes(products) {
     ],
     [
       "POST",
+      "/changes/:id/sync",
+      async (ask) => {
+        const { change, product } = await forChange(ask, { mustDecide: true });
+        return coding.sync(change, product, ask.userId || "local", ask.body);
+      },
+    ],
+    [
+      "POST",
       "/changes/:id/send",
       async (ask) => {
         const { change, product } = await forChange(ask, { mustDecide: true });

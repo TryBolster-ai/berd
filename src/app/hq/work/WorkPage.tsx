@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
 import { useAction } from "@/features/bolster-hq/products/parts";
 import { Button } from "@/features/bolster-hq/products/setup/pieces";
@@ -36,7 +37,8 @@ import { usePanelKeys } from "../side/usePanelKeys";
 import { usePanelSize } from "../side/usePanelSize";
 import { startWork, usePreparing, whenPrepared } from "../startWork";
 import { useIsLookedAt, useLook } from "../useLook";
-import { linesOf } from "../workFolder";
+import { syncWorkWithMain } from "../syncWork";
+import { isManagedWork, linesOf } from "../workFolder";
 import { CleanUpDialog } from "./CleanUpDialog";
 import { Conversation } from "./Conversation";
 import { GettingReadyLine, GettingReadyPage } from "./GettingReady";
@@ -186,6 +188,34 @@ export function WorkPage({
     openProduct(product.id, { tab: "code", codingId: createdId });
     return true;
   };
+  const [syncing, setSyncing] = useState(false);
+  const handleSync = () => {
+    if (syncing || agent !== "idle" || !hasFolder) return;
+    setSyncing(true);
+    void run(async () => {
+      try {
+        const res = await syncWorkWithMain(change, baseBranch);
+        if (res.upToDate) {
+          toast.success(`Already up to date with ${baseBranch}`);
+          return;
+        }
+        if (res.conflicts.length > 0) {
+          toast.warning(
+            `Pulled latest ${baseBranch} — handing ${res.conflicts.length} conflict${res.conflicts.length === 1 ? "" : "s"} to the agent`,
+          );
+          await hand(
+            `I pulled the latest ${baseBranch} into this workspace, and these files have merge conflict markers (<<<<<<< local / ======= / >>>>>>> ${baseBranch}):\n${res.conflicts.map((p) => `- ${p}`).join("\n")}\n\nResolve every conflict keeping both our changes and the newest ${baseBranch} changes, then run checks.`,
+          );
+        } else {
+          toast.success(
+            `Pulled latest from ${baseBranch} (${res.upstreamFilesChanged} file${res.upstreamFilesChanged === 1 ? "" : "s"} updated)`,
+          );
+        }
+      } finally {
+        setSyncing(false);
+      }
+    });
+  };
   const close = () => setDialog(null);
   const toggleTerminal = () => {
     const { isOpen, front } = sideOf(change.id);
@@ -217,6 +247,13 @@ export function WorkPage({
                 standing,
                 unread,
               })}
+              onSync={
+                hasFolder && !over && agent === "idle" && isManagedWork(work)
+                  ? handleSync
+                  : undefined
+              }
+              syncing={syncing}
+              baseBranch={baseBranch}
               onDrop={
                 product.mayDecide && !over ? () => setDialog("drop") : undefined
               }

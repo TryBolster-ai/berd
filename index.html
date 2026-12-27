@@ -9,6 +9,24 @@
     />
     <script>
       (() => {
+        try {
+          const ext = new URLSearchParams(window.location.search).get(
+            "hq_open_external",
+          );
+          if (ext) {
+            const parsed = new URL(ext);
+            if (
+              parsed.protocol === "https:" &&
+              parsed.host === "accounts.google.com"
+            ) {
+              // Give HQ's embedded browser panel a moment to intercept the committed URL
+              // and hand it off to the real browser; in a regular browser, continue straight on.
+              setTimeout(() => window.location.replace(parsed.href), 250);
+              return;
+            }
+          }
+        } catch {}
+
         const getDefaultAccent = (theme) =>
           theme === "dark" ? "#ffffff" : "#1a1a1a";
 

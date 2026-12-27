@@ -1,19 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signInFromDesktop } from "../platform/desktopSignIn";
 
-const { callHqServer, openExternalUrl, setStoredAuthToken, isTauriRuntime } =
-  vi.hoisted(() => ({
-    callHqServer: vi.fn(),
-    openExternalUrl: vi.fn(),
-    setStoredAuthToken: vi.fn(),
-    isTauriRuntime: vi.fn(() => false),
-  }));
+const {
+  callHqServer,
+  openExternalUrl,
+  setStoredAuthToken,
+  isTauriRuntime,
+  isBeingTried,
+} = vi.hoisted(() => ({
+  callHqServer: vi.fn(),
+  openExternalUrl: vi.fn(),
+  setStoredAuthToken: vi.fn(),
+  isTauriRuntime: vi.fn(() => false),
+  isBeingTried: vi.fn(() => false),
+}));
 
 vi.mock("../platform/bridge", () => ({
   callHqServer,
   openExternalUrl,
   setStoredAuthToken,
   isTauriRuntime,
+  isBeingTried,
 }));
 
 beforeEach(() => {
@@ -22,6 +29,7 @@ beforeEach(() => {
   openExternalUrl.mockReset();
   setStoredAuthToken.mockReset();
   isTauriRuntime.mockReturnValue(false);
+  isBeingTried.mockReturnValue(false);
 });
 
 afterEach(() => {

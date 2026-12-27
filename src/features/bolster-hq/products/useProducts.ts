@@ -520,6 +520,31 @@ export const productApi = {
       uxReview?: UxReviewState;
       uxReviewPrompt?: string;
     }>(change_.productId, "POST", `/changes/${change_.id}/send`, work),
+  /** Pulls the newest base branch into a managed zero-Git workspace by 3-way merging
+      local edits on the server and updating the change's remote branch. */
+  syncWork: (
+    change_: Change,
+    body: {
+      claim: string;
+      baseSha?: string;
+      parentSha?: string;
+      workspaceFiles: Array<{
+        path: string;
+        action: "upsert" | "delete";
+        encoding?: "utf8" | "base64";
+        content?: string;
+        executable?: boolean;
+      }>;
+    },
+  ) =>
+    change<{
+      upToDate: boolean;
+      synced: boolean;
+      baseSha: string;
+      branchSha: string;
+      upstreamFilesChanged: number;
+      conflicts: string[];
+    }>(change_.productId, "POST", `/changes/${change_.id}/sync`, body),
   /** Merges exactly the version that is on the screen. `anyway` is the person's second
       yes, which the server wants when a check did not pass. */
   merge: async (change_: Change, { anyway }: { anyway?: boolean } = {}) => {

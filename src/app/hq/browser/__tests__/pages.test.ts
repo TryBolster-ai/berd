@@ -220,7 +220,12 @@ describe("wishes from a page", () => {
     expect(get("google-popup")).toMatchObject({ openedBy: "preview:c1" });
 
     const authUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
-    app.tell(changed("google-popup", authUrl));
+    app.tell(
+      changed(
+        "google-popup",
+        `http://127.0.0.1:1540/?hq_open_external=${encodeURIComponent(authUrl)}`,
+      ),
+    );
     await settle();
 
     expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(authUrl);

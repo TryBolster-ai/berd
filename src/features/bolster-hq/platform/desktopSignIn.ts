@@ -1,5 +1,6 @@
 import {
   callHqServer,
+  isBeingTried,
   isTauriRuntime,
   openExternalUrl,
   setStoredAuthToken,
@@ -52,7 +53,14 @@ export async function signInFromDesktop(
     throw error;
   }
   if (popup && !popup.closed) {
-    popup.location.href = authUrl;
+    // Inside HQ's Preview WKWebView, navigating directly to Google's /o/oauth2/v2/auth
+    // lets WebKit follow the 302 redirect and bind the session cookie before HQ can hand
+    // the URL to the user's real browser (where passkeys work). Routing through a same-origin
+    // query param lets HQ intercept the untouched stateless OAuth URL before WebKit hits Google.
+    popup.location.href =
+      isBeingTried() && typeof window !== "undefined"
+        ? `${window.location.origin}/?hq_open_external=${encodeURIComponent(authUrl)}`
+        : authUrl;
   } else {
     await openExternalUrl(authUrl);
   }

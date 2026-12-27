@@ -8,7 +8,7 @@ import { needed } from "./store.mjs";
  * matching Claude's sidebar Design mode workflow (inspect tokens & screens -> draw live
  * responsive mockups -> iterate versions from inline canvas comments -> implement in code).
  */
-export function productDesignAgentTools({ store, design, spec }) {
+export function productDesignAgentTools({ store, design, spec, github }) {
   async function resolveProduct(identifier) {
     const all = await store.list();
     const key = String(identifier ?? "").trim();
@@ -502,5 +502,257 @@ export function productDesignAgentTools({ store, design, spec }) {
         return { ok: true, uxReview };
       },
     },
+    ...(github
+      ? [
+          {
+            name: "git_status",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "Inspect Git repository status for a Bolster HQ product (base branch HEAD SHA, optional feature branch SHA, commits ahead/behind, and open PR info). Use this instead of shell git in zero-Git HQ workspaces.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                repo: {
+                  type: "string",
+                  description:
+                    "Optional owner/repo when the product has multiple repos.",
+                },
+                branch: {
+                  type: "string",
+                  description:
+                    "Optional feature branch name to compare against baseBranch.",
+                },
+                baseSha: {
+                  type: "string",
+                  description:
+                    "Optional local workspace baseSha (from ../meta.json) to check how many commits behind baseBranch this workspace is.",
+                },
+              },
+              required: ["productId"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const latestBase = await client.head(repoCfg.baseBranch);
+              const branch = String(args.branch ?? "").trim();
+              const branchSha = branch ? await client.head(branch) : null;
+              const pull = branch ? await client.openPullOf(branch) : null;
+              let behindBy = 0;
+              let aheadBy = 0;
+              const compareFrom = String(args.baseSha ?? "").trim();
+              if (compareFrom && latestBase && compareFrom !== latestBase) {
+                const cmp = await client
+                  .compare(compareFrom, latestBase)
+                  .catch(() => null);
+                if (cmp) {
+                  behindBy = Number(cmp.ahead_by ?? cmp.total_commits ?? 0);
+                }
+              }
+              if (branchSha && latestBase && branchSha !== latestBase) {
+                const cmp = await client
+                  .compare(latestBase, branchSha)
+                  .catch(() => null);
+                if (cmp) {
+                  aheadBy = Number(cmp.ahead_by ?? cmp.total_commits ?? 0);
+                }
+              }
+              return {
+                repo: repoCfg.repo,
+                baseBranch: repoCfg.baseBranch,
+                latestBaseSha: latestBase,
+                branch: branch || null,
+                branchSha,
+                behindBy,
+                aheadBy,
+                pull: pull
+                  ? {
+                      number: pull.number,
+                      url: pull.url,
+                      state: pull.state,
+                      draft: pull.draft,
+                    }
+                  : null,
+              };
+            },
+          },
+          {
+            name: "git_log",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "List recent Git commits on a product repository's branch or ref (defaults to the base branch, e.g. main).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                repo: { type: "string" },
+                ref: {
+                  type: "string",
+                  description:
+                    "Branch name or commit SHA (defaults to baseBranch).",
+                },
+                limit: {
+                  type: "number",
+                  description:
+                    "Number of commits to return (default 20, max 100).",
+                },
+              },
+              required: ["productId"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const ref = String(args.ref ?? "").trim() || repoCfg.baseBranch;
+              const commits = await client.commits(ref, args.limit ?? 20);
+              return { repo: repoCfg.repo, ref, commits };
+            },
+          },
+          {
+            name: "git_diff",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "Compare two Git refs or commit SHAs (base...head) in a product repository and return changed files and patches.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                repo: { type: "string" },
+                base: {
+                  type: "string",
+                  description: "Base ref or commit SHA (e.g. local baseSha).",
+                },
+                head: {
+                  type: "string",
+                  description:
+                    "Head ref or commit SHA (defaults to baseBranch, e.g. main).",
+                },
+                path: {
+                  type: "string",
+                  description: "Optional file path prefix filter.",
+                },
+              },
+              required: ["productId", "base"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const base = String(args.base ?? "").trim();
+              const head = String(args.head ?? "").trim() || repoCfg.baseBranch;
+              const cmp = await client.compare(base, head);
+              const filter = String(args.path ?? "").trim();
+              const files = (cmp.files ?? [])
+                .filter(
+                  (f) => !filter || String(f.filename ?? "").startsWith(filter),
+                )
+                .slice(0, 100)
+                .map((f) => ({
+                  path: f.filename,
+                  status: f.status,
+                  additions: f.additions,
+                  deletions: f.deletions,
+                  patch:
+                    typeof f.patch === "string"
+                      ? f.patch.slice(0, 12_000)
+                      : undefined,
+                }));
+              return {
+                repo: repoCfg.repo,
+                base,
+                head,
+                status: cmp.status,
+                aheadBy: cmp.ahead_by,
+                behindBy: cmp.behind_by,
+                totalCommits: cmp.total_commits,
+                commits: (cmp.commits ?? []).slice(0, 30).map((c) => ({
+                  sha: c.sha,
+                  shortSha: String(c.sha ?? "").slice(0, 8),
+                  message: c.commit?.message ?? "",
+                })),
+                files,
+              };
+            },
+          },
+          {
+            name: "git_show",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "Read the exact contents of any file at a given Git ref, branch, or commit SHA (defaults to baseBranch, e.g. main).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                repo: { type: "string" },
+                ref: {
+                  type: "string",
+                  description: "Branch or commit SHA (defaults to baseBranch).",
+                },
+                path: {
+                  type: "string",
+                  description: "Repository-relative file path.",
+                },
+              },
+              required: ["productId", "path"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const ref = String(args.ref ?? "").trim() || repoCfg.baseBranch;
+              return client.fileAt(ref, args.path);
+            },
+          },
+        ]
+      : []),
   ];
 }

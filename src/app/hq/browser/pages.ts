@@ -186,22 +186,49 @@ function end(id: string) {
     .catch(() => {});
 }
 
+function externalSignInUrl(address: string): string | null {
+  try {
+    const parsed = new URL(address);
+    const wrapped = parsed.searchParams.get("hq_open_external");
+    if (wrapped) {
+      const target = new URL(wrapped);
+      if (
+        target.protocol === "https:" &&
+        target.host === "accounts.google.com"
+      ) {
+        return target.href;
+      }
+    }
+    if (
+      hostOf(address) === "accounts.google.com" &&
+      parsed.pathname.startsWith("/o/oauth2/")
+    ) {
+      return address;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function hearNews(event: BrowserEvent) {
   useBrowser.setState(({ pages }) => ({ pages: applyNews(pages, event) }));
   const page = pageOf(event.page);
   switch (event.type) {
-    case "changed":
+    case "changed": {
       // Preview sign-in popups on Google cannot use macOS passkeys inside WKWebView, so hand
-      // them straight to the person's own browser and return to Preview while it waits.
-      // Previously this left a Google sign-in tab open in the panel where passkeys failed.
-      if (
-        page?.openedBy?.startsWith("preview:") &&
-        hostOf(event.address) === "accounts.google.com"
-      ) {
-        void openExternalUrl(event.address);
+      // the stateless OAuth URL straight to the person's own browser and return to Preview.
+      // Previously handing off a post-redirect /v3/signin URL failed in Chrome because Google
+      // bound its session cookie to WKWebView during the /o/oauth2/v2/auth redirect.
+      const external = page?.openedBy?.startsWith("preview:")
+        ? externalSignInUrl(event.address)
+        : null;
+      if (page && external) {
+        void openExternalUrl(external);
         closePage(page.id);
       }
       return;
+    }
     case "opened":
       // Whoever opened it was closed at the same moment. Nobody would ever see it.
       if (!page) return end(event.page);
