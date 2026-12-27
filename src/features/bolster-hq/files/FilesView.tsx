@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import type { AlsoItem } from "./drive/AlsoItems";
 import { Drive } from "./drive/Drive";
 import { hasFileServer } from "./api";
 import { FileScreen } from "./screen/FileScreen";
@@ -8,7 +8,7 @@ import { useFiles } from "./useFiles";
 
 /** Files: one that is open, or the list of them.
     @param also see `Drive` */
-export function FilesView({ also }: { also?: ReactNode }) {
+export function FilesView({ also }: { also?: AlsoItem[] }) {
   const id = useBolsterHqStore((s) => s.activeFileId);
   const kind = useFiles((s) => (id ? s.files[id]?.kind : undefined));
   if (!hasFileServer())

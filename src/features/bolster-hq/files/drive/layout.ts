@@ -12,7 +12,10 @@ const TILE_MIN = 168;
 /** Under the preview: the name and a line about it. */
 const TILE_TEXT = 58;
 
-export const LIST_ROW = 44;
+/** A line of the list with its icon in a tile, as in Bolster's lists. It was 44, which
+    is now the compact line. */
+export const LIST_ROW = 56;
+export const COMPACT_ROW = 44;
 /** In search results, with a line of text under the name. */
 export const RESULT_ROW = 60;
 

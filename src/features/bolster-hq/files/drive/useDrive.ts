@@ -115,8 +115,10 @@ export const driveActions = {
 interface Looks {
   view: View;
   sort: Sort;
+  /** Shorter lines in the list, as Bolster's density switch gives. */
+  compact: boolean;
 }
-const LOOKS: Looks = { view: "list", sort: firstSort("title") };
+const LOOKS: Looks = { view: "list", sort: firstSort("title"), compact: false };
 const keyFor = (personId: string) => `bolster-hq:drive:${personId}`;
 
 const readLooks = (personId: string): Looks => {

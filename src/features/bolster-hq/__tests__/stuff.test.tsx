@@ -7,11 +7,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppsView } from "../apps/AppsView";
 import { WorkspaceSidebar } from "../components/sidebar/WorkspaceSidebar";
 import { byId, fileWith } from "../files/__tests__/driveFiles";
+import type { AlsoItem } from "../files/drive/AlsoItems";
 import { forgetUndo, undoLast } from "../files/drive/undo";
 import { fileActions, useFiles } from "../files/useFiles";
 import { FilesWithStuff } from "../stuff/FilesWithStuff";
@@ -31,11 +31,24 @@ vi.mock("../files/drive/useOuterRows", () => ({
   }),
 }));
 
-// The screen of a folder needs a browser that can scroll. What it is given shows alone.
+// The screen of a folder needs a browser that can scroll. What else is in the folder is
+// drawn as simple buttons so the test never pulls in the whole Drive bundle.
 vi.mock("../files/later", async (original) => ({
   ...(await original<typeof import("../files/later")>()),
-  FilesView: ({ also }: { also?: ReactNode }) => (
-    <section aria-label="Files">{also}</section>
+  FilesView: ({ also = [] }: { also?: AlsoItem[] }) => (
+    <section aria-label="Files">
+      {also.length > 0 && (
+        <ul aria-label="Also in this folder">
+          {also.map((item) => (
+            <li key={item.id}>
+              <button type="button" onClick={item.open}>
+                {item.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   ),
 }));
 

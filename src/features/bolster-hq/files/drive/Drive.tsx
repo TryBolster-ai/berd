@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import type { AlsoItem } from "./AlsoItems";
 import { FaIcon } from "../../components/FaIcon";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { Notice } from "../ui/Notice";
@@ -33,15 +34,15 @@ const OPENS_AFTER_MS = 900;
  * The company's files, to look through and tidy up.
  *
  * @param folderId the open folder, or null for the lists at the top
- * @param also what the open folder holds besides files, such as channels. Left out when
- *   there is none
+ * @param also what the open folder holds besides files, such as products, channels and
+ *   pages put there in Stuff. Shown as lines of the list
  */
 export function Drive({
   folderId,
-  also,
+  also = [],
 }: {
   folderId: string | null;
-  also?: ReactNode;
+  also?: AlsoItem[];
 }) {
   const files = useFiles((s) => s.files);
   const loaded = useFiles((s) => s.loaded);
@@ -88,6 +89,8 @@ export function Drive({
 
   const chosen = list.filter((f) => selection.ids.has(f.id));
   const narrowed = hasFilters(filters) && all.length > 0;
+  // A search or a filter is about files, so what else is in the folder steps aside.
+  const alsoShown = folder && !results && !hasFilters(filters) ? also : [];
   const empty = !loaded ? (
     <Loading />
   ) : narrowed ? (
@@ -153,40 +156,47 @@ export function Drive({
       data-drop-into={folder ? folder.id : place === "all" ? "" : undefined}
       {...drops.handlers}
     >
-      <div className="shrink-0 px-3 sm:px-6 pt-5 pb-2 space-y-3">
+      <div className="shrink-0 px-3 sm:px-6 pt-5 pb-3 space-y-3">
         <DriveHeader folder={folder} place={place} to={to} />
         <PlaceTabs place={place} />
         <DriveNotes place={place} folder={folder} files={all} />
-        {folder && also}
-        {/* As high with either, so that the list does not jump. */}
-        <div className="h-10 flex items-center gap-2">
-          <div className="flex-1 min-w-0">
-            {chosen.length > 0 ? (
-              <SelectionBar files={chosen} />
-            ) : (
-              <FilterBar
-                files={all}
-                moment={moment}
-                sort={sort}
-                onSort={results ? null : setSort}
-              />
-            )}
-          </div>
-          <div className={chosen.length > 0 ? "hidden sm:block" : ""}>
-            <ViewSwitch />
-          </div>
-        </div>
       </div>
-      <FileArea
-        files={list}
-        sort={sort}
-        onSort={setSort}
-        moment={moment}
-        results={results}
-        to={to}
-        goUp={folder && goUp}
-        empty={empty}
-      />
+      {/* The list as a card with its toolbar on top, as Bolster's lists since release
+          1010. The filters and the list used to lie straight on the page. */}
+      <div className="relative flex-1 min-h-0 flex flex-col mx-3 sm:mx-6 mb-3 b-card overflow-hidden">
+        <div
+          className="shrink-0 h-12 flex items-center gap-2 px-3"
+          style={{ borderBottom: "1px solid var(--b-line-card)" }}
+        >
+          <div className="flex-1 min-w-0">
+            <FilterBar
+              files={all}
+              moment={moment}
+              sort={sort}
+              onSort={results ? null : setSort}
+            />
+          </div>
+          <ViewSwitch />
+        </div>
+        <FileArea
+          files={list}
+          sort={sort}
+          onSort={setSort}
+          moment={moment}
+          results={results}
+          to={to}
+          goUp={folder && goUp}
+          empty={empty}
+          also={alsoShown}
+        />
+        {/* What can be done with the selection floats over the list, in the middle, as
+            Bolster's bulk bar. It used to take the place of the filters. */}
+        {chosen.length > 0 && (
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 max-w-[calc(100%-24px)]">
+            <SelectionBar files={chosen} floating />
+          </div>
+        )}
+      </div>
       {to && (drops.over || fromDesktop) && (
         <DropHint
           to={

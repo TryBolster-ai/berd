@@ -2,8 +2,9 @@ import {
   useSidebarItems,
   useStuffItem,
 } from "../components/sidebar/WorkspaceSidebar";
-import { UnreadCount } from "../components/sidebar/SidebarChannels";
 import { FileIcon } from "../files/FileIcon";
+import type { AlsoItem } from "../files/drive/AlsoItems";
+import { KIND_LOOKS } from "../files/kinds";
 import { FilesView } from "../files/later";
 import { type HqFile, titleOf } from "../files/types";
 import { useFiles } from "../files/useFiles";
@@ -31,39 +32,28 @@ function ListWithStuff({ folder }: { folder?: HqFile }) {
   const items = useSidebarItems().filter((i) => !ABOVE_STUFF.includes(i.id));
   const { tree } = useStuffTree(items);
   const also = folder ? putIn(tree, folder) : [];
-  return <FilesView also={also.length ? <Also entries={also} /> : undefined} />;
+  return <FilesView also={also.map(asAlso)} />;
 }
 
-function Also({ entries }: { entries: Entry<ShownThing>[] }) {
-  return (
-    <ul
-      aria-label="Also in this folder"
-      className="flex flex-wrap gap-2 max-h-28 overflow-y-auto b-scroll"
-    >
-      {entries.map(({ id, thing, file }) => (
-        <li key={id} className="min-w-0 max-w-full">
-          <button
-            type="button"
-            title={thing?.kind ?? "File"}
-            onClick={
-              file
-                ? () => useBolsterHqStore.getState().openFile(file.id)
-                : thing?.open
-            }
-            className="b-btn b-btn-secondary max-w-64"
-          >
-            {file ? (
-              <FileIcon file={file} className="w-4 h-4 shrink-0" />
-            ) : (
-              thing?.icon
-            )}
-            <span className="truncate leading-normal">
-              {file ? titleOf(file) : thing?.title}
-            </span>
-            <UnreadCount count={thing?.unread ?? 0} />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
+/** A line of the folder's list for anything put there in Stuff: products, channels,
+    pages, websites, and files that are kept in another folder. They used to be small
+    buttons above the list. */
+function asAlso({ id, thing, file }: Entry<ShownThing>): AlsoItem {
+  if (file)
+    return {
+      id,
+      title: titleOf(file),
+      kind: KIND_LOOKS[file.kind].name,
+      icon: <FileIcon file={file} className="w-4 h-4" />,
+      unread: 0,
+      open: () => useBolsterHqStore.getState().openFile(file.id),
+    };
+  return {
+    id,
+    title: thing?.title ?? "",
+    kind: thing?.kind ?? "Item",
+    icon: thing?.icon,
+    unread: thing?.unread ?? 0,
+    open: thing?.open,
+  };
 }

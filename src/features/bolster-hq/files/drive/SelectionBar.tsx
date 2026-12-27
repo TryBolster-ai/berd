@@ -8,9 +8,15 @@ import { tellProblem } from "./tell";
 import { driveActions } from "./useDrive";
 import { downloadFiles } from "./zip";
 
-/** What can be done with the selected files. In place of the filters, so the list
-    does not move. */
-export function SelectionBar({ files }: { files: HqFile[] }) {
+/** What can be done with the selected files. Floating over the list as a capsule, as
+    Bolster's bulk bar, or in place of the filters where that is asked for. */
+export function SelectionBar({
+  files,
+  floating = false,
+}: {
+  files: HqFile[];
+  floating?: boolean;
+}) {
   const [first] = files;
   const one = files.length === 1;
   const mayAll = (role: "editor" | "owner") =>
@@ -21,8 +27,16 @@ export function SelectionBar({ files }: { files: HqFile[] }) {
     <div
       role="toolbar"
       aria-label="Selected files"
-      className="flex items-center gap-0.5 min-h-9 px-1.5 rounded-(--b-radius) min-w-0"
-      style={{ background: "var(--b-selected-bg)" }}
+      className={`flex items-center gap-0.5 min-h-9 px-1.5 min-w-0 ${floating ? "rounded-full py-1 overflow-x-auto b-no-scrollbar" : "rounded-(--b-radius)"}`}
+      style={
+        floating
+          ? {
+              background: "var(--b-white)",
+              border: "1px solid var(--b-line-card)",
+              boxShadow: "var(--b-shadow-lg, 0 10px 30px rgba(0,0,0,.25))",
+            }
+          : { background: "var(--b-selected-bg)" }
+      }
     >
       <BarButton
         icon="x"

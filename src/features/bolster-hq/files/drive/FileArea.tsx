@@ -10,10 +10,18 @@ import {
 import { type HqFile, titleOf } from "../types";
 import { RightClickMenu } from "../ui/Menu";
 import type { Destination } from "./actions";
+import { type AlsoItem, AlsoItems } from "./AlsoItems";
 import { fileEntries } from "./fileEntries";
 import { ColumnNames, FileRow } from "./FileRow";
 import { FileTile } from "./FileTile";
-import { GAP, gridLayout, LIST_ROW, listLayout, RESULT_ROW } from "./layout";
+import {
+  COMPACT_ROW,
+  GAP,
+  gridLayout,
+  LIST_ROW,
+  listLayout,
+  RESULT_ROW,
+} from "./layout";
 import { newEntries } from "./NewMenu";
 import { SEARCH_ID } from "./SearchBox";
 import { only } from "./selection";
@@ -45,6 +53,7 @@ export function FileArea({
   to,
   goUp,
   empty,
+  also = [],
 }: {
   files: HqFile[];
   sort: Sort;
@@ -55,8 +64,10 @@ export function FileArea({
   /** Goes to what the open folder is in. Null at the top. */
   goUp: (() => void) | null;
   empty: ReactNode;
+  /** What the folder holds besides its files, shown first. */
+  also?: AlsoItem[];
 }) {
-  const { view } = useLooks();
+  const { view, compact } = useLooks();
   const selection = useDrive((s) => s.selection);
   const area = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -64,11 +75,17 @@ export function FileArea({
   const isGrid = view === "grid";
   const layout = isGrid
     ? gridLayout(width)
-    : listLayout(width, results ? RESULT_ROW : LIST_ROW);
+    : listLayout(
+        width,
+        results ? RESULT_ROW : compact ? COMPACT_ROW : LIST_ROW,
+      );
   const order = useMemo(() => files.map((f) => f.id), [files]);
   const { columns, rowHeight } = layout;
   const hasColumns = !isGrid && !results;
-  const above = hasColumns ? HEADER : PADDING / 2;
+  const alsoBox = useRef<HTMLDivElement>(null);
+  const alsoHeight = useHeight(alsoBox, also.length);
+  // The files start below the names of the columns and below what else is in the folder.
+  const above = (hasColumns ? HEADER : PADDING / 2) + alsoHeight;
 
   const rows = useVirtualizer({
     count: Math.ceil(files.length / columns),
@@ -156,23 +173,34 @@ export function FileArea({
             if (!(e.target as Element).closest("button, input"))
               area.current?.focus({ preventScroll: true });
           }}
-          className="peer focus-override isolate flex-1 min-h-0 overflow-y-auto b-scroll px-3 sm:px-6 [box-shadow:none] outline-none"
+          // Inside the list's card the lines go from edge to edge, as in Bolster's lists.
+          // Tiles keep a margin. The list used to sit on the page with the page's margin.
+          className={`peer focus-override isolate flex-1 min-h-0 overflow-y-auto b-scroll ${isGrid ? "px-3" : ""} [box-shadow:none] outline-none`}
         >
-          {hasColumns && files.length > 0 && (
-            <div
-              className="sticky top-0 z-10"
-              style={{ background: "var(--b-page)" }}
-            >
-              <ColumnNames sort={sort} onSort={onSort} moment={moment} />
+          {hasColumns && (files.length > 0 || also.length > 0) && (
+            <div className="sticky top-0 z-10">
+              <ColumnNames
+                sort={sort}
+                onSort={onSort}
+                moment={moment}
+                order={order}
+              />
             </div>
           )}
-          {files.length === 0 && empty}
+          <div ref={alsoBox}>
+            <AlsoItems
+              items={also}
+              isGrid={isGrid}
+              rowHeight={compact ? COMPACT_ROW : LIST_ROW}
+            />
+          </div>
+          {files.length === 0 && also.length === 0 && empty}
           <div
             ref={content}
             className="relative"
             style={{
               height: files.length ? rows.getTotalSize() : 0,
-              marginTop: hasColumns ? 0 : above,
+              marginTop: hasColumns ? 0 : PADDING / 2,
             }}
           >
             {width > 0 &&
@@ -200,6 +228,7 @@ export function FileArea({
                         file={file}
                         index={row.index * columns + i}
                         isGrid={isGrid}
+                        compact={compact}
                         moment={moment}
                         results={results}
                       />
@@ -248,12 +277,14 @@ const Item = memo(function Item({
   file,
   index,
   isGrid,
+  compact,
   moment,
   results,
 }: {
   file: HqFile;
   index: number;
   isGrid: boolean;
+  compact: boolean;
   moment: Moment;
   results: SearchResults | null;
 }) {
@@ -262,8 +293,27 @@ const Item = memo(function Item({
     words: results?.words,
     snippet: results?.snippets.get(file.id),
   });
-  return isGrid ? <FileTile {...props} /> : <FileRow {...props} />;
+  return isGrid ? (
+    <FileTile {...props} />
+  ) : (
+    <FileRow {...props} compact={compact && !results} />
+  );
 });
+
+function useHeight(ref: React.RefObject<HTMLElement | null>, count: number) {
+  const [height, setHeight] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when what is in it changes
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setHeight(el.offsetHeight);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [ref, count]);
+  return height;
+}
 
 function useWidth(ref: React.RefObject<HTMLElement | null>) {
   const [width, setWidth] = useState(0);
