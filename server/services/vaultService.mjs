@@ -87,6 +87,7 @@ export const VAULT_OWNERS = {
   mods: "mods/",
   workflows: "workflows/",
   accounts: "accounts/",
+  databases: "databases/",
   googleSignIn: "google_oauth_client_secret",
 };
 const ownerOf = (handle) => {

@@ -9,6 +9,7 @@ import { FaIcon } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
 import { dmThreadKey } from "../lib/directMessages";
 import { useMay } from "../lib/permissions";
+import { useDatabases } from "../databases/useDatabases";
 import { useMods } from "../mods/useMods";
 import { canUserSeeAgent, useBolsterHqStore } from "../store/useBolsterHqStore";
 import { useAddingTo } from "./addingTo";
@@ -566,6 +567,31 @@ export function AddAppLauncher({
               style={{ color: "var(--b-pitch)" }}
             >
               Add a Mod
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              closeAppsView();
+              useDatabases.getState().setAddDialogOpen(true);
+            }}
+            className="group flex flex-col items-center gap-2 transition"
+            style={{ color: "var(--b-pitch-600)" }}
+            title="Connect a MySQL, PostgreSQL, DynamoDB, Redis, or SQLite database"
+          >
+            <span className="flex h-9 w-9 items-center justify-center transition group-hover:scale-110">
+              <FaIcon
+                name="database"
+                className="w-5 h-5"
+                style={{ color: "var(--b-pitch-600)" }}
+              />
+            </span>
+            <span
+              className="text-xs font-medium"
+              style={{ color: "var(--b-pitch)" }}
+            >
+              Add a Database
             </span>
           </button>
         </div>

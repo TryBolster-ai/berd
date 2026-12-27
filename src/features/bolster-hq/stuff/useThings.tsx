@@ -9,6 +9,7 @@ import {
 } from "../browser/useWorkspaceBrowser";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
+import { openDatabase, useDatabases } from "../databases/useDatabases";
 import { useModPages } from "../mods/ModHost";
 import { modItemId } from "../lib/sidebarLayout";
 import { YouCount } from "../products/parts";
@@ -77,6 +78,8 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
   const channels = useMyChannels();
   const pages = useModPages();
   const home = useProducts((s) => s.home);
+  const databases = useDatabases((s) => s.databases);
+  const tablesById = useDatabases((s) => s.tablesById);
   const localItems = useLocalChangesSummary((s) => s.items);
   const openProductId = useBolsterHqStore((s) => s.view === "product");
   const place = useProducts((s) => s.place);
@@ -193,9 +196,38 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
           },
         }),
       ),
+      ...databases.map((db): ShownThing => {
+        const tables = tablesById[db.id] ?? [];
+        return {
+          id: `database:${db.id}`,
+          kind: "Database",
+          title: db.name,
+          loose: ofSection.products + 1,
+          icon: icon("database"),
+          end:
+            db.visibility === "private" ? (
+              <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-60" />
+            ) : undefined,
+          open: () => {
+            void useDatabases.getState().loadTables(db.id);
+            openDatabase(db.id);
+          },
+          children: tables.map(
+            (t): ShownThing => ({
+              id: `dbtable:${db.id}:${t.name}`,
+              kind: "Table",
+              title: t.name,
+              icon: icon("table"),
+              open: () => openDatabase(db.id, t.name),
+            }),
+          ),
+        };
+      }),
     ];
   }, [
     home,
+    databases,
+    tablesById,
     localItems,
     shownId,
     channels,

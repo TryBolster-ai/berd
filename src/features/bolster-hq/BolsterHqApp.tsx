@@ -53,6 +53,8 @@ import {
   jumpToNextLocalChange,
   useLocalChangesSummary,
 } from "./store/localChangesSummary";
+import { connectDatabases, useDatabases } from "./databases/useDatabases";
+import { DatabaseDialog } from "./databases/DatabaseDialog";
 import {
   connectProducts,
   openProduct,
@@ -69,6 +71,11 @@ import "./bolster-hq.css";
 const ProductsView = lazy(() =>
   loadTwice(async () => ({
     default: (await import("./products/ProductsView")).ProductsView,
+  })),
+);
+const DatabaseView = lazy(() =>
+  loadTwice(async () => ({
+    default: (await import("./databases/DatabaseView")).DatabaseView,
   })),
 );
 
@@ -288,6 +295,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectModels = connectModels();
     const disconnectFiles = connectFiles();
     const disconnectProducts = connectProducts();
+    const disconnectDatabases = connectDatabases();
     const disconnectStuff = connectStuff();
     const disconnectPreviews = connectPreviews();
     const onOnline = () => setNetworkOnline(true);
@@ -302,6 +310,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectModels();
       disconnectFiles();
       disconnectProducts();
+      disconnectDatabases();
       disconnectStuff();
       disconnectPreviews();
       window.removeEventListener("online", onOnline);
@@ -765,6 +774,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                     <ProductsView />
                   </OpensLater>
                 )}
+                {view === "database" && (
+                  <OpensLater>
+                    <DatabaseView />
+                  </OpensLater>
+                )}
                 {view === "apps" && <AppsView />}
                 {view === "browser" && browserTab && (
                   <WorkspaceBrowserStage tab={browserTab} isSplit={false} />
@@ -804,6 +818,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               of each. What is open in this one is kept for the other pages. */}
           {!isCodingPage && <DualSidePanel />}
           {view !== "settings" && <CustomizePanel />}
+          <DatabaseAddModalHost />
         </div>
 
         {/* What comes later is drawn on top. An app can be asked for from an open file, and
@@ -817,6 +832,16 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
         )}
       </div>
     </ModHost>
+  );
+}
+
+function DatabaseAddModalHost() {
+  const open = useDatabases((s) => s.addDialogOpen);
+  if (!open) return null;
+  return (
+    <DatabaseDialog
+      onClose={() => useDatabases.getState().setAddDialogOpen(false)}
+    />
   );
 }
 

@@ -1,0 +1,174 @@
+import { create } from "zustand";
+import { callHqServer } from "../platform/bridge";
+import { onRealtime } from "../platform/realtime";
+import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import type {
+  DbConfig,
+  DbEngine,
+  DbMember,
+  DbQueryResult,
+  DbSavedQuery,
+  DbTableInfo,
+  HqDatabase,
+} from "./types";
+
+const call = <T>(method: string, path: string, body?: unknown) =>
+  callHqServer<T>(
+    method,
+    `/api/v1/databases${path}`,
+    body,
+    useBolsterHqStore.getState().controlPlaneUrl,
+  );
+
+interface DatabasesState {
+  databases: HqDatabase[];
+  loaded: boolean;
+  tablesById: Record<string, DbTableInfo[]>;
+  loadingTables: Record<string, boolean>;
+  activeId: string | null;
+  activeTable: string | null;
+  activeTab: "query" | "tables" | "settings";
+  addDialogOpen: boolean;
+  refresh: () => Promise<void>;
+  loadTables: (id: string, force?: boolean) => Promise<DbTableInfo[]>;
+  setAddDialogOpen: (open: boolean) => void;
+}
+
+export const useDatabases = create<DatabasesState>((set, get) => ({
+  databases: [],
+  loaded: false,
+  tablesById: {},
+  loadingTables: {},
+  activeId: null,
+  activeTable: null,
+  activeTab: "query",
+  addDialogOpen: false,
+
+  refresh: async () => {
+    const res = await call<{ databases: HqDatabase[] }>("GET", "");
+    set({ databases: res.databases, loaded: true });
+  },
+
+  loadTables: async (id, force = false) => {
+    const existing = get().tablesById[id];
+    if (existing && !force) return existing;
+    if (get().loadingTables[id]) return existing ?? [];
+    set((s) => ({ loadingTables: { ...s.loadingTables, [id]: true } }));
+    try {
+      const res = await call<{ tables: DbTableInfo[] }>(
+        "GET",
+        `/${encodeURIComponent(id)}/tables`,
+      );
+      set((s) => ({
+        tablesById: { ...s.tablesById, [id]: res.tables },
+        loadingTables: { ...s.loadingTables, [id]: false },
+      }));
+      return res.tables;
+    } catch {
+      set((s) => ({ loadingTables: { ...s.loadingTables, [id]: false } }));
+      return existing ?? [];
+    }
+  },
+
+  setAddDialogOpen: (addDialogOpen) => set({ addDialogOpen }),
+}));
+
+export function openDatabase(id: string, table?: string) {
+  useDatabases.setState({
+    activeId: id,
+    activeTable: table ?? null,
+    activeTab: table ? "tables" : "query",
+  });
+  useBolsterHqStore.getState().switchView("database");
+}
+
+export function connectDatabases() {
+  const load = () => {
+    void useDatabases
+      .getState()
+      .refresh()
+      .catch(() => {});
+  };
+  load();
+  return onRealtime("connected", load);
+}
+
+export const databaseApi = {
+  create: async (input: {
+    name: string;
+    engine: DbEngine;
+    config: DbConfig;
+    secrets?: Record<string, string>;
+    visibility?: "private" | "company";
+    members?: DbMember[];
+  }) => {
+    const res = await call<{ database: HqDatabase }>("POST", "", input);
+    await useDatabases.getState().refresh();
+    return res.database;
+  },
+
+  update: async (
+    id: string,
+    patch: {
+      name?: string;
+      engine?: DbEngine;
+      config?: DbConfig;
+      secrets?: Record<string, string>;
+      visibility?: "private" | "company";
+      members?: DbMember[];
+      savedQueries?: DbSavedQuery[];
+    },
+  ) => {
+    const res = await call<{ database: HqDatabase }>(
+      "PATCH",
+      `/${encodeURIComponent(id)}`,
+      patch,
+    );
+    await useDatabases.getState().refresh();
+    return res.database;
+  },
+
+  remove: async (id: string) => {
+    await call<{ ok: boolean }>("DELETE", `/${encodeURIComponent(id)}`);
+    if (useDatabases.getState().activeId === id) {
+      useDatabases.setState({ activeId: null, activeTable: null });
+    }
+    await useDatabases.getState().refresh();
+  },
+
+  test: (id: string) =>
+    call<{
+      ok: boolean;
+      version?: string;
+      durationMs?: number;
+      error?: string;
+    }>("POST", `/${encodeURIComponent(id)}/test`, {}),
+
+  browseTable: (
+    id: string,
+    table: string,
+    opts: {
+      limit?: number;
+      offset?: number;
+      orderBy?: string;
+      orderDir?: "asc" | "desc";
+    } = {},
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts.limit) qs.set("limit", String(opts.limit));
+    if (opts.offset) qs.set("offset", String(opts.offset));
+    if (opts.orderBy) qs.set("orderBy", opts.orderBy);
+    if (opts.orderDir) qs.set("orderDir", opts.orderDir);
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return call<DbQueryResult>(
+      "GET",
+      `/${encodeURIComponent(id)}/tables/${encodeURIComponent(table)}${suffix}`,
+    );
+  },
+
+  runQuery: (id: string, script: string, confirmed = false) =>
+    call<DbQueryResult>("POST", `/${encodeURIComponent(id)}/query`, {
+      script,
+      confirmed,
+    }),
+};

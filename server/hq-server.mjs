@@ -77,6 +77,7 @@ import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { keepIdle } from "./idleConnections.mjs";
+import { createDatabases } from "./databases/index.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
 import { createProducts } from "./products/index.mjs";
@@ -830,6 +831,15 @@ export function createHqServer(adapter = db, options = {}) {
     const ids = new Set((await list(userId)).map((it) => it.id));
     return (id) => ids.has(id);
   };
+  const databases = createDatabases({
+    adapter,
+    vault,
+    readBody: (r) => readJsonBody(r),
+  });
+  void databases.ensureSchema().catch((err) => {
+    console.error("[databases] schema init failed:", err);
+  });
+
   const stuff = createStuff({
     db: adapter,
     may: mayDo,
@@ -1357,6 +1367,14 @@ export function createHqServer(adapter = db, options = {}) {
       }
       if (productReply)
         return sendJson(res, productReply.status, productReply.body);
+
+      const dbReply = await databases.handleRoute({
+        req,
+        pathname,
+        url,
+        auth,
+      });
+      if (dbReply) return sendJson(res, dbReply.status, dbReply.body);
 
       const stuffReply = await handleStuffRoute({
         req,
