@@ -258,7 +258,14 @@ async function answer({
       await tree.share(
         userId,
         id,
-        pick(await readBody(), ["access", "everyone", "people", "ownerId"]),
+        pick(await readBody(), [
+          "access",
+          "everyone",
+          "people",
+          "ownerId",
+          "publicLinkMode",
+          "rotatePublicLink",
+        ]),
       );
       // Someone may give away or close off what they could see themselves.
       return ok(tree.people(userId, id).catch(() => ({ ok: true })));

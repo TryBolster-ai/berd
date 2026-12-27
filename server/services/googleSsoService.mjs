@@ -417,6 +417,7 @@ export class GoogleSsoService {
     returnTo = "",
     requestOrigin = "",
     desktopMode = false,
+    guestMode = false,
   }) {
     this._pruneExpiredStates();
     const cfg = await this.getConfig(requestOrigin);
@@ -440,6 +441,7 @@ export class GoogleSsoService {
       redirectUri: cfg.redirectUri,
       returnTo: returnAddress(returnTo, cfg.redirectUri),
       pollId,
+      guestMode: Boolean(guestMode),
       createdAt: Date.now(),
     });
 
@@ -455,7 +457,8 @@ export class GoogleSsoService {
       access_type: "online",
     });
 
-    if (cfg.allowedDomains.length === 1) {
+    // External shared-link guests may sign in with any Google account (not restricted to hd).
+    if (!guestMode && cfg.allowedDomains.length === 1) {
       params.set("hd", cfg.allowedDomains[0]);
     }
 
@@ -542,6 +545,29 @@ export class GoogleSsoService {
       throw err;
     }
     const profile = await userInfoRes.json();
+
+    // External guest sign-in for Google-Drive-style shared file links: verifies the
+    // Google account without creating a company HQ user or granting workspace access.
+    if (pending.guestMode) {
+      const email = String(profile.email || "")
+        .trim()
+        .toLowerCase();
+      const emailVerified =
+        profile.email_verified === true || profile.email_verified === "true";
+      if (!email || !emailVerified) {
+        const err = new Error("Google email address is not verified");
+        err.statusCode = 403;
+        throw err;
+      }
+      return {
+        guest: {
+          email,
+          name: String(profile.name || email.split("@")[0] || "Guest").trim(),
+          picture: String(profile.picture || ""),
+        },
+        returnTo: pending.returnTo,
+      };
+    }
 
     return this.completeVerifiedProfileLogin(profile, cfg);
   }

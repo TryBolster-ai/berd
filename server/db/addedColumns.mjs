@@ -49,6 +49,10 @@ const ADDED = [
   ["stuff_places", "is_private", "INTEGER NOT NULL DEFAULT 0"],
   ["stuff_places", "owner_id", "TEXT"],
   ["stuff_places", "member_ids_json", "TEXT"],
+  // Google-Drive-style external share links on files ("google" = any Google login,
+  // "public" = no login required) keyed by an unguessable random token.
+  ["hq_files", "public_link_mode", "TEXT"],
+  ["hq_files", "public_link_token", "TEXT"],
 ];
 
 /* What holds for those columns. It can only be said once they are there, so it cannot
@@ -57,6 +61,7 @@ const RULES = [
   // Somebody whose answer from HQ got lost presses Start again. That is one change, also
   // when both come at the same moment and to two servers. Empty ones never meet.
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_pm_changes_attempt ON pm_changes(product_id, asked_by, attempt);",
+  "CREATE UNIQUE INDEX IF NOT EXISTS idx_hq_files_public_link_token ON hq_files(public_link_token);",
 ];
 
 export const POSTGRES_COLUMNS = [

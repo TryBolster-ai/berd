@@ -37,6 +37,10 @@ function hqAddress() {
 export const fileLink = (fileId: string, spot?: string) =>
   hqAddress() + filePlace(fileId, spot);
 
+/** External Google-Drive-style share link for non-Bolster viewers. */
+export const publicShareLink = (token: string) =>
+  `${hqAddress().replace(/\/$/, "")}/share/${encodeURIComponent(token)}`;
+
 /** Whether an address is this HQ, whatever is in it. */
 export const isThisHq = (url: string) =>
   url.startsWith(window.location.origin) || url.startsWith(hqAddress());

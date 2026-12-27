@@ -30,6 +30,9 @@ export type GivenRole = Exclude<FileRole, "owner">;
 /** Public is the whole company, private only the people added to it. */
 export type FileAccess = "public" | "private";
 
+/** External link sharing outside the company: any Google login or fully public. */
+export type PublicLinkMode = "google" | "public";
+
 export interface HqFile {
   id: string;
   kind: FileKind;
@@ -47,6 +50,10 @@ export interface HqFile {
   access: FileAccess | null;
   /** What everyone in the company may do with it, or null when it is private. */
   everyone: GivenRole | null;
+  /** External share link mode outside Bolster ("google" or "public"), or null when off. */
+  publicLinkMode?: PublicLinkMode | null;
+  /** Unguessable token for `/share/<token>` when `publicLinkMode` is active. */
+  publicLinkToken?: string | null;
   /** In a folder, also in one they may not see and which is not named then. */
   isInFolder: boolean;
   /** What this person may do with it. Admins are owners of everything. */
@@ -87,6 +94,8 @@ export interface ShareChange {
   /** Only the people to change. Null takes someone off. */
   people?: Record<string, GivenRole | null>;
   ownerId?: string;
+  publicLinkMode?: PublicLinkMode | null;
+  rotatePublicLink?: boolean;
 }
 
 export interface FileVersion {

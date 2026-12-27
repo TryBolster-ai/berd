@@ -4,8 +4,14 @@ import { FaIcon } from "../../components/FaIcon";
 import { HqDialog } from "../../components/HqDialog";
 import { copyToClipboard } from "../../platform/bridge";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
-import { fileLink } from "../links";
-import { canDo, type HqFile, type ShareChange, titleOf } from "../types";
+import { fileLink, publicShareLink } from "../links";
+import {
+  canDo,
+  type HqFile,
+  type PublicLinkMode,
+  type ShareChange,
+  titleOf,
+} from "../types";
 import { useFiles } from "../useFiles";
 import { HQ_ITSELF, listOf, useNames } from "./people";
 import { AddPeople } from "./share/AddPeople";
@@ -89,18 +95,27 @@ export function ShareDialog({
           <button
             type="button"
             className="b-btn b-btn-secondary mr-auto"
-            onClick={() =>
-              void copyToClipboard(fileLink(file.id)).then((done) =>
+            onClick={() => {
+              const externalUrl =
+                file.publicLinkMode && file.publicLinkToken
+                  ? publicShareLink(file.publicLinkToken)
+                  : null;
+              const target = externalUrl ?? fileLink(file.id);
+              void copyToClipboard(target).then((done) =>
                 done
                   ? toast("Link copied", {
-                      description: "Only people who can open it get to see it",
+                      description: externalUrl
+                        ? file.publicLinkMode === "public"
+                          ? "Anyone with this link can view it without signing in"
+                          : "Anyone with a Google account can sign in to view it"
+                        : "Only people who can open it get to see it",
                     })
                   : toast.error("The link could not be copied"),
-              )
-            }
+              );
+            }}
           >
             <FaIcon name="link" className="w-3.5 h-3.5" />
-            Copy link
+            {file.publicLinkMode ? "Copy public link" : "Copy link"}
           </button>
           <button
             type="button"
@@ -144,6 +159,13 @@ export function ShareDialog({
               onChange={setSetting}
               onEveryone={(everyone) =>
                 void change({ access: "public", everyone })
+              }
+            />
+            <ExternalLinkChoice
+              mode={file.publicLinkMode ?? null}
+              token={file.publicLinkToken ?? null}
+              onChange={(publicLinkMode) =>
+                void change({ publicLinkMode }, { undo: false })
               }
             />
             {file.kind === "folder" && (
@@ -200,6 +222,122 @@ export function ShareDialog({
         )}
       </div>
     </HqDialog>
+  );
+}
+
+function ExternalLinkChoice({
+  mode,
+  token,
+  onChange,
+}: {
+  mode: PublicLinkMode | null;
+  token: string | null;
+  onChange: (next: PublicLinkMode | null) => void;
+}) {
+  const shareUrl = mode && token ? publicShareLink(token) : null;
+  const options: {
+    id: PublicLinkMode | null;
+    label: string;
+    detail: string;
+  }[] = [
+    { id: null, label: "Bolster only", detail: "Company members only" },
+    {
+      id: "google",
+      label: "Anyone with Google",
+      detail: "External viewers must sign in with Google",
+    },
+    {
+      id: "public",
+      label: "Anyone with the link",
+      detail: "Fully public, no login required",
+    },
+  ];
+  return (
+    <section
+      aria-label="External sharing"
+      className="rounded-(--b-radius) p-3 space-y-2.5"
+      style={{
+        border: "1px solid var(--b-line-card)",
+        background: "var(--b-cement-100)",
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <FaIcon
+          name="globe"
+          className="w-3.5 h-3.5 shrink-0"
+          style={{ color: "var(--b-pitch-600)" }}
+        />
+        <span
+          className="text-xs font-medium"
+          style={{ color: "var(--b-pitch)" }}
+        >
+          Share outside Bolster
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {options.map((opt) => {
+          const active = mode === opt.id;
+          return (
+            <button
+              key={opt.id ?? "off"}
+              type="button"
+              onClick={() => onChange(opt.id)}
+              title={opt.detail}
+              className="rounded-(--b-radius-control) px-2 py-1.5 text-left transition"
+              style={
+                active
+                  ? {
+                      background: "var(--b-selected-bg)",
+                      color: "var(--b-pitch)",
+                      border: "1px solid var(--b-focus)",
+                    }
+                  : {
+                      background: "var(--b-white)",
+                      color: "var(--b-pitch-600)",
+                      border: "1px solid var(--b-line-card)",
+                    }
+              }
+            >
+              <span className="block text-xs font-medium truncate">
+                {opt.label}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-[11px]" style={{ color: "var(--b-pitch-600)" }}>
+        {options.find((o) => o.id === mode)?.detail}
+      </p>
+      {shareUrl && (
+        <div
+          className="flex items-center gap-2 rounded-(--b-radius-control) px-2.5 py-1.5"
+          style={{
+            background: "var(--b-white)",
+            border: "1px solid var(--b-line-card)",
+          }}
+        >
+          <span
+            className="flex-1 min-w-0 truncate text-xs"
+            style={{ color: "var(--b-pitch)" }}
+          >
+            {shareUrl}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              void copyToClipboard(shareUrl).then((ok) =>
+                ok
+                  ? toast.message("Public link copied")
+                  : toast.error("Could not copy link"),
+              )
+            }
+            className="b-btn b-btn-ghost text-xs py-0.5 px-2 shrink-0"
+          >
+            Copy
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

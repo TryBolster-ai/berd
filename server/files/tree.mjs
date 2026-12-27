@@ -109,6 +109,10 @@ export function createTree({
       ownerId: file.owner_id,
       access: file.access,
       everyone,
+      publicLinkMode: file.public_link_mode ?? null,
+      publicLinkToken: file.public_link_mode
+        ? (file.public_link_token ?? null)
+        : null,
       isInFolder: Boolean(file.parent_id),
       role,
       onlyAsAdmin: access.onlyAsAdmin(userId, file.id),
@@ -385,7 +389,14 @@ export function createTree({
     async share(
       userId,
       id,
-      { access: setting, everyone, people = {}, ownerId },
+      {
+        access: setting,
+        everyone,
+        people = {},
+        ownerId,
+        publicLinkMode,
+        rotatePublicLink,
+      },
     ) {
       const { file, access } = await lookup.open(userId, id, "owner");
       const before = access.firstSeen([file.id]);
@@ -394,6 +405,11 @@ export function createTree({
         ![null, "public", "private"].includes(setting)
       )
         throw new FileError("A file is public or private");
+      if (
+        publicLinkMode !== undefined &&
+        ![null, "google", "public"].includes(publicLinkMode)
+      )
+        throw new FileError("Unknown external link setting");
       if (everyone !== undefined && !GIVEN_ROLES.includes(everyone))
         throw new FileError("HQ does not know that role");
       for (const role of Object.values(people))
@@ -416,6 +432,20 @@ export function createTree({
             everyone,
             file.id,
           ]);
+        if (publicLinkMode !== undefined || rotatePublicLink) {
+          const nextMode =
+            publicLinkMode !== undefined
+              ? publicLinkMode
+              : (file.public_link_mode ?? null);
+          const nextToken =
+            nextMode && (!file.public_link_token || rotatePublicLink)
+              ? crypto.randomBytes(24).toString("base64url")
+              : file.public_link_token;
+          await tx.exec(
+            "UPDATE hq_files SET public_link_mode = ?, public_link_token = ? WHERE id = ?",
+            [nextMode, nextToken ?? null, file.id],
+          );
+        }
         for (const [personId, role] of Object.entries(people))
           if (role === null)
             await tx.exec(

@@ -75,6 +75,11 @@ import { handleModelRoute } from "./models/routes.mjs";
 import { createMods } from "./mods/index.mjs";
 import { handleModHook, handleModRoute } from "./mods/routes.mjs";
 import { createFiles } from "./files/index.mjs";
+import {
+  createGuestCookieHeader,
+  deriveGuestSecret,
+  handlePublicShareRoute,
+} from "./files/publicShare.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { keepIdle } from "./idleConnections.mjs";
 import { createDatabases } from "./databases/index.mjs";
@@ -807,6 +812,14 @@ export function createHqServer(adapter = db, options = {}) {
     },
   });
 
+  // Stable HMAC secret for signed external-guest cookies (derived from vault key or fallback).
+  const guestSecret = deriveGuestSecret(
+    process.env.BOLSTER_HQ_VAULT_KEY ||
+      process.env.HQ_VAULT_MASTER_KEY ||
+      vault.masterKeyHex ||
+      "bolster-hq-guest-share-secret",
+  );
+
   const apps = createApps({
     apps: [
       ...workflows.apps,
@@ -1071,11 +1084,14 @@ export function createHqServer(adapter = db, options = {}) {
       if (req.method === "GET" && pathname === "/api/v1/auth/google/start") {
         try {
           const returnTo = url.searchParams.get("returnTo") || requestOrigin;
-          const desktopMode = url.searchParams.get("mode") === "desktop";
+          const mode = url.searchParams.get("mode") || "";
+          const desktopMode = mode === "desktop";
+          const guestMode = mode === "guest";
           const started = await googleSso.createAuthorizationUrl({
             returnTo,
             requestOrigin,
             desktopMode,
+            guestMode,
           });
           if (url.searchParams.get("format") === "json" || desktopMode) {
             return sendJson(res, 200, started);
@@ -1120,6 +1136,23 @@ export function createHqServer(adapter = db, options = {}) {
             state,
             requestOrigin,
           });
+          if ("guest" in result) {
+            const cookie = createGuestCookieHeader(
+              result.guest,
+              guestSecret,
+              requestOrigin.startsWith("https://"),
+            );
+            const target =
+              result.returnTo && result.returnTo.startsWith("/")
+                ? `${requestOrigin}${result.returnTo}`
+                : result.returnTo || requestOrigin;
+            res.writeHead(302, {
+              Location: target,
+              "Set-Cookie": cookie,
+            });
+            res.end();
+            return;
+          }
           if (wantsJson && !("desktopAnswer" in result)) {
             return sendJson(res, 200, result);
           }
@@ -1151,6 +1184,22 @@ export function createHqServer(adapter = db, options = {}) {
           res.end();
           return;
         }
+      }
+
+      if (
+        await handlePublicShareRoute({
+          req,
+          res,
+          pathname,
+          url,
+          db: adapter,
+          blobStore,
+          getBolsterUserId: async () =>
+            (await authenticateRequest(req))?.user?.id ?? null,
+          guestSecret,
+        })
+      ) {
+        return;
       }
 
       if (req.method === "POST" && pathname === "/api/v1/auth/google/desktop") {
