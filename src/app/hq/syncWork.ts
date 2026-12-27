@@ -1,9 +1,10 @@
 import {
   getStoredAuthToken,
-  resolveHqServerUrl,
+  resolveControlPlaneBaseUrl,
 } from "@/features/bolster-hq/platform/bridge";
 import type { Change } from "@/features/bolster-hq/products/types";
 import { productApi } from "@/features/bolster-hq/products/useProducts";
+import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import {
   hqCollectWorkspaceSend,
   hqPrepareWorkspace,
@@ -54,7 +55,9 @@ export async function syncWorkWithMain(
     return res;
   }
 
-  const serverUrl = resolveHqServerUrl();
+  const serverUrl = resolveControlPlaneBaseUrl(
+    useBolsterHqStore.getState().controlPlaneUrl,
+  );
   const authToken = getStoredAuthToken() ?? "";
   await hqRemoveWorkspace(change.id, work.folder);
   const prepared = await hqPrepareWorkspace({
