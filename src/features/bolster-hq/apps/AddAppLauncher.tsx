@@ -5,12 +5,16 @@ import {
   openWorkspaceTab,
   useWorkspaceBrowser,
 } from "../browser/useWorkspaceBrowser";
-import { FaIcon } from "../components/FaIcon";
+import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
+import { useDatabases } from "../databases/useDatabases";
+import { makeNew } from "../files/drive/actions";
+import { useOffice } from "../files/hasOffice";
+import type { NewFileKind } from "../files/types";
 import { dmThreadKey } from "../lib/directMessages";
 import { useMay } from "../lib/permissions";
-import { useDatabases } from "../databases/useDatabases";
 import { useMods } from "../mods/useMods";
+import { openAllProducts } from "../products/useProducts";
 import { canUserSeeAgent, useBolsterHqStore } from "../store/useBolsterHqStore";
 import { useAddingTo } from "./addingTo";
 import { useAddToSidebar } from "./AppDialog";
@@ -596,8 +600,120 @@ export function AddAppLauncher({
           </button>
         </div>
 
+        {/* Create new strip — quick access to HQ creation actions right above sidebar tools */}
+        {!trimmed && (
+          <div className="mt-8 w-full">
+            <div className="mb-2.5 flex items-center justify-between px-1">
+              <span
+                className="text-xs font-medium"
+                style={{ color: "var(--b-pitch-500)" }}
+              >
+                Create new
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { label: "Page", icon: "fileText", fileKind: "page" },
+                  ...(useOffice.getState().isThere
+                    ? ([
+                        {
+                          label: "Document",
+                          icon: "fileWord",
+                          fileKind: "document",
+                        },
+                        {
+                          label: "Spreadsheet",
+                          icon: "fileExcel",
+                          fileKind: "sheet",
+                        },
+                        {
+                          label: "Slides",
+                          icon: "filePowerpoint",
+                          fileKind: "slides",
+                        },
+                      ] as const)
+                    : []),
+                  { label: "Database", icon: "table", fileKind: "database" },
+                  { label: "Folder", icon: "folderPlus", fileKind: "folder" },
+                ] as ReadonlyArray<{
+                  label: string;
+                  icon: FaIconName;
+                  fileKind: NewFileKind;
+                }>
+              ).map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    closeAppsView();
+                    void makeNew(item.fileKind, { parentId: null });
+                  }}
+                  className="b-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-(--b-cement-100)"
+                  style={{ color: "var(--b-pitch)" }}
+                >
+                  <FaIcon
+                    name={item.icon}
+                    className="w-3.5 h-3.5"
+                    style={{ color: "var(--b-pitch-600)" }}
+                  />
+                  {item.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  closeAppsView();
+                  openAllProducts();
+                }}
+                className="b-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-(--b-cement-100)"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                <FaIcon
+                  name="box"
+                  className="w-3.5 h-3.5"
+                  style={{ color: "var(--b-pitch-600)" }}
+                />
+                Product
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("https://");
+                  inputRef.current?.focus();
+                }}
+                className="b-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-(--b-cement-100)"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                <FaIcon
+                  name="globe"
+                  className="w-3.5 h-3.5"
+                  style={{ color: "var(--b-pitch-600)" }}
+                />
+                Website
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeAppsView();
+                  useMods.getState().openPanel(null);
+                }}
+                className="b-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-(--b-cement-100)"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                <FaIcon
+                  name="sparkles"
+                  className="w-3.5 h-3.5"
+                  style={{ color: "var(--b-pitch-600)" }}
+                />
+                Mini-app / Mod
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Pin tools to your sidebar Grid */}
-        <div className="mt-9 w-full">
+        <div className="mt-7 w-full">
           <div className="mb-3 flex items-center justify-between px-1">
             <span
               className="text-xs font-medium"

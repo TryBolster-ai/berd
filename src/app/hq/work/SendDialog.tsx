@@ -26,7 +26,6 @@ import {
   useParcels,
 } from "../sendWork";
 import { useIsLookedAt } from "../useLook";
-import { isManagedWork } from "../workFolder";
 import { Lines } from "./Lines";
 import { lastSummary } from "./lastSummary";
 
@@ -35,6 +34,12 @@ const DOING: Record<SendStep, string> = {
   sending: "Sending it to GitHub. The project may check it first",
   opening: "Asking for the pull request",
 };
+
+const cleanSummary = (raw: string) =>
+  raw
+    .replace(/\[([^\]]+)\]\(file:\/\/[^)]+\)/g, "$1")
+    .replace(/file:\/\/\S+/g, "")
+    .trim();
 
 /** The words that go with a change, and the last look before it leaves this computer. What
     is typed is kept with the change until it was sent, also when HQ is closed or starts
@@ -89,12 +94,18 @@ export function SendDialog({
   } = useAction();
   const [suggested] = useState<Words>(() => ({
     title: change.title,
-    what: lastSummary(
-      useChatStore.getState().messagesBySession[work.sessionId] ?? [],
+    what: cleanSummary(
+      lastSummary(
+        useChatStore.getState().messagesBySession[work.sessionId] ?? [],
+      ),
     ),
     tryIt: "",
   }));
   const [looked, setLooked] = useState(false);
+  const [launchMode, setLaunchMode] = useState<MergeChoice>(false);
+  const [showMore, setShowMore] = useState(() =>
+    Boolean(work.words?.tryIt?.trim()),
+  );
   const { step, failure, isLost } = parcel ?? {};
   const words = work.words ?? suggested;
   const edit = (patch: Partial<Words>) =>
@@ -242,73 +253,83 @@ export function SendDialog({
           <Button kind="quiet" onClick={onClose}>
             {step ? "Close" : "Cancel"}
           </Button>
-          {mayMerge && (
-            <>
-              <Button
-                disabled={Boolean(step) || !ready || !isLookedAt}
-                onClick={() => void send("now")}
-              >
-                Push & merge now
-              </Button>
-              <Button
-                disabled={Boolean(step) || !ready || !isLookedAt}
-                onClick={() => void send("whenReady")}
-              >
-                Send, and merge once the checks pass
-              </Button>
-            </>
-          )}
           <Button
             kind="main"
             icon="parachute"
             disabled={Boolean(step) || !ready || !isLookedAt}
-            onClick={() => void send(false)}
+            onClick={() => void send(mayMerge ? launchMode : false)}
           >
-            {failure ? "Deploy again" : "Deploy"}
+            {failure
+              ? "Deploy again"
+              : mayMerge && launchMode === "now"
+                ? "Deploy now"
+                : "Deploy"}
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <p className="text-sm">
-          <Lines files={files} /> lines go to {work.repo} on GitHub as a pull
-          request,{" "}
-          {isManagedWork(work)
-            ? "through Bolster HQ"
-            : "with your own sign-in there"}
-          . The tests run, and then a person merges it. Whoever can read{" "}
-          {work.repo} can read this too.
+        <p className="text-sm" style={{ color: "var(--b-pitch-600)" }}>
+          <Lines files={files} /> changed in {work.repo}
+          {isHq ? " — launches an update for everyone once merged." : "."}
         </p>
-        {autoManage && deployConfig && (
-          <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className="text-xs font-medium"
-                style={{ color: "var(--b-pitch)" }}
-              >
-                Deploy target
-              </span>
-              {product?.mayDecide && (
-                <Button
-                  kind="quiet"
-                  icon="plus"
-                  disabled={creatingRelease || Boolean(step)}
-                  onClick={createRelease}
-                >
-                  New release-{deployConfig.nextReleaseNumber}
-                </Button>
-              )}
-            </div>
+        <Labelled label="Title">
+          <input
+            value={words.title}
+            onChange={(e) => edit({ title: e.target.value })}
+            maxLength={LONGEST.title}
+            className={INPUT_CLASS}
+          />
+        </Labelled>
+        <Labelled
+          label="What people get from it"
+          help="Plain summary — no customer or staff names."
+        >
+          <textarea
+            rows={4}
+            value={words.what}
+            onChange={(e) => edit({ what: e.target.value })}
+            maxLength={LONGEST.what}
+            className={INPUT_CLASS}
+          />
+        </Labelled>
+
+        {mayMerge && (
+          <div className="space-y-1.5">
+            <span
+              className="block text-xs font-medium"
+              style={{ color: "var(--b-pitch)" }}
+            >
+              When to launch
+            </span>
             <div className="grid gap-1.5 sm:grid-cols-3">
-              {deployOptions.map((opt) => {
-                const picked = activeKey === opt.key;
+              {(
+                [
+                  {
+                    id: false as MergeChoice,
+                    label: "Review first",
+                    detail: "Check it before going live",
+                  },
+                  {
+                    id: "whenReady" as MergeChoice,
+                    label: "Auto-launch",
+                    detail: "Go live once checks pass",
+                  },
+                  {
+                    id: "now" as MergeChoice,
+                    label: "Launch now",
+                    detail: "Merge & ship right away",
+                  },
+                ] as const
+              ).map((opt) => {
+                const picked = launchMode === opt.id;
                 return (
                   <button
-                    key={opt.key}
+                    key={String(opt.id)}
                     type="button"
                     aria-pressed={picked}
-                    onClick={() => setSelectedTarget(opt.choice)}
-                    className="text-left rounded-(--b-radius) px-2.5 py-2 border transition"
+                    onClick={() => setLaunchMode(opt.id)}
+                    className="text-left rounded-(--b-radius) px-3 py-2 border transition"
                     style={
                       picked
                         ? {
@@ -322,98 +343,151 @@ export function SendDialog({
                     }
                   >
                     <div
-                      className="text-xs font-medium truncate"
+                      className="text-xs font-medium"
                       style={{ color: "var(--b-pitch)" }}
                     >
-                      {opt.label}{" "}
-                      <span
-                        className="font-normal"
-                        style={{ color: "var(--b-pitch-600)" }}
-                      >
-                        ({opt.branch})
-                      </span>
+                      {opt.label}
                     </div>
-                    <Muted className="block truncate mt-0.5">
-                      {opt.detail}
-                    </Muted>
+                    <Muted className="block mt-0.5">{opt.detail}</Muted>
                   </button>
                 );
               })}
             </div>
-            <ErrorText>{releaseError}</ErrorText>
           </div>
         )}
-        <Labelled label="Title">
-          <input
-            value={words.title}
-            onChange={(e) => edit({ title: e.target.value })}
-            maxLength={LONGEST.title}
-            className={INPUT_CLASS}
-          />
-        </Labelled>
-        <Labelled
-          label="What people get from it"
-          help="No names of customers or of people who work here"
-        >
-          <textarea
-            rows={6}
-            value={words.what}
-            onChange={(e) => edit({ what: e.target.value })}
-            maxLength={LONGEST.what}
-            className={INPUT_CLASS}
-          />
-        </Labelled>
-        <Labelled label="How somebody can try it" optional>
-          <textarea
-            rows={2}
-            value={words.tryIt}
-            onChange={(e) => edit({ tryIt: e.target.value })}
-            maxLength={LONGEST.tryIt}
-            className={INPUT_CLASS}
-          />
-        </Labelled>
-        <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
-          <label className="flex items-start gap-2 text-sm cursor-pointer">
-            <input
-              type="checkbox"
-              checked={uxTest}
-              onChange={(e) => setUxTest(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span>
-              <span className="font-medium" style={{ color: "var(--b-pitch)" }}>
-                Run automated UX review on live preview
-              </span>
-              <Muted className="block mt-0.5">
-                Diffs this deploy against its target branch, walks affected User
-                Flows in the live preview, and records video + annotated
-                screenshots.
-              </Muted>
-            </span>
-          </label>
-          {uxTest && (
-            <label className="flex items-start gap-2 text-sm pl-6 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoHeal}
-                onChange={(e) => setAutoHeal(e.target.checked)}
-                className="mt-0.5"
-              />
-              <span>
-                <span
-                  className="font-medium"
-                  style={{ color: "var(--b-pitch)" }}
-                >
-                  Auto-heal discovered UX issues
-                </span>
-                <Muted className="block mt-0.5">
-                  Automatically fixes UX confusion, bugs, inconsistency, or
-                  clutter found during the walkthrough and re-verifies.
-                </Muted>
-              </span>
-            </label>
-          )}
+
+        <div>
+          <button
+            type="button"
+            aria-expanded={showMore}
+            onClick={() => setShowMore((v) => !v)}
+            className="text-xs font-medium hover:underline"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
+            {showMore ? "Hide more options" : "More options"}
+          </button>
         </div>
+
+        {showMore && (
+          <div className="space-y-3 pt-1">
+            {autoManage && deployConfig && (
+              <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    className="text-xs font-medium"
+                    style={{ color: "var(--b-pitch)" }}
+                  >
+                    Deploy target
+                  </span>
+                  {product?.mayDecide && (
+                    <Button
+                      kind="quiet"
+                      icon="plus"
+                      disabled={creatingRelease || Boolean(step)}
+                      onClick={createRelease}
+                    >
+                      New release-{deployConfig.nextReleaseNumber}
+                    </Button>
+                  )}
+                </div>
+                <div className="grid gap-1.5 sm:grid-cols-3">
+                  {deployOptions.map((opt) => {
+                    const picked = activeKey === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        aria-pressed={picked}
+                        onClick={() => setSelectedTarget(opt.choice)}
+                        className="text-left rounded-(--b-radius) px-2.5 py-2 border transition"
+                        style={
+                          picked
+                            ? {
+                                borderColor: "var(--b-focus)",
+                                background: "var(--b-selected-bg)",
+                              }
+                            : {
+                                borderColor: "var(--b-line-card)",
+                                background: "var(--b-white)",
+                              }
+                        }
+                      >
+                        <div
+                          className="text-xs font-medium truncate"
+                          style={{ color: "var(--b-pitch)" }}
+                        >
+                          {opt.label}{" "}
+                          <span
+                            className="font-normal"
+                            style={{ color: "var(--b-pitch-600)" }}
+                          >
+                            ({opt.branch})
+                          </span>
+                        </div>
+                        <Muted className="block truncate mt-0.5">
+                          {opt.detail}
+                        </Muted>
+                      </button>
+                    );
+                  })}
+                </div>
+                <ErrorText>{releaseError}</ErrorText>
+              </div>
+            )}
+            <Labelled label="How somebody can try it" optional>
+              <textarea
+                rows={2}
+                value={words.tryIt}
+                onChange={(e) => edit({ tryIt: e.target.value })}
+                maxLength={LONGEST.tryIt}
+                className={INPUT_CLASS}
+              />
+            </Labelled>
+            <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
+              <label className="flex items-start gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={uxTest}
+                  onChange={(e) => setUxTest(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span
+                    className="font-medium"
+                    style={{ color: "var(--b-pitch)" }}
+                  >
+                    Run automated UX review on live preview
+                  </span>
+                  <Muted className="block mt-0.5">
+                    Walks affected screens in preview and flags UX issues before
+                    merging.
+                  </Muted>
+                </span>
+              </label>
+              {uxTest && (
+                <label className="flex items-start gap-2 text-sm pl-6 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoHeal}
+                    onChange={(e) => setAutoHeal(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span
+                      className="font-medium"
+                      style={{ color: "var(--b-pitch)" }}
+                    >
+                      Auto-heal discovered UX issues
+                    </span>
+                    <Muted className="block mt-0.5">
+                      Automatically fixes issues found during the walkthrough.
+                    </Muted>
+                  </span>
+                </label>
+              )}
+            </div>
+          </div>
+        )}
         {leak && (
           <ErrorText>
             There is a key or password in {leak}. It has to come out before this
@@ -464,19 +538,10 @@ export function SendDialog({
           </div>
         )}
         {!failure && !step && (
-          <div className="space-y-1">
-            <Muted className="block">
-              Everything in its folder goes along, also what you changed
-              yourself. Any red or missing check, sensitive file notice, or
-              conflict stops an automatic merge and asks you first.
-            </Muted>
-            {isHq && mayMerge && (
-              <Muted className="block">
-                This is Bolster HQ itself: merging it releases the update to
-                everyone in the company once the checks on main pass.
-              </Muted>
-            )}
-          </div>
+          <Muted className="block">
+            Any failed check or conflict stops an automatic launch and asks you
+            first.
+          </Muted>
         )}
       </div>
     </HqDialog>

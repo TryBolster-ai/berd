@@ -837,8 +837,12 @@ describe("a change on this computer", () => {
     it("still has what was typed after HQ started again", async () => {
       const { unmount } = showWork();
       const field = { name: /How somebody can try it/ };
+      const first = await openIt();
+      await userEvent.click(
+        within(first).getByRole("button", { name: "More options" }),
+      );
       await userEvent.type(
-        within(await openIt()).getByRole("textbox", field),
+        within(first).getByRole("textbox", field),
         "Open the map",
       );
       unmount();

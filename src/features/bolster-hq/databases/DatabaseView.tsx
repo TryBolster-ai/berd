@@ -1,7 +1,6 @@
 import { sql } from "@codemirror/lang-sql";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorView, keymap } from "@codemirror/view";
-import { basicSetup } from "codemirror";
+import { basicSetup, EditorView } from "codemirror";
 import { useEffect, useRef, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
@@ -219,23 +218,27 @@ function QueryPane({
         basicSetup,
         oneDark,
         sql({ schema }),
-        keymap.of([
-          {
-            key: "Mod-Enter",
-            run: () => {
-              void runRef.current(false);
-              return true;
-            },
+        EditorView.updateListener.of(
+          (u: {
+            docChanged: boolean;
+            state: { doc: { toString(): string } };
+          }) => {
+            if (u.docChanged) setScript(u.state.doc.toString());
           },
-        ]),
-        EditorView.updateListener.of((u) => {
-          if (u.docChanged) setScript(u.state.doc.toString());
-        }),
+        ),
       ],
       parent: host,
     });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        void runRef.current(false);
+      }
+    };
+    host.addEventListener("keydown", onKeyDown);
     viewRef.current = view;
     return () => {
+      host.removeEventListener("keydown", onKeyDown);
       view.destroy();
       viewRef.current = null;
     };
