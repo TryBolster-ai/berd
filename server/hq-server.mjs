@@ -78,6 +78,7 @@ import { createFiles } from "./files/index.mjs";
 import { handleFileRoute } from "./files/routes.mjs";
 import { keepIdle } from "./idleConnections.mjs";
 import { createDatabases } from "./databases/index.mjs";
+import { createHqWorkspaceAgentTools } from "./services/hqAgentTools.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
 import { createProducts } from "./products/index.mjs";
@@ -868,6 +869,8 @@ export function createHqServer(adapter = db, options = {}) {
       ...mods.agentTools,
       ...files.agentTools,
       ...products.agentTools,
+      ...databases.agentTools,
+      ...createHqWorkspaceAgentTools({ adapter, stuff }),
     ],
     db: adapter,
     vault,
