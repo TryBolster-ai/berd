@@ -754,5 +754,158 @@ export function productDesignAgentTools({ store, design, spec, github }) {
           },
         ]
       : []),
+    {
+      name: "product_list",
+      description:
+        "List all products in Bolster HQ with their ids, handles, repos, folders, deployment branch settings, and stage.",
+      inputSchema: { type: "object", properties: {} },
+      async run() {
+        const all = await store.list();
+        return {
+          products: all.map((p) => ({
+            id: p.id,
+            name: p.name,
+            handle: p.handle,
+            covers: p.covers,
+            stage: p.stage,
+            repos: p.repos.map((r) => ({
+              id: r.id,
+              repo: r.repo,
+              baseBranch: r.baseBranch,
+              liveBranch: r.liveBranch,
+              folders: r.folders,
+              access: r.access,
+            })),
+            deploy: p.settings.deploy,
+          })),
+        };
+      },
+    },
+    {
+      name: "product_create",
+      description:
+        "Create a new product in Bolster HQ (requires admin/decide permission). Optionally attach a GitHub repo and folder scope in the same call.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Product display name." },
+          covers: {
+            type: "string",
+            description: "What screens/jobs/parts of the codebase it covers.",
+          },
+          repo: {
+            type: "string",
+            description:
+              "Optional owner/name GitHub repo to attach immediately (reuses the first connected GitHub account when connectionId is omitted).",
+          },
+          connectionId: { type: "string" },
+          baseBranch: { type: "string" },
+          liveBranch: { type: "string" },
+          folders: {
+            type: "array",
+            items: { type: "string" },
+            description: "Optional repo subfolders this product owns.",
+          },
+        },
+        required: ["name"],
+      },
+      async run(args = {}, ctx = {}) {
+        const userId = ctx.userId;
+        if (userId && userId !== "local" && userId !== "system") {
+          await store.mustBeAdmin(userId);
+        }
+        const created = await spec.create({
+          name: String(args.name || "").trim(),
+          covers: String(args.covers || "").trim(),
+        });
+        let product = created.product ?? created;
+        if (args.repo) {
+          await spec.addRepo(product, {
+            repo: String(args.repo).trim(),
+            ...(args.connectionId ? { connectionId: args.connectionId } : {}),
+            ...(args.baseBranch ? { baseBranch: args.baseBranch } : {}),
+            ...(args.liveBranch ? { liveBranch: args.liveBranch } : {}),
+            ...(Array.isArray(args.folders) ? { folders: args.folders } : {}),
+          });
+          product = (await store.get(product.id)) ?? product;
+        }
+        return { ok: true, product };
+      },
+    },
+    {
+      name: "product_add_repo",
+      description:
+        "Attach a GitHub repository (and optional folder scope) to an existing Bolster HQ product.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          productId: { type: "string" },
+          repo: { type: "string", description: "owner/name on GitHub" },
+          connectionId: { type: "string" },
+          baseBranch: { type: "string" },
+          liveBranch: { type: "string" },
+          folders: { type: "array", items: { type: "string" } },
+          access: { type: "string", enum: ["change", "read"] },
+        },
+        required: ["productId", "repo"],
+      },
+      async run(args = {}, ctx = {}) {
+        const { product } = await resolveProduct(args.productId);
+        await authorizeWrite(ctx.userId, product);
+        await spec.addRepo(product, {
+          repo: String(args.repo).trim(),
+          ...(args.connectionId ? { connectionId: args.connectionId } : {}),
+          ...(args.baseBranch ? { baseBranch: args.baseBranch } : {}),
+          ...(args.liveBranch ? { liveBranch: args.liveBranch } : {}),
+          ...(Array.isArray(args.folders) ? { folders: args.folders } : {}),
+          ...(args.access ? { access: args.access } : {}),
+        });
+        return { ok: true, product: await store.get(product.id) };
+      },
+    },
+    {
+      name: "product_update",
+      description:
+        "Update a product's name, coverage description, bug-sorting words, or settings (including deployment branches auto-manage config).",
+      inputSchema: {
+        type: "object",
+        properties: {
+          productId: { type: "string" },
+          name: { type: "string" },
+          covers: { type: "string" },
+          words: { type: "array", items: { type: "string" } },
+          settings: { type: "object" },
+        },
+        required: ["productId"],
+      },
+      async run(args = {}, ctx = {}) {
+        const { product } = await resolveProduct(args.productId);
+        await authorizeWrite(ctx.userId, product);
+        const { productId: _productId, ...patch } = args;
+        await spec.update(product, patch);
+        return { ok: true, product: await store.get(product.id) };
+      },
+    },
+    {
+      name: "product_create_release_target",
+      description:
+        "Create a new isolated release-1xxx branch and staging endpoint off a product's Live branch.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          productId: { type: "string" },
+          name: { type: "string" },
+          fromBranch: { type: "string" },
+          endpointUrl: { type: "string" },
+        },
+        required: ["productId"],
+      },
+      async run(args = {}, ctx = {}) {
+        const { product } = await resolveProduct(args.productId);
+        await authorizeWrite(ctx.userId, product);
+        const { productId: _productId, ...input } = args;
+        return spec.createReleaseTarget(product, input);
+      },
+    },
   ];
 }
