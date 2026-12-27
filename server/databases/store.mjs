@@ -5,7 +5,7 @@ export const DB_ENGINES = ["mysql", "postgres", "sqlite", "dynamodb", "redis"];
 /** Ensures the `hq_databases` table exists on both SQLite and PostgreSQL without
     requiring a manual migration. */
 export async function ensureDatabasesSchema(adapter) {
-  await adapter.execute(`
+  await adapter.exec(`
     CREATE TABLE IF NOT EXISTS hq_databases (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -85,7 +85,7 @@ export function publicDatabase(db, personId) {
 export function createDatabaseStore(adapter) {
   return {
     async listFor(personId) {
-      const rows = await adapter.query(
+      const rows = await adapter.queryAll(
         "SELECT * FROM hq_databases ORDER BY updated_at DESC",
       );
       return rows
@@ -112,7 +112,7 @@ export function createDatabaseStore(adapter) {
     }) {
       const id = `db-${crypto.randomBytes(8).toString("hex")}`;
       const now = new Date().toISOString();
-      await adapter.execute(
+      await adapter.exec(
         `INSERT INTO hq_databases
           (id, name, engine, config_json, secret_handle, owner_id, visibility, members_json, saved_queries_json, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?)`,
@@ -156,7 +156,7 @@ export function createDatabaseStore(adapter) {
             ? patch.savedQueries
             : existing.savedQueries,
       };
-      await adapter.execute(
+      await adapter.exec(
         `UPDATE hq_databases
          SET name = ?, engine = ?, config_json = ?, secret_handle = ?, visibility = ?, members_json = ?, saved_queries_json = ?, updated_at = ?
          WHERE id = ?`,
@@ -176,7 +176,7 @@ export function createDatabaseStore(adapter) {
     },
 
     async remove(id) {
-      await adapter.execute("DELETE FROM hq_databases WHERE id = ?", [id]);
+      await adapter.exec("DELETE FROM hq_databases WHERE id = ?", [id]);
     },
   };
 }

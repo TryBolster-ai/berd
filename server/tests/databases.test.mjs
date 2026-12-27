@@ -23,10 +23,10 @@ before(async () => {
 
   hqSqlite = new DatabaseSync(":memory:");
   const adapter = {
-    async execute(sql, params = []) {
+    async exec(sql, params = []) {
       hqSqlite.prepare(sql).run(...params);
     },
-    async query(sql, params = []) {
+    async queryAll(sql, params = []) {
       return hqSqlite.prepare(sql).all(...params);
     },
     async queryOne(sql, params = []) {
