@@ -267,6 +267,11 @@ export function createWork({
       });
     },
 
+    async rename(change, title) {
+      const nextTitle = neededLine(title, "A title", LONGEST.title);
+      return move(change, change.status, { title: nextTitle });
+    },
+
     /** `coder` is a person who begins it on their own computer. It is theirs from the
         start then, without a moment in which somebody else could take it. `attempt` is the
         press of Start it came from, of which there can be only one. */

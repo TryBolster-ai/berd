@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
+import { toast } from "sonner";
 import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { openExternalUrl } from "@/features/bolster-hq/platform/bridge";
 import type {
@@ -6,7 +7,10 @@ import type {
   Product,
   ProductTab,
 } from "@/features/bolster-hq/products/types";
-import { openProduct } from "@/features/bolster-hq/products/useProducts";
+import {
+  openProduct,
+  productApi,
+} from "@/features/bolster-hq/products/useProducts";
 import { openChange } from "@/features/bolster-hq/products/work/changes";
 import {
   setPermissionMode,
@@ -32,8 +36,9 @@ import {
   useLocalWork,
 } from "../localWork";
 
-/** Compact single-line header above the conversation: product breadcrumb (`Product > Code`)
-    on the left, and the sidebar toggle, send button, and overflow menu on the right.
+/** Compact single-line header above the conversation: product breadcrumb
+    (`Product > Build > <editable session name>`) on the left, and the sidebar toggle,
+    deploy button, and overflow menu on the right.
     Matches the 40px height of the side panel's tab strip so both align cleanly at the top. */
 export function WorkHeader({
   product,
@@ -59,6 +64,39 @@ export function WorkHeader({
   onDrop?: () => void;
   onCleanUp: () => void;
 }) {
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(change.title);
+  const [savingTitle, setSavingTitle] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  const startEditingTitle = () => {
+    setTitleDraft(change.title);
+    setEditingTitle(true);
+    requestAnimationFrame(() => {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    });
+  };
+
+  const commitTitle = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (savingTitle) return;
+    const trimmed = titleDraft.trim();
+    if (!trimmed || trimmed === change.title) {
+      setEditingTitle(false);
+      return;
+    }
+    setSavingTitle(true);
+    try {
+      await productApi.renameChange(change, trimmed);
+      setEditingTitle(false);
+    } catch (err) {
+      toast.error(wordsOf(err) || "Could not rename session");
+    } finally {
+      setSavingTitle(false);
+    }
+  };
+
   const tabs: { id: ProductTab; name: string }[] = [
     ...(product.stage !== "on"
       ? [{ id: "setup" as const, name: "Set up" }]
@@ -84,7 +122,7 @@ export function WorkHeader({
     >
       <nav
         aria-label="Product breadcrumb"
-        className="flex items-center gap-1.5 min-w-0"
+        className="flex items-center gap-1 min-w-0 flex-1"
       >
         <button
           type="button"
@@ -97,7 +135,7 @@ export function WorkHeader({
             })
           }
           title={`${product.name} — ${change.title}${status ? ` (${status})` : ""}`}
-          className="inline-flex items-center gap-1.5 min-w-0 rounded-md px-1.5 py-1 text-sm font-medium b-hover-btn"
+          className="inline-flex items-center gap-1.5 shrink-0 rounded-md px-1.5 py-1 text-sm font-medium b-hover-btn"
           style={{ color: "var(--b-pitch)" }}
         >
           <FaIcon
@@ -105,7 +143,7 @@ export function WorkHeader({
             className="w-3.5 h-3.5 shrink-0"
             style={{ color: "var(--b-pitch-600)" }}
           />
-          <span className="truncate">{product.name}</span>
+          <span className="truncate max-w-32">{product.name}</span>
         </button>
         <FaIcon
           name="chevronRight"
@@ -119,7 +157,7 @@ export function WorkHeader({
               className="inline-flex items-center gap-1 shrink-0 rounded-md px-1.5 py-1 text-sm font-medium b-hover-btn"
               style={{ color: "var(--b-pitch)" }}
             >
-              <span>Code</span>
+              <span>Build</span>
               <FaIcon
                 name="chevronDown"
                 className="w-2.5 h-2.5 shrink-0"
@@ -156,10 +194,69 @@ export function WorkHeader({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <FaIcon
+          name="chevronRight"
+          className="w-2.5 h-2.5 shrink-0"
+          style={{ color: "var(--b-pitch-600)" }}
+        />
+        {editingTitle ? (
+          <form
+            onSubmit={(e) => void commitTitle(e)}
+            className="min-w-0 flex-1 max-w-xs"
+          >
+            <input
+              ref={titleInputRef}
+              type="text"
+              value={titleDraft}
+              maxLength={140}
+              disabled={savingTitle}
+              aria-label="Session name"
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => void commitTitle()}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.stopPropagation();
+                  setEditingTitle(false);
+                }
+              }}
+              className="w-full min-w-0 rounded-md px-1.5 py-0.5 text-sm font-medium outline-none"
+              style={{
+                background: "var(--b-cement-100)",
+                color: "var(--b-pitch)",
+                border: "1px solid var(--b-focus)",
+              }}
+            />
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={startEditingTitle}
+            title="Click to rename session"
+            className="group inline-flex items-center gap-1.5 min-w-0 rounded-md px-1.5 py-1 text-sm font-medium b-hover-btn text-left"
+            style={{ color: "var(--b-pitch)" }}
+          >
+            <span className="truncate">{change.title}</span>
+            <FaIcon
+              name="pencil"
+              className="w-2.5 h-2.5 shrink-0 opacity-0 group-hover:opacity-60 transition-opacity"
+              style={{ color: "var(--b-pitch-600)" }}
+            />
+          </button>
+        )}
       </nav>
       <div className="ml-auto flex items-center gap-1.5 shrink-0">
         {children}
-        <More {...{ change, onSync, syncing, baseBranch, onDrop, onCleanUp }} />
+        <More
+          {...{
+            change,
+            onRename: startEditingTitle,
+            onSync,
+            syncing,
+            baseBranch,
+            onDrop,
+            onCleanUp,
+          }}
+        />
       </div>
     </header>
   );
@@ -195,6 +292,7 @@ export function Asks({
 
 function More({
   change,
+  onRename,
   onSync,
   syncing,
   baseBranch,
@@ -202,6 +300,7 @@ function More({
   onCleanUp,
 }: {
   change: Change;
+  onRename: () => void;
   onSync?: () => void;
   syncing?: boolean;
   baseBranch?: string;
@@ -224,6 +323,7 @@ function More({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onRename}>Rename session</DropdownMenuItem>
         {onSync && (
           <DropdownMenuItem disabled={syncing} onSelect={onSync}>
             {syncing

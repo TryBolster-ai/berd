@@ -235,7 +235,12 @@ export function createRoutes(products) {
       "/changes/:id",
       async (ask) => {
         const { change } = await forChange(ask, { mustDecide: true });
-        await work.choose(change, ask.body);
+        if (typeof ask.body?.title === "string") {
+          await work.rename(change, ask.body.title);
+        }
+        if (ask.body?.deep !== undefined || ask.body?.agents !== undefined) {
+          await work.choose(change, ask.body);
+        }
       },
     ],
     [

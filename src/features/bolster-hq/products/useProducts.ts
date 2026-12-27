@@ -431,6 +431,8 @@ export const productApi = {
       deep: how.deep,
       agents: asked(how.agents),
     }),
+  renameChange: (change_: Change, title: string) =>
+    change(change_.productId, "PATCH", `/changes/${change_.id}`, { title }),
 
   makePlan: (change_: Change) =>
     change(change_.productId, "POST", `/changes/${change_.id}/plan`, {}),

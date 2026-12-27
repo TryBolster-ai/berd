@@ -653,8 +653,8 @@ describe("a change on this computer", () => {
     expect(await screen.findByText("The conversation s1")).toBeVisible();
     const header = screen.getByRole("banner");
     expect(header).toHaveTextContent("Boats");
-    expect(header).toHaveTextContent("Code");
-    expect(header).not.toHaveTextContent("Show the tide");
+    expect(header).toHaveTextContent("Build");
+    expect(header).toHaveTextContent("Show the tide");
     expect(within(header).getByTitle(/Your turn/)).toBeInTheDocument();
     // Permissions live in the composer toolbar, not the header.
     expect(
