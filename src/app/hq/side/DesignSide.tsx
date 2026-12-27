@@ -36,8 +36,8 @@ export function DesignSide({
   const agent = useAgentState(sessionId);
   const productId = detail.product.id;
 
-  // Refresh the canvas on open and while the coding agent is working so newly drawn
-  // mock-ups appear live even across multi-instance deployments or brief SSE drops.
+  // Refresh the canvas on open and once the agent finishes. Live mock-up updates already arrive
+  // over SSE; keep only a slow 30s safety fallback while visible instead of polling every 3s.
   useEffect(() => {
     void useProducts
       .getState()
@@ -47,11 +47,12 @@ export function DesignSide({
   useEffect(() => {
     if (agent === "idle") return;
     const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
       void useProducts
         .getState()
         .refresh(productId)
         .catch(() => {});
-    }, 3_000);
+    }, 30_000);
     return () => {
       window.clearInterval(timer);
       void useProducts

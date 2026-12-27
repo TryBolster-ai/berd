@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { getTryout, type Tryout } from "@/shared/api/tryout";
 
-/** How often it is asked how far it is. It prints a lot while it starts. */
-const ASK_EVERY = 1_000;
+/** Fast while starting (startup logs stream quickly); relaxed once running so we do not
+    copy full dev-server logs over IPC every second while the agent codes. */
+const ASK_WHILE_STARTING = 1_000;
+const ASK_WHILE_RUNNING = 3_000;
 
 const isSame = (a: Tryout | null | undefined, b: Tryout | null) =>
   a && b ? a.url === b.url && a.state === b.state && a.log === b.log : a === b;
@@ -12,7 +14,13 @@ const isSame = (a: Tryout | null | undefined, b: Tryout | null) =>
     it or HQ is closed. */
 export function useRun(folder: string) {
   const [run, setRun] = useState<Tryout | null>();
-  const goesOn = Boolean(run && run.state !== "stopped");
+  const runState = run?.state;
+  const pollMs =
+    runState === "starting"
+      ? ASK_WHILE_STARTING
+      : runState === "running"
+        ? ASK_WHILE_RUNNING
+        : 0;
   useEffect(() => {
     if (!folder) return;
     let isOld = false;
@@ -23,11 +31,11 @@ export function useRun(folder: string) {
     };
     void ask();
     // One that does not run changes only when somebody presses a button.
-    const timer = goesOn ? setInterval(ask, ASK_EVERY) : undefined;
+    const timer = pollMs ? setInterval(ask, pollMs) : undefined;
     return () => {
       isOld = true;
       clearInterval(timer);
     };
-  }, [folder, goesOn]);
+  }, [folder, pollMs]);
   return [run, setRun] as const;
 }

@@ -116,7 +116,10 @@ export function sayStillAtIt(
   const onChange = () => look(false);
   const timer = setInterval(() => look(true), AGAIN_AFTER);
   const stops = [
-    useChatStore.subscribe(onChange),
+    // Only react when session running states change, not on every streamed text token.
+    useChatStore.subscribe((now, before) => {
+      if (now.sessionStateById !== before.sessionStateById) look(false);
+    }),
     usePermissionQuestionStore.subscribe(onChange),
     useLocalWork.subscribe(onChange),
     () => clearInterval(timer),
