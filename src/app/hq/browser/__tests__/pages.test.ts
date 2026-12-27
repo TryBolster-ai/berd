@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openExternalUrl } from "@/features/bolster-hq/platform/bridge";
 import { connectBrowser, openBrowserPage } from "@/shared/api/browser";
 import * as pages from "../pages";
 import { useBrowser } from "../store";
@@ -7,6 +8,9 @@ import { changed } from "./examples";
 import * as app from "./fakeBrowser";
 
 vi.mock("@/shared/api/browser", () => import("./fakeBrowser"));
+vi.mock("@/features/bolster-hq/platform/bridge", () => ({
+  openExternalUrl: vi.fn(),
+}));
 
 const { openPage, movePage, closePage, closePagesOf, onPageWish } = pages;
 const get = (id: string) =>
@@ -207,6 +211,34 @@ describe("wishes from a page", () => {
     app.tell({ type: "key", page: id, key: "close" });
     expect(heard).toHaveBeenCalledExactlyOnceWith("close", id);
     stop();
+  });
+
+  it("hands Google sign-in popups from Preview straight to the real browser", async () => {
+    openPage("c1", url("http://127.0.0.1:1540/"), "preview:c1");
+    await settle();
+    app.tell({ type: "opened", page: "google-popup", by: "preview:c1" });
+    expect(get("google-popup")).toMatchObject({ openedBy: "preview:c1" });
+
+    const authUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=abc";
+    app.tell(changed("google-popup", authUrl));
+    await settle();
+
+    expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(authUrl);
+    expect(get("google-popup")).toBeUndefined();
+    expect(app.asked).toContainEqual(["close", "google-popup"]);
+  });
+
+  it("keeps non-Google popups from Preview in the panel", async () => {
+    openPage("c1", url("http://127.0.0.1:1540/"), "preview:c1");
+    await settle();
+    app.tell({ type: "opened", page: "docs-popup", by: "preview:c1" });
+    app.tell(changed("docs-popup", "https://example.com/docs"));
+    await settle();
+
+    expect(openExternalUrl).not.toHaveBeenCalled();
+    expect(get("docs-popup")).toMatchObject({
+      address: "https://example.com/docs",
+    });
   });
 });
 

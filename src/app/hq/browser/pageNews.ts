@@ -60,6 +60,7 @@ function withOpened(
     ...newPage(id, opener.changeId, { url: "about:blank" }),
     isAwake: true,
     loading: true,
+    openedBy: by,
   };
   return [...pages, opened];
 }

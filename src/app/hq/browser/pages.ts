@@ -10,7 +10,9 @@ import {
   type Target,
 } from "@/shared/api/browser";
 import { newId } from "@/features/bolster-hq/lib/ids";
+import { openExternalUrl } from "@/features/bolster-hq/platform/bridge";
 import { wordsOf } from "../failure";
+import { hostOf } from "./address";
 import { whoSleeps } from "./awake";
 import { askWhetherItCan, connected, onNews } from "./connection";
 import { letGo } from "./keyboard";
@@ -188,6 +190,18 @@ function hearNews(event: BrowserEvent) {
   useBrowser.setState(({ pages }) => ({ pages: applyNews(pages, event) }));
   const page = pageOf(event.page);
   switch (event.type) {
+    case "changed":
+      // Preview sign-in popups on Google cannot use macOS passkeys inside WKWebView, so hand
+      // them straight to the person's own browser and return to Preview while it waits.
+      // Previously this left a Google sign-in tab open in the panel where passkeys failed.
+      if (
+        page?.openedBy?.startsWith("preview:") &&
+        hostOf(event.address) === "accounts.google.com"
+      ) {
+        void openExternalUrl(event.address);
+        closePage(page.id);
+      }
+      return;
     case "opened":
       // Whoever opened it was closed at the same moment. Nobody would ever see it.
       if (!page) return end(event.page);

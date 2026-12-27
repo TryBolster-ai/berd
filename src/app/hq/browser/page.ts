@@ -26,6 +26,8 @@ export interface Page {
   /** The app holds it. One that sleeps is only an address here, and loads again when it is
       shown. */
   isAwake: boolean;
+  /** The page that opened this one (e.g. a sign-in popup from Preview). */
+  openedBy?: string;
 }
 
 export const newPage = (
