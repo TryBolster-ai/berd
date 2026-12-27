@@ -1,13 +1,13 @@
+import { useEffect, useState } from "react";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
+import { CATALOG } from "./catalog";
 
 /* The logo of every app in catalog.ts, as `logos/<id>.webp`: 96 by 96, and opaque to the
    edge, so that a dark logo can be seen in the dark too. The company's colours are kept.
 
-   They come with HQ and are never fetched from a logo service or from the app, because
-   that would tell it which tools the company uses. An app that is added to the catalog
-   needs one here, which a test keeps. Almost all of them used to show as two letters,
-   because only the few in Font Awesome had a logo. */
+   Built-in catalog apps always use their bundled logo; custom websites added by people
+   fetch their favicon with a clean fallback to initials when unreachable. */
 const LOGOS = new Map(
   Object.entries(
     // Files of their own: inside the code they would make HQ slower to start.
@@ -27,6 +27,72 @@ const ICONS = new Map<string, FaIconName>([
 /** Has no website in the catalog, so it goes by the logo of the place it is set up in. */
 const BORROWED = new Map([["google-sign-in", "google-admin"]]);
 
+const NON_ROUTABLE_HOST =
+  /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|.*\.(local|localhost|example|test|invalid))$/i;
+
+function normalizeHost(rawUrl: string): string | null {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    return u.hostname.toLowerCase().replace(/^www\./, "") || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Maps normalized catalog hostnames to their built-in app id so typed URLs like
+    `github.com` or `linear.app` automatically get their crisp built-in logo. */
+const CATALOG_BY_HOST: Map<string, string> = (() => {
+  const exact = new Map<string, string>();
+  const apexCounts = new Map<string, number>();
+  const apexToId = new Map<string, string>();
+  for (const app of CATALOG) {
+    const host = normalizeHost(app.url);
+    if (!host) continue;
+    if (!exact.has(host)) exact.set(host, app.id);
+    const parts = host.split(".");
+    if (parts.length >= 2) {
+      const apex = parts.slice(-2).join(".");
+      apexCounts.set(apex, (apexCounts.get(apex) ?? 0) + 1);
+      if (!apexToId.has(apex)) apexToId.set(apex, app.id);
+    }
+  }
+  // Only map an apex domain when it uniquely belongs to one catalog app (so e.g.
+  // `google.com` isn't mis-assigned to Gmail or Drive).
+  for (const [apex, id] of apexToId) {
+    if (apexCounts.get(apex) === 1 && !exact.has(apex)) {
+      exact.set(apex, id);
+    }
+  }
+  return exact;
+})();
+
+function catalogIdForUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const host = normalizeHost(url);
+  if (!host) return undefined;
+  if (host === "bolsterbuilt.com" || host.endsWith(".bolsterbuilt.com")) {
+    return "bolster";
+  }
+  const direct = CATALOG_BY_HOST.get(host);
+  if (direct) return direct;
+  const parts = host.split(".");
+  if (parts.length > 2) {
+    return CATALOG_BY_HOST.get(parts.slice(-2).join("."));
+  }
+  return undefined;
+}
+
+function faviconUrlsFor(url?: string): string[] {
+  if (!url) return [];
+  const host = normalizeHost(url);
+  if (!host || NON_ROUTABLE_HOST.test(host)) return [];
+  return [
+    `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=64`,
+    `https://${host}/favicon.ico`,
+  ];
+}
+
 export const hasLogo = (appId: string) =>
   appId === "bolster" || LOGOS.has(appId);
 
@@ -40,20 +106,30 @@ function lettersOf(name: string) {
   ).toUpperCase();
 }
 
-/** An app's logo, or its initials when HQ has none for it, as for a website that somebody
-    added. */
+/** An app's built-in logo, a website's favicon, or initials as fallback. */
 export function AppLogo({
   appId,
   name,
+  url,
   size = 40,
 }: {
   appId?: string;
   name: string;
+  url?: string;
   size?: number;
 }) {
-  const logo = LOGOS.get(BORROWED.get(appId ?? "") ?? appId ?? "");
-  const icon = ICONS.get(appId ?? "");
-  if (appId === "bolster")
+  const resolvedId = appId || catalogIdForUrl(url);
+  const logo = LOGOS.get(BORROWED.get(resolvedId ?? "") ?? resolvedId ?? "");
+  const icon = ICONS.get(resolvedId ?? "");
+  const favicons =
+    !logo && !icon && resolvedId !== "bolster" ? faviconUrlsFor(url) : [];
+  const [faviconIdx, setFaviconIdx] = useState(0);
+
+  useEffect(() => {
+    setFaviconIdx(0);
+  }, [url, resolvedId]);
+
+  if (resolvedId === "bolster")
     return (
       <span
         className="shrink-0 inline-flex items-center justify-center rounded-(--b-radius)"
@@ -70,6 +146,18 @@ export function AppLogo({
         // Hundreds of them are in one list.
         loading="lazy"
         className="shrink-0 rounded-(--b-radius)"
+        style={{ width: size, height: size }}
+      />
+    );
+  const faviconSrc = favicons[faviconIdx];
+  if (faviconSrc)
+    return (
+      <img
+        src={faviconSrc}
+        alt=""
+        loading="lazy"
+        onError={() => setFaviconIdx((i) => i + 1)}
+        className="shrink-0 rounded-(--b-radius) object-contain"
         style={{ width: size, height: size }}
       />
     );

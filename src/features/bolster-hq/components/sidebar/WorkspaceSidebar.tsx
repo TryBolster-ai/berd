@@ -463,7 +463,9 @@ function AppRow({ item }: { item: SidebarItem }) {
     (view === "browser" || viewMode === "split");
   return (
     <NavRow
-      icon={<AppLogo appId={item.appId} name={item.title} size={20} />}
+      icon={
+        <AppLogo appId={item.appId} name={item.title} url={url} size={20} />
+      }
       label={item.title}
       active={active}
       end={

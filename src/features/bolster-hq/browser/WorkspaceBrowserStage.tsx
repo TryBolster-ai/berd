@@ -59,7 +59,7 @@ function WebFallbackPane({
         }}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <AppLogo appId={tab.appId} name={tab.title} size={18} />
+          <AppLogo appId={tab.appId} name={tab.title} url={tab.url} size={18} />
           <span
             className="truncate text-xs font-medium"
             style={{ color: "var(--b-pitch)" }}
@@ -94,7 +94,7 @@ function WebFallbackPane({
         </div>
       </div>
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
-        <AppLogo appId={tab.appId} name={tab.title} size={44} />
+        <AppLogo appId={tab.appId} name={tab.title} url={tab.url} size={44} />
         <div className="space-y-1 max-w-sm">
           <div
             className="text-base font-medium"

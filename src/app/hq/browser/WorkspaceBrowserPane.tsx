@@ -203,7 +203,12 @@ export default function WorkspaceBrowserPane({
                 border: "1px solid var(--b-line-card)",
               }}
             >
-              <AppLogo appId={tab.appId} name={displayTitle} size={16} />
+              <AppLogo
+                appId={tab.appId}
+                name={displayTitle}
+                url={currentUrl}
+                size={16}
+              />
               <span
                 className="truncate text-xs font-medium"
                 style={{ color: "var(--b-pitch)" }}
@@ -302,7 +307,12 @@ export default function WorkspaceBrowserPane({
       {/* Viewport */}
       {hasBrowser === false ? (
         <div className="flex-1 min-h-0 flex flex-col items-center justify-center p-8 text-center gap-3">
-          <AppLogo appId={tab.appId} name={displayTitle} size={40} />
+          <AppLogo
+            appId={tab.appId}
+            name={displayTitle}
+            url={currentUrl}
+            size={40}
+          />
           <div className="space-y-1 max-w-sm">
             <div
               className="text-sm font-medium"
