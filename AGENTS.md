@@ -137,3 +137,28 @@ groups, and other persisted references continue to use the original id.
 - All `<button>` elements need `type="button"` unless intentionally submitting.
 - Do not hand-edit generated SDK files unless this repo intentionally freezes a
   generated snapshot; prefer updating `sdk/schema/*` and regenerating.
+
+## Bolster HQ engineering & UI rules (ported from `costcertified-js`)
+
+### Be succinct & modular
+- Lead with the answer. No preamble, no recap of what was just done, no re-listing next steps unless asked.
+- Keep edits minimal and localized; avoid unrelated reformatting.
+- Build cleanly, modularly, with clear separation of concerns. Never bolt on a feature; if a refactor is needed to make it clean, stop and say so first.
+- Comment intention in code: why it exists, what the user gets, what it deliberately does not do, and what it used to do when behavior changes.
+- Never edit customer docs as part of a feature or fix.
+
+### Bolster Design System (Release 1010)
+Read `docs/bolster-design-system.md` (and `.agents/skills/bolster-design/SKILL.md`) before building or redesigning Bolster HQ UI.
+
+- **Use `@/features/bolster-hq/ui`:** prefer `Btn`, `Choose`, `Input`, `Textarea`, `Checkbox`, `Switch`, and `Badge` over raw `<select>`, `<input>`, or ad-hoc button classes.
+- **`Btn` async actions:** pass `action={async () => ...}` on `Btn` for async work so loading spinner and disabling are handled automatically. Use `severity="info"` or `"bolster"` for primary modal actions and `severity="tertiary-borderless"` for Cancel.
+- **No ugly native `<select>`:** use `Choose` for searchable, keyboard-accessible selection.
+- **Typography & casing:** sentence case everywhere (`"Product settings"`, never ALL CAPS section headings). Use `font-medium` for emphasis; avoid `font-bold` / `font-black` in body UI. Right-align numbers and currency with `tabular-nums`.
+- **Surfaces & shadows:** avoid heavy borders on cards, boxes, and buttons; prefer soft low shadows (`--b-shadow-sm`) and subtle surface contrast (`--b-white` on `--b-page` / `--b-cement-100`).
+- **Collapse/expand chevrons:** use a single `chevronRight` inside a fixed-size box that rotates with `rotate-90` (`transition-transform duration-200 motion-reduce:transition-none`). Never swap chevron glyphs.
+- **Icons & emoji:** Font Awesome **light** (`FaIcon`) only, never solid; no emoji in product UI.
+- **Tables & lists (Release 1010 format):** card container (`.b-card`), `h-12` top toolbar with segmented kind pills + density/view toggles, sticky sunken column header (`--b-cement-100`), `18px` square checkboxes, tinted icon tiles, coloured kind pills, and a floating bottom capsule selection bar.
+
+### Performance & optimistic UX
+- **Optimistic by default:** update visible UI immediately on user writes and roll back with an actionable error on failure.
+- **Efficient from the start:** avoid O(n × m) inner loops; precompute lookup maps/sets; request only the minimum fields needed from APIs.
