@@ -50,7 +50,18 @@ export function CompanySetupScreen() {
   }, [controlPlaneUrl]);
 
   const handleGoogleSignIn = async () => {
-    if (!ssoCfg?.configured) {
+    let cfg = ssoCfg;
+    if (!cfg?.configured) {
+      cfg = await fetchGoogleSsoConfigApi(controlPlaneUrl);
+      if (cfg) setSsoCfg(cfg);
+    }
+    if (!cfg) {
+      toast.error(
+        "Could not reach the Bolster HQ server. Check your internet connection and try again.",
+      );
+      return;
+    }
+    if (!cfg.configured) {
       toast.error(
         "Set GOOGLE_OAUTH_CLIENT_ID & GOOGLE_OAUTH_CLIENT_SECRET in .env (or Settings -> Members & roles) to enable Google SSO",
       );
