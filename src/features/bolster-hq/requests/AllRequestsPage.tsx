@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
 import { day, Empty, Muted, Pill } from "../products/parts";
 import {
+  isListed,
   openAllRequests,
   openProduct,
   useProducts,
@@ -88,7 +89,11 @@ function requestStatusDisplay(req: HqRequest): {
     straight to the Build chat; clicking a Bug, Feature, or deployed Build opens its detail
     and permanent QC record. */
 export function AllRequestsPage() {
-  const products = useProducts((s) => s.home?.products) ?? [];
+  const allProducts = useProducts((s) => s.home?.products) ?? [];
+  const products = useMemo(
+    () => allProducts.filter((p) => isListed(p)),
+    [allProducts],
+  );
   const localItems = useLocalChangesSummary((s) => s.items);
   const [requests, setRequests] = useState<HqRequest[]>([]);
   const [loading, setLoading] = useState(true);
