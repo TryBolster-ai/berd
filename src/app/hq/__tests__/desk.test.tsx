@@ -276,7 +276,12 @@ beforeEach(() => {
     method === "GET" ? home() : {},
   );
   localStorage.clear();
-  useLocalWork.setState({ repoFolders: {}, work: {}, last: null });
+  useLocalWork.setState({
+    repoFolders: {},
+    work: {},
+    last: null,
+    launchMode: undefined,
+  });
   usePreparing.setState({}, true);
   useParcels.setState({}, true);
   usePulling.setState({}, true);
@@ -758,6 +763,39 @@ describe("a change on this computer", () => {
     expect(openExternalUrl).toHaveBeenCalledOnce();
   });
 
+  it("deploys in one click from the header using Launch now by default", async () => {
+    useChatStore.setState({
+      messagesBySession: {
+        s1: [
+          {
+            id: "m1",
+            role: "assistant",
+            created: 1,
+            content: [{ type: "text", text: "The map shows the tide." }],
+          },
+        ],
+      },
+    });
+    sendWork.mockResolvedValue(true);
+    showWork();
+    await waitFor(() => expect(button("Deploy")).toBeEnabled());
+    await userEvent.click(button("Deploy"));
+    await waitFor(() =>
+      expect(sendWork).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "c1" }),
+        {
+          title: "Show the tide",
+          what: "The map shows the tide.",
+          tryIt: "",
+        },
+        "trunk",
+        [],
+        "now",
+      ),
+    );
+    expect(screen.queryByRole("dialog", { name: "Deploy" })).toBeNull();
+  });
+
   it("sends the words the person read, which begin with the agent's own", async () => {
     useChatStore.setState({
       messagesBySession: {
@@ -783,8 +821,8 @@ describe("a change on this computer", () => {
     });
     sendWork.mockResolvedValue(true);
     showWork();
-    await waitFor(() => expect(button("Deploy")).toBeEnabled());
-    await userEvent.click(button("Deploy"));
+    await waitFor(() => expect(button("Deploy options")).toBeEnabled());
+    await userEvent.click(button("Deploy options"));
     const dialog = screen.getByRole("dialog", { name: "Deploy" });
     expect(within(dialog).getByText("The map shows the tide.")).toBeVisible();
     expect(within(dialog).getByRole("button", { name: "Edit" })).toBeVisible();
@@ -793,7 +831,7 @@ describe("a change on this computer", () => {
       " on the map",
     );
     await userEvent.click(
-      within(dialog).getByRole("button", { name: "Deploy" }),
+      within(dialog).getByRole("button", { name: "Deploy now" }),
     );
     expect(sendWork).toHaveBeenCalledWith(
       expect.objectContaining({ id: "c1" }),
@@ -804,15 +842,15 @@ describe("a change on this computer", () => {
       },
       "trunk",
       [],
-      false,
+      "now",
     );
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
 
   describe("the dialog that sends it", () => {
     const openIt = async () => {
-      await waitFor(() => expect(button("Deploy")).toBeEnabled());
-      await userEvent.click(button("Deploy"));
+      await waitFor(() => expect(button("Deploy options")).toBeEnabled());
+      await userEvent.click(button("Deploy options"));
       return screen.getByRole("dialog", { name: "Deploy" });
     };
 
@@ -872,6 +910,32 @@ describe("a change on this computer", () => {
       );
       expect(dialog).toHaveTextContent("Somebody else went on with it");
       expect(within(dialog).queryByRole("button", hand)).toBeNull();
+    });
+
+    it("remembers the chosen launch mode and keeps transient errors open for retry", async () => {
+      sendWork.mockImplementation(async () => {
+        useParcels.setState({
+          c1: { failure: "GitHub took too long to answer" },
+        });
+        return false;
+      });
+      showWork();
+      const dialog = await openIt();
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: /Auto-launch/ }),
+      );
+      expect(useLocalWork.getState().launchMode).toBe("whenReady");
+      await userEvent.type(
+        within(dialog).getByRole("textbox", { name: /What people get/ }),
+        "The map shows the tide",
+      );
+      await userEvent.click(
+        within(dialog).getByRole("button", { name: "Deploy" }),
+      );
+      // Transient errors stay in the dialog instead of closing into an agent loop.
+      expect(dialog).toBeInTheDocument();
+      expect(dialog).toHaveTextContent("GitHub took too long to answer");
+      expect(startWork).not.toHaveBeenCalled();
     });
   });
 
@@ -1144,7 +1208,7 @@ describe("a change on this computer", () => {
     await waitFor(() => expect(button("Deploy")).toBeEnabled());
     await userEvent.click(button("Deploy"));
     const send = within(screen.getByRole("dialog")).getByRole("button", {
-      name: "Deploy",
+      name: "Deploy now",
     });
     await userEvent.type(
       screen.getByRole("textbox", { name: /What people get/ }),

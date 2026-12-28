@@ -11,7 +11,9 @@ export const DEFAULT_UX_TESTING_RULES = [
 ].join("\n");
 
 export const DEFAULT_UX_TESTING = {
-  enabledByDefault: true,
+  // Opt-in by default: enabling it automatically on every UI deploy pulls the change
+  // back into coding for an extra agent turn instead of letting a deploy finish cleanly.
+  enabledByDefault: false,
   autoHealByDefault: false,
   captureMode: "video_and_screenshots",
   rules: DEFAULT_UX_TESTING_RULES,

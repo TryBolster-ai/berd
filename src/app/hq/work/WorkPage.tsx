@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
 import { plural, useAction } from "@/features/bolster-hq/products/parts";
@@ -24,7 +25,14 @@ import type { ChatAttachmentDraft } from "@/shared/types/messages";
 import { LinkHostProvider } from "@/shared/ui/LinkHost";
 import { agentStateOf, useAgentState } from "../agents/agentState";
 import { type HowItWorks, modeFor } from "../agents/howItWorks";
-import { changeWork, type LocalWork, useLocalWork, workOn } from "../localWork";
+import { leakIn, oftenSecret } from "../leak";
+import {
+  changeWork,
+  type LaunchMode,
+  type LocalWork,
+  useLocalWork,
+  workOn,
+} from "../localWork";
 import { ask, useQuestions } from "../mayStart";
 import {
   clearPullNotice,
@@ -33,7 +41,7 @@ import {
   pullSummaryText,
   usePulling,
 } from "../pullLatest";
-import { useParcels } from "../sendWork";
+import { sendWork, useParcels } from "../sendWork";
 import { HeaderButtons } from "../side/HeaderButtons";
 import { useLinksToPanel } from "../side/linksToPanel";
 import { usePreview } from "../side/preview/usePreview";
@@ -50,7 +58,8 @@ import { Conversation } from "./Conversation";
 import { GettingReadyLine, GettingReadyPage } from "./GettingReady";
 import { MergeDialog } from "./MergeDialog";
 import { NextStep, Strip } from "./NextStep";
-import { SendDialog } from "./SendDialog";
+import { cleanSummary, isCodeFixableError, SendDialog } from "./SendDialog";
+import { lastSummary } from "./lastSummary";
 import { type Difference, useDifference } from "./useDifference";
 import { isOver, whereItStands } from "./whereItStands";
 import { statusWords } from "./words";
@@ -117,6 +126,10 @@ export function WorkPage({
   const busy = asking || gettingReady || pulling || agent !== "idle";
   const isSent = Boolean(work.sent) && standing !== "here";
   const sendLabel = isSent ? "Deploy again" : "Deploy";
+  const savedLaunchMode = useLocalWork((s) => s.launchMode);
+  const activeLaunchMode: LaunchMode = product.mayDecide
+    ? (savedLaunchMode ?? "now")
+    : false;
   const isAllDeployed =
     !sending &&
     (over || (isSent && unsentLines === 0)) &&
@@ -213,6 +226,66 @@ export function WorkPage({
     return true;
   };
   const close = () => setDialog(null);
+  // 1-click deploy straight from the header using the remembered launch mode (defaulting to
+  // Launch now when the person can merge). Falls back to SendDialog whenever secrets, leaks,
+  // multi-branch targets, prior errors, or a missing summary need human eyes first.
+  const handleQuickDeploy = async () => {
+    if (sending || parcel?.failure || !files?.length) {
+      setDialog("send");
+      return;
+    }
+    if (
+      product.settings.deploy?.autoManage ||
+      leakIn(files) ||
+      oftenSecret(files).length > 0
+    ) {
+      setDialog("send");
+      return;
+    }
+    const title = (work.words?.title ?? change.title).trim();
+    const what = (
+      work.words?.what ??
+      cleanSummary(
+        lastSummary(
+          useChatStore.getState().messagesBySession[work.sessionId] ?? [],
+        ),
+      )
+    ).trim();
+    const tryIt = (work.words?.tryIt ?? "").trim();
+    if (!title || !what) {
+      setDialog("send");
+      return;
+    }
+    const ok = await sendWork(
+      change,
+      { title, what, tryIt },
+      baseBranch,
+      [],
+      activeLaunchMode,
+    );
+    if (ok) {
+      toast.success(
+        activeLaunchMode === "now"
+          ? "Deployed and merged"
+          : activeLaunchMode === "whenReady"
+            ? "Auto-launch queued"
+            : "Pull request opened",
+      );
+      return;
+    }
+    const latest = useParcels.getState()[change.id];
+    if (
+      latest?.failure &&
+      !latest.isLost &&
+      isCodeFixableError(latest.failure)
+    ) {
+      hand(
+        `Deploy hit a problem and needs an automatic fix:\n\n${latest.failure}\n\nResolve this cleanly right now (bring any conflicting files up to date with latest ${baseBranch}, run checks, and finish without asking me).`,
+      );
+      return;
+    }
+    setDialog("send");
+  };
   const toggleTerminal = () => {
     const { isOpen, front } = sideOf(change.id);
     if (isOpen && front === "terminal") closeSide(change.id, "person");
@@ -278,31 +351,50 @@ export function WorkPage({
                     <span className="@max-3xl/work:sr-only">Deployed</span>
                   </Button>
                 ) : (
-                  <Button
-                    kind="main"
-                    icon="parachute"
-                    // While it sends, this only shows how far that is.
-                    disabled={
-                      (!sending && agent !== "idle") ||
-                      !files?.length ||
-                      !(isLookedAt || sending) ||
-                      pulling
-                    }
-                    title={
-                      sending
-                        ? parcel?.step === "waiting"
-                          ? "Deploying — this may take a bit longer than usual"
-                          : "Deploying"
-                        : isLookedAt
-                          ? (whyNotSend(files, cannotLook) ?? sendLabel)
-                          : LOOK_FIRST
-                    }
-                    onClick={() => setDialog("send")}
-                  >
-                    <span className="@max-3xl/work:sr-only">
-                      {sending ? "Deploying…" : sendLabel}
-                    </span>
-                  </Button>
+                  <div className="inline-flex items-center">
+                    <Button
+                      kind="main"
+                      icon={sending ? "refresh" : "parachute"}
+                      className="rounded-r-none"
+                      // While it sends, clicking shows how far it is.
+                      disabled={
+                        (!sending && agent !== "idle") ||
+                        !files?.length ||
+                        !(isLookedAt || sending) ||
+                        pulling
+                      }
+                      title={
+                        sending
+                          ? parcel?.step === "waiting"
+                            ? "Deploying — this may take a bit longer than usual"
+                            : "Deploying"
+                          : isLookedAt
+                            ? (whyNotSend(files, cannotLook) ??
+                              quickDeployTitle(sendLabel, activeLaunchMode))
+                            : LOOK_FIRST
+                      }
+                      onClick={() => void handleQuickDeploy()}
+                    >
+                      <span className="@max-3xl/work:sr-only">
+                        {sending ? "Deploying…" : sendLabel}
+                      </span>
+                    </Button>
+                    <button
+                      type="button"
+                      aria-label="Deploy options"
+                      title="Edit title, summary, or launch mode"
+                      disabled={
+                        (!sending && agent !== "idle") ||
+                        !files?.length ||
+                        !(isLookedAt || sending) ||
+                        pulling
+                      }
+                      onClick={() => setDialog("send")}
+                      className="b-btn b-btn-bolster rounded-l-none px-1.5 border-l border-black/15"
+                    >
+                      <FaIcon name="chevronDown" className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
                 ))}
             </WorkHeader>
 
@@ -537,6 +629,12 @@ const LOOK_FIRST = "Its files have to be looked at first";
 function whyNotSend(files: Difference["files"], cannotLook: string | false) {
   if (files) return files.length ? undefined : "Nothing is different yet";
   return cannotLook || "Looking at the files";
+}
+
+function quickDeployTitle(sendLabel: string, mode: LaunchMode) {
+  if (mode === "now") return `${sendLabel} — merge & ship immediately`;
+  if (mode === "whenReady") return `${sendLabel} — merge once checks pass`;
+  return `${sendLabel} — open pull request for review`;
 }
 
 /** Nobody goes on with a dropped change, and neither does the agent here. The server says so

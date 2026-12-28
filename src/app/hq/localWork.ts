@@ -95,12 +95,17 @@ export function isSessionArchived(
   return false;
 }
 
+/** How a person chose to launch from the Deploy dialog, remembered across sessions. */
+export type LaunchMode = false | "whenReady" | "now";
+
 interface CodeState {
   repoFolders: Record<string, string>;
   /** By the id of the change. */
   work: Record<string, LocalWork>;
   /** What the person picked when they last started something. */
   last: HowItWorks | null;
+  /** Last Deploy launch mode chosen by the person (defaults to Launch now when allowed). */
+  launchMode?: LaunchMode;
 }
 
 /** What only this computer knows about the changes that are coded on it. The server is not
@@ -120,6 +125,9 @@ export const keepRepoFolder = (repo: string, folder: string) =>
   }));
 
 export const keepHow = (last: HowItWorks) => useLocalWork.setState({ last });
+
+export const keepLaunchMode = (launchMode: LaunchMode) =>
+  useLocalWork.setState({ launchMode });
 
 export const keepWork = (changeId: string, work: LocalWork) =>
   useLocalWork.setState((s) => ({ work: { ...s.work, [changeId]: work } }));

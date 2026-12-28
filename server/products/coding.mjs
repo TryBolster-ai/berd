@@ -46,6 +46,25 @@ function toFileShaMap(files) {
   return result;
 }
 
+/** Reads a single file's UTF-8 text at `ref` for 3-way merge. Uses the cached tree map
+    when `filesAt()` succeeded, and falls back to per-file `fileAt()` when GitHub truncates
+    the recursive tree (`filesAt()` returns `null`). Returns `null` when the file cannot be
+    verified so callers report a conflict rather than clobbering upstream edits. */
+async function readTextForMerge(client, ref, path, fileMap, treesTruncated) {
+  if (!treesTruncated) {
+    const blobSha = fileMap.get(path);
+    return blobSha ? client.blob(blobSha) : "";
+  }
+  if (typeof client.fileAt !== "function") return null;
+  try {
+    const entry = await client.fileAt(ref, path);
+    if (!entry || entry.encoding === "base64") return null;
+    return String(entry.content ?? "");
+  } catch {
+    return null;
+  }
+}
+
 /** Why somebody no longer has a change, in words for the screen it is coded on. `code` is
     for the app there, which offers something else for each. */
 function whyNotYours(now, personId) {
@@ -436,16 +455,26 @@ export function createCoding({
             baseFileMap = toFileShaMap(bf);
             latestFileMap = toFileShaMap(lf);
           }
-          if (treesTruncated) {
+          const [baseText, latestText] = await Promise.all([
+            readTextForMerge(
+              client,
+              treeSourceCommit,
+              cleanPath,
+              baseFileMap,
+              treesTruncated,
+            ),
+            readTextForMerge(
+              client,
+              latestBase,
+              cleanPath,
+              latestFileMap,
+              treesTruncated,
+            ),
+          ]);
+          if (baseText === null || latestText === null) {
             conflicts.push(cleanPath);
             continue;
           }
-          const baseBlobSha = baseFileMap.get(cleanPath);
-          const latestBlobSha = latestFileMap.get(cleanPath);
-          const [baseText, latestText] = await Promise.all([
-            baseBlobSha ? client.blob(baseBlobSha) : Promise.resolve(""),
-            latestBlobSha ? client.blob(latestBlobSha) : Promise.resolve(""),
-          ]);
           const merged = merge3Way(
             baseText,
             String(item.content ?? ""),
@@ -633,16 +662,26 @@ export function createCoding({
               baseFileMap = toFileShaMap(bf);
               latestFileMap = toFileShaMap(lf);
             }
-            if (treesTruncated) {
+            const [baseText, latestText] = await Promise.all([
+              readTextForMerge(
+                client,
+                treeSourceCommit,
+                cleanPath,
+                baseFileMap,
+                treesTruncated,
+              ),
+              readTextForMerge(
+                client,
+                latestBase,
+                cleanPath,
+                latestFileMap,
+                treesTruncated,
+              ),
+            ]);
+            if (baseText === null || latestText === null) {
               conflictingPaths.push(cleanPath);
               continue;
             }
-            const baseBlobSha = baseFileMap.get(cleanPath);
-            const latestBlobSha = latestFileMap.get(cleanPath);
-            const [baseText, latestText] = await Promise.all([
-              baseBlobSha ? client.blob(baseBlobSha) : Promise.resolve(""),
-              latestBlobSha ? client.blob(latestBlobSha) : Promise.resolve(""),
-            ]);
             const merged = merge3Way(
               baseText,
               String(item.content ?? ""),
@@ -689,15 +728,35 @@ export function createCoding({
           );
         }
         const author = await store.personOf(personId);
-        sha = await client.commit({
-          branch: change.branch,
-          isNew: !remoteHead,
-          parents: commitParents,
-          baseTree: parentTree.sha,
-          files: treeEntries,
-          message: `${title}\n\n${what}`,
-          author,
-        });
+        const workflowFiles = treeEntries
+          .map((f) => f.path)
+          .filter((p) => /^\.github\/workflows\//i.test(p));
+        try {
+          sha = await client.commit({
+            branch: change.branch,
+            isNew: !remoteHead,
+            parents: commitParents,
+            baseTree: parentTree.sha,
+            files: treeEntries,
+            message: `${title}\n\n${what}`,
+            author,
+          });
+        } catch (err) {
+          // Fine-grained GitHub PATs without "Workflows: Read and write" permission
+          // reject commits touching `.github/workflows/*` with 404/403/422.
+          if (
+            workflowFiles.length > 0 &&
+            (err?.answered === 404 ||
+              err?.answered === 403 ||
+              err?.answered === 422)
+          ) {
+            throw new ProductError(
+              `GitHub refused changes to ${workflowFiles.join(", ")} because the GitHub connection lacks "Workflows: Read and write" permission. Grant Workflows write access in Apps -> GitHub (or revert workflow edits) and try again.`,
+              403,
+            );
+          }
+          throw err;
+        }
       } else if ((await client.head(change.branch)) !== sha) {
         throw new ProductError(
           "Not everything has arrived on GitHub yet. Try again",
@@ -783,8 +842,14 @@ export function createCoding({
         uxReview,
       };
       const next = { ...change, title, plan: nextPlan };
+      // Never start a follow-up UX review coding turn when the person asked to merge now
+      // (already merged, so re-taking the change fails) or auto-merge once checks pass
+      // (re-taking the change pulls it back into coding and clears merge_when_ready_by).
       const uxReviewPrompt =
-        uxReview.enabled && uxReview.status === "queued"
+        uxReview.enabled &&
+        uxReview.status === "queued" &&
+        !typed.mergeNow &&
+        !typed.mergeWhenReady
           ? buildUxAgentPrompt({ product, change: next, review: uxReview })
           : "";
       const about = {

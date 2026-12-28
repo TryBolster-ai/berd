@@ -207,7 +207,12 @@ async function send(
     if (reply.sha) {
       await hqMarkWorkspaceSent(work.folder, work.branch, reply.sha);
     }
-    if (reply.uxReviewPrompt && uxOptions?.onUxReviewPrompt) {
+    if (
+      !mergeNow &&
+      !mergeWhenReady &&
+      reply.uxReviewPrompt &&
+      uxOptions?.onUxReviewPrompt
+    ) {
       uxOptions.onUxReviewPrompt(reply.uxReviewPrompt);
     }
     return;
@@ -253,7 +258,12 @@ async function send(
       ...(reply.deployedUrl ? { deployedUrl: reply.deployedUrl } : {}),
     });
   }
-  if (reply.uxReviewPrompt && uxOptions?.onUxReviewPrompt) {
+  if (
+    !mergeNow &&
+    !mergeWhenReady &&
+    reply.uxReviewPrompt &&
+    uxOptions?.onUxReviewPrompt
+  ) {
     uxOptions.onUxReviewPrompt(reply.uxReviewPrompt);
   }
 }
