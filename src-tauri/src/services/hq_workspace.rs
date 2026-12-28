@@ -81,6 +81,17 @@ pub struct HqWorkspaceSendPayload {
     pub files: Vec<HqSendFile>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HqPullWorkspaceResult {
+    pub updated: bool,
+    pub previous_base_sha: String,
+    pub base_sha: String,
+    pub updated_files: usize,
+    pub merged_files: usize,
+    pub conflicts: Vec<String>,
+}
+
 pub type ProgressReporter = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct PrepareWorkspaceInput {
@@ -93,6 +104,15 @@ pub struct PrepareWorkspaceInput {
     pub branch: String,
     pub base_branch: String,
     pub is_pushed: bool,
+    pub on_progress: Option<ProgressReporter>,
+}
+
+pub struct PullLatestWorkspaceInput {
+    pub cache_root: PathBuf,
+    pub work_dir: PathBuf,
+    pub change_id: String,
+    pub server_url: String,
+    pub auth_token: String,
     pub on_progress: Option<ProgressReporter>,
 }
 
@@ -1795,6 +1815,540 @@ pub fn remove_workspace(workspaces_root: &Path, change_id: &str) -> Result<(), S
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Merge3WayResult {
+    Clean(String),
+    Conflict(String),
+}
+
+struct EditRegion<'a> {
+    start: usize,
+    end: usize,
+    lines: Vec<&'a str>,
+}
+
+fn diff_regions<'a>(a: &[&'a str], b: &[&'a str]) -> Vec<EditRegion<'a>> {
+    let mut prefix = 0;
+    while prefix < a.len() && prefix < b.len() && a[prefix] == b[prefix] {
+        prefix += 1;
+    }
+    let mut a_end = a.len();
+    let mut b_end = b.len();
+    while a_end > prefix && b_end > prefix && a[a_end - 1] == b[b_end - 1] {
+        a_end -= 1;
+        b_end -= 1;
+    }
+    let mid_a = &a[prefix..a_end];
+    let mid_b = &b[prefix..b_end];
+    if mid_a.is_empty() && mid_b.is_empty() {
+        return Vec::new();
+    }
+    if mid_a.is_empty() || mid_b.is_empty() || mid_a.len().saturating_mul(mid_b.len()) > 2_000_000 {
+        return vec![EditRegion {
+            start: prefix,
+            end: a_end,
+            lines: mid_b.to_vec(),
+        }];
+    }
+
+    let m = mid_a.len();
+    let n = mid_b.len();
+    let stride = n + 1;
+    let mut dp = vec![0u32; (m + 1) * stride];
+    for i in (0..m).rev() {
+        for j in (0..n).rev() {
+            dp[i * stride + j] = if mid_a[i] == mid_b[j] {
+                dp[(i + 1) * stride + (j + 1)] + 1
+            } else {
+                dp[(i + 1) * stride + j].max(dp[i * stride + (j + 1)])
+            };
+        }
+    }
+
+    let mut regions = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    let mut hunk_start: Option<usize> = None;
+    let mut hunk_lines: Vec<&'a str> = Vec::new();
+
+    let flush = |regions: &mut Vec<EditRegion<'a>>,
+                 hunk_start: &mut Option<usize>,
+                 hunk_lines: &mut Vec<&'a str>,
+                 end_idx: usize| {
+        if let Some(start) = hunk_start.take() {
+            regions.push(EditRegion {
+                start: prefix + start,
+                end: prefix + end_idx,
+                lines: std::mem::take(hunk_lines),
+            });
+        }
+    };
+
+    while i < m && j < n {
+        if mid_a[i] == mid_b[j] {
+            flush(&mut regions, &mut hunk_start, &mut hunk_lines, i);
+            i += 1;
+            j += 1;
+        } else if dp[(i + 1) * stride + j] >= dp[i * stride + (j + 1)] {
+            if hunk_start.is_none() {
+                hunk_start = Some(i);
+            }
+            i += 1;
+        } else {
+            if hunk_start.is_none() {
+                hunk_start = Some(i);
+            }
+            hunk_lines.push(mid_b[j]);
+            j += 1;
+        }
+    }
+    if i < m || j < n {
+        if hunk_start.is_none() {
+            hunk_start = Some(i);
+        }
+        while j < n {
+            hunk_lines.push(mid_b[j]);
+            j += 1;
+        }
+        flush(&mut regions, &mut hunk_start, &mut hunk_lines, m);
+    }
+
+    regions
+}
+
+fn push_conflict_markers(out: &mut String, ours: &str, theirs: &str, theirs_label: &str) {
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str("<<<<<<< local\n");
+    out.push_str(ours);
+    if !ours.is_empty() && !ours.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str("=======\n");
+    out.push_str(theirs);
+    if !theirs.is_empty() && !theirs.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(">>>>>>> ");
+    out.push_str(theirs_label);
+    out.push('\n');
+}
+
+fn apply_edits_in_span(
+    base: &[&str],
+    edits: &[EditRegion<'_>],
+    span_start: usize,
+    span_end: usize,
+) -> String {
+    let mut out = String::new();
+    let mut cursor = span_start;
+    for edit in edits {
+        if edit.start > cursor {
+            for line in &base[cursor..edit.start] {
+                out.push_str(line);
+            }
+        }
+        for line in &edit.lines {
+            out.push_str(line);
+        }
+        cursor = edit.end;
+    }
+    if cursor < span_end {
+        for line in &base[cursor..span_end] {
+            out.push_str(line);
+        }
+    }
+    out
+}
+
+fn merge_3_way(
+    base_text: &str,
+    ours_text: &str,
+    theirs_text: &str,
+    theirs_label: &str,
+) -> Merge3WayResult {
+    if ours_text == theirs_text {
+        return Merge3WayResult::Clean(ours_text.to_string());
+    }
+    if ours_text == base_text {
+        return Merge3WayResult::Clean(theirs_text.to_string());
+    }
+    if theirs_text == base_text {
+        return Merge3WayResult::Clean(ours_text.to_string());
+    }
+
+    let base: Vec<&str> = base_text.split_inclusive('\n').collect();
+    let ours: Vec<&str> = ours_text.split_inclusive('\n').collect();
+    let theirs: Vec<&str> = theirs_text.split_inclusive('\n').collect();
+
+    if base.len() > 4_000 || ours.len() > 4_000 || theirs.len() > 4_000 {
+        let mut marked = String::new();
+        push_conflict_markers(&mut marked, ours_text, theirs_text, theirs_label);
+        return Merge3WayResult::Conflict(marked);
+    }
+
+    let our_edits = diff_regions(&base, &ours);
+    let their_edits = diff_regions(&base, &theirs);
+
+    let mut out = String::new();
+    let mut cursor = 0usize;
+    let mut oi = 0usize;
+    let mut ti = 0usize;
+    let mut has_conflict = false;
+
+    while oi < our_edits.len() || ti < their_edits.len() {
+        let o = our_edits.get(oi);
+        let t = their_edits.get(ti);
+
+        match (o, t) {
+            (Some(o), None) => {
+                for line in &base[cursor..o.start] {
+                    out.push_str(line);
+                }
+                for line in &o.lines {
+                    out.push_str(line);
+                }
+                cursor = o.end;
+                oi += 1;
+            }
+            (None, Some(t)) => {
+                for line in &base[cursor..t.start] {
+                    out.push_str(line);
+                }
+                for line in &t.lines {
+                    out.push_str(line);
+                }
+                cursor = t.end;
+                ti += 1;
+            }
+            (Some(o), Some(t)) if o.end <= t.start && !(o.start == o.end && o.start == t.start) => {
+                for line in &base[cursor..o.start] {
+                    out.push_str(line);
+                }
+                for line in &o.lines {
+                    out.push_str(line);
+                }
+                cursor = o.end;
+                oi += 1;
+            }
+            (Some(o), Some(t)) if t.end <= o.start && !(t.start == t.end && t.start == o.start) => {
+                for line in &base[cursor..t.start] {
+                    out.push_str(line);
+                }
+                for line in &t.lines {
+                    out.push_str(line);
+                }
+                cursor = t.end;
+                ti += 1;
+            }
+            (Some(o), Some(t)) if o.start == t.start && o.end == t.end && o.lines == t.lines => {
+                for line in &base[cursor..o.start] {
+                    out.push_str(line);
+                }
+                for line in &o.lines {
+                    out.push_str(line);
+                }
+                cursor = o.end;
+                oi += 1;
+                ti += 1;
+            }
+            (Some(o), Some(t)) => {
+                let span_start = o.start.min(t.start);
+                let mut span_end = o.end.max(t.end);
+                let o_begin = oi;
+                let t_begin = ti;
+                oi += 1;
+                ti += 1;
+                loop {
+                    let mut grew = false;
+                    while let Some(next_o) = our_edits.get(oi) {
+                        if next_o.start <= span_end {
+                            span_end = span_end.max(next_o.end);
+                            oi += 1;
+                            grew = true;
+                        } else {
+                            break;
+                        }
+                    }
+                    while let Some(next_t) = their_edits.get(ti) {
+                        if next_t.start <= span_end {
+                            span_end = span_end.max(next_t.end);
+                            ti += 1;
+                            grew = true;
+                        } else {
+                            break;
+                        }
+                    }
+                    if !grew {
+                        break;
+                    }
+                }
+                for line in &base[cursor..span_start] {
+                    out.push_str(line);
+                }
+                let ours_chunk =
+                    apply_edits_in_span(&base, &our_edits[o_begin..oi], span_start, span_end);
+                let theirs_chunk =
+                    apply_edits_in_span(&base, &their_edits[t_begin..ti], span_start, span_end);
+                if ours_chunk == theirs_chunk {
+                    out.push_str(&ours_chunk);
+                } else {
+                    has_conflict = true;
+                    push_conflict_markers(&mut out, &ours_chunk, &theirs_chunk, theirs_label);
+                }
+                cursor = span_end;
+            }
+            (None, None) => break,
+        }
+    }
+
+    if cursor < base.len() {
+        for line in &base[cursor..] {
+            out.push_str(line);
+        }
+    }
+
+    if has_conflict {
+        Merge3WayResult::Conflict(out)
+    } else {
+        Merge3WayResult::Clean(out)
+    }
+}
+
+fn read_file_state(path: &Path) -> Result<Option<(Vec<u8>, bool)>, String> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let bytes = fs::read(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    Ok(Some((bytes, is_executable(path))))
+}
+
+fn prune_empty_parents(stop_at: &Path, start: Option<&Path>) {
+    let mut current = start;
+    while let Some(dir) = current {
+        if dir == stop_at || !dir.starts_with(stop_at) {
+            break;
+        }
+        let is_empty = fs::read_dir(dir)
+            .ok()
+            .and_then(|mut it| it.next())
+            .is_none();
+        if !is_empty {
+            break;
+        }
+        if fs::remove_dir(dir).is_err() {
+            break;
+        }
+        current = dir.parent();
+    }
+}
+
+pub fn apply_pull_latest_tree(
+    root: &Path,
+    new_base_dir: &Path,
+    new_base_sha: &str,
+) -> Result<HqPullWorkspaceResult, String> {
+    let mut meta = read_meta(root)?;
+    let previous_base_sha = meta.base_sha.clone();
+    if previous_base_sha == new_base_sha {
+        return Ok(HqPullWorkspaceResult {
+            updated: false,
+            previous_base_sha,
+            base_sha: new_base_sha.to_string(),
+            updated_files: 0,
+            merged_files: 0,
+            conflicts: Vec::new(),
+        });
+    }
+
+    let old_base_dir = root.join("base");
+    let work_dir = root.join("work");
+    let old_base_files = collect_tracked_files(&old_base_dir, true)?;
+    let new_base_files = collect_tracked_files(new_base_dir, true)?;
+    let all_paths: BTreeSet<&String> = old_base_files.keys().chain(new_base_files.keys()).collect();
+
+    let mut updated_files = 0usize;
+    let mut merged_files = 0usize;
+    let mut conflicts = Vec::new();
+
+    for rel in all_paths {
+        let old_state = match old_base_files.get(rel) {
+            Some(p) => read_file_state(p)?,
+            None => None,
+        };
+        let new_state = match new_base_files.get(rel) {
+            Some(p) => read_file_state(p)?,
+            None => None,
+        };
+        if old_state == new_state {
+            continue;
+        }
+
+        let work_path = work_dir.join(rel);
+        let work_state = read_file_state(&work_path)?;
+
+        if work_state == new_state {
+            continue;
+        }
+
+        if work_state == old_state {
+            match new_state {
+                Some((bytes, exec)) => {
+                    if let Some(parent) = work_path.parent() {
+                        fs::create_dir_all(parent)
+                            .map_err(|e| format!("Could not create folder for {rel}: {e}"))?;
+                    }
+                    fs::write(&work_path, &bytes)
+                        .map_err(|e| format!("Could not update {rel}: {e}"))?;
+                    set_executable_bit(&work_path, exec);
+                    updated_files += 1;
+                }
+                None => {
+                    if work_path.exists() {
+                        fs::remove_file(&work_path)
+                            .map_err(|e| format!("Could not remove {rel}: {e}"))?;
+                        prune_empty_parents(&work_dir, work_path.parent());
+                    }
+                    updated_files += 1;
+                }
+            }
+            continue;
+        }
+
+        // Both local work and upstream changed this path differently.
+        match (&old_state, &work_state, &new_state) {
+            (old_opt, Some((work_bytes, work_exec)), Some((new_bytes, new_exec)))
+                if !is_binary_bytes(work_bytes)
+                    && !is_binary_bytes(new_bytes)
+                    && old_opt.as_ref().is_none_or(|(b, _)| !is_binary_bytes(b)) =>
+            {
+                let old_utf8 = match old_opt {
+                    Some((b, _)) => std::str::from_utf8(b).ok(),
+                    None => Some(""),
+                };
+                if let (Some(old_str), Ok(work_str), Ok(new_str)) = (
+                    old_utf8,
+                    std::str::from_utf8(work_bytes),
+                    std::str::from_utf8(new_bytes),
+                ) {
+                    match merge_3_way(old_str, work_str, new_str, &meta.base_branch) {
+                        Merge3WayResult::Clean(merged) => {
+                            fs::write(&work_path, merged.as_bytes())
+                                .map_err(|e| format!("Could not write merged {rel}: {e}"))?;
+                            set_executable_bit(&work_path, *work_exec || *new_exec);
+                            merged_files += 1;
+                        }
+                        Merge3WayResult::Conflict(marked) => {
+                            fs::write(&work_path, marked.as_bytes()).map_err(|e| {
+                                format!("Could not write conflict markers in {rel}: {e}")
+                            })?;
+                            set_executable_bit(&work_path, *work_exec || *new_exec);
+                            conflicts.push(rel.clone());
+                        }
+                    }
+                } else {
+                    conflicts.push(rel.clone());
+                }
+            }
+            _ => {
+                // Binary or delete/modify conflict: keep local workspace untouched and report it.
+                conflicts.push(rel.clone());
+            }
+        }
+    }
+
+    // Atomically swap `base/` to the new upstream snapshot.
+    let base_staging = root.join("base.next");
+    let base_old = root.join("base.old");
+    if base_staging.exists() {
+        let _ = fs::remove_dir_all(&base_staging);
+    }
+    if base_old.exists() {
+        let _ = fs::remove_dir_all(&base_old);
+    }
+    clone_or_copy_tree(new_base_dir, &base_staging)?;
+    if old_base_dir.exists() {
+        fs::rename(&old_base_dir, &base_old)
+            .map_err(|e| format!("Could not swap previous base snapshot: {e}"))?;
+    }
+    if let Err(err) = fs::rename(&base_staging, &old_base_dir) {
+        if base_old.exists() && !old_base_dir.exists() {
+            let _ = fs::rename(&base_old, &old_base_dir);
+        }
+        return Err(format!("Could not finalize updated base snapshot: {err}"));
+    }
+    if base_old.exists() {
+        let _ = fs::remove_dir_all(&base_old);
+    }
+
+    // Rebase `parent/` onto the updated base snapshot so `collect_workspace_send` sends a clean
+    // diff relative to the new base commit.
+    let parent_dir = root.join("parent");
+    if parent_dir.exists() {
+        let _ = fs::remove_dir_all(&parent_dir);
+    }
+
+    meta.base_sha = new_base_sha.to_string();
+    meta.parent_sha = new_base_sha.to_string();
+    write_meta(root, &meta)?;
+
+    Ok(HqPullWorkspaceResult {
+        updated: true,
+        previous_base_sha,
+        base_sha: new_base_sha.to_string(),
+        updated_files,
+        merged_files,
+        conflicts,
+    })
+}
+
+pub async fn pull_latest_workspace(
+    input: PullLatestWorkspaceInput,
+) -> Result<HqPullWorkspaceResult, String> {
+    let root = find_workspace_root_by_work_dir(&input.work_dir)
+        .ok_or_else(|| "Folder is not a Bolster HQ managed workspace".to_string())?;
+    let meta = read_meta(&root)?;
+
+    report_progress(
+        &input.on_progress,
+        &format!("Checking latest {}…", meta.base_branch),
+    );
+    let latest_base = resolve_and_ensure_tree(
+        &input.cache_root,
+        &input.server_url,
+        &input.auth_token,
+        &input.change_id,
+        &meta.repo,
+        &meta.branch,
+        &meta.base_branch,
+        meta.sent_sha.is_some(),
+        "base",
+        &input.on_progress,
+    )
+    .await?;
+
+    if latest_base.sha == meta.base_sha {
+        return Ok(HqPullWorkspaceResult {
+            updated: false,
+            previous_base_sha: meta.base_sha,
+            base_sha: latest_base.sha,
+            updated_files: 0,
+            merged_files: 0,
+            conflicts: Vec::new(),
+        });
+    }
+
+    let on_progress = input.on_progress;
+    let base_branch = meta.base_branch;
+    tokio::task::spawn_blocking(move || {
+        report_progress(&on_progress, &format!("Merging latest {base_branch}…"));
+        apply_pull_latest_tree(&root, &latest_base.tree_dir, &latest_base.sha)
+    })
+    .await
+    .map_err(|e| format!("Could not update workspace from latest base branch: {e}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1955,5 +2509,146 @@ mod tests {
         );
         assert!(is_executable(&tree2.join("bin/run.sh")));
         assert!(cached_tree_if_ready(&cache, "TryBolster-ai/berd", sha2).is_some());
+    }
+
+    #[test]
+    fn pull_latest_merges_clean_updates_and_marks_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("ws");
+        let base_dir = root.join("base");
+        let parent_dir = root.join("parent");
+        let work_dir = root.join("work");
+        let new_base_dir = tmp.path().join("new-base");
+
+        fs::create_dir_all(base_dir.join("src")).unwrap();
+        fs::write(base_dir.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::write(base_dir.join("src/unchanged.ts"), "export const a = 1;\n").unwrap();
+        fs::write(base_dir.join("src/deleted.ts"), "old\n").unwrap();
+        fs::write(
+            base_dir.join("src/merge.ts"),
+            "line1\nline2\nline3\nline4\nline5\n",
+        )
+        .unwrap();
+        fs::write(base_dir.join("src/conflict.ts"), "title = old\n").unwrap();
+        fs::write(base_dir.join("src/bin.dat"), b"\x00\x01\x02").unwrap();
+
+        clone_or_copy_tree(&base_dir, &work_dir).unwrap();
+        clone_or_copy_tree(&base_dir, &parent_dir).unwrap();
+        write_meta(
+            &root,
+            &HqWorkspaceMeta {
+                repo: "TryBolster-ai/berd".into(),
+                branch: "hq/berd/test".into(),
+                base_branch: "main".into(),
+                base_sha: "aaa111".into(),
+                parent_sha: "sent999".into(),
+                sent_sha: Some("sent999".into()),
+            },
+        )
+        .unwrap();
+
+        // Local edits in work_dir + untracked ignored node_modules.
+        fs::write(
+            work_dir.join("src/merge.ts"),
+            "line1-local\nline2\nline3\nline4\nline5\n",
+        )
+        .unwrap();
+        fs::write(work_dir.join("src/conflict.ts"), "title = local\n").unwrap();
+        fs::write(work_dir.join("src/bin.dat"), b"\x00local").unwrap();
+        fs::write(work_dir.join("src/mine.ts"), "export const mine = true;\n").unwrap();
+        fs::create_dir_all(work_dir.join("node_modules/pkg")).unwrap();
+        fs::write(work_dir.join("node_modules/pkg/index.js"), "keep").unwrap();
+
+        // Up-to-date fast path.
+        let noop = apply_pull_latest_tree(&root, &base_dir, "aaa111").unwrap();
+        assert!(!noop.updated);
+        assert_eq!(noop.updated_files, 0);
+        assert!(noop.conflicts.is_empty());
+
+        // New upstream main snapshot.
+        fs::create_dir_all(new_base_dir.join("src")).unwrap();
+        fs::write(new_base_dir.join(".gitignore"), "node_modules/\n").unwrap();
+        fs::write(
+            new_base_dir.join("src/unchanged.ts"),
+            "export const a = 2;\n",
+        )
+        .unwrap();
+        fs::write(
+            new_base_dir.join("src/added.ts"),
+            "export const fresh = 1;\n",
+        )
+        .unwrap();
+        fs::write(
+            new_base_dir.join("src/merge.ts"),
+            "line1\nline2\nline3\nline4\nline5-upstream\n",
+        )
+        .unwrap();
+        fs::write(new_base_dir.join("src/conflict.ts"), "title = upstream\n").unwrap();
+        fs::write(new_base_dir.join("src/bin.dat"), b"\x00upstream").unwrap();
+
+        let pulled = apply_pull_latest_tree(&root, &new_base_dir, "bbb222").unwrap();
+        assert!(pulled.updated);
+        assert_eq!(pulled.previous_base_sha, "aaa111");
+        assert_eq!(pulled.base_sha, "bbb222");
+        assert_eq!(pulled.updated_files, 3); // added.ts, deleted.ts, unchanged.ts
+        assert_eq!(pulled.merged_files, 1); // merge.ts
+        assert_eq!(pulled.conflicts, vec!["src/bin.dat", "src/conflict.ts"]);
+
+        // Clean upstream updates applied; ignored and local-only files preserved.
+        assert_eq!(
+            fs::read_to_string(work_dir.join("src/unchanged.ts")).unwrap(),
+            "export const a = 2;\n"
+        );
+        assert_eq!(
+            fs::read_to_string(work_dir.join("src/added.ts")).unwrap(),
+            "export const fresh = 1;\n"
+        );
+        assert!(!work_dir.join("src/deleted.ts").exists());
+        assert_eq!(
+            fs::read_to_string(work_dir.join("src/mine.ts")).unwrap(),
+            "export const mine = true;\n"
+        );
+        assert_eq!(
+            fs::read_to_string(work_dir.join("node_modules/pkg/index.js")).unwrap(),
+            "keep"
+        );
+
+        // Non-overlapping 3-way text merge succeeded cleanly.
+        assert_eq!(
+            fs::read_to_string(work_dir.join("src/merge.ts")).unwrap(),
+            "line1-local\nline2\nline3\nline4\nline5-upstream\n"
+        );
+
+        // Overlapping text conflict wrote standard conflict markers; binary conflict kept local.
+        let marked = fs::read_to_string(work_dir.join("src/conflict.ts")).unwrap();
+        assert!(marked
+            .contains("<<<<<<< local\ntitle = local\n=======\ntitle = upstream\n>>>>>>> main\n"));
+        assert_eq!(
+            fs::read(work_dir.join("src/bin.dat")).unwrap(),
+            b"\x00local"
+        );
+
+        // Metadata and parent snapshot rebased cleanly; sent_sha preserved.
+        let meta = read_meta(&root).unwrap();
+        assert_eq!(meta.base_sha, "bbb222");
+        assert_eq!(meta.parent_sha, "bbb222");
+        assert_eq!(meta.sent_sha.as_deref(), Some("sent999"));
+        assert!(!root.join("parent").exists());
+
+        // Workspace diff against new base excludes upstream-only files (unchanged.ts, added.ts, deleted.ts).
+        let diff_paths: Vec<String> = workspace_changes_for_work_dir(&work_dir, false)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.path)
+            .collect();
+        assert_eq!(
+            diff_paths,
+            vec![
+                "src/bin.dat",
+                "src/conflict.ts",
+                "src/merge.ts",
+                "src/mine.ts"
+            ]
+        );
     }
 }

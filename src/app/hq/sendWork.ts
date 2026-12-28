@@ -1,14 +1,19 @@
 import { create } from "zustand";
+import {
+  getStoredAuthToken,
+  resolveControlPlaneBaseUrl,
+} from "@/features/bolster-hq/platform/bridge";
 import type {
   Change,
   DeployTargetChoice,
 } from "@/features/bolster-hq/products/types";
 import { productApi } from "@/features/bolster-hq/products/useProducts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
-import { type FileChange, sendBranch } from "@/shared/api/git";
+import { type FileChange, pullBaseBranch, sendBranch } from "@/shared/api/git";
 import {
   hqCollectWorkspaceSend,
   hqMarkWorkspaceSent,
+  hqPullLatestWorkspace,
 } from "@/shared/api/hqWorkspace";
 import { agentStateOf } from "./agents/agentState";
 import { PEOPLE_READ } from "./agents/whatPeopleRead";
@@ -19,7 +24,7 @@ import { changesIn, isManagedWork } from "./workFolder";
 
 export type { Words } from "./localWork";
 
-export type SendStep = "checking" | "sending" | "opening";
+export type SendStep = "checking" | "sending" | "waiting" | "opening";
 
 interface Parcel {
   /** Only while it is on its way. */
@@ -143,22 +148,42 @@ async function send(
 
   at("sending");
   if (isManagedWork(work)) {
+    const serverUrl = resolveControlPlaneBaseUrl(
+      useBolsterHqStore.getState().controlPlaneUrl,
+    );
+    const pulled = await hqPullLatestWorkspace({
+      changeId: change.id,
+      path: work.folder,
+      serverUrl,
+      authToken: getStoredAuthToken(),
+    });
+    if (pulled.conflicts.length > 0) {
+      throw new Error(
+        `Merge conflict with latest ${baseBranch} in: ${pulled.conflicts.slice(0, 6).join(", ")}. Bring these files up to date with ${baseBranch} and try again.`,
+      );
+    }
     const payload = await hqCollectWorkspaceSend(work.folder);
     at("opening");
-    const reply = await productApi.sendCode(change, {
-      claim,
-      baseSha: payload.baseSha,
-      parentSha: payload.parentSha,
-      workspaceFiles: payload.files,
-      ...words,
-      ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
-      ...(mergeNow ? { mergeNow: true } : {}),
-      ...(deployTarget ? { deployTarget } : {}),
-      ...(uxOptions?.uxTest !== undefined ? { uxTest: uxOptions.uxTest } : {}),
-      ...(uxOptions?.autoHeal !== undefined
-        ? { autoHeal: uxOptions.autoHeal }
-        : {}),
-    });
+    const reply = await sendCodeWithRetry(
+      () =>
+        productApi.sendCode(change, {
+          claim,
+          baseSha: payload.baseSha,
+          parentSha: payload.parentSha,
+          workspaceFiles: payload.files,
+          ...words,
+          ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
+          ...(mergeNow ? { mergeNow: true } : {}),
+          ...(deployTarget ? { deployTarget } : {}),
+          ...(uxOptions?.uxTest !== undefined
+            ? { uxTest: uxOptions.uxTest }
+            : {}),
+          ...(uxOptions?.autoHeal !== undefined
+            ? { autoHeal: uxOptions.autoHeal }
+            : {}),
+        }),
+      () => at("waiting"),
+    );
     changeWork(change.id, {
       ...(reply.sha ? { sent: reply.sha } : {}),
       ...(reply.deployedBranch ? { deployedBranch: reply.deployedBranch } : {}),
@@ -174,6 +199,12 @@ async function send(
     return;
   }
 
+  const pulled = await pullBaseBranch(work.folder, baseBranch);
+  if (pulled.conflicts.length > 0) {
+    throw new Error(
+      `Merge conflict with latest ${baseBranch} in: ${pulled.conflicts.slice(0, 6).join(", ")}. Bring these files up to date with ${baseBranch} and try again.`,
+    );
+  }
   const { sha } = await sendBranch(
     work.folder,
     work.branch,
@@ -183,18 +214,24 @@ async function send(
   changeWork(change.id, { sent: sha });
 
   at("opening");
-  const reply = await productApi.sendCode(change, {
-    claim,
-    sha,
-    ...words,
-    ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
-    ...(mergeNow ? { mergeNow: true } : {}),
-    ...(deployTarget ? { deployTarget } : {}),
-    ...(uxOptions?.uxTest !== undefined ? { uxTest: uxOptions.uxTest } : {}),
-    ...(uxOptions?.autoHeal !== undefined
-      ? { autoHeal: uxOptions.autoHeal }
-      : {}),
-  });
+  const reply = await sendCodeWithRetry(
+    () =>
+      productApi.sendCode(change, {
+        claim,
+        sha,
+        ...words,
+        ...(mergeWhenReady ? { mergeWhenReady: true } : {}),
+        ...(mergeNow ? { mergeNow: true } : {}),
+        ...(deployTarget ? { deployTarget } : {}),
+        ...(uxOptions?.uxTest !== undefined
+          ? { uxTest: uxOptions.uxTest }
+          : {}),
+        ...(uxOptions?.autoHeal !== undefined
+          ? { autoHeal: uxOptions.autoHeal }
+          : {}),
+      }),
+    () => at("waiting"),
+  );
   if (reply.deployedBranch || reply.deployedTarget || reply.deployedUrl) {
     changeWork(change.id, {
       ...(reply.deployedBranch ? { deployedBranch: reply.deployedBranch } : {}),
@@ -205,6 +242,30 @@ async function send(
   if (reply.uxReviewPrompt && uxOptions?.onUxReviewPrompt) {
     uxOptions.onUxReviewPrompt(reply.uxReviewPrompt);
   }
+}
+
+const TRANSIENT_DEPLOY_ERROR =
+  /(502|503|504|bad gateway|service unavailable|gateway timeout|failed to fetch|networkerror|load failed|econnreset|etimedout)/i;
+
+async function sendCodeWithRetry<T>(
+  attempt: () => Promise<T>,
+  onWaiting: () => void,
+): Promise<T> {
+  const delays = [2_000, 4_000, 8_000, 12_000];
+  let lastError: unknown;
+  for (let i = 0; i <= delays.length; i++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      lastError = error;
+      if (i === delays.length || !TRANSIENT_DEPLOY_ERROR.test(wordsOf(error))) {
+        throw error;
+      }
+      onWaiting();
+      await new Promise((resolve) => setTimeout(resolve, delays[i]));
+    }
+  }
+  throw lastError;
 }
 
 function mayBeRead(files: FileChange[], lookedAt: string[]) {

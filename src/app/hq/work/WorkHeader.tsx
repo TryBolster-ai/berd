@@ -44,22 +44,21 @@ export function WorkHeader({
   product,
   change,
   status,
+  baseBranch = "main",
+  pulling = false,
   children,
-  onSync,
-  syncing,
-  baseBranch,
+  onPullLatest,
   onDrop,
   onCleanUp,
 }: {
   product: Product;
   change: Change;
   status: string;
+  baseBranch?: string;
+  pulling?: boolean;
   /** The buttons for this moment. */
   children: ReactNode;
-  /** Pull latest commits from the base branch into a managed workspace. */
-  onSync?: () => void;
-  syncing?: boolean;
-  baseBranch?: string;
+  onPullLatest?: () => void;
   /** Missing where it cannot be dropped any more. */
   onDrop?: () => void;
   onCleanUp: () => void;
@@ -250,9 +249,9 @@ export function WorkHeader({
           {...{
             change,
             onRename: startEditingTitle,
-            onSync,
-            syncing,
             baseBranch,
+            pulling,
+            onPullLatest,
             onDrop,
             onCleanUp,
           }}
@@ -293,17 +292,17 @@ export function Asks({
 function More({
   change,
   onRename,
-  onSync,
-  syncing,
   baseBranch,
+  pulling,
+  onPullLatest,
   onDrop,
   onCleanUp,
 }: {
   change: Change;
   onRename: () => void;
-  onSync?: () => void;
-  syncing?: boolean;
-  baseBranch?: string;
+  baseBranch: string;
+  pulling: boolean;
+  onPullLatest?: () => void;
   onDrop?: () => void;
   onCleanUp: () => void;
 }) {
@@ -324,19 +323,19 @@ function More({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={onRename}>Rename session</DropdownMenuItem>
-        {onSync && (
-          <DropdownMenuItem disabled={syncing} onSelect={onSync}>
-            {syncing
-              ? `Pulling latest from ${baseBranch || "main"}…`
-              : `Pull latest from ${baseBranch || "main"}`}
-          </DropdownMenuItem>
-        )}
         <DropdownMenuItem onSelect={() => openChange(change)}>
           See the change
         </DropdownMenuItem>
         {prUrl && (
           <DropdownMenuItem onSelect={() => void openExternalUrl(prUrl)}>
             Open in GitHub
+          </DropdownMenuItem>
+        )}
+        {onPullLatest && (
+          <DropdownMenuItem disabled={pulling} onSelect={onPullLatest}>
+            {pulling
+              ? `Pulling latest from ${baseBranch}…`
+              : `Pull latest from ${baseBranch}`}
           </DropdownMenuItem>
         )}
         <DropdownMenuSeparator />

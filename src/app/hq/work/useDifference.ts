@@ -51,6 +51,9 @@ export function useDifference(
     files: difference.data?.all ?? null,
     unsent: difference.data?.unsent ?? null,
     error: difference.error ? wordsOf(difference.error) : "",
+    refetch,
   };
 }
-export type Difference = ReturnType<typeof useDifference>;
+export type Difference = Omit<ReturnType<typeof useDifference>, "refetch"> & {
+  refetch?: ReturnType<typeof useDifference>["refetch"];
+};

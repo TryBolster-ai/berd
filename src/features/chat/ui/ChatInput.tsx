@@ -69,7 +69,7 @@ import {
 } from "../lib/admittedSend";
 import { resolveAgentToolsCapabilityTips } from "../lib/agentToolsCapabilities";
 import { useAgentToolsTipsPreference } from "../lib/agentToolsTipPreferences";
-import { getImageFilesFromClipboardItems } from "../lib/clipboardAttachments";
+import { getFilesFromClipboardData } from "../lib/clipboardAttachments";
 import { rejectsOversizedComposerPayload } from "../lib/submitComposerMessage";
 import type { ChatInputProps, ChatSendOptions, ChatSkillDraft } from "../types";
 import { ContextualTip } from "@/shared/ui/contextual-tip";
@@ -1376,7 +1376,7 @@ export function ChatInput({
       if (!scopedControls.attachments) {
         return;
       }
-      const files = getImageFilesFromClipboardItems(event.clipboardData.items);
+      const files = getFilesFromClipboardData(event.clipboardData);
 
       if (files.length === 0) {
         return;

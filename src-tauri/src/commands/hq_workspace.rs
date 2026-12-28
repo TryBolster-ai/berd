@@ -3,8 +3,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::commands::git_changes_since::FileChange;
 use crate::services::hq_workspace::{
-    self, find_workspace_root_by_work_dir, HqFileLike, HqWorkspaceSendPayload,
-    PrepareWorkspaceInput, PreparedHqWorkspace,
+    self, find_workspace_root_by_work_dir, HqFileLike, HqPullWorkspaceResult,
+    HqWorkspaceSendPayload, PrepareWorkspaceInput, PreparedHqWorkspace, PullLatestWorkspaceInput,
 };
 
 fn workspaces_root(app: &AppHandle) -> PathBuf {
@@ -122,6 +122,49 @@ pub async fn hq_mark_workspace_sent(
         }),
     );
     Ok(())
+}
+
+#[tauri::command]
+pub async fn hq_pull_latest_workspace(
+    app: AppHandle,
+    change_id: String,
+    path: String,
+    server_url: String,
+    auth_token: String,
+) -> Result<HqPullWorkspaceResult, String> {
+    let app_for_events = app.clone();
+    let id_for_events = change_id.clone();
+    let on_progress: hq_workspace::ProgressReporter = std::sync::Arc::new(move |detail: &str| {
+        let _ = app_for_events.emit(
+            "hq-workspace-progress",
+            serde_json::json!({
+                "changeId": id_for_events,
+                "detail": detail,
+            }),
+        );
+    });
+    let result = hq_workspace::pull_latest_workspace(PullLatestWorkspaceInput {
+        cache_root: cache_root(&app),
+        work_dir: PathBuf::from(&path),
+        change_id,
+        server_url,
+        auth_token,
+        on_progress: Some(on_progress),
+    })
+    .await?;
+
+    if result.updated {
+        let _ = app.emit(
+            "berd:git-state-changed",
+            serde_json::json!({
+                "operation": "pull_latest",
+                "path": path,
+                "affectedPaths": [],
+                "branch": serde_json::Value::Null,
+            }),
+        );
+    }
+    Ok(result)
 }
 
 #[tauri::command]

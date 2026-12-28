@@ -23,6 +23,15 @@ export interface HqWorkspaceSendPayload {
   files: HqSendFile[];
 }
 
+export interface HqPullWorkspaceResult {
+  updated: boolean;
+  previousBaseSha: string;
+  baseSha: string;
+  updatedFiles: number;
+  mergedFiles: number;
+  conflicts: string[];
+}
+
 export async function hqPrepareWorkspace(
   params: {
     changeId: string;
@@ -107,6 +116,43 @@ export async function hqMarkWorkspaceSent(
     branch,
     sha,
   });
+}
+
+export async function hqPullLatestWorkspace(
+  params: {
+    changeId: string;
+    path: string;
+    serverUrl: string;
+    authToken: string;
+  },
+  onProgress?: (detail: string) => void,
+): Promise<HqPullWorkspaceResult> {
+  let unlisten: (() => void) | undefined;
+  if (onProgress) {
+    try {
+      unlisten = await listen<{ changeId?: string; detail?: string }>(
+        "hq-workspace-progress",
+        (event) => {
+          if (
+            event.payload?.changeId === params.changeId &&
+            event.payload.detail
+          ) {
+            onProgress(event.payload.detail);
+          }
+        },
+      );
+    } catch {
+      // Non-Tauri test environments may not expose an event bus.
+    }
+  }
+  try {
+    return await invoke<HqPullWorkspaceResult>(
+      "hq_pull_latest_workspace",
+      params,
+    );
+  } finally {
+    unlisten?.();
+  }
 }
 
 export async function hqRemoveWorkspace(

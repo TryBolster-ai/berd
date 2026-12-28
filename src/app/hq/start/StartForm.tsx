@@ -28,7 +28,7 @@ import { useAttachmentDropTarget } from "@/features/chat/hooks/useAttachmentDrop
 import { useChatInputAttachments } from "@/features/chat/hooks/useChatInputAttachments";
 import { useChatInputFilePicker } from "@/features/chat/hooks/useChatInputFilePicker";
 import { useMentionHandlers } from "@/features/chat/hooks/useMentionHandlers";
-import { getImageFilesFromClipboardItems } from "@/features/chat/lib/clipboardAttachments";
+import { getFilesFromClipboardData } from "@/features/chat/lib/clipboardAttachments";
 import { ChatInputAttachments } from "@/features/chat/ui/ChatInputAttachments";
 import { MentionAutocomplete } from "@/features/chat/ui/MentionAutocomplete";
 import { cn } from "@/shared/lib/cn";
@@ -190,7 +190,7 @@ function StartWith({
   });
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const files = getImageFilesFromClipboardItems(e.clipboardData.items);
+    const files = getFilesFromClipboardData(e.clipboardData);
     if (files.length === 0) return;
     e.preventDefault();
     runAttachmentWork(() => addBrowserFiles(files));

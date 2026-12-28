@@ -40,6 +40,14 @@ pub struct CreatedWorktree {
     pub branch: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitPullBaseResult {
+    pub updated: bool,
+    pub base_sha: String,
+    pub conflicts: Vec<String>,
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct GitStateChangedPayload {
@@ -232,6 +240,100 @@ pub async fn git_pull(app: AppHandle, path: String) -> Result<(), String> {
     .await?;
     emit_git_state_changed(&app, "pull", &path, Vec::new(), None);
     Ok(())
+}
+
+#[tauri::command]
+pub async fn git_pull_base_branch(
+    app: AppHandle,
+    path: String,
+    base_branch: String,
+) -> Result<GitPullBaseResult, String> {
+    let repo_path = resolve_repo_path(&path)?;
+    let base_branch = require_nonempty(&base_branch, "Base branch")?;
+    if base_branch.starts_with('-') {
+        return Err("Invalid base branch name".to_string());
+    }
+
+    run_git_success_async(
+        &repo_path,
+        &["fetch", "--prune", "origin"],
+        GIT_MUTATING_COMMAND_TIMEOUT,
+    )
+    .await?;
+
+    let remote_ref = format!("origin/{base_branch}");
+    let base_sha = run_git_success_async(
+        &repo_path,
+        &["rev-parse", &remote_ref],
+        GIT_READ_COMMAND_TIMEOUT,
+    )
+    .await?
+    .trim()
+    .to_string();
+
+    let ancestor = run_git_output_async(
+        &repo_path,
+        &["merge-base", "--is-ancestor", &remote_ref, "HEAD"],
+        GIT_READ_COMMAND_TIMEOUT,
+    )
+    .await?;
+    if ancestor.status.success() {
+        return Ok(GitPullBaseResult {
+            updated: false,
+            base_sha,
+            conflicts: Vec::new(),
+        });
+    }
+
+    let merge_out = run_git_output_async(
+        &repo_path,
+        &["merge", "--no-edit", &remote_ref],
+        GIT_MUTATING_COMMAND_TIMEOUT,
+    )
+    .await?;
+    emit_git_state_changed(&app, "pull_base_branch", &path, Vec::new(), None);
+
+    if merge_out.status.success() {
+        return Ok(GitPullBaseResult {
+            updated: true,
+            base_sha,
+            conflicts: Vec::new(),
+        });
+    }
+
+    let unmerged = run_git_success_async(
+        &repo_path,
+        &["diff", "--name-only", "--diff-filter=U"],
+        GIT_READ_COMMAND_TIMEOUT,
+    )
+    .await
+    .unwrap_or_default();
+    let conflicts: Vec<String> = unmerged
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect();
+    if !conflicts.is_empty() {
+        return Ok(GitPullBaseResult {
+            updated: true,
+            base_sha,
+            conflicts,
+        });
+    }
+
+    let stderr = String::from_utf8_lossy(&merge_out.stderr)
+        .trim()
+        .to_string();
+    let stdout = String::from_utf8_lossy(&merge_out.stdout)
+        .trim()
+        .to_string();
+    let detail = if !stderr.is_empty() { stderr } else { stdout };
+    Err(if detail.is_empty() {
+        format!("Could not merge latest {base_branch}")
+    } else {
+        detail
+    })
 }
 
 #[tauri::command]
@@ -617,6 +719,7 @@ fn env_source_for_git_args(args: &[&str]) -> EnvSource {
         | ["init", ..]
         | ["fetch", ..]
         | ["pull", ..]
+        | ["merge", ..]
         | ["branch", "-d" | "-D", ..]
         | ["worktree", "add", ..]
         | ["worktree", "remove", ..] => EnvSource::Captured,

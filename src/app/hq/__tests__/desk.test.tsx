@@ -25,6 +25,7 @@ import { usePermissionModeStore } from "@/features/chat/stores/permissionModeSto
 import CodingDesk from "../CodingDesk";
 import { changeWork, type LocalWork, useLocalWork } from "../localWork";
 import { ask, useQuestions } from "../mayStart";
+import { usePulling } from "../pullLatest";
 import { useParcels } from "../sendWork";
 import { forgetSide, showTab } from "../side/side";
 import { useSideChoices } from "../side/sideChoices";
@@ -50,6 +51,7 @@ const {
     getOriginUrl: vi.fn(),
     getChangesSince: vi.fn(),
     getChangesLike: vi.fn(),
+    pullBaseBranch: vi.fn(),
   },
   system: { getHomeDir: vi.fn(), pathExists: vi.fn() },
   tryout: {
@@ -277,6 +279,7 @@ beforeEach(() => {
   useLocalWork.setState({ repoFolders: {}, work: {}, last: null });
   usePreparing.setState({}, true);
   useParcels.setState({}, true);
+  usePulling.setState({}, true);
   useQuestions.setState({}, true);
   forgetSide("c1");
   useBrowser.setState({ has: false });
@@ -685,7 +688,7 @@ describe("a change on this computer", () => {
     showWork();
     act(() => useChatStore.getState().setChatState("s1", "thinking"));
     noButton("Stop the agent");
-    noButton("Deploy");
+    expect(button("Deploy")).toBeDisabled();
     expect(
       within(screen.getByRole("banner")).getByTitle(/Working/),
     ).toBeInTheDocument();
@@ -783,9 +786,8 @@ describe("a change on this computer", () => {
     await waitFor(() => expect(button("Deploy")).toBeEnabled());
     await userEvent.click(button("Deploy"));
     const dialog = screen.getByRole("dialog", { name: "Deploy" });
-    expect(
-      within(dialog).getByRole("textbox", { name: /What people get/ }),
-    ).toHaveValue("The map shows the tide.");
+    expect(within(dialog).getByText("The map shows the tide.")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Edit" })).toBeVisible();
     await userEvent.type(
       within(dialog).getByRole("textbox", { name: /Title/ }),
       " on the map",
@@ -836,11 +838,8 @@ describe("a change on this computer", () => {
 
     it("still has what was typed after HQ started again", async () => {
       const { unmount } = showWork();
-      const field = { name: /How somebody can try it/ };
+      const field = { name: /What people get from it/ };
       const first = await openIt();
-      await userEvent.click(
-        within(first).getByRole("button", { name: "More options" }),
-      );
       await userEvent.type(
         within(first).getByRole("textbox", field),
         "Open the map",
@@ -848,8 +847,14 @@ describe("a change on this computer", () => {
       unmount();
       // What stands in the memory only is gone then.
       useParcels.setState({}, true);
+      usePulling.setState({}, true);
       show([coding()], "c1");
-      expect(within(await openIt()).getByRole("textbox", field)).toHaveValue(
+      const reopened = await openIt();
+      expect(within(reopened).getByText("Open the map")).toBeVisible();
+      await userEvent.click(
+        within(reopened).getByRole("button", { name: "Edit" }),
+      );
+      expect(within(reopened).getByRole("textbox", field)).toHaveValue(
         "Open the map",
       );
     });
@@ -1209,7 +1214,7 @@ describe("after it was sent", () => {
     showWork({ ...sent, status: "building" }, { sent: "abc" });
     expect(status()).toHaveTextContent("the tests run on GitHub");
     await screen.findByRole("button", { name: /3 added/ });
-    noButton(/^Deploy/);
+    expect(button("Deployed")).toBeDisabled();
   });
 
   it("hands what the tests found to the agent in the same conversation", async () => {
@@ -1390,5 +1395,31 @@ describe("after it was sent", () => {
       within(dialog).getByRole("button", { name: "Take it off" }),
     );
     expect(cleanUp).toHaveBeenCalledWith("c1");
+  });
+
+  it("pulls latest from the base branch and offers to hand conflicts to the agent", async () => {
+    talkedIn();
+    git.pullBaseBranch.mockResolvedValueOnce({
+      updated: true,
+      baseSha: "def456",
+      conflicts: ["src/map.ts"],
+    });
+    showWork();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Pull trunk" }),
+    );
+    expect(git.pullBaseBranch).toHaveBeenCalledWith(work.folder, "trunk");
+    expect(
+      await screen.findByText(
+        /Pulled latest from trunk, but 1 file had conflicts: src\/map\.ts\./,
+      ),
+    ).toBeVisible();
+    await userEvent.click(button("Hand conflicts to the agent"));
+    expect(startWork).toHaveBeenCalledWith(
+      expect.objectContaining({
+        productId: "boats",
+        words: expect.stringContaining("src/map.ts"),
+      }),
+    );
   });
 });

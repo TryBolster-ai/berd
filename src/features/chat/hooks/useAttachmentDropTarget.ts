@@ -188,8 +188,14 @@ export function useAttachmentDropTarget({
     };
 
     // Window blur means the user switched away mid-drag — the drag is
-    // effectively cancelled from our perspective.
-    const handleWindowBlur = () => resetDragState();
+    // effectively cancelled from our perspective. Also clear any stale
+    // internal-drag marker so it can never permanently block future file drops.
+    const handleWindowBlur = () => {
+      if (typeof document !== "undefined") {
+        delete document.documentElement.dataset.gooseInternalDrag;
+      }
+      resetDragState();
+    };
 
     // A document-level drop means the drag operation finished, even if it did
     // not finish on the attachment target itself.
@@ -348,20 +354,42 @@ export function useAttachmentDropTarget({
       return;
     }
 
-    const target = targetRef.current;
-    if (!target) {
-      return;
-    }
+    const isInsideTarget = (node: EventTarget | null) => {
+      const target = targetRefRef.current.current;
+      return Boolean(target && node instanceof Node && target.contains(node));
+    };
 
-    target.addEventListener("dragenter", handleDragEnter);
-    target.addEventListener("dragover", handleDragOver);
-    target.addEventListener("dragleave", handleDragLeave);
-    target.addEventListener("drop", handleDrop);
+    const onDocDragEnter = (event: globalThis.DragEvent) => {
+      if (!isInsideTarget(event.target)) return;
+      handleDragEnter(event);
+    };
+    const onDocDragOver = (event: globalThis.DragEvent) => {
+      if (!isInsideTarget(event.target)) return;
+      handleDragOver(event);
+    };
+    const onDocDragLeave = (event: globalThis.DragEvent) => {
+      if (!isInsideTarget(event.target)) return;
+      const target = targetRefRef.current.current;
+      const related = event.relatedTarget;
+      if (target && related instanceof Node && target.contains(related)) {
+        return;
+      }
+      handleDragLeave(event);
+    };
+    const onDocDrop = (event: globalThis.DragEvent) => {
+      if (!isInsideTarget(event.target)) return;
+      handleDrop(event);
+    };
+
+    document.addEventListener("dragenter", onDocDragEnter);
+    document.addEventListener("dragover", onDocDragOver);
+    document.addEventListener("dragleave", onDocDragLeave);
+    document.addEventListener("drop", onDocDrop);
     return () => {
-      target.removeEventListener("dragenter", handleDragEnter);
-      target.removeEventListener("dragover", handleDragOver);
-      target.removeEventListener("dragleave", handleDragLeave);
-      target.removeEventListener("drop", handleDrop);
+      document.removeEventListener("dragenter", onDocDragEnter);
+      document.removeEventListener("dragover", onDocDragOver);
+      document.removeEventListener("dragleave", onDocDragLeave);
+      document.removeEventListener("drop", onDocDrop);
     };
   }, [
     bindTargetEvents,
@@ -369,7 +397,6 @@ export function useAttachmentDropTarget({
     handleDragLeave,
     handleDragOver,
     handleDrop,
-    targetRef,
   ]);
 
   useEffect(() => {

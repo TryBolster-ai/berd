@@ -1,1 +1,4 @@
-export { getImageFilesFromClipboardItems } from "@/shared/lib/clipboardAttachments";
+export {
+  getFilesFromClipboardData,
+  getImageFilesFromClipboardItems,
+} from "@/shared/lib/clipboardAttachments";

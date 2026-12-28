@@ -1,15 +1,11 @@
 import { LONGEST } from "@hq-shared/products/changes.mjs";
 import { useState } from "react";
 import { openApp } from "@/features/bolster-hq/apps/useApps";
+import { MessageText } from "@/features/bolster-hq/chat/MessageText";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
-import { Muted, useAction } from "@/features/bolster-hq/products/parts";
+import { Muted } from "@/features/bolster-hq/products/parts";
 import { BusyLine, Button } from "@/features/bolster-hq/products/setup/pieces";
-import type {
-  Change,
-  DeployTargetChoice,
-  Product,
-} from "@/features/bolster-hq/products/types";
-import { productApi } from "@/features/bolster-hq/products/useProducts";
+import type { Change, Product } from "@/features/bolster-hq/products/types";
 import {
   ErrorText,
   INPUT_CLASS,
@@ -31,8 +27,9 @@ import { lastSummary } from "./lastSummary";
 
 const DOING: Record<SendStep, string> = {
   checking: "Looking through the files",
-  sending: "Sending it to GitHub. The project may check it first",
-  opening: "Asking for the pull request",
+  sending: "Deploying",
+  waiting: "Deploying — this may take a bit longer than usual",
+  opening: "Finishing deployment",
 };
 
 const cleanSummary = (raw: string) =>
@@ -75,23 +72,12 @@ export function SendDialog({
   const deployConfig = product?.settings.deploy;
   const autoManage = Boolean(deployConfig?.autoManage);
   const uxConfig = product?.settings.uxTesting;
-  const [uxTest, setUxTest] = useState(
-    () => uxConfig?.enabledByDefault ?? true,
-  );
-  const [autoHeal, setAutoHeal] = useState(
-    () => uxConfig?.autoHealByDefault ?? false,
-  );
-  const [selectedTarget, setSelectedTarget] = useState<DeployTargetChoice>(
-    () => ({
-      kind: "next",
-      branch: deployConfig?.nextBranch ?? "next",
-    }),
-  );
-  const {
-    busy: creatingRelease,
-    error: releaseError,
-    run: runCreateRelease,
-  } = useAction();
+  const uxTest = uxConfig?.enabledByDefault ?? true;
+  const autoHeal = uxConfig?.autoHealByDefault ?? false;
+  const selectedTarget = {
+    kind: "next" as const,
+    branch: deployConfig?.nextBranch ?? "next",
+  };
   const [suggested] = useState<Words>(() => ({
     title: change.title,
     what: cleanSummary(
@@ -103,8 +89,8 @@ export function SendDialog({
   }));
   const [looked, setLooked] = useState(false);
   const [launchMode, setLaunchMode] = useState<MergeChoice>(false);
-  const [showMore, setShowMore] = useState(() =>
-    Boolean(work.words?.tryIt?.trim()),
+  const [editingWhat, setEditingWhat] = useState(
+    () => !(work.words ?? suggested).what.trim(),
   );
   const { step, failure, isLost } = parcel ?? {};
   const words = work.words ?? suggested;
@@ -117,67 +103,6 @@ export function SendDialog({
     words.what.trim() &&
     !leak &&
     (looked || !secret.length);
-
-  const deployOptions: Array<{
-    key: string;
-    choice: DeployTargetChoice;
-    label: string;
-    branch: string;
-    detail: string;
-  }> =
-    autoManage && deployConfig
-      ? [
-          {
-            key: "next",
-            choice: { kind: "next", branch: deployConfig.nextBranch },
-            label: "Next (default)",
-            branch: deployConfig.nextBranch,
-            detail: "One-way testing ground",
-          },
-          {
-            key: "staging",
-            choice: { kind: "staging", branch: deployConfig.stagingBranch },
-            label: "Staging",
-            branch: deployConfig.stagingBranch,
-            detail: `Auto-rolls up into ${deployConfig.nextBranch}`,
-          },
-          {
-            key: "live",
-            choice: { kind: "live", branch: deployConfig.liveBranch },
-            label: "Live",
-            branch: deployConfig.liveBranch,
-            detail: `Auto-rolls up into ${deployConfig.stagingBranch} & ${deployConfig.nextBranch}`,
-          },
-          ...(deployConfig.releaseTargets ?? []).map((target) => ({
-            key: `release:${target.id}`,
-            choice: {
-              kind: "release" as const,
-              branch: target.branch,
-              targetId: target.id,
-            },
-            label: target.name,
-            branch: target.branch,
-            detail: target.endpointUrl || "Isolated release branch",
-          })),
-        ]
-      : [];
-
-  const activeKey =
-    selectedTarget.kind === "release" && selectedTarget.targetId
-      ? `release:${selectedTarget.targetId}`
-      : selectedTarget.kind;
-
-  const createRelease = () => {
-    if (!product) return;
-    void runCreateRelease(async () => {
-      const res = await productApi.createReleaseTarget(product.id, {});
-      setSelectedTarget({
-        kind: "release",
-        branch: res.target.branch,
-        targetId: res.target.id,
-      });
-    });
-  };
 
   const send = async (mergeChoice: MergeChoice = false) => {
     const trimmed = {
@@ -281,18 +206,42 @@ export function SendDialog({
             className={INPUT_CLASS}
           />
         </Labelled>
-        <Labelled
-          label="What people get from it"
-          help="Plain summary — no customer or staff names."
-        >
-          <textarea
-            rows={4}
-            value={words.what}
-            onChange={(e) => edit({ what: e.target.value })}
-            maxLength={LONGEST.what}
-            className={INPUT_CLASS}
-          />
-        </Labelled>
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="text-xs font-medium"
+              style={{ color: "var(--b-pitch)" }}
+            >
+              What people get from it
+            </span>
+            {words.what.trim() && (
+              <Button
+                kind="quiet"
+                icon={editingWhat ? "check" : "pencil"}
+                onClick={() => setEditingWhat((v) => !v)}
+              >
+                {editingWhat ? "Done" : "Edit"}
+              </Button>
+            )}
+          </div>
+          {editingWhat || !words.what.trim() ? (
+            <textarea
+              aria-label="What people get from it"
+              rows={6}
+              value={words.what}
+              onChange={(e) => edit({ what: e.target.value })}
+              maxLength={LONGEST.what}
+              className={INPUT_CLASS}
+            />
+          ) : (
+            <div
+              className="rounded-(--b-radius) border border-(--b-line-card) px-3.5 py-2.5 max-h-64 overflow-y-auto b-scroll text-sm"
+              style={{ background: "var(--b-white)", color: "var(--b-pitch)" }}
+            >
+              <MessageText text={words.what} />
+            </div>
+          )}
+        </div>
 
         {mayMerge && (
           <div className="space-y-1.5">
@@ -356,138 +305,6 @@ export function SendDialog({
           </div>
         )}
 
-        <div>
-          <button
-            type="button"
-            aria-expanded={showMore}
-            onClick={() => setShowMore((v) => !v)}
-            className="text-xs font-medium hover:underline"
-            style={{ color: "var(--b-pitch-600)" }}
-          >
-            {showMore ? "Hide more options" : "More options"}
-          </button>
-        </div>
-
-        {showMore && (
-          <div className="space-y-3 pt-1">
-            {autoManage && deployConfig && (
-              <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span
-                    className="text-xs font-medium"
-                    style={{ color: "var(--b-pitch)" }}
-                  >
-                    Deploy target
-                  </span>
-                  {product?.mayDecide && (
-                    <Button
-                      kind="quiet"
-                      icon="plus"
-                      disabled={creatingRelease || Boolean(step)}
-                      onClick={createRelease}
-                    >
-                      New release-{deployConfig.nextReleaseNumber}
-                    </Button>
-                  )}
-                </div>
-                <div className="grid gap-1.5 sm:grid-cols-3">
-                  {deployOptions.map((opt) => {
-                    const picked = activeKey === opt.key;
-                    return (
-                      <button
-                        key={opt.key}
-                        type="button"
-                        aria-pressed={picked}
-                        onClick={() => setSelectedTarget(opt.choice)}
-                        className="text-left rounded-(--b-radius) px-2.5 py-2 border transition"
-                        style={
-                          picked
-                            ? {
-                                borderColor: "var(--b-focus)",
-                                background: "var(--b-selected-bg)",
-                              }
-                            : {
-                                borderColor: "var(--b-line-card)",
-                                background: "var(--b-white)",
-                              }
-                        }
-                      >
-                        <div
-                          className="text-xs font-medium truncate"
-                          style={{ color: "var(--b-pitch)" }}
-                        >
-                          {opt.label}{" "}
-                          <span
-                            className="font-normal"
-                            style={{ color: "var(--b-pitch-600)" }}
-                          >
-                            ({opt.branch})
-                          </span>
-                        </div>
-                        <Muted className="block truncate mt-0.5">
-                          {opt.detail}
-                        </Muted>
-                      </button>
-                    );
-                  })}
-                </div>
-                <ErrorText>{releaseError}</ErrorText>
-              </div>
-            )}
-            <Labelled label="How somebody can try it" optional>
-              <textarea
-                rows={2}
-                value={words.tryIt}
-                onChange={(e) => edit({ tryIt: e.target.value })}
-                maxLength={LONGEST.tryIt}
-                className={INPUT_CLASS}
-              />
-            </Labelled>
-            <div className="space-y-2 rounded-(--b-radius) p-3 border border-(--b-line-card)">
-              <label className="flex items-start gap-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={uxTest}
-                  onChange={(e) => setUxTest(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span
-                    className="font-medium"
-                    style={{ color: "var(--b-pitch)" }}
-                  >
-                    Run automated UX review on live preview
-                  </span>
-                  <Muted className="block mt-0.5">
-                    Walks affected screens in preview and flags UX issues before
-                    merging.
-                  </Muted>
-                </span>
-              </label>
-              {uxTest && (
-                <label className="flex items-start gap-2 text-sm pl-6 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoHeal}
-                    onChange={(e) => setAutoHeal(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>
-                    <span
-                      className="font-medium"
-                      style={{ color: "var(--b-pitch)" }}
-                    >
-                      Auto-heal discovered UX issues
-                    </span>
-                    <Muted className="block mt-0.5">
-                      Automatically fixes issues found during the walkthrough.
-                    </Muted>
-                  </span>
-                </label>
-              )}
-            </div>
-          </div>
-        )}
         {leak && (
           <ErrorText>
             There is a key or password in {leak}. It has to come out before this
@@ -536,12 +353,6 @@ export function SendDialog({
               </div>
             )}
           </div>
-        )}
-        {!failure && !step && (
-          <Muted className="block">
-            Any failed check or conflict stops an automatic launch and asks you
-            first.
-          </Muted>
         )}
       </div>
     </HqDialog>

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { openAppsLauncher } from "../apps/useApps";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import type { HqViewId } from "../types";
 
@@ -140,8 +141,8 @@ export const useWorkspaceBrowser = create<WorkspaceBrowserState>(
       const hq = useBolsterHqStore.getState();
       if (mode === "full") {
         hq.switchView("browser");
-      } else if (hq.view === "browser" || hq.view === "apps") {
-        hq.switchView(fallbackHqView());
+      } else {
+        openAppsLauncher();
       }
     },
 
@@ -153,9 +154,7 @@ export const useWorkspaceBrowser = create<WorkspaceBrowserState>(
       if (mode === "full") {
         hq.switchView("browser");
       } else if (mode === "split") {
-        if (hq.view === "browser" || hq.view === "apps") {
-          hq.switchView(fallbackHqView());
-        }
+        openAppsLauncher();
       } else if (hq.view === "browser") {
         hq.switchView(fallbackHqView());
       }

@@ -14,6 +14,8 @@ export type LocalChangeAttention =
 
 export type LocalCommitState = "in_progress" | "uncommitted" | "committed";
 
+export type LocalCiStatus = "running" | "passed" | "failed";
+
 export interface LocalChangeSummary {
   changeId: string;
   productId: string;
@@ -22,6 +24,8 @@ export interface LocalChangeSummary {
   attention: LocalChangeAttention;
   commitState: LocalCommitState;
   isWorking: boolean;
+  ciStatus?: LocalCiStatus;
+  ciLabel?: string;
   deployedBranch?: string;
   deployedTarget?: DeployTargetKind;
 }

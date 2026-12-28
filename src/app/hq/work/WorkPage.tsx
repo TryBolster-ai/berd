@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { toast } from "sonner";
+import { FaIcon } from "@/features/bolster-hq/components/FaIcon";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
-import { useAction } from "@/features/bolster-hq/products/parts";
+import { plural, useAction } from "@/features/bolster-hq/products/parts";
 import { Button } from "@/features/bolster-hq/products/setup/pieces";
 import type {
   Change,
@@ -26,6 +26,13 @@ import { agentStateOf, useAgentState } from "../agents/agentState";
 import { type HowItWorks, modeFor } from "../agents/howItWorks";
 import { changeWork, type LocalWork, useLocalWork, workOn } from "../localWork";
 import { ask, useQuestions } from "../mayStart";
+import {
+  clearPullNotice,
+  conflictPrompt,
+  pullLatestFromBase,
+  pullSummaryText,
+  usePulling,
+} from "../pullLatest";
 import { useParcels } from "../sendWork";
 import { HeaderButtons } from "../side/HeaderButtons";
 import { useLinksToPanel } from "../side/linksToPanel";
@@ -37,8 +44,7 @@ import { usePanelKeys } from "../side/usePanelKeys";
 import { usePanelSize } from "../side/usePanelSize";
 import { startWork, usePreparing, whenPrepared } from "../startWork";
 import { useIsLookedAt, useLook } from "../useLook";
-import { syncWorkWithMain } from "../syncWork";
-import { isManagedWork, linesOf } from "../workFolder";
+import { linesOf } from "../workFolder";
 import { CleanUpDialog } from "./CleanUpDialog";
 import { Conversation } from "./Conversation";
 import { GettingReadyLine, GettingReadyPage } from "./GettingReady";
@@ -67,8 +73,10 @@ export function WorkPage({
   const agent = useAgentState(work.sessionId);
   const preparing = usePreparing((s) => s[change.id]);
   const parcel = useParcels((s) => s[change.id]);
+  const pull = usePulling((s) => s[change.id]);
   const question = useQuestions((s) => s[change.id]);
   const sending = Boolean(parcel?.step);
+  const pulling = Boolean(pull?.busy);
   const talked = useChatStore((s) =>
     hasConversationMessages(s.messagesBySession[work.sessionId]),
   );
@@ -106,15 +114,25 @@ export function WorkPage({
   // A folder that is gone cannot be compared either, and there that is said better.
   const cannotLook = !files && !folderGone && difference.error;
   const waits = preparing !== undefined || work.unsent !== undefined;
-  const busy = asking || gettingReady || agent !== "idle";
+  const busy = asking || gettingReady || pulling || agent !== "idle";
   const isSent = Boolean(work.sent) && standing !== "here";
   const sendLabel = isSent ? "Deploy again" : "Deploy";
+  const isAllDeployed =
+    !sending &&
+    (over || (isSent && unsentLines === 0)) &&
+    standing !== "elsewhere";
+  const mayPull = !over && standing !== "elsewhere" && !waits && hasFolder;
   const maySend =
     !over &&
     standing !== "elsewhere" &&
     !waits &&
     !folderGone &&
     (!isSent || unsentLines > 0);
+  const showDeployButton =
+    standing !== "elsewhere" &&
+    !waits &&
+    !folderGone &&
+    (maySend || sending || isAllDeployed);
 
   const row = useRef<HTMLDivElement>(null);
   const room = usePanelSize(row);
@@ -162,6 +180,12 @@ export function WorkPage({
       }),
     );
   const goOn = () => hand(work.unsent ?? `Go on with “${change.title}”`);
+  const pullLatest = async () => {
+    const outcome = await pullLatestFromBase(change, baseBranch);
+    if (outcome?.updated) {
+      void difference.refetch();
+    }
+  };
   const handAgain = (how: HowItWorks, agreed: boolean) =>
     hand(work.unsent ?? "", how, agreed);
   const canStartFollowUp = standing === "merged" || standing === "live";
@@ -188,34 +212,6 @@ export function WorkPage({
     openProduct(product.id, { tab: "code", codingId: createdId });
     return true;
   };
-  const [syncing, setSyncing] = useState(false);
-  const handleSync = () => {
-    if (syncing || agent !== "idle" || !hasFolder) return;
-    setSyncing(true);
-    void run(async () => {
-      try {
-        const res = await syncWorkWithMain(change, baseBranch);
-        if (res.upToDate) {
-          toast.success(`Already up to date with ${baseBranch}`);
-          return;
-        }
-        if (res.conflicts.length > 0) {
-          toast.warning(
-            `Pulled latest ${baseBranch} — handing ${res.conflicts.length} conflict${res.conflicts.length === 1 ? "" : "s"} to the agent`,
-          );
-          await hand(
-            `I pulled the latest ${baseBranch} into this workspace, and these files have merge conflict markers (<<<<<<< local / ======= / >>>>>>> ${baseBranch}):\n${res.conflicts.map((p) => `- ${p}`).join("\n")}\n\nResolve every conflict keeping both our changes and the newest ${baseBranch} changes, then run checks.`,
-          );
-        } else {
-          toast.success(
-            `Pulled latest from ${baseBranch} (${res.upstreamFilesChanged} file${res.upstreamFilesChanged === 1 ? "" : "s"} updated)`,
-          );
-        }
-      } finally {
-        setSyncing(false);
-      }
-    });
-  };
   const close = () => setDialog(null);
   const toggleTerminal = () => {
     const { isOpen, front } = sideOf(change.id);
@@ -239,6 +235,8 @@ export function WorkPage({
             <WorkHeader
               product={product}
               change={change}
+              baseBranch={baseBranch}
+              pulling={pulling}
               status={statusWords({
                 work,
                 preparing,
@@ -247,40 +245,126 @@ export function WorkPage({
                 standing,
                 unread,
               })}
-              onSync={
-                hasFolder && !over && agent === "idle" && isManagedWork(work)
-                  ? handleSync
+              onPullLatest={
+                mayPull && !busy && !sending
+                  ? () => void pullLatest()
                   : undefined
               }
-              syncing={syncing}
-              baseBranch={baseBranch}
               onDrop={
                 product.mayDecide && !over ? () => setDialog("drop") : undefined
               }
               onCleanUp={() => setDialog("away")}
             >
               <HeaderButtons changeId={change.id} files={files} />
-              {agent === "idle" && (maySend || sending) && (
+              {mayPull && agent === "idle" && (
                 <Button
-                  kind="main"
-                  icon="parachute"
-                  // While it sends, this only shows how far that is.
-                  disabled={!files?.length || !(isLookedAt || sending)}
-                  title={
-                    isLookedAt || sending
-                      ? (whyNotSend(files, cannotLook) ?? sendLabel)
-                      : LOOK_FIRST
-                  }
-                  onClick={() => setDialog("send")}
+                  disabled={busy || sending || pulling}
+                  title={`Pull latest from ${baseBranch}`}
+                  onClick={() => void pullLatest()}
                 >
-                  <span className="@max-3xl/work:sr-only">{sendLabel}</span>
+                  <FaIcon name="refresh" className="w-3 h-3" spin={pulling} />
+                  <span className="@max-3xl/work:sr-only">
+                    {pulling ? "Pulling…" : `Pull ${baseBranch}`}
+                  </span>
                 </Button>
               )}
+              {showDeployButton &&
+                (isAllDeployed ? (
+                  <Button
+                    icon="check"
+                    disabled
+                    title="Everything on this branch is merged and deployed"
+                  >
+                    <span className="@max-3xl/work:sr-only">Deployed</span>
+                  </Button>
+                ) : (
+                  <Button
+                    kind="main"
+                    icon="parachute"
+                    // While it sends, this only shows how far that is.
+                    disabled={
+                      (!sending && agent !== "idle") ||
+                      !files?.length ||
+                      !(isLookedAt || sending) ||
+                      pulling
+                    }
+                    title={
+                      sending
+                        ? parcel?.step === "waiting"
+                          ? "Deploying — this may take a bit longer than usual"
+                          : "Deploying"
+                        : isLookedAt
+                          ? (whyNotSend(files, cannotLook) ?? sendLabel)
+                          : LOOK_FIRST
+                    }
+                    onClick={() => setDialog("send")}
+                  >
+                    <span className="@max-3xl/work:sr-only">
+                      {sending ? "Deploying…" : sendLabel}
+                    </span>
+                  </Button>
+                ))}
             </WorkHeader>
 
             {(error || problem || cannotLook) && (
               <Strip icon="warning">
                 <ErrorText>{error || problem || cannotLook}</ErrorText>
+              </Strip>
+            )}
+            {pull?.busy && !over && (
+              <Strip icon="refresh">
+                {pull.detail || `Pulling latest from ${baseBranch}…`}
+              </Strip>
+            )}
+            {!pull?.busy && pull?.failure && !over && (
+              <Strip
+                icon="warning"
+                actions={
+                  <Button onClick={() => clearPullNotice(change.id)}>
+                    Dismiss
+                  </Button>
+                }
+              >
+                <ErrorText>{pull.failure}</ErrorText>
+              </Strip>
+            )}
+            {!pull?.busy && pull?.result && !over && (
+              <Strip
+                icon={pull.result.conflicts.length > 0 ? "warning" : "check"}
+                actions={
+                  <>
+                    {pull.result.conflicts.length > 0 && (
+                      <Button
+                        disabled={busy}
+                        onClick={() => {
+                          const conflicts = pull.result?.conflicts ?? [];
+                          const branch = pull.result?.baseBranch ?? baseBranch;
+                          clearPullNotice(change.id);
+                          hand(conflictPrompt(branch, conflicts));
+                        }}
+                      >
+                        Hand conflicts to the agent
+                      </Button>
+                    )}
+                    <Button onClick={() => clearPullNotice(change.id)}>
+                      Dismiss
+                    </Button>
+                  </>
+                }
+              >
+                {pull.result.conflicts.length > 0 ? (
+                  <>
+                    Pulled latest from {pull.result.baseBranch}, but{" "}
+                    {plural(pull.result.conflicts.length, "file")} had
+                    conflicts: {pull.result.conflicts.slice(0, 5).join(", ")}
+                    {pull.result.conflicts.length > 5
+                      ? ` and ${pull.result.conflicts.length - 5} more`
+                      : ""}
+                    .
+                  </>
+                ) : (
+                  pullSummaryText(pull.result)
+                )}
               </Strip>
             )}
             {/* After "Not now". Where the page shows files itself, it asks there. */}

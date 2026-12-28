@@ -20,9 +20,14 @@ const { done, server, git, hqWs, agent } = vi.hoisted(() => {
       codeChange: step("take it"),
       sendCode: step("ask for it"),
     },
-    git: { getChangesSince: step("look"), sendBranch: step("push") },
+    git: {
+      getChangesSince: step("look"),
+      pullBaseBranch: step("pull-base"),
+      sendBranch: step("push"),
+    },
     hqWs: {
       hqWorkspaceChanges: step("hq-look"),
+      hqPullLatestWorkspace: step("hq-pull"),
       hqCollectWorkspaceSend: step("hq-collect"),
       hqMarkWorkspaceSent: step("hq-mark"),
     },
@@ -72,6 +77,23 @@ beforeEach(() => {
     [server.codeChange, "take it", { claim: "again" }],
     [server.sendCode, "ask for it", { changeId: "c1" }],
     [git.getChangesSince, "look", [file("src/map.ts")]],
+    [
+      git.pullBaseBranch,
+      "pull-base",
+      { updated: false, baseSha: "base111", conflicts: [] },
+    ],
+    [
+      hqWs.hqPullLatestWorkspace,
+      "hq-pull",
+      {
+        updated: false,
+        previousBaseSha: "base111",
+        baseSha: "base111",
+        updatedFiles: 0,
+        mergedFiles: 0,
+        conflicts: [],
+      },
+    ],
     [git.sendBranch, "push", { sha: "abc" }],
   ] as const;
   for (const [fn, name, answer] of answers)
@@ -84,7 +106,13 @@ beforeEach(() => {
 describe("sending what was coded here", () => {
   it("makes sure that it is still theirs before anything goes to GitHub", async () => {
     expect(await sendWork(coding, words, "main")).toBe(true);
-    expect(done).toEqual(["look", "still mine?", "push", "ask for it"]);
+    expect(done).toEqual([
+      "look",
+      "still mine?",
+      "pull-base",
+      "push",
+      "ask for it",
+    ]);
     expect(git.getChangesSince).toHaveBeenCalledWith(
       work.folder,
       "origin/main",
@@ -147,6 +175,7 @@ describe("sending what was coded here", () => {
     expect(done).toEqual([
       "hq-look",
       "still mine?",
+      "hq-pull",
       "hq-collect",
       "ask for it",
       "hq-mark",
@@ -176,7 +205,13 @@ describe("sending what was coded here", () => {
   it("takes it again when it was sent before", async () => {
     const ready = { ...coding, status: "ready" as const };
     await sendWork(ready, words, "main");
-    expect(done).toEqual(["look", "take it", "push", "ask for it"]);
+    expect(done).toEqual([
+      "look",
+      "take it",
+      "pull-base",
+      "push",
+      "ask for it",
+    ]);
     expect(server.sendCode.mock.calls[0][1]).toMatchObject({ claim: "again" });
     expect(workOn("c1")?.claim).toBe("again");
   });

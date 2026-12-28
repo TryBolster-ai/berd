@@ -54,6 +54,22 @@ export async function pullRepo(path: string): Promise<void> {
   return invoke("git_pull", { path });
 }
 
+export interface GitPullBaseResult {
+  updated: boolean;
+  baseSha: string;
+  conflicts: string[];
+}
+
+export async function pullBaseBranch(
+  path: string,
+  baseBranch: string,
+): Promise<GitPullBaseResult> {
+  return invoke<GitPullBaseResult>("git_pull_base_branch", {
+    path,
+    baseBranch,
+  });
+}
+
 export async function createBranch(
   path: string,
   name: string,

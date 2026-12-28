@@ -10,6 +10,7 @@ import { AddProductDialog } from "./AddProductDialog";
 import {
   type LocalChangeAttention,
   type LocalChangeSummary,
+  type LocalCiStatus,
   type LocalCommitState,
   needsYouNow,
   useLocalChangesSummary,
@@ -58,6 +59,52 @@ export const COMMIT_STATE_ICON: Record<
     label: "Committed",
   },
 };
+
+const CI_STATUS_BADGE: Record<
+  LocalCiStatus,
+  { icon: FaIconName; color: string; spin?: boolean; fallbackLabel: string }
+> = {
+  running: {
+    icon: "refresh",
+    color: "var(--b-blue-800, var(--b-focus))",
+    spin: true,
+    fallbackLabel: "Deploy running",
+  },
+  passed: {
+    icon: "check",
+    color: "var(--b-green-900)",
+    fallbackLabel: "CI passed",
+  },
+  failed: {
+    icon: "warning",
+    color: "var(--b-red-900)",
+    fallbackLabel: "CI failed",
+  },
+};
+
+function CiIndicator({
+  status,
+  label,
+  active,
+}: {
+  status?: LocalCiStatus;
+  label?: string;
+  active?: boolean;
+}) {
+  if (!status) return null;
+  const spec = CI_STATUS_BADGE[status];
+  return (
+    <span
+      role="img"
+      title={label ?? spec.fallbackLabel}
+      aria-label={label ?? spec.fallbackLabel}
+      className="inline-flex items-center shrink-0"
+      style={{ color: active ? "inherit" : spec.color }}
+    >
+      <FaIcon name={spec.icon} spin={spec.spin} className="w-3 h-3" />
+    </span>
+  );
+}
 
 /** The products `isListed` names, any product with active changes on this computer, and the
     one that is open, with each local change shown right under its product. */
@@ -133,6 +180,13 @@ export function SidebarProducts({ title }: { title: string }) {
         const localUrgent = changesHere.filter((c) =>
           needsYouNow(c.attention),
         ).length;
+        const productCiStatus: LocalCiStatus | undefined = changesHere.some(
+          (c) => c.ciStatus === "running",
+        )
+          ? "running"
+          : changesHere.some((c) => c.ciStatus === "failed")
+            ? "failed"
+            : undefined;
         const active = p.id === openId && (!activeCodingId || !open);
         const count = p.needsYou + localUrgent;
         const openHere = () => {
@@ -176,7 +230,10 @@ export function SidebarProducts({ title }: { title: string }) {
                     <FaIcon name="box" className="w-4 h-4 shrink-0" />
                     <span className="truncate">{p.name}</span>
                   </span>
-                  <YouCount count={count} />
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    <CiIndicator status={productCiStatus} active={active} />
+                    <YouCount count={count} />
+                  </span>
                 </button>
               </div>
             ) : (
@@ -245,13 +302,20 @@ function LocalChangeNavRow({
           {item.title}
         </span>
       </span>
-      <span
-        className="text-[11px] shrink-0 truncate max-w-24"
-        style={{
-          color: active ? "inherit" : urgent ? color : "var(--b-pitch-500)",
-        }}
-      >
-        {item.status}
+      <span className="flex items-center gap-1.5 shrink-0">
+        <CiIndicator
+          status={item.ciStatus}
+          label={item.ciLabel}
+          active={active}
+        />
+        <span
+          className="text-[11px] truncate max-w-24"
+          style={{
+            color: active ? "inherit" : urgent ? color : "var(--b-pitch-500)",
+          }}
+        >
+          {item.status}
+        </span>
       </span>
     </button>
   );

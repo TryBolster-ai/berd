@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import {
   type LocalChangeAttention,
   type LocalChangeSummary,
+  type LocalCiStatus,
   type LocalCommitState,
   useLocalChangesSummary,
 } from "@/features/bolster-hq/store/localChangesSummary";
@@ -102,6 +103,31 @@ export function useSyncLocalChangesSummary() {
           attention = "finished";
         }
 
+        let ciStatus: LocalCiStatus | undefined;
+        let ciLabel: string | undefined;
+        const checks = change?.checks ?? [];
+        const hasWaitingCheck = checks.some((c) => c.state === "waiting");
+        const hasProblemCheck = checks.some((c) => c.state === "problem");
+        const hasOkCheck = checks.some((c) => c.state === "ok");
+        if (parcel?.step) {
+          ciStatus = "running";
+          ciLabel = "Deploying";
+        } else if (standing === "tests" || hasWaitingCheck) {
+          ciStatus = "running";
+          ciLabel = "CI checks running";
+        } else if (standing === "problems" || hasProblemCheck) {
+          ciStatus = "failed";
+          ciLabel = "CI checks failed";
+        } else if (
+          standing === "live" ||
+          standing === "ready" ||
+          standing === "merged" ||
+          hasOkCheck
+        ) {
+          ciStatus = "passed";
+          ciLabel = standing === "live" ? "Deployed" : "CI passed";
+        }
+
         entries.push({
           changeId,
           productId: one.productId,
@@ -110,6 +136,8 @@ export function useSyncLocalChangesSummary() {
           attention,
           commitState,
           isWorking,
+          ciStatus,
+          ciLabel,
           deployedBranch: change?.plan?.deployedBranch ?? one.deployedBranch,
           deployedTarget: change?.plan?.deployedTarget ?? one.deployedTarget,
           createdAt: change?.createdAt ?? "",
