@@ -1,5 +1,5 @@
 import { LONGEST } from "@hq-shared/products/changes.mjs";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { openApp } from "@/features/bolster-hq/apps/useApps";
 import { MessageText } from "@/features/bolster-hq/chat/MessageText";
 import { HqDialog } from "@/features/bolster-hq/components/HqDialog";
@@ -14,7 +14,14 @@ import {
 import { useChatStore } from "@/features/chat/stores/chatStore";
 import type { FileChange } from "@/shared/api/git";
 import { leakIn, oftenSecret } from "../leak";
-import { changeWork, type LocalWork, type Words } from "../localWork";
+import {
+  changeWork,
+  keepLaunchMode,
+  type LaunchMode,
+  type LocalWork,
+  useLocalWork,
+  type Words,
+} from "../localWork";
 import {
   type MergeChoice,
   type SendStep,
@@ -32,11 +39,19 @@ const DOING: Record<SendStep, string> = {
   opening: "Finishing deployment",
 };
 
-const cleanSummary = (raw: string) =>
+export const cleanSummary = (raw: string) =>
   raw
     .replace(/\[([^\]]+)\]\(file:\/\/[^)]+\)/g, "$1")
     .replace(/file:\/\/\S+/g, "")
     .trim();
+
+/** Errors that the local coding agent can actually fix in the workspace. Transient GitHub
+    or server errors stay visible in the dialog so the person can retry directly instead of
+    getting pulled into an unnecessary agent turn. */
+export const isCodeFixableError = (message: string) =>
+  /(merge conflict|brought up to date|key or password|check.*failed|pre-commit|pre-push|hook)/i.test(
+    message,
+  );
 
 /** The words that go with a change, and the last look before it leaves this computer. What
     is typed is kept with the change until it was sent, also when HQ is closed or starts
@@ -72,7 +87,7 @@ export function SendDialog({
   const deployConfig = product?.settings.deploy;
   const autoManage = Boolean(deployConfig?.autoManage);
   const uxConfig = product?.settings.uxTesting;
-  const uxTest = uxConfig?.enabledByDefault ?? true;
+  const uxTest = uxConfig?.enabledByDefault ?? false;
   const autoHeal = uxConfig?.autoHealByDefault ?? false;
   const selectedTarget = {
     kind: "next" as const,
@@ -88,7 +103,16 @@ export function SendDialog({
     tryIt: "",
   }));
   const [looked, setLooked] = useState(false);
-  const [launchMode, setLaunchMode] = useState<MergeChoice>(false);
+  // Default to "Launch now" for people who can merge, and remember their last choice so
+  // deploying doesn't require a second Merge dialog every time.
+  const [launchMode, setLaunchMode] = useState<LaunchMode>(() => {
+    if (!mayMerge) return false;
+    return useLocalWork.getState().launchMode ?? "now";
+  });
+  const pickLaunchMode = (mode: LaunchMode) => {
+    setLaunchMode(mode);
+    keepLaunchMode(mode);
+  };
   const [editingWhat, setEditingWhat] = useState(
     () => !(work.words ?? suggested).what.trim(),
   );
@@ -105,16 +129,22 @@ export function SendDialog({
     (looked || !secret.length);
 
   const send = async (mergeChoice: MergeChoice = false) => {
+    if (mayMerge && typeof mergeChoice !== "boolean") {
+      keepLaunchMode(mergeChoice);
+    } else if (mayMerge) {
+      keepLaunchMode(false);
+    }
     const trimmed = {
       title: words.title.trim(),
       what: words.what.trim(),
       tryIt: words.tryIt.trim(),
     };
+    const runUx = uxTest && mergeChoice === false;
     const uxOptions =
-      product?.settings.uxTesting || !uxTest || autoHeal
+      runUx || uxConfig?.enabledByDefault
         ? {
-            uxTest,
-            autoHeal: uxTest && autoHeal,
+            uxTest: runUx,
+            autoHeal: runUx && autoHeal,
             onUxReviewPrompt: onAskAgent,
           }
         : undefined;
@@ -140,15 +170,14 @@ export function SendDialog({
       onClose();
       return;
     }
-    // Never leave the person staring at a fixable Deploy error — hand it straight to
-    // the active coding agent automatically so it resolves the issue in the background.
+    // Only auto-hand genuinely code-fixable failures (conflicts, leaked keys, failing local
+    // hooks) to the agent. Transient GitHub or server failures stay in the dialog so the
+    // person sees the error and can click Deploy again.
     const latest = useParcels.getState()[change.id];
     if (
       latest?.failure &&
       !latest.isLost &&
-      !/(403|401|personal access token|resource not accessible|permission)/i.test(
-        latest.failure,
-      )
+      isCodeFixableError(latest.failure)
     ) {
       onClose();
       onAskAgent(
@@ -162,6 +191,24 @@ export function SendDialog({
         failure,
       ),
   );
+
+  // Cmd+Enter / Ctrl+Enter submits straight from anywhere in the dialog.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key === "Enter" &&
+        !step &&
+        ready &&
+        isLookedAt
+      ) {
+        event.preventDefault();
+        void send(mayMerge ? launchMode : false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   return (
     <HqDialog
@@ -255,19 +302,19 @@ export function SendDialog({
               {(
                 [
                   {
-                    id: false as MergeChoice,
-                    label: "Review first",
-                    detail: "Check it before going live",
+                    id: "now" as LaunchMode,
+                    label: "Launch now",
+                    detail: "Merge & ship right away",
                   },
                   {
-                    id: "whenReady" as MergeChoice,
+                    id: "whenReady" as LaunchMode,
                     label: "Auto-launch",
                     detail: "Go live once checks pass",
                   },
                   {
-                    id: "now" as MergeChoice,
-                    label: "Launch now",
-                    detail: "Merge & ship right away",
+                    id: false as LaunchMode,
+                    label: "Review first",
+                    detail: "Check it before going live",
                   },
                 ] as const
               ).map((opt) => {
@@ -277,7 +324,7 @@ export function SendDialog({
                     key={String(opt.id)}
                     type="button"
                     aria-pressed={picked}
-                    onClick={() => setLaunchMode(opt.id)}
+                    onClick={() => pickLaunchMode(opt.id)}
                     className="text-left rounded-(--b-radius) px-3 py-2 border transition"
                     style={
                       picked
@@ -353,6 +400,15 @@ export function SendDialog({
               </div>
             )}
           </div>
+        )}
+        {!failure && !step && (
+          <Muted className="block">
+            {mayMerge && launchMode === "now"
+              ? "Opens a pull request and merges it right away. Press Cmd+Enter to deploy."
+              : mayMerge && launchMode === "whenReady"
+                ? "Any failed check or conflict stops an automatic launch and asks you first."
+                : "Opens a pull request so checks can run before you merge."}
+          </Muted>
         )}
       </div>
     </HqDialog>

@@ -84,6 +84,18 @@ export function shouldAutoDeleteBranch(
   );
 }
 
+/** GitHub computes PR mergeability asynchronously right after opening or pushing to a PR.
+    While it is still computing, `PUT /pulls/:number/merge` often answers 405/409 even though
+    the PR has no conflicts. */
+const DEFAULT_MERGE_RETRY_DELAYS_MS = [800, 1_500, 2_500, 3_500];
+
+const isComputingMergeable = (pull) =>
+  Boolean(
+    pull &&
+      pull.state === "open" &&
+      (pull.mergeable === null || pull.mergeable_state === "unknown"),
+  );
+
 /**
  * Merging, for a person who pressed Merge — either after the checks finished, or upfront
  * when sending that exact version ("Send, and merge once the checks pass"). `merge` is the
@@ -92,7 +104,13 @@ export function shouldAutoDeleteBranch(
  * It used to be possible on GitHub alone, and later only after the checks had finished.
  * GitHub is still there, and it is the one left when the connection may not merge.
  */
-export function createMerging({ work, github, merge, look }) {
+export function createMerging({
+  work,
+  github,
+  merge,
+  look,
+  retryDelays = DEFAULT_MERGE_RETRY_DELAYS_MS,
+}) {
   return async function mergeFor(
     personId,
     change,
@@ -118,15 +136,35 @@ export function createMerging({ work, github, merge, look }) {
     }
 
     const taken = await work.merging(change, personId);
-    try {
-      await merge(repo, personId, {
-        number: change.prNumber,
-        sha: change.sha,
-        title: quiet(`${change.title} (#${change.prNumber})`),
-        message: quiet(messageOf(pull)),
-      });
-    } catch (err) {
-      await afterRefusal(err, taken, { client, expectedBase });
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+      try {
+        await merge(repo, personId, {
+          number: change.prNumber,
+          sha: change.sha,
+          title: quiet(`${change.title} (#${change.prNumber})`),
+          message: quiet(messageOf(pull)),
+        });
+        lastErr = null;
+        break;
+      } catch (err) {
+        lastErr = err;
+        const mayBeTransient = err.answered === 405 || err.answered === 409;
+        if (!mayBeTransient || attempt === retryDelays.length) break;
+        const latest = await client.pull(taken.prNumber).catch(() => null);
+        if (latest?.merged_at) {
+          lastErr = null;
+          break;
+        }
+        if (!isComputingMergeable(latest)) break;
+        const delay = retryDelays[attempt];
+        if (delay > 0) {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+        }
+      }
+    }
+    if (lastErr) {
+      await afterRefusal(lastErr, taken, { client, expectedBase });
     }
     // It is merged, whatever happens now. If this look fails, the next round finds it.
     await look(change.id).catch((err) =>

@@ -330,4 +330,33 @@ describe("sending what was coded here", () => {
     git.sendBranch.mockResolvedValue({ sha: "abc" });
     expect(await sendWork(coding, words, "main")).toBe(true);
   });
+
+  it("does not trigger a UX review agent turn when merging now or auto-launching", async () => {
+    server.sendCode.mockResolvedValue({
+      changeId: "c1",
+      uxReviewPrompt: "# Automated UX Review",
+    });
+    const onUxReviewPrompt = vi.fn();
+    expect(
+      await sendWork(coding, words, "main", [], "now", undefined, {
+        uxTest: true,
+        onUxReviewPrompt,
+      }),
+    ).toBe(true);
+    expect(
+      await sendWork(coding, words, "main", [], "whenReady", undefined, {
+        uxTest: true,
+        onUxReviewPrompt,
+      }),
+    ).toBe(true);
+    expect(onUxReviewPrompt).not.toHaveBeenCalled();
+
+    expect(
+      await sendWork(coding, words, "main", [], false, undefined, {
+        uxTest: true,
+        onUxReviewPrompt,
+      }),
+    ).toBe(true);
+    expect(onUxReviewPrompt).toHaveBeenCalledOnce();
+  });
 });

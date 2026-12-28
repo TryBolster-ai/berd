@@ -15,7 +15,7 @@ const DEFAULT_RULES = [
 ].join("\n");
 
 const DEFAULT_UX: ProductUxTestingConfig = {
-  enabledByDefault: true,
+  enabledByDefault: false,
   autoHealByDefault: false,
   captureMode: "video_and_screenshots",
   rules: DEFAULT_RULES,
