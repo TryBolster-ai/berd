@@ -24,6 +24,7 @@ import { connectFiles } from "./files/useFiles";
 import { useFileLinks } from "./files/links";
 import { HqCanvasView } from "./components/HqCanvasView";
 import { HqMark } from "./components/HqMark";
+import { MobileTabBar } from "./components/MobileTabBar";
 import { MyDayView } from "./components/MyDayView";
 import { OpeningScreen } from "./components/OpeningScreen";
 import { ResizeHandle } from "./components/ResizeHandle";
@@ -36,6 +37,7 @@ import {
   useVoiceTranscription,
 } from "./hooks/useVoiceTranscription";
 import { detectRuntimePlatform, setStoredAuthToken } from "./platform/bridge";
+import { useMobileNative } from "./platform/useMobileNative";
 import { isOpening, useBolsterHqStore } from "./store/useBolsterHqStore";
 import type { SettingsSectionId } from "./types";
 import { readDraft, threadDraftKey, writeDraftBody } from "./chat/drafts";
@@ -182,6 +184,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
   const hydrated = useBolsterHqStore((s) => s.hydrated);
   const needsCompanySetup = useBolsterHqStore((s) => s.needsCompanySetup);
   const theme = useBolsterHqStore((s) => s.theme);
+  useMobileNative(theme === "dark");
   const view = useBolsterHqStore((s) => s.view);
   const settingsSection = useBolsterHqStore((s) => s.settingsSection);
   const activeDmId = useBolsterHqStore((s) => s.activeDmId);
@@ -820,6 +823,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           {view !== "settings" && <CustomizePanel />}
           <DatabaseAddModalHost />
         </div>
+
+        <MobileTabBar />
 
         {/* What comes later is drawn on top. An app can be asked for from an open file, and
             ⌘K works anywhere: under the window of an app it took the keyboard where nobody

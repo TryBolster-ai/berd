@@ -1,0 +1,108 @@
+name: Build Bolster HQ Mobile (Android & iOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to upload the Android APK/AAB to (leave blank to upload as workflow artifacts)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Build Android APK & AAB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web bundle & sync Capacitor Android
+        run: |
+          pnpm --filter @aaif/goose-sdk build:ts
+          pnpm build
+          pnpm exec cap sync android
+
+      - name: Build Android APK (installable) and Play Store AAB
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug bundleRelease
+
+      - name: Upload Android APK & AAB artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bolster-hq-android
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  ios:
+    name: Build iOS App (Xcode)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web bundle & sync Capacitor iOS
+        run: |
+          pnpm --filter @aaif/goose-sdk build:ts
+          pnpm build
+          pnpm exec cap sync ios
+
+      - name: Build iOS Simulator app (unsigned verification)
+        working-directory: ios/App
+        run: |
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Upload iOS Simulator .app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bolster-hq-ios-simulator
+          path: ios/App/build/Build/Products/Release-iphonesimulator/App.app
+          if-no-files-found: error

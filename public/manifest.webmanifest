@@ -1,0 +1,17 @@
+{
+  "name": "Bolster HQ",
+  "short_name": "Bolster HQ",
+  "description": "Team workspace, AI coding desk, products, and mini-apps.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#131213",
+  "theme_color": "#131213",
+  "icons": [
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

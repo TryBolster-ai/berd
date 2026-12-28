@@ -1268,7 +1268,28 @@ export async function openExternalUrl(url: string): Promise<void> {
       // Fallback below
     }
   }
+  if (isMobilePlatform()) {
+    try {
+      const { Browser } = await import("@capacitor/browser");
+      await Browser.open({ url, presentationStyle: "popover" });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+/** Closes the native in-app browser sheet (SFSafariViewController / Chrome Custom Tabs)
+    on iOS/Android once an OAuth sign-in handoff finishes. */
+export async function closeExternalBrowser(): Promise<void> {
+  if (!isMobilePlatform()) return;
+  try {
+    const { Browser } = await import("@capacitor/browser");
+    await Browser.close();
+  } catch {
+    // Ignore when already dismissed by the user.
+  }
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {

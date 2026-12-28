@@ -1,6 +1,8 @@
 import {
   callHqServer,
+  closeExternalBrowser,
   isBeingTried,
+  isMobilePlatform,
   isTauriRuntime,
   openExternalUrl,
   setStoredAuthToken,
@@ -31,9 +33,10 @@ export async function signInFromDesktop(
 ) {
   // In a browser or HQ's embedded preview webview, calling `window.open` after an
   // async request is blocked by WebKit's popup blocker. Open a blank tab synchronously
-  // inside the click gesture and navigate it once `authUrl` arrives.
+  // inside the click gesture and navigate it once `authUrl` arrives. Native desktop
+  // (Tauri) and mobile (Capacitor) open the system browser directly via openExternalUrl.
   const popup =
-    !isTauriRuntime() && typeof window !== "undefined"
+    !isTauriRuntime() && !isMobilePlatform() && typeof window !== "undefined"
       ? window.open("", "_blank")
       : null;
   let authUrl: string;
@@ -77,6 +80,7 @@ export async function signInFromDesktop(
     ).catch((): Answer => ({ status: "pending" }));
     if (status === "complete" && token && user) {
       setStoredAuthToken(token);
+      void closeExternalBrowser();
       return user;
     }
     if (status === "error" || status === "expired")

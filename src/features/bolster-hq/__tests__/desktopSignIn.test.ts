@@ -3,32 +3,40 @@ import { signInFromDesktop } from "../platform/desktopSignIn";
 
 const {
   callHqServer,
+  closeExternalBrowser,
   openExternalUrl,
   setStoredAuthToken,
   isTauriRuntime,
+  isMobilePlatform,
   isBeingTried,
 } = vi.hoisted(() => ({
   callHqServer: vi.fn(),
+  closeExternalBrowser: vi.fn(async () => {}),
   openExternalUrl: vi.fn(),
   setStoredAuthToken: vi.fn(),
   isTauriRuntime: vi.fn(() => false),
+  isMobilePlatform: vi.fn(() => false),
   isBeingTried: vi.fn(() => false),
 }));
 
 vi.mock("../platform/bridge", () => ({
   callHqServer,
+  closeExternalBrowser,
   openExternalUrl,
   setStoredAuthToken,
   isTauriRuntime,
+  isMobilePlatform,
   isBeingTried,
 }));
 
 beforeEach(() => {
   vi.useFakeTimers();
   callHqServer.mockReset();
+  closeExternalBrowser.mockReset();
   openExternalUrl.mockReset();
   setStoredAuthToken.mockReset();
   isTauriRuntime.mockReturnValue(false);
+  isMobilePlatform.mockReturnValue(false);
   isBeingTried.mockReturnValue(false);
 });
 
