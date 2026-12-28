@@ -24,9 +24,11 @@ const ENGINE_OPTIONS = (Object.keys(DB_ENGINE_LABELS) as DbEngine[]).map(
 export function DatabaseDialog({
   existing,
   onClose,
+  onAdded,
 }: {
   existing?: HqDatabase;
   onClose: () => void;
+  onAdded?: (id: string) => void;
 }) {
   const [name, setName] = useState(existing?.name ?? "");
   const [engine, setEngine] = useState<DbEngine>(existing?.engine ?? "mysql");
@@ -128,6 +130,7 @@ export function DatabaseDialog({
             secrets,
             visibility: isPrivate ? "private" : "company",
           });
+      if (!existing) onAdded?.(saved.id);
       openDatabase(saved.id);
       onClose();
     } catch (err) {

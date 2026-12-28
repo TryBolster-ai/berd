@@ -105,6 +105,11 @@ export function addEntries(
       icon: "box",
       onSelect: open("product"),
     }),
+    ...when(mayArrange, {
+      label: "Database",
+      icon: "database",
+      onSelect: open("database"),
+    }),
     ...when(mayArrange, LINE, {
       label: "Something already in HQ",
       icon: "search",
