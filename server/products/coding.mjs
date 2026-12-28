@@ -27,6 +27,25 @@ const planFor = ({ plan }, { what, tryIt }) =>
         workedIf: tryIt || "It does what it says",
       };
 
+/** Converts `client.filesAt()` output (`Map<path, { sha } | string>`, array, or `null`)
+    into a `Map<path, sha>` for 3-way merge blob lookups. It used to call `.map()` directly,
+    which threw `bf.map is not a function` because `client.filesAt()` returns a `Map` (or
+    `null` when a GitHub tree response is truncated). */
+function toFileShaMap(files) {
+  const result = new Map();
+  if (files instanceof Map) {
+    for (const [path, entry] of files.entries()) {
+      const sha = typeof entry === "string" ? entry : entry?.sha;
+      if (sha) result.set(path, sha);
+    }
+  } else if (Array.isArray(files)) {
+    for (const entry of files) {
+      if (entry?.path && entry?.sha) result.set(entry.path, entry.sha);
+    }
+  }
+  return result;
+}
+
 /** Why somebody no longer has a change, in words for the screen it is coded on. `code` is
     for the app there, which offers something else for each. */
 function whyNotYours(now, personId) {
@@ -389,6 +408,7 @@ export function createCoding({
       const conflicts = [];
       let baseFileMap = null;
       let latestFileMap = null;
+      let treesTruncated = false;
 
       for (const item of Array.isArray(workspaceFiles) ? workspaceFiles : []) {
         const cleanPath = String(item?.path ?? "")
@@ -412,8 +432,13 @@ export function createCoding({
               client.filesAt(treeSourceCommit),
               client.filesAt(latestBase),
             ]);
-            baseFileMap = new Map(bf.map((f) => [f.path, f.sha]));
-            latestFileMap = new Map(lf.map((f) => [f.path, f.sha]));
+            treesTruncated = !bf || !lf;
+            baseFileMap = toFileShaMap(bf);
+            latestFileMap = toFileShaMap(lf);
+          }
+          if (treesTruncated) {
+            conflicts.push(cleanPath);
+            continue;
           }
           const baseBlobSha = baseFileMap.get(cleanPath);
           const latestBlobSha = latestFileMap.get(cleanPath);
@@ -570,6 +595,7 @@ export function createCoding({
         let changedOnMain = new Set();
         let baseFileMap = null;
         let latestFileMap = null;
+        let treesTruncated = false;
         if (latestBase && latestBase !== treeSourceCommit) {
           const upstreamDelta = await client
             .compare(treeSourceCommit, latestBase)
@@ -603,8 +629,13 @@ export function createCoding({
                 client.filesAt(treeSourceCommit),
                 client.filesAt(latestBase),
               ]);
-              baseFileMap = new Map(bf.map((f) => [f.path, f.sha]));
-              latestFileMap = new Map(lf.map((f) => [f.path, f.sha]));
+              treesTruncated = !bf || !lf;
+              baseFileMap = toFileShaMap(bf);
+              latestFileMap = toFileShaMap(lf);
+            }
+            if (treesTruncated) {
+              conflictingPaths.push(cleanPath);
+              continue;
             }
             const baseBlobSha = baseFileMap.get(cleanPath);
             const latestBlobSha = latestFileMap.get(cleanPath);
