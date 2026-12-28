@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HqDialog } from "../../components/HqDialog";
 import { useMay } from "../../lib/permissions";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
@@ -29,14 +29,27 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
   const { product } = detail;
   const mayRemove = useMay("admin") && product.stage !== "on";
   const [section, setSection] = useState<SettingsSection>("general");
+  const scrollRef = useRef<HTMLDivElement>(null);
   const jumpTo = (id: SettingsSection) => {
     setSection(id);
-    document
-      .getElementById(`settings-section-${id}`)
-      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    // Scroll only the local Settings pane — never use scrollIntoView(), which
+    // also scrolls outer overflow-hidden app shell containers in WebKit/Tauri
+    // and leaves dead space at the bottom of the viewport.
+    const container = scrollRef.current;
+    const target = document.getElementById(`settings-section-${id}`);
+    if (!container || !target) return;
+    const top =
+      target.getBoundingClientRect().top -
+      container.getBoundingClientRect().top +
+      container.scrollTop -
+      16;
+    container.scrollTo?.({ top: Math.max(0, top), behavior: "smooth" });
   };
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-4 sm:px-7 sm:py-5">
+    <div
+      ref={scrollRef}
+      className="flex-1 min-h-0 overflow-y-auto b-scroll p-4 sm:px-7 sm:py-5"
+    >
       <div className="max-w-5xl grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] gap-5 items-start">
         <nav
           aria-label="Settings section"
