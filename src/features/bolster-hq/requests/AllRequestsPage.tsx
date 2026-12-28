@@ -377,15 +377,20 @@ export function AllRequestsPage() {
                     <button
                       key={k.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setKindFilter(k.id)}
                       className="h-7 px-2.5 rounded-(--b-radius-control) text-xs font-medium transition"
                       style={
                         active
                           ? {
-                              background: "var(--b-cement-100)",
+                              background: "var(--b-selected-bg)",
+                              border: "1px solid var(--b-line-input)",
                               color: "var(--b-pitch)",
                             }
-                          : { color: "var(--b-pitch-600)" }
+                          : {
+                              border: "1px solid transparent",
+                              color: "var(--b-pitch-600)",
+                            }
                       }
                     >
                       {k.label}

@@ -196,32 +196,37 @@ export function SubmitRequestDialog({
             <div
               className="grid grid-cols-2 gap-1 p-1 rounded-(--b-radius)"
               style={{
-                background: "var(--b-cement-100)",
-                border: "1px solid var(--b-line-card)",
+                background: "var(--b-page)",
+                border: "1px solid var(--b-line-input)",
               }}
             >
-              {(["bug", "feature"] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setKind(k)}
-                  className="h-7 rounded-(--b-radius-control) text-xs font-medium transition flex items-center justify-center gap-1.5"
-                  style={
-                    kind === k
-                      ? {
-                          background: "var(--b-white)",
-                          color: "var(--b-pitch)",
-                        }
-                      : { color: "var(--b-pitch-600)" }
-                  }
-                >
-                  <FaIcon
-                    name={k === "bug" ? "bug" : "star"}
-                    className="w-3 h-3"
-                  />
-                  {k === "bug" ? "Bug" : "Feature"}
-                </button>
-              ))}
+              {(["bug", "feature"] as const).map((k) => {
+                const active = kind === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setKind(k)}
+                    className="h-7 rounded-(--b-radius-control) text-xs font-medium transition flex items-center justify-center gap-1.5"
+                    style={
+                      active
+                        ? {
+                            background: "var(--b-bolster)",
+                            color: "var(--b-bolster-ink)",
+                            boxShadow: "var(--b-shadow-sm)",
+                          }
+                        : { color: "var(--b-pitch)" }
+                    }
+                  >
+                    <FaIcon
+                      name={k === "bug" ? "bug" : "star"}
+                      className="w-3 h-3"
+                    />
+                    {k === "bug" ? "Bug" : "Feature"}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
