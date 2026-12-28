@@ -5,6 +5,8 @@ import type { Mark } from "../../markup/marks";
 import { visiblePart } from "../../markup/view";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { Composer, type Outgoing } from "../Composer";
+import { followNewest } from "../chat/followNewest";
+import { BusyLine, Message } from "../chat/Message";
 import { draftKey, editDraft, useDraft } from "../drafts";
 import { Empty, Muted } from "../parts";
 import { useWidth } from "../health/useWidth";
@@ -81,6 +83,13 @@ export function DesignBoard({
   const [askingFor, setAskingFor] = useState<Screen | "screen" | null>(null);
   const [sent, setSent] = useState(false);
   const [savingSystem, setSavingSystem] = useState(false);
+  const messages = detail.messages ?? [];
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => followNewest(chatScrollRef.current), []);
+  const newestAbout = useMemo(
+    () => new Map(messages.map((m) => [m.changeId, m.id])),
+    [messages],
+  );
 
   const { id: productId } = product;
   const activeSystemId =
@@ -407,76 +416,106 @@ export function DesignBoard({
           aria-label="What is open"
           className={cn(
             "shrink-0 min-h-0 flex flex-col",
-            isWide ? "w-[328px] border-l" : "max-h-[48%] border-t",
+            isWide ? "order-first w-[360px] border-r" : "max-h-[48%] border-t",
           )}
           style={{
             background: "var(--b-white)",
             borderColor: "var(--b-line-card)",
           }}
         >
-          <div className="flex-1 min-h-0 overflow-y-auto b-scroll px-5 pt-5 pb-3">
-            {open?.kind === "mockup" ? (
-              <MockupPanel
-                key={open.mockup.seriesId}
-                detail={detail}
-                versions={
-                  seriesOf(mockups).find(([m]) => m.seriesId === seriesId) ?? [
-                    open.mockup,
-                  ]
-                }
-                shown={open.mockup}
-                systems={systems}
-                isBeside={isBeside}
-                onShowVersion={(mockup) => setVersionId(mockup.id)}
-                onLookCloser={() => canvas.lookCloser(open.box)}
-                onBuildInCode={
-                  onSendToCodingAgent
-                    ? (mockup: Mockup) =>
-                        onSendToCodingAgent(
-                          `Build the “${mockup.title}” mock-up (series ${mockup.seriesId}, version ${mockup.version}) from the Design Canvas into production code. Call design_canvas_get({ productId: "${productId}", seriesId: "${mockup.seriesId}", includeHtml: true }) first and implement it strictly using the product's Design System tokens, shared UI components, light/dark modes, and responsive desktop + phone layout (never hardcode raw colors or copy raw mock-up HTML).`,
-                        )
-                    : undefined
-                }
-              />
-            ) : open ? (
-              <LivePanel
-                key={open.screen.id}
-                productId={productId}
-                tile={open}
-                mayRemove={product.mayDecide}
-                addingPicture={adding.busy}
-                onAddPicture={(device) => choose(open.screen.id, device)}
-              />
-            ) : (
-              <Muted className="block">
-                Open a mock-up to see its plan and its versions. Or take the
-                pen, draw on the canvas and say what to change.
-              </Muted>
-            )}
-          </div>
-          <div className="shrink-0 px-5 pb-5 pt-2 space-y-2">
-            {detail.busy ? (
-              <p role="status">
-                <Muted>
-                  @{product.handle}: {detail.busy}
+          {/* Selected mock-up / live screen details */}
+          {open && (
+            <div
+              className="shrink-0 max-h-[42%] overflow-y-auto b-scroll px-4 py-3.5"
+              style={{ borderBottom: "1px solid var(--b-line-card)" }}
+            >
+              {open.kind === "mockup" ? (
+                <MockupPanel
+                  key={open.mockup.seriesId}
+                  detail={detail}
+                  versions={
+                    seriesOf(mockups).find(
+                      ([m]) => m.seriesId === seriesId,
+                    ) ?? [open.mockup]
+                  }
+                  shown={open.mockup}
+                  systems={systems}
+                  isBeside={isBeside}
+                  onShowVersion={(mockup) => setVersionId(mockup.id)}
+                  onLookCloser={() => canvas.lookCloser(open.box)}
+                  onBuildInCode={
+                    onSendToCodingAgent
+                      ? (mockup: Mockup) =>
+                          onSendToCodingAgent(
+                            `Build the “${mockup.title}” mock-up (series ${mockup.seriesId}, version ${mockup.version}) from the Design Canvas into production code. Call design_canvas_get({ productId: "${productId}", seriesId: "${mockup.seriesId}", includeHtml: true }) first and implement it strictly using the product's Design System tokens, shared UI components, light/dark modes, and responsive desktop + phone layout (never hardcode raw colors or copy raw mock-up HTML).`,
+                          )
+                      : undefined
+                  }
+                />
+              ) : (
+                <LivePanel
+                  key={open.screen.id}
+                  productId={productId}
+                  tile={open}
+                  mayRemove={product.mayDecide}
+                  addingPicture={adding.busy}
+                  onAddPicture={(device) => choose(open.screen.id, device)}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Standard product chat log (same Message + BusyLine + Composer as ChatTab) */}
+          <div
+            ref={chatScrollRef}
+            className="flex-1 min-h-0 overflow-y-auto b-scroll"
+          >
+            <div
+              role="log"
+              aria-label="Design chat messages"
+              className="px-4 py-3.5 space-y-4"
+            >
+              {messages.length === 0 && !detail.busy ? (
+                <Muted className="block">
+                  {open
+                    ? `Ask @${product.handle} to refine this mock-up, or draw directly on the canvas.`
+                    : "Select a mock-up to inspect its versions, or draw on the canvas and say what to change."}
                 </Muted>
+              ) : (
+                messages.map((message) => (
+                  <Message
+                    key={message.id}
+                    message={message}
+                    detail={detail}
+                    past={newestAbout.get(message.changeId) !== message.id}
+                  />
+                ))
+              )}
+              {detail.busy && (
+                <BusyLine handle={product.handle} busy={detail.busy} />
+              )}
+            </div>
+          </div>
+
+          <div
+            className="shrink-0 px-4 py-3 space-y-2"
+            style={{
+              background: "var(--b-white)",
+              borderTop: "1px solid var(--b-line-card)",
+            }}
+          >
+            {!detail.busy && sent && (
+              <p role="status" className="flex items-center gap-2">
+                <Muted className="flex-1">Sent</Muted>
+                <button
+                  type="button"
+                  onClick={onOpenChat}
+                  className="text-xs font-medium hover:underline"
+                  style={{ color: "var(--b-blueprint)" }}
+                >
+                  Open full chat
+                </button>
               </p>
-            ) : (
-              sent && (
-                <p role="status" className="flex items-center gap-2">
-                  <Muted className="flex-1">
-                    Sent. The answer comes in Chat
-                  </Muted>
-                  <button
-                    type="button"
-                    onClick={onOpenChat}
-                    className="text-xs font-medium hover:underline"
-                    style={{ color: "var(--b-blueprint)" }}
-                  >
-                    Open the chat
-                  </button>
-                </p>
-              )
             )}
             <Composer
               draftKey={draft}
