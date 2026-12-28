@@ -1,0 +1,153 @@
+name: Build Bolster HQ Desktop (macOS OTA)
+
+# Builds a signed macOS Apple Silicon Bolster HQ app bundle (.app.tar.gz + .sig + .dmg)
+# and publishes it to the rolling `hq-desktop-latest` GitHub Release.
+#
+# Installed Bolster HQ apps check `https://hq.bolsterbuilt.com/api/v1/desktop-update/...`,
+# verify the minisign signature against `src-tauri/hq-update-key.pub`, replace the `.app`
+# in place, and relaunch — so native Rust/Tauri changes ship 100% OTA.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "src-tauri/**"
+      - "goose-backend.lock.json"
+      - ".github/workflows/build-bolster-hq-desktop.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-bolster-hq-desktop-macos
+  cancel-in-progress: false
+
+jobs:
+  build-macos:
+    name: Build & sign Bolster HQ (macOS arm64)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Activate Hermit
+        uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+
+      - name: Compute monotonic desktop version
+        id: ver
+        run: |
+          VERSION="0.7.${{ github.run_number }}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Building Bolster HQ $VERSION"
+
+      - name: Stamp version in tauri.conf.json
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "src-tauri/tauri.conf.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.version = process.env.VERSION;
+            fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
+          '
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+
+      - name: Install dependencies & build SDK
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @aaif/goose-sdk build:ts
+
+      - name: Cache Rust & Goose build artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: hq-desktop-macos-${{ hashFiles('src-tauri/Cargo.lock', 'goose-backend.lock.json') }}
+          restore-keys: |
+            hq-desktop-macos-
+
+      - name: Stage sidecars and build macOS app + DMG
+        env:
+          BERD_APP_VERSION: ${{ steps.ver.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HQ_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          just setup
+          just bundle
+
+      - name: Package & sign .app.tar.gz + latest.json
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+          SIG_PATH: release-ota/Bolster-HQ_aarch64.app.tar.gz.sig
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HQ_UPDATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          TARGET_DIR="$(bash ./scripts/resolve-tauri-cargo-target-dir.sh bundle)"
+          APP_PATH="$TARGET_DIR/release/bundle/macos/Bolster HQ.app"
+          DMG_SRC="$(ls -1 "$TARGET_DIR/release/bundle/dmg/"*.dmg | head -n 1)"
+          OUT_DIR="release-ota"
+          mkdir -p "$OUT_DIR"
+
+          # Tar the ad-hoc signed .app (with compiled berd.icon) into the exact format
+          # tauri-plugin-updater expects, then minisign it with HQ_UPDATE_KEY.
+          TAR_PATH="$OUT_DIR/Bolster-HQ_aarch64.app.tar.gz"
+          tar -czf "$TAR_PATH" -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
+          pnpm exec tauri signer sign "$TAR_PATH"
+
+          SIG_PATH="${TAR_PATH}.sig"
+          [[ -s "$SIG_PATH" ]] || { echo "Missing signature file $SIG_PATH" >&2; exit 1; }
+          cp "$DMG_SRC" "$OUT_DIR/Bolster-HQ_${VERSION}_aarch64.dmg"
+
+          # Generate latest.json consumed by server/services/desktopUpdate.mjs.
+          node -e '
+            const fs = require("fs");
+            const sig = fs.readFileSync(process.env.SIG_PATH, "utf8").trim();
+            const manifest = {
+              version: process.env.VERSION,
+              notes: `Bolster HQ ${process.env.VERSION} (${process.env.GITHUB_SHA.slice(0, 8)})`,
+              pub_date: new Date().toISOString(),
+              platforms: {
+                "darwin-aarch64": {
+                  signature: sig,
+                  assetName: "Bolster-HQ_aarch64.app.tar.gz",
+                },
+              },
+            };
+            fs.writeFileSync("release-ota/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          '
+
+      - name: Publish rolling hq-desktop-latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          TAG="hq-desktop-latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Remove old versioned DMGs so only the newest installer stays attached.
+            for old in $(gh release view "$TAG" --json assets --jq '.assets[].name' | grep '\.dmg$' || true); do
+              gh release delete-asset "$TAG" "$old" --yes || true
+            done
+            gh release upload "$TAG" \
+              release-ota/Bolster-HQ_aarch64.app.tar.gz \
+              release-ota/Bolster-HQ_aarch64.app.tar.gz.sig \
+              "release-ota/Bolster-HQ_${VERSION}_aarch64.dmg" \
+              release-ota/latest.json \
+              --clobber
+            gh release edit "$TAG" --title "Bolster HQ Desktop ($VERSION)" --notes "Latest signed macOS build ($VERSION, commit ${GITHUB_SHA:0:8})."
+          else
+            gh release create "$TAG" \
+              release-ota/Bolster-HQ_aarch64.app.tar.gz \
+              release-ota/Bolster-HQ_aarch64.app.tar.gz.sig \
+              "release-ota/Bolster-HQ_${VERSION}_aarch64.dmg" \
+              release-ota/latest.json \
+              --title "Bolster HQ Desktop ($VERSION)" \
+              --notes "Latest signed macOS build ($VERSION, commit ${GITHUB_SHA:0:8})."
+          fi

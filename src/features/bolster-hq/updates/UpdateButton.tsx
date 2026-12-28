@@ -13,6 +13,7 @@ export function UpdateButton() {
   const isBusy = phase === "downloading" || phase === "restarting";
   const label = {
     available: "Update available",
+    nativeAvailable: "Update available",
     needsInstaller: "Update available",
     downloading: isTauriRuntime() ? `Downloading ${percent}%` : "Updating…",
     restarting: "Restarting…",

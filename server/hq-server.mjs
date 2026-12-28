@@ -55,6 +55,7 @@ import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
 import { askPage, donePage } from "./services/desktopSignIn.mjs";
+import { createDesktopUpdater } from "./services/desktopUpdate.mjs";
 import {
   ensureWorkspaceDefaults,
   GoogleSsoService,
@@ -742,6 +743,9 @@ export function createHqServer(adapter = db, options = {}) {
       }),
     appsChanged: () => apps.changed(),
   });
+  const desktopUpdater = createDesktopUpdater({
+    connections: workflows.connections,
+  });
 
   /** Whether someone has a permission. Without sign-in HQ is one person's own. */
   const mayDo = async (userId, permission) => {
@@ -961,6 +965,62 @@ export function createHqServer(adapter = db, options = {}) {
           rbacEnforced: true,
           timestamp: new Date().toISOString(),
         });
+      }
+
+      // ---------- Public Native Desktop OTA Updater Endpoints ----------
+      if (
+        req.method === "GET" &&
+        pathname.startsWith("/api/v1/desktop-update/download/")
+      ) {
+        const assetName = decodeURIComponent(
+          pathname.slice("/api/v1/desktop-update/download/".length),
+        );
+        const result = await desktopUpdater.getDownloadRedirect(assetName);
+        if (result.status === 302 && result.location) {
+          res.writeHead(302, {
+            Location: result.location,
+            "Cache-Control": "no-store",
+          });
+          res.end();
+          return;
+        }
+        return sendJson(res, result.status, {
+          error:
+            result.status === 404
+              ? "Desktop update asset not found"
+              : "Desktop update unavailable",
+        });
+      }
+
+      const desktopUpdateMatch =
+        req.method === "GET" &&
+        pathname.match(
+          /^\/api\/v1\/desktop-update\/([^/]+)\/([^/]+)\/([^/]+)$/,
+        );
+      if (desktopUpdateMatch) {
+        const [, target, arch, currentVersion] = desktopUpdateMatch.map((s) =>
+          decodeURIComponent(s),
+        );
+        const proto =
+          String(req.headers["x-forwarded-proto"] || "")
+            .split(",")[0]
+            .trim() || "https";
+        const host =
+          String(req.headers["x-forwarded-host"] || req.headers.host || "")
+            .split(",")[0]
+            .trim() || "hq.bolsterbuilt.com";
+        const result = await desktopUpdater.getUpdateManifest({
+          target,
+          arch,
+          currentVersion,
+          origin: `${proto}://${host}`,
+        });
+        if (result.status === 204) {
+          res.writeHead(204, { "Cache-Control": "no-store" });
+          res.end();
+          return;
+        }
+        return sendJson(res, result.status, result.body);
       }
 
       if (req.method === "POST" && pathname === "/api/v1/auth/login") {

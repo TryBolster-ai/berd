@@ -10,6 +10,12 @@ import {
   restartApp,
 } from "./appRelease";
 import { bringDraftsBack, keepDrafts, overRestart } from "./keepDrafts";
+import {
+  checkNativeUpdate,
+  INSTALLER_DOWNLOAD_URL,
+  type NativeUpdateHandle,
+  relaunchNativeApp,
+} from "./nativeUpdate";
 import { newestRelease, runningRelease } from "./release";
 import { whenSaved } from "./whenSaved";
 
@@ -22,7 +28,9 @@ import { whenSaved } from "./whenSaved";
 type Phase =
   | "none"
   | "available"
-  /** It changes the app itself too, which this cannot do. */
+  /** A signed native binary update (.app.tar.gz) is ready to install OTA. */
+  | "nativeAvailable"
+  /** It changes the app itself too, and this binary cannot self-update yet. */
   | "needsInstaller"
   | "downloading"
   | "restarting"
@@ -56,20 +64,48 @@ const isBusy = () =>
 
 /** The release that was looked at last, so that the app is asked about each one once. */
 let lookedAt = "";
+/** Pending native binary update handle from `tauri-plugin-updater`. */
+let pendingNativeUpdate: NativeUpdateHandle | null = null;
 
 async function check() {
   const running = runningRelease();
   const newest = await newestRelease();
-  if (!running || !newest || isBusy() || newest.id === lookedAt) return;
-  if (newest.id === running.id || newest.committedAt <= running.committedAt)
+  if (!running || !newest || isBusy()) return;
+
+  const hasNewerUi =
+    newest.id !== lookedAt &&
+    newest.id !== running.id &&
+    newest.committedAt > running.committedAt;
+
+  if (!hasNewerUi) {
+    // Even when UI screens are current, check if a newer native shell build is out.
+    if (isTauriRuntime() && useUpdates.getState().phase === "none") {
+      const native = await checkNativeUpdate();
+      if (native && !isBusy()) {
+        pendingNativeUpdate = native;
+        useUpdates.setState({ phase: "nativeAvailable" });
+      }
+    }
     return;
+  }
+
   if (isTauriRuntime()) {
     if (!newest.signed) return;
     try {
       const { id, offer } = await lookAtRelease();
       // During a release two servers answer, and this can be from the old one.
       if (id !== newest.id || isBusy()) return;
-      useUpdates.setState({ phase: PHASES[offer.kind] });
+      if (offer.kind === "needsInstaller") {
+        const native = await checkNativeUpdate();
+        if (native && !isBusy()) {
+          pendingNativeUpdate = native;
+          useUpdates.setState({ phase: "nativeAvailable" });
+        } else {
+          useUpdates.setState({ phase: "needsInstaller" });
+        }
+      } else {
+        useUpdates.setState({ phase: PHASES[offer.kind] });
+      }
     } catch (err) {
       // Asked again next time: the files can also be some of one and some of the other.
       console.warn("[updates]", err);
@@ -108,7 +144,13 @@ function tellHowItWent(running: string) {
 const tellAboutInstaller = () =>
   toast("This update needs a new installer", {
     description:
-      "It changes the app itself. Ask whoever gave you Bolster HQ for the newest one.",
+      "It changes the app itself. Download the newest Bolster HQ installer once — future updates will install automatically.",
+    action: {
+      label: "Download installer",
+      onClick: () => {
+        window.open(INSTALLER_DOWNLOAD_URL, "_blank", "noopener,noreferrer");
+      },
+    },
   });
 
 /** Only loaded here, because Berd's chats are no part of HQ in a browser. */
@@ -123,9 +165,15 @@ export async function update(isAgreed = false) {
   const { phase } = useUpdates.getState();
   if (isBusy() || phase === "none") return;
   if (phase === "needsInstaller") {
-    tellAboutInstaller();
-    return;
+    const native = await checkNativeUpdate();
+    if (!native) {
+      tellAboutInstaller();
+      return;
+    }
+    pendingNativeUpdate = native;
+    useUpdates.setState({ phase: "nativeAvailable" });
   }
+  const activePhase = useUpdates.getState().phase;
   const stopsDescription = isAgreed ? null : await whatStopsOnRestart();
   if (stopsDescription) {
     toast("The update stops agents on this computer", {
@@ -138,12 +186,52 @@ export async function update(isAgreed = false) {
   if (isBusy()) return;
   useUpdates.setState({ phase: "downloading", progress: 0 });
   try {
+    if (activePhase === "nativeAvailable") {
+      const native = pendingNativeUpdate ?? (await checkNativeUpdate());
+      if (!native) {
+        useUpdates.setState({ phase: "needsInstaller" });
+        tellAboutInstaller();
+        return;
+      }
+      await native.downloadAndInstall((progress) =>
+        useUpdates.setState({ progress }),
+      );
+      useUpdates.setState({ phase: "restarting" });
+      if (!(await whenSaved())) {
+        useUpdates.setState({ phase: "nativeAvailable" });
+        toast.error("Something here is not saved yet", {
+          description: "Update again once it is, so that it is not lost.",
+        });
+        return;
+      }
+      keepDrafts();
+      await relaunchNativeApp();
+      return;
+    }
+
     let id = lookedAt;
     if (isTauriRuntime()) {
       // Looked at again: there may have been another one since the button came.
       const { offer, ...newest } = await lookAtRelease();
       id = newest.id;
       if (offer.kind === "needsInstaller") {
+        const native = await checkNativeUpdate();
+        if (native) {
+          await native.downloadAndInstall((progress) =>
+            useUpdates.setState({ progress }),
+          );
+          useUpdates.setState({ phase: "restarting" });
+          if (!(await whenSaved())) {
+            useUpdates.setState({ phase: "nativeAvailable" });
+            toast.error("Something here is not saved yet", {
+              description: "Update again once it is, so that it is not lost.",
+            });
+            return;
+          }
+          keepDrafts();
+          await relaunchNativeApp();
+          return;
+        }
         useUpdates.setState({ phase: "needsInstaller" });
         tellAboutInstaller();
         return;
