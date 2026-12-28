@@ -96,9 +96,10 @@ async function withDrawings(
   };
 }
 
-/** What is open under Products: every product, the design systems, or one product. */
+/** What is open under Products: every product, all requests & builds, the design systems, or one product. */
 export type ProductsPlace =
   | { page: "all" }
+  | { page: "requests"; requestId?: string }
   | { page: "systems"; systemId?: string }
   | {
       page: "product";
@@ -183,14 +184,14 @@ export const mayBeCoded = ({ repos }: Pick<Product, "repos">) =>
 export const isListed = ({ stage, coding, repos }: Product) =>
   stage !== "off" || coding > 0 || repos.some((repo) => repo.isHq);
 
-/** Where a product opens that was not open yet: on Overview once its manager is on,
-    on Code where nobody began a setup but the code may be changed, or on Setup. */
+/** Where a product opens that was not open yet: Overview (which also holds inline Setup
+    until complete), or Build when code can be changed and setup hasn't started. */
 function opensOn(productId: string): ProductTab {
   const product = useProducts
     .getState()
     .home?.products.find((p) => p.id === productId);
-  if (product?.stage === "on") return "health";
-  return product?.stage === "off" && mayBeCoded(product) ? "code" : "setup";
+  if (product?.stage === "on" || product?.stage === "setup") return "health";
+  return product?.stage === "off" && mayBeCoded(product) ? "code" : "health";
 }
 
 const show = (place: ProductsPlace) => {
@@ -216,6 +217,8 @@ export function openProduct(
   });
 }
 export const openAllProducts = () => show({ page: "all" });
+export const openAllRequests = (requestId?: string) =>
+  show({ page: "requests", requestId });
 export const openSystems = (systemId?: string) => {
   useProducts.setState({ place: { page: "systems", systemId } });
   useBolsterHqStore.getState().openSettings("systems");

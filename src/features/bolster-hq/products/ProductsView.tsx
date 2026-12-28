@@ -1,7 +1,9 @@
-import { lazy, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
-import { OpensLater } from "../components/OpensLater";
 import { isTauriRuntime } from "../platform/bridge";
+import { AllRequestsPage } from "../requests/AllRequestsPage";
+import { RequestDetailPage } from "../requests/RequestDetailPage";
+import { SubmitRequestDialog } from "../requests/SubmitRequestDialog";
 import { AllProducts } from "./AllProducts";
 import { ChatTab } from "./chat/ChatTab";
 import { CodeTab } from "./code/CodeTab";
@@ -12,7 +14,6 @@ import { moment, Pill, plural, useAction, usePersonName } from "./parts";
 import { ProductNeeds } from "./ProductNeeds";
 import { ProductTabs } from "./ProductTabs";
 import { SettingsPage } from "./setup/SettingsPage";
-import { SetupPage } from "./setup/SetupPage";
 import { SpecTab } from "./setup/SpecTab";
 import type {
   HealthTab as HealthTabId,
@@ -22,6 +23,7 @@ import type {
 import {
   mayBeCoded,
   openAllProducts,
+  openAllRequests,
   openProduct,
   productApi,
   useAllPaused,
@@ -31,16 +33,17 @@ import { AskForChangeDialog } from "./work/AskForChangeDialog";
 import { ReviewPage } from "./work/ReviewPage";
 import { WorkTab } from "./work/WorkTab";
 
-const ReportBugDialog = lazy(() =>
-  import("./health/ReportBugDialog").then((m) => ({
-    default: m.ReportBugDialog,
-  })),
-);
-
 /** Everything under Products in the sidebar. */
 export function ProductsView() {
   const place = useProducts((s) => s.place);
   if (place.page === "all") return <AllProducts />;
+  if (place.page === "requests") {
+    return place.requestId ? (
+      <RequestDetailPage requestId={place.requestId} />
+    ) : (
+      <AllRequestsPage />
+    );
+  }
   if (place.page === "systems")
     return <SystemsPage systemId={place.systemId} />;
   return <ProductPage key={place.productId} productId={place.productId} />;
@@ -63,13 +66,8 @@ function ProductPage({ productId }: { productId: string }) {
         {error || "Loading…"}
       </div>
     );
-  // Once the product is turned on, Overview takes the place of setup.
-  const tab: ProductTab =
-    place.tab === "setup" && detail.product.stage === "on"
-      ? "health"
-      : place.tab;
-  if (tab === "setup" && !place.changeId && !place.settings)
-    return <SetupPage detail={detail} />;
+  // Setup now lives inline at the top of Overview until `stage === "on"`.
+  const tab: ProductTab = place.tab === "setup" ? "health" : place.tab;
 
   const change = detail.changes.find((c) => c.id === place.changeId);
   const coding = tab === "code" && !change && !place.settings;
@@ -131,12 +129,12 @@ function subViewLabel(
   if (tab === "spec")
     return {
       label: "Master spec",
-      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+      back: () => ({ tab: "work", settings: false }),
     };
   if (tab === "design")
     return {
       label: "Master design",
-      back: () => ({ tab: "health", healthTab: "usage", settings: false }),
+      back: () => ({ tab: "work", settings: false }),
     };
   if (tab === "health" && healthTab === "bugs")
     return {
@@ -241,7 +239,7 @@ function Header({
       className="b-btn b-btn-bolster"
     >
       <FaIcon name="bug" className="w-3 h-3" />
-      Report a bug
+      Report bug / feature
     </button>
   ) : isBuildRoot && canStartCoding ? (
     <button
@@ -257,7 +255,7 @@ function Header({
       className="b-btn b-btn-bolster"
     >
       <FaIcon name="plus" className="w-3 h-3" />
-      Start coding
+      New session
     </button>
   ) : isBuildRoot && product.stage === "on" ? (
     <button
@@ -404,12 +402,11 @@ function Header({
       />
 
       {reportingBug && (
-        <OpensLater>
-          <ReportBugDialog
-            productId={product.id}
-            onClose={() => setReportingBug(false)}
-          />
-        </OpensLater>
+        <SubmitRequestDialog
+          defaultProductId={product.id}
+          onClose={() => setReportingBug(false)}
+          onCreated={(created) => openAllRequests(created.id)}
+        />
       )}
       {askingChange && (
         <AskForChangeDialog

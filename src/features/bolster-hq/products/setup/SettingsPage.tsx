@@ -3,7 +3,7 @@ import { HqDialog } from "../../components/HqDialog";
 import { useMay } from "../../lib/permissions";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
 import { ErrorText } from "../../workflows/fields";
-import { money, Muted, Pill, Section, Tabs, useAction } from "../parts";
+import { money, Muted, Pill, Section, useAction } from "../parts";
 import type { Product, ProductDetail, ProductSettings } from "../types";
 import { openAllProducts, productApi, useProducts } from "../useProducts";
 import { AgentsCard } from "./AgentsCard";
@@ -17,36 +17,68 @@ import { UxTestingCard } from "./UxTestingCard";
 
 type SettingsSection = "general" | "code" | "agents";
 
-/** Everything about a product that people decide and rarely change. Grouped into three
-    focused tabs so settings stay scannable instead of a tall wall of cards. */
+const SECTIONS: { id: SettingsSection; name: string }[] = [
+  { id: "general", name: "General" },
+  { id: "code", name: "Code & deploy" },
+  { id: "agents", name: "Agents & limits" },
+];
+
+/** Everything about a product that people decide and rarely change. Two-column layout
+    with a sticky left section rail on desktop and compact horizontal pills on mobile. */
 export function SettingsPage({ detail }: { detail: ProductDetail }) {
   const { product } = detail;
   const mayRemove = useMay("admin") && product.stage !== "on";
   const [section, setSection] = useState<SettingsSection>("general");
+  const jumpTo = (id: SettingsSection) => {
+    setSection(id);
+    document
+      .getElementById(`settings-section-${id}`)
+      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-4 sm:px-7 sm:py-5">
-      <div className="max-w-3xl space-y-4">
-        <Tabs
-          label="Settings section"
-          value={section}
-          onChange={setSection}
-          tabs={[
-            { id: "general", name: "General" },
-            { id: "code", name: "Code & Deploy" },
-            { id: "agents", name: "Agents & Limits" },
-          ]}
-        />
+      <div className="max-w-5xl grid grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)] gap-5 items-start">
+        <nav
+          aria-label="Settings section"
+          className="flex md:flex-col gap-1 overflow-x-auto pb-1 md:pb-0 md:sticky md:top-0"
+        >
+          {SECTIONS.map((item) => {
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => jumpTo(item.id)}
+                aria-current={active ? "page" : undefined}
+                className="px-3 py-2 rounded-(--b-radius) text-xs sm:text-sm text-left whitespace-nowrap transition-colors"
+                style={
+                  active
+                    ? {
+                        background: "var(--b-white)",
+                        color: "var(--b-pitch)",
+                        border: "1px solid var(--b-line-card)",
+                        fontWeight: 500,
+                      }
+                    : {
+                        color: "var(--b-pitch-600)",
+                        border: "1px solid transparent",
+                      }
+                }
+              >
+                {item.name}
+              </button>
+            );
+          })}
+        </nav>
 
-        {section === "general" && (
-          <div className="space-y-4">
+        <div className="space-y-6 min-w-0">
+          <div id="settings-section-general" className="space-y-4 scroll-mt-4">
             <OwnershipAndLook product={product} />
             <About product={product} />
             {mayRemove && <Remove product={product} />}
           </div>
-        )}
 
-        {section === "code" && (
-          <div className="space-y-4">
+          <div id="settings-section-code" className="space-y-4 scroll-mt-4">
             <Section title="GitHub repos" end={<AddRepo product={product} />}>
               <Muted className="block">
                 Reads only these, and opens pull requests nowhere else.
@@ -57,17 +89,15 @@ export function SettingsPage({ detail }: { detail: ProductDetail }) {
             <UxTestingCard product={product} />
             <NeverTouches />
           </div>
-        )}
 
-        {section === "agents" && (
-          <div className="space-y-4">
+          <div id="settings-section-agents" className="space-y-4 scroll-mt-4">
             <StartsWork product={product} />
             <AgentsCard product={product} />
             <Spending detail={detail} />
             <RoutineCard detail={detail} />
             <SightCard detail={detail} />
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

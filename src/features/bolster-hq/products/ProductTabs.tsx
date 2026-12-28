@@ -3,21 +3,27 @@ import { CountBadge } from "./parts";
 import type { Product, ProductTab } from "./types";
 import { openProduct, useProducts } from "./useProducts";
 
-type TopSection = "setup" | "overview" | "build" | "settings";
+type TopSection = "overview" | "build" | "settings";
 
 function activeSection(
   tab: ProductTab | null,
   settings: boolean,
 ): TopSection | null {
   if (settings) return "settings";
-  if (tab === "setup") return "setup";
-  if (tab === "health" || tab === "spec" || tab === "design") return "overview";
-  if (tab === "work" || tab === "chat" || tab === "code") return "build";
+  if (tab === "setup" || tab === "health") return "overview";
+  if (
+    tab === "work" ||
+    tab === "chat" ||
+    tab === "code" ||
+    tab === "spec" ||
+    tab === "design"
+  )
+    return "build";
   return null;
 }
 
-/** Unified underlined navigation bar for a product: Overview, Build, and Settings
-    (plus Set up while its product manager is not on yet). */
+/** Unified 3-tab underlined navigation bar for a product: Overview, Build, and Settings.
+    Setup lives inline at the top of Overview whenever `product.stage !== "on"`. */
 export function ProductTabs({
   product,
   tab,
@@ -41,25 +47,13 @@ export function ProductTabs({
     id: TopSection;
     name: string;
     badge?: number;
+    dot?: boolean;
     onOpen: () => void;
   }[] = [
-    ...(product.stage !== "on"
-      ? [
-          {
-            id: "setup" as const,
-            name: "Set up",
-            onOpen: () =>
-              openProduct(product.id, {
-                tab: "setup",
-                changeId: undefined,
-                settings: false,
-              }),
-          },
-        ]
-      : []),
     {
       id: "overview",
       name: "Overview",
+      dot: product.stage !== "on",
       onOpen: () =>
         openProduct(product.id, {
           tab: "health",
@@ -125,6 +119,14 @@ export function ProductTabs({
               }}
             >
               <span>{item.name}</span>
+              {item.dot && (
+                <span
+                  role="img"
+                  aria-label="Setup incomplete"
+                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                  style={{ background: "var(--b-amber, #f59e0b)" }}
+                />
+              )}
               {item.badge ? (
                 <CountBadge
                   count={item.badge}

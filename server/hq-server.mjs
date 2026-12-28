@@ -84,6 +84,7 @@ import {
 import { handleFileRoute } from "./files/routes.mjs";
 import { keepIdle } from "./idleConnections.mjs";
 import { createDatabases } from "./databases/index.mjs";
+import { createRequests } from "./requests/index.mjs";
 import { createHqWorkspaceAgentTools } from "./services/hqAgentTools.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
 import { packedJson } from "./packing.mjs";
@@ -858,6 +859,14 @@ export function createHqServer(adapter = db, options = {}) {
     console.error("[databases] schema init failed:", err);
   });
 
+  const requests = createRequests({
+    db: adapter,
+    broadcast: broadcastScopedEvent,
+  });
+  void requests.ensureSchema().catch((err) => {
+    console.error("[requests] schema init failed:", err);
+  });
+
   const stuff = createStuff({
     db: adapter,
     may: mayDo,
@@ -1487,6 +1496,21 @@ export function createHqServer(adapter = db, options = {}) {
         auth,
       });
       if (dbReply) return sendJson(res, dbReply.status, dbReply.body);
+
+      if (
+        await requests.handleRoute({
+          method: req.method,
+          pathname,
+          url,
+          req,
+          res,
+          auth,
+          readJsonBody,
+          sendJson,
+        })
+      ) {
+        return;
+      }
 
       const stuffReply = await handleStuffRoute({
         req,

@@ -397,7 +397,7 @@ describe("the settings", () => {
   it("saves a field when the person leaves it, and keeps what was refused", async () => {
     const user = userEvent.setup();
     render(<SettingsPage detail={detailOf({})} />);
-    await user.click(button("Agents & Limits"));
+    await user.click(button("Agents & limits"));
     const limit = screen.getByLabelText("Each change pauses after");
     await user.click(limit);
     await user.tab();
@@ -427,7 +427,7 @@ describe("the settings", () => {
   it("calls a source connected only when something came from it", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<SettingsPage detail={detailOf({})} />);
-    await user.click(button("Agents & Limits"));
+    await user.click(button("Agents & limits"));
     expect(screen.getAllByText("Not connected")).toHaveLength(2);
     expect(screen.queryByText("Recordings")).not.toBeInTheDocument();
 
@@ -468,7 +468,7 @@ describe("the settings", () => {
     const { rerender } = render(
       <SettingsPage detail={detailOf({ settings })} />,
     );
-    await user.click(button("Agents & Limits"));
+    await user.click(button("Agents & limits"));
     expect(screen.getByLabelText("Talks and plans")).toHaveDisplayValue(
       "HQ's pick (Crane One)",
     );

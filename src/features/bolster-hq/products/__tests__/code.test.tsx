@@ -291,11 +291,11 @@ describe("a change that somebody codes", () => {
     noButton("Continue on my computer");
   });
 
-  it("stands under Coding sessions, beside what the product manager builds", () => {
+  it("stands under Sessions, beside what the product manager builds", () => {
     render(
       <WorkTab detail={detail({ product: boats(), changes: [coding()] })} />,
     );
-    const column = screen.getByRole("region", { name: "Coding sessions" });
+    const column = screen.getByRole("region", { name: "Sessions" });
     const card = within(column).getByRole("article");
     expect(card).toHaveTextContent("Coded by Ada Brook with Claude Code");
     expect(card).not.toHaveTextContent("Build it pressed by");

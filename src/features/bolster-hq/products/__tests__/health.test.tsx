@@ -317,9 +317,9 @@ describe("the graph", () => {
 });
 
 describe("Usage", () => {
-  it("says Not measured when nothing counts it, without forcing a Bolster banner, and still shows bugs", () => {
+  it("shows bug and velocity stats without forcing a Bolster banner, and still shows bugs", () => {
     show("usage", detailOf({ bugs: [bug("a", { title: "Dates jump" })] }));
-    expect(screen.getByText("Not measured")).toBeInTheDocument();
+    expect(screen.getByText("Bugs received")).toBeInTheDocument();
     expect(screen.queryByText("People used it last week")).toBeNull();
     expect(screen.getByText("Dates jump")).toBeInTheDocument();
     expect(
@@ -327,14 +327,9 @@ describe("Usage", () => {
     ).toBeNull();
   });
 
-  it("offers Continue setup when the product is still being set up", async () => {
-    const user = userEvent.setup();
+  it("shows inline Setup card on Overview when the product is still being set up", () => {
     show("usage", detailOf({}, { stage: "setup" }));
-    await user.click(screen.getByRole("button", { name: "Continue setup" }));
-    expect(useProducts.getState().place).toMatchObject({
-      productId: "p1",
-      tab: "setup",
-    });
+    expect(screen.getByRole("region", { name: "Product setup" })).toBeInTheDocument();
   });
 
   it("hides Continue setup for non-deciders", () => {
@@ -378,7 +373,7 @@ describe("Usage", () => {
     expect(row).toHaveTextContent("803.000Change 1, Release a");
   });
 
-  it("switches chart range with 8w, 14w, and 26w buttons and links Master spec and Master design", async () => {
+  it("switches chart range with 8w, 14w, and 26w buttons", async () => {
     const user = userEvent.setup();
     show(
       "usage",
@@ -393,12 +388,6 @@ describe("Usage", () => {
     await user.click(btn8w);
     expect(btn8w).toHaveAttribute("aria-pressed", "true");
     expect(btn14w).toHaveAttribute("aria-pressed", "false");
-
-    const [openSpec] = screen.getAllByRole("button", {
-      name: "Open & iterate",
-    });
-    await user.click(openSpec);
-    expect(useProducts.getState().place).toMatchObject({ tab: "spec" });
   });
 });
 

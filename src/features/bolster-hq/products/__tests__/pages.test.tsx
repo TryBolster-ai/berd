@@ -108,10 +108,13 @@ beforeEach(() => {
 });
 
 describe("the pages of a product", () => {
-  it("open on the setup until it is on, with Build and Product chat beside it", async () => {
+  it("open on Overview with inline setup until it is on, with Build and Product chat beside it", async () => {
     const user = userEvent.setup();
     open({ stage: "setup" });
-    expect(button("Set up")).toHaveAttribute("aria-current", "page");
+    expect(button(/Overview/)).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("region", { name: "Product setup" }),
+    ).toBeInTheDocument();
     await user.click(button("Build"));
     await user.click(button("Product chat"));
     expect(screen.getByRole("log", { name: "Messages" })).toBeInTheDocument();
@@ -131,8 +134,6 @@ describe("the pages of a product", () => {
       "Settings",
     ]);
     expect(screen.getByText(/Next check/)).toBeInTheDocument();
-    expect(screen.getByText("Master spec")).toBeInTheDocument();
-    expect(screen.getByText("Master design")).toBeInTheDocument();
   });
 
   it("say at the top of each what is not connected yet", async () => {
@@ -164,27 +165,32 @@ describe("the pages of a product", () => {
     expect(screen.getByLabelText(/Ask @visits/)).toHaveValue("Show the tide");
   });
 
-  it("opens Master spec, Master design, and Settings under the 3-tab header", async () => {
+  it("opens Master spec, Designs, and Settings under the 3-tab header", async () => {
     const user = userEvent.setup();
     open({});
-    const [openSpec] = screen.getAllByRole("button", {
-      name: "Open & iterate",
-    });
-    await user.click(openSpec);
+    await user.click(button("Build"));
+    const strip = within(
+      screen.getByRole("region", {
+        name: "Master spec, designs, and design system",
+      }),
+    );
+    await user.click(strip.getByRole("button", { name: "Open" }));
     expect(useProducts.getState().place).toMatchObject({ tab: "spec" });
-    expect(button("Overview")).toHaveAttribute("aria-current", "page");
     expect(
       within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText(
         "Master spec",
       ),
     ).toBeInTheDocument();
 
-    await user.click(button("Overview"));
+    await user.click(button("Build"));
     await user.click(
-      screen.getAllByRole("button", { name: "Open & iterate" })[1],
+      within(
+        screen.getByRole("region", {
+          name: "Master spec, designs, and design system",
+        }),
+      ).getByRole("button", { name: "Canvas" }),
     );
     expect(useProducts.getState().place).toMatchObject({ tab: "design" });
-    expect(button("Overview")).toHaveAttribute("aria-current", "page");
 
     await user.click(button("Settings"));
     expect(useProducts.getState().place).toMatchObject({ settings: true });
@@ -205,7 +211,7 @@ describe("a product without a product manager", () => {
   const withRepo = (over = {}) =>
     ({ repos: [{ ...repo, ...over }] }) as unknown as Partial<Product>;
 
-  it("opens on Build when code may be changed, with Set up, Overview, Build, and Settings", async () => {
+  it("opens on Build when code may be changed, with 3 tabs (Overview, Build, Settings)", async () => {
     const user = userEvent.setup();
     open({ stage: "off", ...withRepo() });
     expect(button("Build")).toHaveAttribute("aria-current", "page");
@@ -213,20 +219,22 @@ describe("a product without a product manager", () => {
       pages()
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["Set up", "Overview", "Build", "Settings"]);
-    // The setup is still there for whoever wants a product manager.
-    await user.click(button("Set up"));
-    expect(screen.getByText("What a product manager does")).toBeInTheDocument();
+    ).toEqual(["Overview", "Build", "Settings"]);
+    // Inline setup lives at the top of Overview until turned on.
+    await user.click(button(/Overview/));
+    expect(
+      screen.getByRole("region", { name: "Product setup" }),
+    ).toBeInTheDocument();
   });
 
-  it("opens on its setup while that is what people do there", () => {
+  it("opens on Overview with inline setup while that is what people do there", () => {
     open({ stage: "setup", ...withRepo() });
-    expect(button("Set up")).toHaveAttribute("aria-current", "page");
+    expect(button(/Overview/)).toHaveAttribute("aria-current", "page");
   });
 
-  it("opens on its setup when nobody may change the code", () => {
+  it("opens on Overview with inline setup when nobody may change the code", () => {
     open({ stage: "off", ...withRepo({ access: "read" }) });
-    expect(pages().getByRole("button", { name: "Set up" })).toHaveAttribute(
+    expect(pages().getByRole("button", { name: /Overview/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -241,7 +249,7 @@ describe("a product without a product manager", () => {
       screen.getByText(/opens the pull request there/),
     ).toBeInTheDocument();
     noButton("Connect an AI account");
-    await user.click(button("Overview"));
+    await user.click(button(/Overview/));
     expect(button("Connect an AI account")).toBeInTheDocument();
   });
 

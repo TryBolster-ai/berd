@@ -18,7 +18,7 @@ import { AllProducts } from "../AllProducts";
 import { ChatTab } from "../chat/ChatTab";
 import { followNewest } from "../chat/followNewest";
 import { addWeeks, mondayOf } from "../health/weeks";
-import type { Bug, Change, PmMessage, Release, UsageWeek } from "../types";
+import type { Bug, PmMessage, UsageWeek } from "../types";
 import { useProducts } from "../useProducts";
 import { PlanCard } from "../work/PlanCard";
 import { ReviewPage } from "../work/ReviewPage";
@@ -64,19 +64,6 @@ const message = (over: Partial<PmMessage> = {}): PmMessage => ({
   pictureIds: [],
   failed: false,
   createdAt: NOW,
-  ...over,
-});
-
-const release = (over: Partial<Release> = {}): Release => ({
-  id: "r1",
-  title: "",
-  titles: [],
-  repo: "harbour/app",
-  at: NOW,
-  verdict: "too_early",
-  before: null,
-  after: null,
-  bugsAfter: 0,
   ...over,
 });
 
@@ -498,20 +485,14 @@ describe("the chat", () => {
 });
 
 describe("work", () => {
-  it("says plainly what is empty and hides empty backlog/suggestions noise", () => {
+  it("says plainly when no sessions exist yet", () => {
     render(<WorkTab detail={detail()} />);
-    for (const words of [
-      /Nothing is being built/,
-      /Nothing yet\. A change shows here/,
-      /Nothing yet\. Press Edit/,
-    ])
-      expect(screen.getByText(words)).toBeInTheDocument();
-    expect(screen.queryByText(/Nothing waits for you/)).toBeNull();
+    expect(screen.getByText(/No sessions yet/)).toBeInTheDocument();
     expect(screen.queryByText(/Nothing is planned/)).toBeNull();
     expect(screen.queryByText(/No suggestions now/)).toBeNull();
   });
 
-  it("numbers what is next in the order the server builds it", () => {
+  it("lists queued sessions in the order the server builds them", () => {
     render(
       <WorkTab
         detail={detail({
@@ -529,20 +510,20 @@ describe("work", () => {
       />,
     );
     expect(
-      within(screen.getByRole("region", { name: "Up next" }))
+      within(screen.getByRole("region", { name: "Sessions" }))
         .getAllByRole("article")
         .map((card) => card.textContent),
     ).toEqual([
-      expect.stringMatching(/^Fix.*1$/),
-      expect.stringMatching(/^Older.*2$/),
-      expect.stringMatching(/^Newer.*3$/),
+      expect.stringMatching(/^Fix/),
+      expect.stringMatching(/^Older/),
+      expect.stringMatching(/^Newer/),
     ]);
   });
 
   it("asks for a change in the chat", async () => {
     const user = userEvent.setup();
     render(<WorkTab detail={detail()} />);
-    await user.click(button("Ask for a change"));
+    await user.click(button("Ask for change"));
     await user.type(
       screen.getByRole("textbox", { name: /What should change/ }),
       "Bigger map",
@@ -556,8 +537,7 @@ describe("work", () => {
     );
   });
 
-  it("shows whether past changes helped, and asks before undoing one", async () => {
-    const user = userEvent.setup();
+  it("shows shipped sessions with a de-emphasized Shipped pill in the unified Sessions list", () => {
     render(
       <WorkTab
         detail={detail({
@@ -567,69 +547,14 @@ describe("work", () => {
               prNumber: 12,
               liveAt: "2026-03-04T00:00:00.000Z",
             }),
-            change({
-              id: "c2",
-              title: "Louder horn",
-              status: "dropped",
-              note: "Too loud already",
-            }),
-          ],
-          releases: [
-            release({
-              title: "Spring",
-              titles: ["Tide (#12)"],
-              verdict: "worked",
-            }),
-            // 123 is another pull request than 12, and an undo is not the change.
-            release({
-              id: "r2",
-              title: "4 changes",
-              titles: [
-                "New paint (#123)",
-                "Undo: Show the tide (#14)",
-                "Wider deck",
-                "Deeper hull",
-              ],
-            }),
           ],
         })}
       />,
     );
-    const line = (title: string) =>
-      screen.getByText(title).closest("li") as HTMLElement;
-    expect(line("Show the tide")).toHaveTextContent("Worked");
-    expect(line("Louder horn")).toHaveTextContent("Too loud already");
-    expect(line("4 changes")).toHaveTextContent(
-      "New paint (#123) · Undo: Show the tide (#14) · Wider deck · and more",
-    );
-    expect(screen.queryByText("Spring")).not.toBeInTheDocument();
-
-    await user.click(button("Dropped"));
-    expect(screen.queryByText("Show the tide")).not.toBeInTheDocument();
-    noButton(/^Undo/);
-
-    await user.click(button("Everything"));
-    await user.click(button("Undo Show the tide"));
-    expect(screen.getByRole("dialog")).toHaveTextContent(
-      "opens a new pull request",
-    );
-    expect(sent()).toEqual([]);
-    await user.click(button("Undo it"));
-    expect(sent()).toEqual([["POST", "/changes/c1/undo", {}]]);
-  });
-});
-
-describe("undoing", () => {
-  it("is not offered twice, unless the first undo was dropped", () => {
-    const live = change({ status: "live", liveAt: NOW });
-    const undo = (status: Change["status"]) =>
-      change({ id: "u1", kind: "undo", title: "Undo", undoes: "c1", status });
-    const { rerender } = render(
-      <WorkTab detail={detail({ changes: [undo("building"), live] })} />,
-    );
-    noButton("Undo Show the tide");
-    rerender(<WorkTab detail={detail({ changes: [undo("dropped"), live] })} />);
-    expect(button("Undo Show the tide")).toBeInTheDocument();
+    const sessions = within(screen.getByRole("region", { name: "Sessions" }));
+    const card = sessions.getByRole("article");
+    expect(card).toHaveTextContent("Show the tide");
+    expect(card).toHaveTextContent("Shipped");
   });
 });
 

@@ -1,4 +1,5 @@
 import { type ReactNode, useRef } from "react";
+import { cn } from "@/shared/lib/cn";
 import { FaIcon } from "../components/FaIcon";
 import { ErrorText } from "../workflows/fields";
 import { clearSent, editDraft, useDraft } from "./drafts";
@@ -118,7 +119,7 @@ export function Composer({
           type="submit"
           disabled={busy || !ready}
           aria-label="Send"
-          className="b-btn b-btn-bolster"
+          className={cn("b-send", ready && !busy && "b-btn-bolster")}
           style={{ width: 36, padding: 0 }}
         >
           <FaIcon name="send" className="w-3.5 h-3.5" />

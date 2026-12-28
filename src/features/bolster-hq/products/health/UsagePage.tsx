@@ -3,9 +3,10 @@ import { cn } from "@/shared/lib/cn";
 import { PageNeeds } from "../../apps/AppNeeds";
 import { FaIcon } from "../../components/FaIcon";
 import { OpensLater } from "../../components/OpensLater";
-import { day, Muted, Pill, plural, Section } from "../parts";
+import { Muted, Section } from "../parts";
+import { SetupInlineCard } from "../setup/SetupInlineCard";
 import type { ProductDetail } from "../types";
-import { openProduct, useProducts } from "../useProducts";
+import { openProduct } from "../useProducts";
 import { NorthStarCard } from "./NorthStarCard";
 import { OpenBugsCard } from "./OpenBugsCard";
 import { ReleaseList } from "./ReleaseList";
@@ -40,8 +41,16 @@ export function UsagePage({
     competitorsRows.length > 0 ||
     routines.some((r) => r.kind === "competitors" && r.enabled);
 
+  const openBugsCount = bugs.filter((b) => b.status === "open").length;
+  const fixedBugsCount = bugs.filter((b) => b.status === "fixed").length;
+  const criticalBugsCount = bugs.filter(
+    (b) => b.status === "open" && b.stopsWork,
+  ).length;
+
   return (
     <>
+      {product.stage !== "on" && <SetupInlineCard detail={detail} />}
+
       {usage.length > 0 ? (
         <>
           {/* Without it the graph stopped in some week, and nothing said why. */}
@@ -54,10 +63,41 @@ export function UsagePage({
           <UsageOverTime detail={detail} wide={wide} now={now} />
         </>
       ) : (
-        <NotMeasuredYet product={product} />
+        <div className={cn("grid gap-3", wide ? "grid-cols-4" : "grid-cols-2")}>
+          <StatTile
+            label="Bugs received"
+            value={String(bugs.length)}
+            sub="Total tracked"
+          />
+          <StatTile
+            label="Bugs fixed"
+            value={String(fixedBugsCount)}
+            sub={
+              bugs.length > 0
+                ? `${Math.round((fixedBugsCount / bugs.length) * 100)}% resolved`
+                : "None yet"
+            }
+          />
+          <StatTile
+            label="Open bugs"
+            value={String(openBugsCount)}
+            sub={
+              criticalBugsCount > 0
+                ? `${criticalBugsCount} high priority`
+                : "All triaged"
+            }
+          />
+          <StatTile
+            label="Shipped changes"
+            value={String(
+              detail.changes.filter(
+                (c) => c.status === "merged" || c.status === "live",
+              ).length,
+            )}
+            sub="Merged to main"
+          />
+        </div>
       )}
-
-      <MastersStrip detail={detail} />
 
       <div
         className={cn("grid gap-4", wide && usage.length > 0 && "grid-cols-2")}
@@ -124,132 +164,35 @@ export function UsagePage({
   );
 }
 
-/** Master spec and Master design entry points right on Overview. */
-function MastersStrip({ detail }: { detail: ProductDetail }) {
-  const { product } = detail;
-  const screens = detail.screens ?? [];
-  const keeps = detail.keeps ?? [];
-  const productKeeps = product.keeps ?? { confirmed: 0, unread: 0 };
-  const systems = useProducts((s) => s.home?.systems) ?? [];
-  const systemName =
-    systems.find((s) => s.id === product.settings?.designSystemId)?.name ??
-    "Default";
-  const activeKeeps = keeps.filter((k) => !k.droppedAt);
-  const unreadKeeps =
-    activeKeeps.filter((k) => !k.confirmedAt).length || productKeeps.unread;
-  const totalKeeps =
-    activeKeeps.length || productKeeps.confirmed + productKeeps.unread;
-
-  const specSummary = [
-    totalKeeps > 0 ? plural(totalKeeps, "must-keep") : "No must-keeps yet",
-    ...(unreadKeeps > 0 ? [`${unreadKeeps} to confirm`] : []),
-    ...(product.spec?.updatedAt
-      ? [`Updated ${day(product.spec.updatedAt)}`]
-      : []),
-  ].join(" · ");
-
-  const designSummary = `${systemName} system · ${plural(screens.length, "screen")} on canvas`;
-
-  return (
-    <section
-      aria-label="Master spec and master design"
-      className="grid grid-cols-1 md:grid-cols-2 gap-3"
-    >
-      <div
-        className="rounded-(--b-radius-card) px-4 py-3.5 flex items-center justify-between gap-3"
-        style={{
-          background: "var(--b-white)",
-          border: "1px solid var(--b-line-card)",
-        }}
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              className="text-sm font-medium"
-              style={{ color: "var(--b-pitch)" }}
-            >
-              Master spec
-            </span>
-            {unreadKeeps > 0 && (
-              <Pill tone="warn">{unreadKeeps} to confirm</Pill>
-            )}
-          </div>
-          <Muted className="block mt-0.5 truncate">{specSummary}</Muted>
-        </div>
-        <button
-          type="button"
-          onClick={() => openProduct(product.id, { tab: "spec" })}
-          className="b-btn b-btn-secondary shrink-0"
-        >
-          Open &amp; iterate
-        </button>
-      </div>
-
-      <div
-        className="rounded-(--b-radius-card) px-4 py-3.5 flex items-center justify-between gap-3"
-        style={{
-          background: "var(--b-white)",
-          border: "1px solid var(--b-line-card)",
-        }}
-      >
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              className="text-sm font-medium"
-              style={{ color: "var(--b-pitch)" }}
-            >
-              Master design
-            </span>
-            {screens.length > 0 && (
-              <Pill tone="info">{plural(screens.length, "screen")}</Pill>
-            )}
-          </div>
-          <Muted className="block mt-0.5 truncate">{designSummary}</Muted>
-        </div>
-        <button
-          type="button"
-          onClick={() => openProduct(product.id, { tab: "design" })}
-          className="b-btn b-btn-secondary shrink-0"
-        >
-          Open &amp; iterate
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/** Compact, product-agnostic notice when usage telemetry has not arrived yet.
-    Previously rendered a Bolster-specific "Connect Bolster" banner and a tall dashed box. */
-function NotMeasuredYet({ product }: { product: ProductDetail["product"] }) {
+function StatTile({
+  label,
+  value,
+  sub,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+}) {
   return (
     <div
-      className="rounded-(--b-radius-card) px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+      className="rounded-(--b-radius-card) px-4 py-3.5"
       style={{
         background: "var(--b-white)",
         border: "1px solid var(--b-line-card)",
       }}
     >
-      <div className="min-w-0">
-        <span
-          className="text-sm font-medium"
-          style={{ color: "var(--b-pitch)" }}
-        >
-          Not measured
-        </span>
-        <Muted className="block mt-0.5">
-          Usage metrics appear once analytics are connected or the counting
-          change is live.
-        </Muted>
+      <div className="text-xs" style={{ color: "var(--b-pitch-600)" }}>
+        {label}
       </div>
-      {product.stage !== "on" && product.mayDecide && (
-        <button
-          type="button"
-          onClick={() => openProduct(product.id, { tab: "setup" })}
-          className="b-btn b-btn-secondary shrink-0"
-        >
-          Continue setup
-        </button>
-      )}
+      <div
+        className="text-xl font-medium tabular-nums mt-1"
+        style={{ color: "var(--b-pitch)" }}
+      >
+        {value}
+      </div>
+      <div className="text-xs mt-1" style={{ color: "var(--b-pitch-600)" }}>
+        {sub}
+      </div>
     </div>
   );
 }

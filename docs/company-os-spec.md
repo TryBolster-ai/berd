@@ -496,3 +496,81 @@ Per `LAWS/README.md`:
 | **Phase 2: 2D Doll Canvas, Channels, Projects/Notepad & Routines** | Upgrade Berd 2D Home Canvas with Yjs presence (live 2D employee dolls + 8 agent dolls); ship Slack-like Channels/DMs + universal `@` mentions; build Asana-style Projects/Tasks DB + per-person My Day Freeform Notepad (`Tiptap` MIT two-way task blocks); replace automations backend with Hatchet (MIT); wire Vexa (Zoom/Meet) + Activepieces MIT connectors into Brain & task ingestion. | Whole team sees each other's 2D dolls on Canvas, chats in channels with `@agent`, manages projects & daily freeform notepads with live DB-synced tasks, receives auto-ingested Zoom/Meet notes/tasks, and runs scheduled routines. |
 | **Phase 3: Multi-Repo, Artifact Store & Built-in Browser** | Org Repo Registry + multi-repo worktree orchestration; Ad-hoc Artifact/Dashboard Repo generator + Postgres Artifact Store with comments; embedded Chromium/CDP Browser pane with Playwright MCP + Stagehand for live app QA. | Team spins up live dashboards in one prompt, collaborates on artifacts, and watches `@coder`/`@security` test real product repos in the built-in browser. |
 | **Phase 4: Brand Hub & Dual-Mode Design Canvas** | Build Brand & Design System Hub (`brand/tokens.json` + Style Dictionary + S3 assets); ship Product Design Mode (Onlook-based live React/Tailwind frames + "Send to `@coder`") and Marketing Ad Studio (Konva multi-size ad batches + Seedance video + ElevenLabs audio). | Designers prototype & approve live UI before coding; Marketing produces on-brand multi-format static & video ad suites end-to-end inside Berd HQ. |
+
+
+---
+
+## First-Class App-Wide Feature & Bug Request System
+
+Bolster HQ treats every **bug report** and **feature request** as a first-class, app-wide object with its own dedicated discussion channel, AI triage and code investigation, video comprehension, pre-submission clarity coaching, and direct one-click promotion into a build session.
+
+### 1. Surfaces & Navigation
+- **Sidebar — `All requests & builds`**: A company-wide Release 1010 table listing every **Bug**, **Feature**, and **Build** (including all deploys) across **all products**, showing Type (`Bug` / `Feature` / `Build`), Title, Product, Severity, **Understanding %**, **Fix confidence %**, **QC / Status**, and timestamp. Supports search, product/type/severity filtering, and opens any row's full spec, QC checklist, screenshots, and channel record.
+- **Product → Build**: Shows the scoped **Bugs & feature requests** list for **that product only**, directly beneath **Sessions**, with severity pills and one-click **Open** / **Start session**.
+- **Product → Overview**: Shows aggregate quality & velocity stats (**Bugs received**, **Bugs fixed**, **Median time to fix**, **Open requests**) alongside product usage metrics.
+- **Global submission modal (`+ Report bug / feature`)**: Accessible from the sidebar table, Product Overview, and Product Build.
+
+### 2. Pre-Submission AI Bug Reader & Duplicate Detection (Submission Modal)
+Most raw bug reports arrive underspecified or duplicate an already-open request. Before a report is submitted:
+- **Live duplicate detection:** The **AI Bug Reader** checks the draft against existing open bugs and feature requests in real time. When a likely match is found, the modal footer promotes **`+1 & add my context`** as the primary CTA alongside a subtle `tertiary-borderless` **`Create new anyway`** secondary option. Choosing **`+1 & add my context`**:
+  1. Appends the user's text notes, attached video(s), LogRocket session(s), and any customer notification emails to the existing request.
+  2. Subscribes the user as a co-poster so they receive all channel and status notifications.
+  3. Updates severity if warranted (e.g. escalating priority when multiple users/customers are hit).
+  4. Increments the **`+1`** count (shown directly on every row in **All requests & builds**) and posts an automatic `+1` update note into the request's channel so everyone in that chat is notified.
+- **Clarity coaching:** Evaluates the draft title, description, selected product, and attached screenshots, screen-recording videos, or **LogRocket session links** in real time.
+- **Automatic LogRocket matching:** Searches the company's connected **LogRocket** account (by reporter/customer email, affected route/URL, and recent time window) and offers matching sessions right in the modal to attach with one click.
+- Computes a live clarity score and immediately prompts the poster **before submission** for any missing context (e.g., exact steps to reproduce, what happened vs. what was expected, affected screen/URL, or a short screen-recording video / LogRocket session) so nonsensical or unactionable bugs are caught at the door.
+
+### 3. Dedicated Discussion Channel & Customer Milestone Notifications
+- Every bug or feature request owns its own **real Bolster HQ channel** embedded in a card box underneath the request details — reusing the exact same channel message stream and composer component as every other channel (mentions, file/video drops, reactions, threads).
+- **Auto-notify original poster:** The original poster is automatically subscribed and notified on every new message in the channel (teammate replies, AI clarification questions, QC updates, and shipped notifications) without needing an explicit `@mention`.
+- **Customer / email subscribers:** One or many customers (by name or email) can be added to any request (either at submission or on the request detail page). Subscribed customers automatically receive clean status updates at three milestones:
+  1. **Build started**
+  2. **In testing (QC)**
+  3. **Deployed / live**
+  Internal channel messages, code details, and AI triage scores remain private to the Bolster team.
+- Whenever the AI triage agent's **Understanding %** is below the actionable threshold (or key context is missing), it **automatically posts targeted clarifying questions** in the thread and notifies/requests the poster to reply or attach a screen recording / LogRocket replay.
+
+### 4. AI Triage, Video & LogRocket Inspection, Code Investigation & Structured Spec
+On submission (and automatically re-run whenever the poster replies or uploads a new video/session):
+1. **Video & LogRocket comprehension**: The agent watches any attached screen recordings/videos **and** automatically searches connected **LogRocket** sessions for matching replays (by user email, route, and timestamp), extracting timestamped observations of user clicks, visual glitches, console errors, and failed network requests.
+2. **Restated problem**: Generates a clear, structured rephrasing of the raw report so engineering and product share an unambiguous problem statement.
+3. **Understanding %**: Assigns a transparent `0–100%` score reflecting how completely the agent understands the problem (and explicitly lists any remaining unknowns).
+4. **User flow (Current vs. Expected)**:
+   - **User flow**: How a user interacts with the affected feature.
+   - **Currently happening (wrong)**: Exact broken or missing behavior today.
+   - **Expected behavior (fixed)**: Exact user flow once resolved.
+5. **Acceptance criteria**: Concrete, verifiable checklist items that define "done".
+6. **Code lookup & proposed fix + Fix confidence % + Blast radius safety %**: Inspects the product's connected GitHub repository, identifies the relevant files/symbols, proposes a concrete fix or implementation plan, assigns a `0–100%` **Fix confidence %**, and assigns a `0–100%` **Blast radius safety %** (lower = wide blast radius / higher risk; higher = localized / low risk).
+   - **Combined score routing** (`avg(Understanding %, Fix confidence %, Blast radius safety %)`):
+     - **> 90% combined (blue):** Recommends **Auto-fix & deploy** (one-click autonomous fix, test, UX check, and deploy).
+     - **60% – 90% combined:** Recommends a **Human-supervised session** (opens in Build with full triage context pre-loaded — catches high-blast-radius changes even when understanding is high).
+     - **< 60% combined:** Requests **greater detail** from the poster and surfaces a direct **Add context / video / LogRocket session** action.
+7. **Mandatory test requirement**: Every bug fix or new feature **must** include **at least one new automated test** covering the reported failure mode or new user flow (proposed upfront in the triage spec and enforced before merge).
+8. **Three-step lifecycle (`Build → QC → Deploy`) & Blast-Radius QC Test Flow**:
+   Every bug or feature moves through three explicit steps:
+   - **Step 1 — Build:** Implements the fix/feature on a branch and adds at least one new automated test.
+   - **Pre-QC Gate (automatic before QC starts):**
+     1. Re-computes the **blast radius** from the actual git diff of the branch/commit.
+     2. Runs **all automated checks & tests** (lint, typecheck, existing suite + newly added test(s)) and **automatically fixes any failures** until the full suite is green.
+   - **Step 2 — QC (activates only after Build + automated tests pass):**
+     1. **Unified QC Checklist (main view):** Combines **Corrected user flow**, **Acceptance criteria**, and **Diff-refreshed blast radius flows** into one single checklist.
+     2. **Live per-item states:**
+        - **Succeeded:** Marked done with a de-emphasized checkmark and expandable **Screenshots** strip so anyone can inspect the permanent visual record of each step.
+        - **Corrected:** When a check fails during QC, the agent automatically diagnoses, fixes, re-runs tests, and re-verifies it, marking the item **Corrected** with before/after screenshots.
+        - **Running (`Observe live`):** Shows which check the QC agent is actively executing right now; clicking **Observe live** takes you straight into the **full-size Build session** (left: the **exact same session chat** with full prior build context and history; right: the full-height **Preview** pane at that branch/commit with `Preview · QC · Design · Changes · Terminal` tabs) so you can watch and steer the agent live in context.
+        - **Queued:** Items waiting for the QC agent to reach them show **Queued**.
+     3. **Persisted step screenshots:** Automatically captures and stores a timestamped screenshot of **every user-flow step** executed during QC (saved in HQ's blob store and linked to the request & PR) so anyone can audit or verify QC evidence later.
+   - **Step 3 — Deploy:** Once QC passes, merges and ships OTA.
+
+### 5. Unified Deploy Modal & Permanent Session / Deployment Record
+Every deploy — whether it started as a **bug report**, a **feature request**, or an ad-hoc **chat session** — flows through the exact same QC pipeline and lands in the exact same permanent record:
+- **QC inside the Deploy modal (`SendDialog`):** Opening **Deploy** automatically generates the diff-based **QC checklist** (automated tests + user flow + acceptance criteria + blast radius) and shows live progress (`Succeeded`, `Corrected`, `Running` with `Observe live`, `Queued`) right inside the Deploy modal alongside Title, Summary, and **When to launch** (`Launch now` / `Auto-launch` / `Review first`).
+- **Unified Sessions & Deployments list (Product → Build):** Lists every **open chat**, active build, QC run, and shipped deployment for that product in one list with its **QC status** (`QC 5/5 ✓`, `QC 2/5 running`, `1 auto-corrected`), diff size, PR/merge commit, and **Continue** / **Record** actions.
+- **Permanent audit & chat record in arrears:** Every session preserves its **full chat transcript/context** permanently alongside the original bug/feature request, AI triage & user flows, QC checklist with saved step-by-step screenshots, code diff, PR/merge commit, and customer notifications sent — so opening any past deployment or continuing a session always has the full history.
+
+### 6. Long-Running Contextual Chats & Inline Deploy Checkpoints
+When building normally (not from a single bug/feature request), chats are **long-running and feature-scoped** (e.g., a `Scheduling` chat where you work through the scheduling feature, modal, and follow-up refinements over days):
+- **Automatic slice-per-deploy:** Each time you click **Deploy**, Bolster HQ captures everything since the previous deploy (that slice of chat messages, any Design Canvas updates, generated spec/acceptance criteria, git diff, and its own auto-generated **QC checklist + saved step screenshots**) as a standalone **Build** record (appearing in both **Product → Build → Sessions** and **All requests & builds**).
+- **Inline Build Record card in chat:** Right inside the chat timeline, Bolster HQ inserts a compact **Deploy Checkpoint card** linking to that Build's detail page (chat slice, design, spec, QC screenshots, PR/merge) — visually dividing the conversation into clean chapters.
+- **Seamless continuation (no forced reset):** The chat never locks after a deploy — you simply keep typing for the very next change, and Bolster HQ automatically starts the next branch/slice from latest `main` while keeping all prior conversation context intact.

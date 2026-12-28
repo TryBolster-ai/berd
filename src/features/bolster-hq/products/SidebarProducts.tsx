@@ -19,6 +19,7 @@ import { YouCount } from "./parts";
 import {
   isListed,
   openAllProducts,
+  openAllRequests,
   openProduct,
   useProducts,
 } from "./useProducts";
@@ -171,6 +172,12 @@ export function SidebarProducts({ title }: { title: string }) {
         active={shown && place.page === "all"}
         onClick={openAllProducts}
         end={<YouCount count={elsewhere} />}
+      />
+      <NavRow
+        icon={<FaIcon name="listCheck" className="w-4 h-4 shrink-0" />}
+        label="All requests & builds"
+        active={shown && place.page === "requests"}
+        onClick={() => openAllRequests()}
       />
       {listed.map((p) => {
         const changesHere = byProduct.get(p.id) ?? [];
