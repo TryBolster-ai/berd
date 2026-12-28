@@ -70,8 +70,9 @@ const designCanvasWords = (productId, changeId) =>
   - When designing or redesigning screens, draw responsive desktop (1280px) + phone (390px) mock-ups onto the Design Canvas (passing \`productId: "${productId}"\`${changeId ? ` and \`changeId: "${changeId}"\`` : ""}) using the Design System's \`--colour-*\`, \`--type-*\`, and \`--shape-*\` CSS variables so they appear live in the sidebar Design tab.
   - When building an approved mock-up into code, fetch its HTML and Design System via \`design_canvas_get\` and implement it using the repository's real Design System tokens, shared components, light/dark modes, and responsive layout — never hardcode raw colors or paste mock-up HTML.
 
-# Git tools (managed workspace)
+# Git & CI / deploy tools (managed workspace)
 - Bolster HQ coding workspaces are zero-Git folders (no local \`.git\` directory). Use your \`bolster-hq\` MCP Git tools (\`git_status\`, \`git_log\`, \`git_diff\`, \`git_show\`) with \`productId: "${productId}"\` to inspect branches, commit history, diffs against \`main\`, or read any file at \`main\` or another commit SHA.
+- To inspect CI or deploy failures — or trigger a rollout when a deploy was skipped — use \`github_runs_list\`, \`github_run_jobs\`, and \`github_workflow_dispatch\` with \`productId: "${productId}"\`.
 - To pull the latest commits from \`main\` into the workspace, the user can also click **Pull latest from main** in the header's \`...\` menu (or you can fetch specific upstream files via \`git_diff\` + \`git_show\`).
 
 # User flows & UX testing

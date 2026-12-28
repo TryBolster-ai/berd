@@ -1,22 +1,18 @@
-import {
-  DescribeTableCommand,
-  DynamoDBClient,
-  ExecuteStatementCommand,
-  ListTablesCommand,
-} from "@aws-sdk/client-dynamodb";
-import {
-  DeleteCommand,
-  DynamoDBDocumentClient,
-  GetCommand,
-  PutCommand,
-  QueryCommand,
-  ScanCommand,
-} from "@aws-sdk/lib-dynamodb";
-import Redis from "ioredis";
-import mysql from "mysql2/promise";
 import { DatabaseSync } from "node:sqlite";
 import pg from "pg";
 import { openSshTunnel } from "./tunnel.mjs";
+
+// Optional database drivers live in server/package.json and are loaded on demand so
+// workspaces/CI environments that only run SQLite/Postgres tests never crash on import.
+const loadMysql = async () => (await import("mysql2/promise")).default;
+const loadRedis = async () => (await import("ioredis")).default;
+const loadDynamo = async () => {
+  const [clientMod, docMod] = await Promise.all([
+    import("@aws-sdk/client-dynamodb"),
+    import("@aws-sdk/lib-dynamodb"),
+  ]);
+  return { ...clientMod, ...docMod };
+};
 
 const SQL_WRITE_RE =
   /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|REPLACE|GRANT|REVOKE|RENAME|MERGE|CALL|EXEC|EXECUTE|SET\s+GLOBAL)\b/i;
@@ -166,6 +162,7 @@ export async function runDatabaseOp(db, secrets, op) {
 
   if (engine === "mysql") {
     return withTunnelIfEnabled(config, secrets, 3306, async (host, port) => {
+      const mysql = await loadMysql();
       const conn = await mysql.createConnection({
         host,
         port,
@@ -433,6 +430,18 @@ export async function runDatabaseOp(db, secrets, op) {
   }
 
   if (engine === "dynamodb") {
+    const {
+      DescribeTableCommand,
+      DynamoDBClient,
+      ExecuteStatementCommand,
+      ListTablesCommand,
+      DeleteCommand,
+      DynamoDBDocumentClient,
+      GetCommand,
+      PutCommand,
+      QueryCommand,
+      ScanCommand,
+    } = await loadDynamo();
     const client = new DynamoDBClient({
       region: config.region || "us-east-1",
       ...(config.endpoint ? { endpoint: config.endpoint } : {}),
@@ -581,6 +590,7 @@ export async function runDatabaseOp(db, secrets, op) {
 
   if (engine === "redis") {
     return withTunnelIfEnabled(config, secrets, 6379, async (host, port) => {
+      const Redis = await loadRedis();
       const redis = new Redis({
         host,
         port,

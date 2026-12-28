@@ -1,5 +1,4 @@
 import net from "node:net";
-import { Client as SshClient } from "ssh2";
 
 /**
  * Opens an ephemeral local TCP port forwarded through an SSH bastion host to
@@ -17,6 +16,7 @@ export async function openSshTunnel({
   if (!sshHost || !sshUsername) {
     throw new Error("SSH tunnel requires host and username");
   }
+  const { Client: SshClient } = await import("ssh2");
   const ssh = new SshClient();
   await new Promise((resolve, reject) => {
     const timer = setTimeout(

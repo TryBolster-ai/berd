@@ -28,9 +28,10 @@ export function DatabaseView() {
   const [editing, setEditing] = useState(false);
   const [testMsg, setTestMsg] = useState<string | null>(null);
 
+  const dbId = db?.id;
   useEffect(() => {
-    if (db) void loadTables(db.id);
-  }, [db?.id, loadTables]);
+    if (dbId) void loadTables(dbId);
+  }, [dbId, loadTables]);
 
   if (!db) {
     return (
@@ -207,6 +208,7 @@ function QueryPane({
   };
   runRef.current = run;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: recreate CodeMirror only when switching databases
   useEffect(() => {
     const host = editorHostRef.current;
     if (!host) return;

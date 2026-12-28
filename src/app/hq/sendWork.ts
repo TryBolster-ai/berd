@@ -20,7 +20,11 @@ import { PEOPLE_READ } from "./agents/whatPeopleRead";
 import { goneOn, wordsOf } from "./failure";
 import { leakIn, oftenSecret } from "./leak";
 import { changeWork, type LocalWork, type Words, workOn } from "./localWork";
+import { syncWorkWithMain } from "./syncWork";
 import { changesIn, isManagedWork } from "./workFolder";
+
+const isUnknownShellCommand = (err: unknown) =>
+  /command .* not found|unknown command/i.test(wordsOf(err));
 
 export type { Words } from "./localWork";
 
@@ -151,15 +155,25 @@ async function send(
     const serverUrl = resolveControlPlaneBaseUrl(
       useBolsterHqStore.getState().controlPlaneUrl,
     );
-    const pulled = await hqPullLatestWorkspace({
-      changeId: change.id,
-      path: work.folder,
-      serverUrl,
-      authToken: getStoredAuthToken(),
-    });
-    if (pulled.conflicts.length > 0) {
+    let conflicts: string[] = [];
+    try {
+      const pulled = await hqPullLatestWorkspace({
+        changeId: change.id,
+        path: work.folder,
+        serverUrl,
+        authToken: getStoredAuthToken(),
+      });
+      conflicts = pulled.conflicts;
+    } catch (err) {
+      // Older installed desktop shells may not have the native pull command yet; fall
+      // back to the pure-JS sync so Deploy stays silky smooth over OTA updates.
+      if (!isUnknownShellCommand(err)) throw err;
+      const synced = await syncWorkWithMain(change, baseBranch);
+      conflicts = synced.conflicts;
+    }
+    if (conflicts.length > 0) {
       throw new Error(
-        `Merge conflict with latest ${baseBranch} in: ${pulled.conflicts.slice(0, 6).join(", ")}. Bring these files up to date with ${baseBranch} and try again.`,
+        `Merge conflict with latest ${baseBranch} in: ${conflicts.slice(0, 6).join(", ")}. Bring these files up to date with ${baseBranch} and try again.`,
       );
     }
     const payload = await hqCollectWorkspaceSend(work.folder);

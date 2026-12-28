@@ -290,6 +290,63 @@ export function createGitHub({ connections }) {
         info: () => call("GET", base),
         runs,
 
+        /** Lists recent GitHub Actions workflow runs (optionally filtered by workflow file or branch). */
+        async listWorkflowRuns({ workflow, branch, limit = 10 } = {}) {
+          const perPage = Math.max(1, Math.min(30, Number(limit) || 10));
+          const params = new URLSearchParams({ per_page: String(perPage) });
+          if (branch) params.set("branch", String(branch));
+          const path = workflow
+            ? `${base}/actions/workflows/${encodeURIComponent(workflow)}/runs?${params}`
+            : `${base}/actions/runs?${params}`;
+          const res = await call("GET", path);
+          return (res?.workflow_runs ?? []).map((r) => ({
+            id: r.id,
+            name: r.name,
+            event: r.event,
+            status: r.status,
+            conclusion: r.conclusion,
+            branch: r.head_branch,
+            sha: r.head_sha,
+            title: r.display_title,
+            createdAt: r.created_at,
+            updatedAt: r.updated_at,
+            url: r.html_url,
+          }));
+        },
+
+        /** Lists jobs and failed steps (plus error log excerpts) for a GitHub Actions workflow run. */
+        async workflowRunJobs(runId) {
+          const res = await call(
+            "GET",
+            `${base}/actions/runs/${encodeURIComponent(runId)}/jobs?per_page=50`,
+          );
+          return Promise.all(
+            (res?.jobs ?? []).map(async (j) => ({
+              id: j.id,
+              name: j.name,
+              status: j.status,
+              conclusion: j.conclusion,
+              url: j.html_url,
+              failedSteps: (j.steps ?? [])
+                .filter((s) => s.conclusion === "failure")
+                .map((s) => s.name),
+              ...(j.conclusion === "failure"
+                ? { logExcerpt: await jobLog(j.id).catch(() => "") }
+                : {}),
+            })),
+          );
+        },
+
+        /** Triggers a GitHub Actions workflow_dispatch on `ref` (e.g. `deploy-bolster-hq.yml` on `main`). */
+        async dispatchWorkflow(workflow, ref = "main") {
+          await call(
+            "POST",
+            `${base}/actions/workflows/${encodeURIComponent(workflow)}/dispatches`,
+            { ref },
+          );
+          return { dispatched: true, workflow, ref };
+        },
+
         /** The newest commit of a branch, or null when there is no such branch. */
         head: async (branch) =>
           (

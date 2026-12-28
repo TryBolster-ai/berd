@@ -25,10 +25,23 @@ const packageOf = (name) =>
     .slice(0, name.startsWith("@") ? 2 : 1)
     .join("/");
 
-const installed = (name) =>
-  JSON.parse(
-    fs.readFileSync(path.join(ROOT, "node_modules", name, "package.json")),
-  ).version;
+const lockPackages = () =>
+  JSON.parse(fs.readFileSync(path.join(SERVER, "package-lock.json"), "utf8"))
+    .packages ?? {};
+
+const installed = (name) => {
+  for (const base of [ROOT, SERVER]) {
+    const manifest = path.join(base, "node_modules", name, "package.json");
+    if (fs.existsSync(manifest)) {
+      return JSON.parse(fs.readFileSync(manifest, "utf8")).version;
+    }
+  }
+  const locked = lockPackages()[`node_modules/${name}`]?.version;
+  if (locked) return locked;
+  throw new Error(
+    `Package "${name}" is not installed in root or server node_modules and not pinned in server/package-lock.json`,
+  );
+};
 
 /** What server/package.json should say. */
 export function serverPackages() {

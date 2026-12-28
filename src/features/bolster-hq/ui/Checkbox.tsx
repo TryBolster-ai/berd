@@ -22,18 +22,21 @@ export function Checkbox({
 }: CheckboxProps) {
   const active = checked || indeterminate;
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={indeterminate ? "mixed" : checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
+    <label
       className={cn(
-        "inline-flex items-center gap-2 text-sm text-left select-none disabled:opacity-50",
+        "inline-flex items-center gap-2 text-sm text-left select-none cursor-pointer",
+        disabled && "opacity-50 pointer-events-none",
         className,
       )}
       style={{ color: "var(--b-pitch)" }}
     >
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="sr-only"
+      />
       <span
         className="grid place-items-center w-[18px] h-[18px] shrink-0 rounded-[5px] border transition"
         style={{
@@ -49,6 +52,6 @@ export function Checkbox({
         ) : null}
       </span>
       {label && <span className="font-medium">{label}</span>}
-    </button>
+    </label>
   );
 }

@@ -23,6 +23,13 @@ const ROOT = path.resolve(
 );
 export const OFFERS_FILE = "src-tauri/shell-offers.json";
 
+/** Commands whose callers gracefully fall back on older installed shells, so adding them
+    must not block OTA updates with "This update needs a new installer". */
+const OPTIONAL_COMMANDS = new Set([
+  "hq_pull_latest_workspace",
+  "git_pull_base_branch",
+]);
+
 /** The commands every build of the app has. Not those behind a Cargo feature: screens
     call them only in a build that turns on the same feature. */
 export function commandsIn(source) {
@@ -34,7 +41,7 @@ export function commandsIn(source) {
     if (line.startsWith("#[cfg(feature")) optional = true;
     const name = line.match(/^(?:\w+::)*(\w+),?$/)?.[1];
     if (!name) continue;
-    if (!optional) commands.push(name);
+    if (!optional && !OPTIONAL_COMMANDS.has(name)) commands.push(name);
     optional = false;
   }
   return commands;

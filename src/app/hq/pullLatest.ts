@@ -10,7 +10,11 @@ import { hqPullLatestWorkspace } from "@/shared/api/hqWorkspace";
 import { agentStateOf } from "./agents/agentState";
 import { wordsOf } from "./failure";
 import { workOn } from "./localWork";
+import { syncWorkWithMain } from "./syncWork";
 import { isManagedWork } from "./workFolder";
+
+const isUnknownShellCommand = (err: unknown) =>
+  /command .* not found|unknown command/i.test(wordsOf(err));
 
 export interface PullLatestOutcome {
   updated: boolean;
@@ -107,25 +111,38 @@ async function runPull(
     const serverUrl = resolveControlPlaneBaseUrl(
       useBolsterHqStore.getState().controlPlaneUrl,
     );
-    const result = await hqPullLatestWorkspace(
-      {
-        changeId: change.id,
-        path: work.folder,
-        serverUrl,
-        authToken: getStoredAuthToken(),
-      },
-      (detail) => {
-        setPullNotice(change.id, { busy: true, detail });
-      },
-    );
-    return {
-      updated: result.updated,
-      baseBranch,
-      baseSha: result.baseSha,
-      updatedFiles: result.updatedFiles,
-      mergedFiles: result.mergedFiles,
-      conflicts: result.conflicts,
-    };
+    try {
+      const result = await hqPullLatestWorkspace(
+        {
+          changeId: change.id,
+          path: work.folder,
+          serverUrl,
+          authToken: getStoredAuthToken(),
+        },
+        (detail) => {
+          setPullNotice(change.id, { busy: true, detail });
+        },
+      );
+      return {
+        updated: result.updated,
+        baseBranch,
+        baseSha: result.baseSha,
+        updatedFiles: result.updatedFiles,
+        mergedFiles: result.mergedFiles,
+        conflicts: result.conflicts,
+      };
+    } catch (err) {
+      if (!isUnknownShellCommand(err)) throw err;
+      const synced = await syncWorkWithMain(change, baseBranch);
+      return {
+        updated: !synced.upToDate,
+        baseBranch,
+        baseSha: synced.baseSha,
+        updatedFiles: synced.upstreamFilesChanged,
+        mergedFiles: 0,
+        conflicts: synced.conflicts,
+      };
+    }
   }
 
   const result = await pullBaseBranch(work.folder, baseBranch);

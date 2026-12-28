@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
 import { CATALOG } from "./catalog";
@@ -123,11 +123,9 @@ export function AppLogo({
   const icon = ICONS.get(resolvedId ?? "");
   const favicons =
     !logo && !icon && resolvedId !== "bolster" ? faviconUrlsFor(url) : [];
-  const [faviconIdx, setFaviconIdx] = useState(0);
-
-  useEffect(() => {
-    setFaviconIdx(0);
-  }, [url, resolvedId]);
+  const faviconKey = `${url ?? ""}|${resolvedId ?? ""}`;
+  const [faviconState, setFaviconState] = useState({ key: faviconKey, idx: 0 });
+  const faviconIdx = faviconState.key === faviconKey ? faviconState.idx : 0;
 
   if (resolvedId === "bolster")
     return (
@@ -156,7 +154,9 @@ export function AppLogo({
         src={faviconSrc}
         alt=""
         loading="lazy"
-        onError={() => setFaviconIdx((i) => i + 1)}
+        onError={() =>
+          setFaviconState({ key: faviconKey, idx: faviconIdx + 1 })
+        }
         className="shrink-0 rounded-(--b-radius) object-contain"
         style={{ width: size, height: size }}
       />

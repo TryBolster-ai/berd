@@ -122,6 +122,7 @@ export function Choose<T extends string = string>({
   };
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: container delegates keyboard navigation for the combobox trigger and listbox
     <div
       ref={rootRef}
       className={cn("relative", className)}
@@ -167,6 +168,7 @@ export function Choose<T extends string = string>({
         </span>
         <span className="flex items-center gap-1 shrink-0">
           {clearable && selected && !disabled && (
+            // biome-ignore lint/a11y/useSemanticElements: nested inside the trigger button; a native button here would be invalid HTML
             <span
               role="button"
               tabIndex={-1}

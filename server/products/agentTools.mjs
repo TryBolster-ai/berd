@@ -752,6 +752,130 @@ export function productDesignAgentTools({ store, design, spec, github }) {
               return client.fileAt(ref, args.path);
             },
           },
+          {
+            name: "github_runs_list",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "List recent GitHub Actions workflow runs (CI, deploys, etc.) for a product's repository.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                repo: { type: "string" },
+                workflow: {
+                  type: "string",
+                  description:
+                    "Optional workflow filename (e.g. deploy-bolster-hq.yml or ci.yml).",
+                },
+                branch: { type: "string" },
+                limit: { type: "number" },
+              },
+              required: ["productId"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const runs = await client.listWorkflowRuns({
+                workflow: args.workflow,
+                branch: args.branch,
+                limit: args.limit,
+              });
+              return { repo: repoCfg.repo, runs };
+            },
+          },
+          {
+            name: "github_run_jobs",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "Inspect the jobs, failed steps, and failure log excerpts of a GitHub Actions workflow run.",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                runId: {
+                  type: "string",
+                  description: "GitHub Actions workflow run ID.",
+                },
+                repo: { type: "string" },
+              },
+              required: ["productId", "runId"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const jobs = await client.workflowRunJobs(args.runId);
+              return { repo: repoCfg.repo, runId: args.runId, jobs };
+            },
+          },
+          {
+            name: "github_workflow_dispatch",
+            category: "git",
+            alwaysLoaded: true,
+            description:
+              "Trigger a GitHub Actions workflow_dispatch run (for example `deploy-bolster-hq.yml` on `main`).",
+            inputSchema: {
+              type: "object",
+              properties: {
+                productId: {
+                  type: "string",
+                  description: "Product id, handle, name, or owner/repo.",
+                },
+                workflow: {
+                  type: "string",
+                  description:
+                    "Workflow filename (e.g. deploy-bolster-hq.yml).",
+                },
+                ref: {
+                  type: "string",
+                  description:
+                    "Git ref to run against (defaults to baseBranch).",
+                },
+                repo: { type: "string" },
+              },
+              required: ["productId", "workflow"],
+            },
+            async run(args = {}) {
+              const { product } = await resolveProduct(args.productId);
+              const repoCfg = args.repo
+                ? product.repos.find((r) => r.repo === args.repo)
+                : product.repos[0];
+              if (!repoCfg) {
+                throw new ProductError(
+                  `No GitHub repository connected to ${product.name}`,
+                  404,
+                );
+              }
+              const client = await github.open(repoCfg);
+              const ref = String(args.ref ?? "").trim() || repoCfg.baseBranch;
+              return client.dispatchWorkflow(args.workflow, ref);
+            },
+          },
         ]
       : []),
     {
