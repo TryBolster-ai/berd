@@ -278,22 +278,31 @@ export function createCoding({
     /** The same for a change there is: a plan, one that stopped, a finished one, or one
         that somebody else has on their computer. That computer then hears that it lost
         it. What was never sent stays there, and only that person can send it. */
-    async take(change, product, personId, { harness, repoId }) {
-      work.mayCode(change);
+    async take(change, product, personId, { harness, repoId, reopen = false }) {
+      work.mayCode(change, { reopen });
       const coder = coderFrom(personId, harness);
       const repo = repoFor(product, repoId, change);
       const { client, isPublic } = await openRepo(repo);
-      const branch = branchOf(product, change);
+      const reopening =
+        reopen && (change.status === "merged" || change.status === "live");
+      const baseBranchName = branchOf(product, change);
+      const branch = reopening
+        ? `${baseBranchName}-${Date.now().toString(36).slice(-4)}`
+        : baseBranchName;
       const known = {
         isPublic,
-        isPushed: Boolean(await client.head(branch)),
-        failed: await whatFailed(client, change, repo),
+        isPushed: reopening ? false : Boolean(await client.head(branch)),
+        failed: reopening ? "" : await whatFailed(client, change, repo),
         undo:
-          change.kind === "undo" && !change.sha
+          !reopening && change.kind === "undo" && !change.sha
             ? await undoWords(client, await store.change(change.undoes))
             : "",
       };
-      const taken = await work.code(change, coder, { repo: repo.repo, branch });
+      const taken = await work.code(change, coder, {
+        repo: repo.repo,
+        branch,
+        reopen,
+      });
       return startOf(product, taken, repo, known);
     },
 

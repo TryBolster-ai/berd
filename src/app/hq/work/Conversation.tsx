@@ -106,7 +106,7 @@ export function Conversation({
         readOnlyStatus={
           isOver
             ? onFollowUpSend
-              ? "This change is finished — send a message below to start the next change"
+              ? "This change is finished — send a message below or click Continue to keep going"
               : "This change is finished. Start a new one for what comes next"
             : isHeld
               ? "The agent is not ready yet"

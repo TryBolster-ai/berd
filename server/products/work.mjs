@@ -327,15 +327,18 @@ export function createWork({
         While it waits for the tests too, because somebody who sees a mistake then should
         not have to wait half an hour. Not while HQ's agent is at it: two would write to
         the same branch. */
-    mayCode(change) {
+    mayCode(change, { reopen = false } = {}) {
       mustNotBeMerging(change);
-      if (DONE.includes(change.status))
+      if (DONE.includes(change.status)) {
+        if (reopen && (change.status === "merged" || change.status === "live"))
+          return;
         throw new ProductError(
           change.status === "dropped"
             ? "It was dropped. Start a new change"
             : "It is merged already. Start a new change",
           409,
         );
+      }
       const free = ["suggested", "plan", "stuck", "ready", "coding"];
       if (!free.includes(change.status) && !waitsForTests(change))
         throw new ProductError(
@@ -351,15 +354,31 @@ export function createWork({
      * Somebody who had it before loses it here, also when that is the same person on
      * another computer. There is no time after which it is taken away by itself: a closed
      * laptop is normal, and what is on it is not sent yet.
+     *
+     * With `reopen: true` on a merged/live change, continues right inside the same session
+     * on a fresh branch so the person keeps their conversation and agent context.
      */
-    async code(change, coder, { repo, branch }) {
-      this.mayCode(change);
+    async code(change, coder, { repo, branch, reopen = false }) {
+      this.mayCode(change, { reopen });
+      const reopening =
+        reopen && (change.status === "merged" || change.status === "live");
       return move(change, "coding", {
         ...takenBy(coder),
         repo,
         branch,
         mockup_id: await design.ofChange(change.id),
         ready_at: null,
+        ...(reopening
+          ? {
+              pr_number: null,
+              pr_url: "",
+              sha: "",
+              checks_json: "[]",
+              merged_at: null,
+              merge_when_ready_by: null,
+              note: "",
+            }
+          : {}),
         ...(change.approvedBy
           ? {}
           : { approved_by: coder.personId, approved_at: nowIso() }),

@@ -39,6 +39,7 @@ export interface NextStepProps {
   /** Changed lines that came after what was sent. */
   unsentLines: number;
   onGoOn: () => void;
+  onContinue?: () => void;
   onFix: () => void;
   onMerge: () => void;
   onCleanUp: () => void;
@@ -78,6 +79,11 @@ export function NextStep(props: NextStepProps) {
   );
   const whenOver = (
     <>
+      {props.onContinue && (
+        <Button kind="main" disabled={busy} onClick={props.onContinue}>
+          Continue
+        </Button>
+      )}
       <Button
         onClick={() =>
           openProduct(product.id, { tab: "code", codingId: undefined })

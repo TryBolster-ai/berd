@@ -10,10 +10,14 @@ import type {
   ProductDetail,
 } from "@/features/bolster-hq/products/types";
 import { useBackFromGitHub } from "@/features/bolster-hq/products/useBackFromGitHub";
-import { openProduct } from "@/features/bolster-hq/products/useProducts";
+import {
+  openProduct,
+  productApi,
+} from "@/features/bolster-hq/products/useProducts";
 import { DropForm } from "@/features/bolster-hq/products/work/changeParts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import { ErrorText } from "@/features/bolster-hq/workflows/fields";
+import { sendPromptInBackground } from "@/features/chat/lib/backgroundSend";
 import { hasConversationMessages } from "@/features/chat/lib/sessionReplayReplacement";
 import { stopSession } from "@/features/chat/lib/stopSession";
 import { useChatSessionStore } from "@/features/chat/stores/chatSessionStore";
@@ -202,12 +206,51 @@ export function WorkPage({
   const handAgain = (how: HowItWorks, agreed: boolean) =>
     hand(work.unsent ?? "", how, agreed);
   const canStartFollowUp = standing === "merged" || standing === "live";
+  // Reopens a merged/released change right inside the same session on a fresh branch so
+  // the person keeps their conversation, folder, and agent context instead of starting over.
+  const continueChange = async (): Promise<boolean> => {
+    let reopened = false;
+    await run(async () => {
+      const started = await productApi.codeChange(change, {
+        harness: work.harness,
+        repoId: repo?.id,
+        reopen: true,
+      });
+      changeWork(change.id, {
+        branch: started.branch,
+        claim: started.claim,
+        sent: undefined,
+      });
+      reopened = true;
+    });
+    if (!reopened) return false;
+    if (hasFolder) {
+      const outcome = await pullLatestFromBase(change, baseBranch);
+      if (outcome?.updated) {
+        void difference.refetch();
+      }
+    }
+    return true;
+  };
   const startFollowUp = async (
     words: string,
     attachments?: ChatAttachmentDraft[],
   ): Promise<boolean> => {
     const trimmed = words.trim();
     if (!trimmed && !attachments?.length) return false;
+    if (hasConversation) {
+      const ok = await continueChange();
+      if (!ok) return false;
+      await sendPromptInBackground(
+        work.sessionId,
+        trimmed || "Follow-up change",
+        work.harness,
+        undefined,
+        {},
+        attachments?.length ? attachments : undefined,
+      );
+      return true;
+    }
     let createdId: string | null = null;
     await run(async () => {
       const started = await startWork({
@@ -511,6 +554,9 @@ export function WorkPage({
               {...{ product, change, me, standing, isHq, busy }}
               {...{ folderGone, unsentLines }}
               onGoOn={goOn}
+              onContinue={
+                canStartFollowUp ? () => void continueChange() : undefined
+              }
               onFix={() => hand(whatToFix(change))}
               onMerge={() => setDialog("merge")}
               onCleanUp={() => setDialog("away")}

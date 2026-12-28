@@ -15,7 +15,10 @@ import {
 } from "@/features/bolster-hq/products/__tests__/examples";
 import { useDrafts } from "@/features/bolster-hq/products/drafts";
 import type { Change, ProductRepo } from "@/features/bolster-hq/products/types";
-import { useProducts } from "@/features/bolster-hq/products/useProducts";
+import {
+  productApi,
+  useProducts,
+} from "@/features/bolster-hq/products/useProducts";
 import { useBolsterHqStore } from "@/features/bolster-hq/store/useBolsterHqStore";
 import type { HqPerson } from "@/features/bolster-hq/types";
 import { loadSessionMessagesAndPrepare } from "@/features/chat/lib/sessionActivation";
@@ -1393,11 +1396,18 @@ describe("after it was sent", () => {
     );
   });
 
-  it("ends the conversation once it is merged, says what never went with it, and starts a new change when a follow-up message is sent", async () => {
-    startWork.mockResolvedValueOnce({
-      changeId: "c2",
-      prepared: Promise.resolve(true),
-    });
+  it("offers Continue once merged and reopens in place when continuing or sending a follow-up", async () => {
+    const codeChange = vi
+      .spyOn(productApi, "codeChange")
+      .mockResolvedValueOnce({
+        changeId: "c1",
+        claim: "claim-2",
+        repo: "acme/boats",
+        baseBranch: "main",
+        branch: "hq/boats/show-the-tide-abcd",
+        isPushed: false,
+        brief: "",
+      });
     showWork({ ...sent, status: "merged", mergedAt: NOW }, { sent: "abc" });
     expect(await screen.findByText(/^This change is finished/)).toBeVisible();
     await waitFor(() =>
@@ -1406,20 +1416,13 @@ describe("after it was sent", () => {
       ),
     );
     noButton(/^Deploy$/);
-    await userEvent.click(button("Send follow-up in composer"));
+    await userEvent.click(button("Continue"));
     await waitFor(() =>
-      expect(startWork).toHaveBeenCalledWith(
-        expect.objectContaining({
-          productId: "boats",
-          change: null,
-          words: "Follow-up from merged composer",
-        }),
+      expect(codeChange).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "c1" }),
+        expect.objectContaining({ reopen: true }),
       ),
     );
-    expect(useProducts.getState().place).toMatchObject({
-      tab: "code",
-      codingId: "c2",
-    });
     await userEvent.click(button("Start a new one"));
     expect(useProducts.getState().place).toMatchObject({
       tab: "code",

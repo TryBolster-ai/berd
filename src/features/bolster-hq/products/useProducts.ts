@@ -470,7 +470,10 @@ export const productApi = {
   ) => change<CodingStart>(id, "POST", `/${id}/code`, input),
   /** The same for a change there is already: a plan, one that stopped, a finished one, or
       one somebody else is on, who then loses it. */
-  codeChange: (change_: Change, on: { harness: string; repoId?: string }) =>
+  codeChange: (
+    change_: Change,
+    on: { harness: string; repoId?: string; reopen?: boolean },
+  ) =>
     change<CodingStart>(
       change_.productId,
       "POST",
