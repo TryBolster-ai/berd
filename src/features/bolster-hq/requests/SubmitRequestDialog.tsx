@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
 import { HqDialog } from "../components/HqDialog";
 import { Muted } from "../products/parts";
-import { useProducts } from "../products/useProducts";
+import { isListed, useProducts } from "../products/useProducts";
 import { Btn, Choose, Input, Textarea } from "../ui";
 import { requestsApi } from "./api";
 import type {
@@ -34,7 +34,10 @@ export function SubmitRequestDialog({
   onClose: () => void;
   onCreated?: (req: HqRequest) => void;
 }) {
-  const products = useProducts((s) => s.home?.products) ?? [];
+  const allProducts = useProducts((s) => s.home?.products) ?? [];
+  const products = allProducts.filter(
+    (p) => isListed(p) || p.id === defaultProductId,
+  );
   const [kind, setKind] = useState<Exclude<RequestKind, "build">>(defaultKind);
   const [productId, setProductId] = useState(
     defaultProductId ?? products[0]?.id ?? "",
