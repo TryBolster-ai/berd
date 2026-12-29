@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { AppWindow } from "./apps/AppDialog";
 import { AppsView } from "./apps/AppsView";
 import { connectApps, openAppsMarketplace } from "./apps/useApps";
+import { BrowserCoBrowseModal } from "./browser/BrowserCoBrowseModal";
 import { useWorkspaceBrowser } from "./browser/useWorkspaceBrowser";
 import { WorkspaceBrowserStage } from "./browser/WorkspaceBrowserStage";
 import { CodingShortcutsDialog } from "./components/CodingShortcutsDialog";
@@ -26,6 +27,7 @@ import { HqCanvasView } from "./components/HqCanvasView";
 import { HqMark } from "./components/HqMark";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { MyDayView } from "./components/MyDayView";
+import { NotchApprovalBar } from "./components/NotchApprovalBar";
 import { OpeningScreen } from "./components/OpeningScreen";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SettingsView } from "./components/SettingsView";
@@ -64,6 +66,10 @@ import {
 } from "./products/useProducts";
 import { FilesWithStuff } from "./stuff/FilesWithStuff";
 import { connectStuff } from "./stuff/useStuff";
+import {
+  connectGovernance,
+  useGovernanceStore,
+} from "./store/useGovernanceStore";
 import { UpdateButton } from "./updates/UpdateButton";
 import { connectUpdates, screensCameUp } from "./updates/useUpdates";
 import { connectWorkflows } from "./workflows/useWorkflows";
@@ -224,6 +230,13 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     browserMode === "split" &&
     view !== "browser" &&
     !isCodingPage;
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
+  const myPendingCount = useGovernanceStore(
+    (s) =>
+      s.pending.filter((i) => !i.ownerId || i.ownerId === currentUserId).length,
+  );
+  const notchOpen = useGovernanceStore((s) => s.notchOpen);
+  const setNotchOpen = useGovernanceStore((s) => s.setNotchOpen);
   const shortcutsOpen = useLocalChangesSummary((s) => s.shortcutsOpen);
   const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
   const setCommandPaletteOpen = useBolsterHqStore(
@@ -301,6 +314,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectDatabases = connectDatabases();
     const disconnectStuff = connectStuff();
     const disconnectPreviews = connectPreviews();
+    const disconnectGovernance = connectGovernance();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
@@ -316,6 +330,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectDatabases();
       disconnectStuff();
       disconnectPreviews();
+      disconnectGovernance();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -348,6 +363,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       if (key === "k") {
         e.preventDefault();
         setCommandPaletteOpen(!useBolsterHqStore.getState().commandPaletteOpen);
+      } else if (e.shiftKey && e.code === "Space") {
+        e.preventDefault();
+        useGovernanceStore
+          .getState()
+          .setNotchOpen(!useGovernanceStore.getState().notchOpen);
       } else if (e.key === "/" && !e.shiftKey) {
         e.preventDefault();
         const { shortcutsOpen, setShortcutsOpen } =
@@ -494,9 +514,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               <span className="absolute inset-y-0 left-2.5 flex items-center pointer-events-none">
                 <FaIcon name="search" className="w-3.5 h-3.5" />
               </span>
-              <span className="truncate block">
-                Search files, channels, people, or @agent…
-              </span>
+              <span className="truncate block">Search or ask Bolton…</span>
               <span
                 className="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-xs"
                 style={{ fontFamily: "var(--b-font-mono)" }}
@@ -508,6 +526,30 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
           {/* Right Status Pills */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setNotchOpen(!notchOpen)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium tabular-nums transition"
+              style={
+                myPendingCount > 0
+                  ? {
+                      background: "rgba(251, 255, 0, 0.18)",
+                      color: "var(--b-yellow)",
+                      border: "1px solid rgba(251, 255, 0, 0.35)",
+                    }
+                  : {
+                      background: "var(--b-header-surface)",
+                      color: "var(--b-header-muted)",
+                    }
+              }
+              title="Open quick approvals & voice bar (⌘⇧Space)"
+            >
+              <span>
+                {myPendingCount > 0
+                  ? `${myPendingCount} need you`
+                  : "All caught up"}
+              </span>
+            </button>
             <UpdateButton />
             <ModSlot name="topbar.actions" />
             {(effectivelyOffline || waiting > 0) && (
@@ -832,6 +874,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
         <FilesLayer />
         <AppWindow />
         <CommandPalette />
+        <BrowserCoBrowseModal />
+        <NotchApprovalBar
+          activeVoiceTarget={voice.activeTarget}
+          onToggleVoice={voice.toggle}
+        />
         {shortcutsOpen && (
           <CodingShortcutsDialog onClose={() => setShortcutsOpen(false)} />
         )}

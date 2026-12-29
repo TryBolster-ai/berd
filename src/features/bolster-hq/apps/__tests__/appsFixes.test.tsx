@@ -260,7 +260,7 @@ describe("the keyboard", () => {
       </>,
     );
     act(() => useBolsterHqStore.setState({ commandPaletteOpen: true }));
-    await user.click(screen.getByPlaceholderText(/^Jump to/));
+    await user.click(screen.getByPlaceholderText(/^Search or ask Bolton/));
     await user.keyboard("{Escape}");
     noDialog("Command palette");
     expect(close).not.toHaveBeenCalled();

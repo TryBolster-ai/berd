@@ -158,7 +158,7 @@ describe("Bolster HQ workspace", () => {
     const user = userEvent.setup();
     render(<BolsterHqApp />);
 
-    await user.click(screen.getByRole("button", { name: /My day/i }));
+    await user.click(screen.getAllByRole("button", { name: /My day/i })[0]);
     const initialCount = useBolsterHqStore.getState().tasks.length;
 
     await user.click(screen.getByRole("button", { name: /Add task/i }));

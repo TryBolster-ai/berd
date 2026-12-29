@@ -354,6 +354,42 @@ const APPS = {
       "https://www.wisetack.com",
       "Homeowner project financing",
     ],
+    [
+      "chargebee",
+      "Chargebee",
+      "https://app.chargebee.com",
+      "Subscription billing & revenue ops",
+    ],
+    [
+      "woocommerce",
+      "WooCommerce",
+      "https://woocommerce.com",
+      "WordPress store orders & catalog",
+    ],
+    [
+      "recharge",
+      "Recharge",
+      "https://admin.rechargeapps.com",
+      "Recurring commerce subscriptions",
+    ],
+    [
+      "shopline",
+      "SHOPLINE",
+      "https://admin.shopline.com",
+      "Omnichannel commerce & store ops",
+    ],
+    [
+      "shopify",
+      "Shopify",
+      "https://admin.shopify.com",
+      "Storefront orders, inventory & payouts",
+    ],
+    [
+      "paddle",
+      "Paddle",
+      "https://vendors.paddle.com",
+      "Merchant of record SaaS billing",
+    ],
   ],
   "Email & calendar": [
     ["gmail", "Gmail", "https://mail.google.com", "Google Workspace email"],
@@ -387,6 +423,7 @@ const APPS = {
       "https://app.cal.com",
       "Open scheduling & booking links",
     ],
+    ["luma", "Luma", "https://lu.ma", "Event pages & calendar RSVPs"],
     [
       "superhuman",
       "Superhuman",
@@ -404,6 +441,36 @@ const APPS = {
   ],
   "Chat & meetings": [
     ["slack", "Slack", "https://app.slack.com", "Team & trade channels"],
+    [
+      "x-twitter",
+      "X (Twitter)",
+      "https://x.com",
+      "Social posts, replies & DMs",
+    ],
+    [
+      "linkedin",
+      "LinkedIn",
+      "https://www.linkedin.com",
+      "Professional messaging & outreach",
+    ],
+    [
+      "twilio",
+      "Twilio",
+      "https://console.twilio.com",
+      "Programmable SMS, voice & alerts",
+    ],
+    [
+      "discourse",
+      "Discourse",
+      "https://www.discourse.org",
+      "Community forum & discussions",
+    ],
+    [
+      "telegram",
+      "Telegram",
+      "https://web.telegram.org",
+      "Fast messaging & bot channels",
+    ],
     [
       "microsoft-teams",
       "Microsoft Teams",
@@ -522,6 +589,13 @@ const APPS = {
       "https://acrobat.adobe.com",
       "PDF editing & signing",
     ],
+    ["coda", "Coda", "https://coda.io", "Collaborative docs, packs & tables"],
+    [
+      "jotform",
+      "Jotform",
+      "https://www.jotform.com",
+      "Online forms & intake workflows",
+    ],
   ],
   "CRM & marketing": [
     [
@@ -531,10 +605,83 @@ const APPS = {
       "CRM, pipelines & email marketing",
     ],
     [
+      "attio",
+      "Attio",
+      "https://app.attio.com",
+      "Modern relational CRM & pipelines",
+    ],
+    [
+      "gong",
+      "Gong",
+      "https://app.gong.io",
+      "Revenue intelligence & call recordings",
+    ],
+    [
+      "fireflies",
+      "Fireflies",
+      "https://app.fireflies.ai",
+      "AI meeting notes & transcripts",
+    ],
+    [
+      "granola",
+      "Granola",
+      "https://www.granola.ai",
+      "Personal AI meeting notepad",
+    ],
+    [
+      "apollo",
+      "Apollo",
+      "https://app.apollo.io",
+      "B2B prospecting & contact enrichment",
+    ],
+    [
       "salesforce",
       "Salesforce",
       "https://login.salesforce.com",
       "Enterprise sales CRM",
+    ],
+    ["copper", "Copper", "https://app.copper.com", "Google Workspace CRM"],
+    [
+      "klaviyo",
+      "Klaviyo",
+      "https://www.klaviyo.com",
+      "Lifecycle email & SMS marketing",
+    ],
+    [
+      "sendgrid",
+      "SendGrid",
+      "https://app.sendgrid.com",
+      "Transactional & marketing email API",
+    ],
+    [
+      "instantly",
+      "Instantly",
+      "https://app.instantly.ai",
+      "Outbound sequences & deliverability",
+    ],
+    [
+      "brevo",
+      "Brevo",
+      "https://app.brevo.com",
+      "Email campaigns & CRM automation",
+    ],
+    [
+      "braze",
+      "Braze",
+      "https://dashboard.braze.com",
+      "Customer engagement & messaging",
+    ],
+    [
+      "customer-io",
+      "Customer.io",
+      "https://fly.customer.io",
+      "Event-driven customer messaging",
+    ],
+    [
+      "loops",
+      "Loops",
+      "https://app.loops.so",
+      "Product & lifecycle email for SaaS",
     ],
     [
       "pipedrive",
@@ -678,6 +825,12 @@ const APPS = {
       "Client & crew project hubs",
     ],
     ["jira", "Jira", "https://id.atlassian.com", "Issue & workflow tracking"],
+    [
+      "jira-data-center",
+      "Jira Data Center",
+      "https://www.atlassian.com/enterprise/data-center/jira",
+      "Self-hosted enterprise Jira",
+    ],
     ["linear", "Linear", "https://linear.app", "Fast issue & roadmap tracker"],
     [
       "todoist",
@@ -740,6 +893,50 @@ const APPS = {
       "BambooHR",
       "https://www.bamboohr.com/login",
       "HR, onboarding & PTO",
+    ],
+  ],
+  "HR & recruiting": [
+    [
+      "ashby",
+      "Ashby",
+      "https://app.ashbyhq.com",
+      "All-in-one recruiting ATS & analytics",
+    ],
+    [
+      "greenhouse",
+      "Greenhouse",
+      "https://app.greenhouse.io",
+      "Structured hiring & interview scorecards",
+    ],
+    [
+      "hibob",
+      "HiBob",
+      "https://app.hibob.com",
+      "Modern HRIS, directory & time off",
+    ],
+    [
+      "lattice",
+      "Lattice",
+      "https://app.lattice.com",
+      "Performance reviews, goals & OKRs",
+    ],
+    [
+      "teamtailor",
+      "Teamtailor",
+      "https://app.teamtailor.com",
+      "Employer branding & applicant tracking",
+    ],
+    [
+      "workable",
+      "Workable",
+      "https://www.workable.com",
+      "Candidate sourcing & hiring pipelines",
+    ],
+    [
+      "lever",
+      "Lever",
+      "https://hire.lever.co",
+      "Talent acquisition & recruiting CRM",
     ],
   ],
   Automation: [
@@ -811,6 +1008,12 @@ const APPS = {
       "Repositories, reviews & actions",
     ],
     ["gitlab", "GitLab", "https://gitlab.com", "Repositories & pipelines"],
+    [
+      "gitlab-self-managed",
+      "GitLab (self-managed)",
+      "https://about.gitlab.com/install/",
+      "Self-hosted GitLab repos & CI",
+    ],
     [
       "bitbucket",
       "Bitbucket",
@@ -1011,6 +1214,12 @@ const APPS = {
       "https://app.logrocket.com",
       "Replays of user sessions",
     ],
+    [
+      "incident-io",
+      "incident.io",
+      "https://app.incident.io",
+      "Incident response & status workflows",
+    ],
   ],
   "Product & analytics": [
     [
@@ -1031,6 +1240,12 @@ const APPS = {
       "Amplitude",
       "https://app.amplitude.com",
       "Product analytics",
+    ],
+    [
+      "pendo",
+      "Pendo",
+      "https://app.pendo.io",
+      "Product adoption & in-app guides",
     ],
     ["hotjar", "Hotjar", "https://insights.hotjar.com", "Heatmaps & feedback"],
     [
@@ -1126,6 +1341,24 @@ const APPS = {
     ],
     ["crisp", "Crisp", "https://app.crisp.chat", "Website chat"],
     ["plain", "Plain", "https://app.plain.com", "Support for software teams"],
+    [
+      "kustomer",
+      "Kustomer",
+      "https://app.kustomerapp.com",
+      "Omnichannel customer CRM & support",
+    ],
+    [
+      "gorgias",
+      "Gorgias",
+      "https://app.gorgias.com",
+      "Ecommerce helpdesk & order actions",
+    ],
+    [
+      "canny",
+      "Canny",
+      "https://canny.io",
+      "Customer feedback & roadmap voting",
+    ],
   ],
   "Security & access": [
     [
@@ -1166,3 +1399,96 @@ export const CATALOG: CatalogApp[] = APP_CATEGORIES.flatMap((category) =>
     category,
   })),
 );
+
+/** Connectors that default to individual (personal) sign-in rather than company-wide Vault credentials. */
+export const PERSONAL_SCOPED_APP_IDS = new Set([
+  "gmail",
+  "outlook-mail",
+  "superhuman",
+  "google-calendar",
+  "outlook-calendar",
+  "calendly",
+  "linkedin",
+  "granola",
+]);
+
+/** Knowledge & file apps that can sync directly into the Company Brain from the Apps hub. */
+export const BRAIN_SYNC_APP_IDS = new Set([
+  "notion",
+  "google-drive",
+  "confluence",
+  "dropbox",
+  "coda",
+]);
+
+export type IntegrationTransport =
+  | "Built-in HQ"
+  | "Native OAuth"
+  | "Official MCP"
+  | "OAuth Broker"
+  | "Vault API key";
+
+const OFFICIAL_MCP_IDS = new Set([
+  "supabase",
+  "cloudflare",
+  "vercel",
+  "posthog",
+  "datadog",
+  "asana",
+  "attio",
+  "paddle",
+  "chargebee",
+  "incident-io",
+  "gong",
+  "coda",
+  "linear",
+  "sentry",
+  "figma",
+  "notion",
+]);
+
+const NATIVE_OAUTH_IDS = new Set([
+  "github",
+  "gitlab",
+  "gmail",
+  "google-calendar",
+  "google-drive",
+  "slack",
+  "hubspot",
+  "jira",
+  "salesforce",
+  "stripe",
+  "intercom",
+  "shopify",
+  "quickbooks",
+  "xero",
+]);
+
+const VAULT_KEY_IDS = new Set([
+  "twilio",
+  "sendgrid",
+  "brevo",
+  "loops",
+  "apollo",
+  "klaviyo",
+  "instantly",
+  "braze",
+  "customer-io",
+  "fireflies",
+  "telegram",
+  "discourse",
+  "claude-console",
+  "openai-platform",
+]);
+
+/** Returns the primary auth/connector transport shown on each Apps hub card. */
+export function transportOfApp(
+  appId: string,
+  hasBuiltinConnector: boolean,
+): IntegrationTransport {
+  if (hasBuiltinConnector) return "Built-in HQ";
+  if (OFFICIAL_MCP_IDS.has(appId)) return "Official MCP";
+  if (NATIVE_OAUTH_IDS.has(appId)) return "Native OAuth";
+  if (VAULT_KEY_IDS.has(appId)) return "Vault API key";
+  return "OAuth Broker";
+}

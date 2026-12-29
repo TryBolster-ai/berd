@@ -70,6 +70,7 @@
   --b-pitch-50: #f5f4f2;
 
   --b-yellow: #fbff00;
+  --b-bolster: var(--b-yellow);
   --b-yellow-50: #feffe6;
 
   --b-white: #ffffff;

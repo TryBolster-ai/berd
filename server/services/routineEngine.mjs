@@ -85,13 +85,89 @@ export class RoutineEngine {
       `Active ad tests (${adTests.length}): ${adTests.map((a) => `${a.name} ${a.roas} (${a.lift})`).join("; ") || "none"}`,
     ].join("\n");
 
+    // Quiet-run skipping: hash the operational digest so unchanged scheduled ticks
+    // record a clean audit row without spamming the target channel.
+    const skipQuiet =
+      routine.skip_quiet_runs === undefined || routine.skip_quiet_runs === null
+        ? true
+        : Boolean(routine.skip_quiet_runs);
+    const nonDestructive =
+      routine.non_destructive === undefined || routine.non_destructive === null
+        ? true
+        : Boolean(routine.non_destructive);
+    const digestHash = crypto
+      .createHash("sha256")
+      .update(contextDigest)
+      .digest("hex")
+      .slice(0, 24);
+
+    if (
+      skipQuiet &&
+      triggerSource !== "force" &&
+      routine.last_digest_hash &&
+      routine.last_digest_hash === digestHash
+    ) {
+      const finishedAt = new Date().toISOString();
+      const durationMs = Date.now() - startedMs;
+      const runId = `run-${crypto.randomBytes(6).toString("hex")}`;
+      const quietSummary = `Quiet run — no changes since last check; skipped posting to #${channelId}.`;
+      await this.db.exec(
+        `INSERT INTO routine_runs
+         (id, routine_id, routine_name, agent_id, channel_id, trigger_source, status, summary, brain_commit, duration_ms, started_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          runId,
+          routine.id,
+          routine.name,
+          agentId,
+          channelId,
+          triggerSource,
+          "quiet",
+          quietSummary,
+          null,
+          durationMs,
+          startedAt,
+          finishedAt,
+        ],
+      );
+      const timeLabel = new Date().toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+      await this.db.exec("UPDATE routines SET status = ? WHERE id = ?", [
+        `Last run ${timeLabel} · Quiet (skipped)`,
+        routine.id,
+      ]);
+      if (this.broadcastEvent) {
+        this.broadcastEvent(
+          "routine_completed",
+          { runId, routineId: routine.id, status: "quiet", summary: quietSummary },
+          null,
+        );
+      }
+      return {
+        id: runId,
+        routineId: routine.id,
+        routineName: routine.name,
+        agentId,
+        channelId,
+        triggerSource,
+        status: "quiet",
+        summary: quietSummary,
+        brainCommit: null,
+        durationMs,
+        startedAt,
+        finishedAt,
+      };
+    }
+
     let summary = "";
     let why = "The AI account gave no answer.";
     try {
       const llm = await this.modelGateway.complete({
         agentId,
         userId: actorId,
-        systemPrompt: `You are ${agentHandle} running scheduled routine "${routine.name}" for Bolster HQ. Write a crisp, operational 2-3 sentence status brief based strictly on the provided workspace data.`,
+        systemPrompt: `You are ${agentHandle} running scheduled routine "${routine.name}" for Bolster HQ. Write a crisp, operational 2-3 sentence status brief based strictly on the provided workspace data.${nonDestructive ? " Non-destructive guardrail is active: never recommend or perform deletes or archives without human approval." : ""}`,
         prompt: contextDigest,
         maxTokens: 1_000,
       });
@@ -166,10 +242,10 @@ export class RoutineEngine {
       ],
     );
 
-    await this.db.exec("UPDATE routines SET status = ? WHERE id = ?", [
-      `Last run ${timeLabel} · OK`,
-      routine.id,
-    ]);
+    await this.db.exec(
+      "UPDATE routines SET status = ?, last_digest_hash = ? WHERE id = ?",
+      [`Last run ${timeLabel} · OK`, digestHash, routine.id],
+    );
 
     if (this.broadcastEvent) {
       this.broadcastEvent(

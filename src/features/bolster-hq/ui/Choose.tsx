@@ -22,6 +22,8 @@ export interface ChooseProps<T extends string = string> {
   options: readonly ChooseOption<T>[];
   value: T | null;
   onChange: (value: T | null) => void;
+  id?: string;
+  "aria-label"?: string;
   label?: string;
   placeholder?: string;
   searchPlaceholder?: string;
@@ -41,6 +43,8 @@ export function Choose<T extends string = string>({
   options,
   value,
   onChange,
+  id: idProp,
+  "aria-label": ariaLabel,
   label,
   placeholder = "Choose…",
   searchPlaceholder = "Search…",
@@ -51,7 +55,8 @@ export function Choose<T extends string = string>({
   className,
   renderOption,
 }: ChooseProps<T>) {
-  const id = useId();
+  const fallbackId = useId();
+  const id = idProp ?? fallbackId;
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -122,12 +127,7 @@ export function Choose<T extends string = string>({
   };
 
   return (
-    // biome-ignore lint/a11y/noStaticElementInteractions: container delegates keyboard navigation for the combobox trigger and listbox
-    <div
-      ref={rootRef}
-      className={cn("relative", className)}
-      onKeyDown={onKeyDown}
-    >
+    <div ref={rootRef} className={cn("relative", className)}>
       {label && (
         <label
           htmlFor={id}
@@ -137,73 +137,67 @@ export function Choose<T extends string = string>({
           {label}
         </label>
       )}
-      <button
-        id={id}
-        type="button"
-        disabled={disabled}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className={cn(
-          "w-full h-9 px-3 rounded-(--b-radius-control) text-sm flex items-center justify-between gap-2 text-left transition",
-          "disabled:opacity-50 disabled:pointer-events-none",
-        )}
-        style={{
-          background: "var(--b-white)",
-          border: `1px solid ${open ? "var(--b-focus)" : "var(--b-line-input)"}`,
-          color: selected ? "var(--b-pitch)" : "var(--b-pitch-500)",
-        }}
-      >
-        <span className="flex items-center gap-2 min-w-0 flex-1">
-          {selected?.icon && (
-            <FaIcon
-              name={selected.icon}
-              className="w-3.5 h-3.5 shrink-0"
-              style={{ color: "var(--b-pitch-600)" }}
-            />
+      <div className="relative flex items-center">
+        <button
+          id={id}
+          type="button"
+          disabled={disabled}
+          aria-label={ariaLabel}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onKeyDown={onKeyDown}
+          onClick={() => setOpen((v) => !v)}
+          className={cn(
+            "w-full h-9 px-3 rounded-(--b-radius-control) text-sm flex items-center justify-between gap-2 text-left transition",
+            clearable && selected && !disabled && "pr-11",
+            "disabled:opacity-50 disabled:pointer-events-none",
           )}
-          <span className="truncate font-medium">
-            {selected ? selected.label : placeholder}
-          </span>
-        </span>
-        <span className="flex items-center gap-1 shrink-0">
-          {clearable && selected && !disabled && (
-            // biome-ignore lint/a11y/useSemanticElements: nested inside the trigger button; a native button here would be invalid HTML
-            <span
-              role="button"
-              tabIndex={-1}
-              aria-label="Clear selection"
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.stopPropagation();
-                  onChange(null);
-                }
-              }}
-              className="w-4 h-4 grid place-items-center rounded hover:bg-(--b-cement-200)"
-              style={{ color: "var(--b-pitch-500)" }}
-            >
-              <FaIcon name="x" className="w-2.5 h-2.5" />
+          style={{
+            background: "var(--b-white)",
+            border: `1px solid ${open ? "var(--b-focus)" : "var(--b-line-input)"}`,
+            color: selected ? "var(--b-pitch)" : "var(--b-pitch-500)",
+          }}
+        >
+          <span className="flex items-center gap-2 min-w-0 flex-1">
+            {selected?.icon && (
+              <FaIcon
+                name={selected.icon}
+                className="w-3.5 h-3.5 shrink-0"
+                style={{ color: "var(--b-pitch-600)" }}
+              />
+            )}
+            <span className="truncate font-medium">
+              {selected ? selected.label : placeholder}
             </span>
-          )}
+          </span>
           <FaIcon
             name="chevronRight"
             className={cn(
-              "w-3 h-3 transition-transform duration-200 motion-reduce:transition-none",
+              "w-3 h-3 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
               open ? "rotate-90" : "rotate-0",
             )}
             style={{ color: "var(--b-pitch-500)" }}
           />
-        </span>
-      </button>
+        </button>
+        {clearable && selected && !disabled && (
+          <button
+            type="button"
+            aria-label="Clear selection"
+            onClick={() => onChange(null)}
+            className="absolute right-7 w-4 h-4 grid place-items-center rounded hover:bg-(--b-cement-200)"
+            style={{ color: "var(--b-pitch-500)" }}
+          >
+            <FaIcon name="x" className="w-2.5 h-2.5" />
+          </button>
+        )}
+      </div>
 
       {open && (
         <div
           role="listbox"
+          tabIndex={-1}
           aria-label={label ?? placeholder}
+          onKeyDown={onKeyDown}
           className="absolute left-0 right-0 mt-1 z-50 rounded-(--b-radius-card) overflow-hidden"
           style={{
             background: "var(--b-white)",

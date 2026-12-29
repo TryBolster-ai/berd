@@ -18,7 +18,10 @@ export type RealtimeEvent =
   | "file_presence"
   | "file_comments"
   | "file_chat"
-  | "file_notice";
+  | "file_notice"
+  | "needs_you_updated"
+  | "governance_updated"
+  | "browser_session_updated";
 
 export const REALTIME_EVENTS: RealtimeEvent[] = [
   "connected",
@@ -37,6 +40,9 @@ export const REALTIME_EVENTS: RealtimeEvent[] = [
   "file_comments",
   "file_chat",
   "file_notice",
+  "needs_you_updated",
+  "governance_updated",
+  "browser_session_updated",
 ];
 
 type Listener = (data: Record<string, unknown>) => void;

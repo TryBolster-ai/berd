@@ -4,6 +4,11 @@ import { FaIcon } from "../components/FaIcon";
 import { OpensLater } from "../components/OpensLater";
 import { loadTwice } from "../lib/loadTwice";
 import { isTauriRuntime, openExternalUrl } from "../platform/bridge";
+import { useGovernanceStore } from "../store/useGovernanceStore";
+import {
+  AgentCoBrowseBanner,
+  CoBrowseCursorOverlay,
+} from "./AgentCoBrowseOverlay";
 import {
   useWorkspaceBrowser,
   type WorkspaceBrowserTab,
@@ -46,6 +51,11 @@ function WebFallbackPane({
 }) {
   const toggleSplit = useWorkspaceBrowser((s) => s.toggleSplit);
   const closeBrowser = useWorkspaceBrowser((s) => s.closeBrowser);
+  const session = useGovernanceStore((s) => s.browserSessions[tab.id]);
+  const attachBrowserSession = useGovernanceStore(
+    (s) => s.attachBrowserSession,
+  );
+  const openBrowserModal = useGovernanceStore((s) => s.openBrowserModal);
   return (
     <div
       className="flex h-full w-full min-h-0 min-w-0 flex-col"
@@ -68,6 +78,26 @@ function WebFallbackPane({
           </span>
         </div>
         <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-label="Co-browse in modal"
+            title="Attach an agent or open in shared co-browse modal"
+            onClick={() => {
+              void attachBrowserSession({
+                pageId: tab.id,
+                actorId: "qa",
+                actorLabel: "@qa",
+                source: "agent",
+                url: tab.url,
+                step: `Inspecting ${tab.title}`,
+              });
+              openBrowserModal(tab.id);
+            }}
+            className="b-icon-btn b-hover-btn"
+            style={{ color: "var(--b-blueprint)" }}
+          >
+            <FaIcon name="cursor" className="w-3.5 h-3.5" />
+          </button>
           <button
             type="button"
             aria-label={isSplit ? "Expand to full view" : "Split screen"}
@@ -93,7 +123,9 @@ function WebFallbackPane({
           </button>
         </div>
       </div>
-      <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+      <AgentCoBrowseBanner pageId={tab.id} compact={isSplit} />
+      <div className="relative flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
+        <CoBrowseCursorOverlay session={session} />
         <AppLogo appId={tab.appId} name={tab.title} url={tab.url} size={44} />
         <div className="space-y-1 max-w-sm">
           <div

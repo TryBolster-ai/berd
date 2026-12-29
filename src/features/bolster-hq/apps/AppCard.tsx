@@ -5,8 +5,15 @@ import { Pill } from "../components/Pill";
 import { useMay } from "../lib/permissions";
 import type { HqMod } from "../mods/types";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { useGovernanceStore } from "../store/useGovernanceStore";
+import { Badge } from "../ui";
 import { useAddToSidebar } from "./AppDialog";
 import { AppLogo } from "./AppLogo";
+import {
+  BRAIN_SYNC_APP_IDS,
+  PERSONAL_SCOPED_APP_IDS,
+  transportOfApp,
+} from "./catalog";
 import { type MarketApp, stateOf } from "./market";
 import { openApp, useApps } from "./useApps";
 
@@ -21,11 +28,17 @@ export function AppCard({ app }: { app: MarketApp }) {
   // Without the list, GitHub looks like any website. Adding that put a link in the sidebar
   // of somebody who thought that GitHub was connected.
   const unread = useApps((s) => s.failed && !s.loaded);
+  const brainSyncApps = useGovernanceStore((s) => s.brainSyncApps);
+  const setBrainSyncApp = useGovernanceStore((s) => s.setBrainSyncApp);
   const state = stateOf(app);
   const { name, outside, site, item } = app;
   const open = () => openApp(app.id);
   const canPin = Boolean(mayEdit && !unread && site);
   const pinned = Boolean(item);
+  const isPersonal = PERSONAL_SCOPED_APP_IDS.has(app.id);
+  const supportsBrain = BRAIN_SYNC_APP_IDS.has(app.id);
+  const brainSynced = brainSyncApps.includes(app.id);
+  const transport = transportOfApp(app.id, outside !== null);
 
   const togglePin = () => {
     if (!site) return;
@@ -39,9 +52,50 @@ export function AppCard({ app }: { app: MarketApp }) {
 
   return (
     <Card
-      logo={<AppLogo appId={app.logo} name={name} />}
+      logo={<AppLogo appId={app.logo} name={name} url={site?.url} />}
       name={name}
       detail={app.detail}
+      meta={
+        <div className="relative z-1 mt-1 flex items-center flex-wrap gap-1">
+          <Badge tone={isPersonal ? "warn" : "plain"}>
+            {isPersonal ? "Personal" : "Company"}
+          </Badge>
+          <Badge tone={transport === "Official MCP" ? "info" : "plain"}>
+            {transport}
+          </Badge>
+          {supportsBrain && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void setBrainSyncApp(app.id, !brainSynced);
+                toast.message(
+                  !brainSynced
+                    ? `Enabled Brain sync for ${name}`
+                    : `Paused Brain sync for ${name}`,
+                );
+              }}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium transition"
+              style={
+                brainSynced
+                  ? {
+                      background: "var(--b-blueprint-50)",
+                      color: "var(--b-blueprint)",
+                      border: "1px solid var(--b-blueprint-100)",
+                    }
+                  : {
+                      background: "var(--b-cement-100)",
+                      color: "var(--b-pitch-600)",
+                      border: "1px solid var(--b-line-card)",
+                    }
+              }
+            >
+              <FaIcon name="brain" className="w-2.5 h-2.5" />
+              <span>{brainSynced ? "Brain synced" : "Sync to Brain"}</span>
+            </button>
+          )}
+        </div>
+      }
       onOpen={open}
     >
       <div className="relative z-1 flex shrink-0 items-center gap-1.5">
@@ -160,17 +214,19 @@ function Card({
   logo,
   name,
   detail,
+  meta,
   onOpen,
   children,
 }: {
   logo: ReactNode;
   name: string;
   detail: string;
+  meta?: ReactNode;
   onOpen: () => void;
   children: ReactNode;
 }) {
   return (
-    <article className="b-card relative h-[76px] px-4 flex items-center gap-3 hover:bg-(--b-cement-50)">
+    <article className="b-card relative min-h-[82px] py-2.5 px-4 flex items-center gap-3 hover:bg-(--b-cement-50)">
       {logo}
       <div className="flex-1 min-w-0">
         <h3 className="text-sm font-medium truncate">
@@ -192,6 +248,7 @@ function Card({
         >
           {detail}
         </p>
+        {meta}
       </div>
       {children}
     </article>

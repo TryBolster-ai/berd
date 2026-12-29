@@ -53,7 +53,9 @@ import {
 import { BolsterMcpCatalog } from "./services/bolsterMcpCatalog.mjs";
 import { BrandService } from "./services/brandService.mjs";
 import { BrowserQaService } from "./services/browserQaService.mjs";
+import { BrowserSessionBroker } from "./services/browserSessionBroker.mjs";
 import { DesignCanvasService } from "./services/designCanvasService.mjs";
+import { OrgGovernanceService } from "./services/orgGovernanceService.mjs";
 import { askPage, donePage } from "./services/desktopSignIn.mjs";
 import { createDesktopUpdater } from "./services/desktopUpdate.mjs";
 import {
@@ -889,6 +891,14 @@ export function createHqServer(adapter = db, options = {}) {
     filesShownTo: files.lookup.shownTo,
   });
 
+  const orgGovernance = new OrgGovernanceService({
+    db: adapter,
+    broadcastEvent: announce,
+  });
+  const browserBroker = new BrowserSessionBroker({
+    broadcastEvent: announce,
+  });
+
   const mcpCatalog = new BolsterMcpCatalog({
     extraTools: [
       ...workflows.agentTools,
@@ -905,7 +915,12 @@ export function createHqServer(adapter = db, options = {}) {
     brandService,
     designCanvas,
     browserQa,
+    browserBroker,
     oiKitRuntime,
+    skillsDirs: [
+      path.resolve(__dirname, "..", ".agents", "skills"),
+      path.resolve(__dirname, "..", "distro", "skills"),
+    ],
     broadcastEvent: announce,
   });
 
@@ -1127,6 +1142,32 @@ export function createHqServer(adapter = db, options = {}) {
         const proto = xfProto || "http";
         return `${proto}://${host}`;
       })();
+
+      // Unauthenticated read-only public Page link resolution
+      if (
+        req.method === "GET" &&
+        pathname.startsWith("/api/v1/public/pages/")
+      ) {
+        const token = decodeURIComponent(
+          pathname.slice("/api/v1/public/pages/".length),
+        );
+        const share = await orgGovernance.resolvePublicShare(token);
+        if (!share) return sendJson(res, 404, { error: "Public page not found" });
+        const fileRow = await adapter.queryOne(
+          "SELECT id, title, kind, updated_at FROM hq_files WHERE id = ? AND trashed_at IS NULL",
+          [share.fileId],
+        );
+        if (!fileRow) return sendJson(res, 404, { error: "Page no longer exists" });
+        return sendJson(res, 200, {
+          share,
+          page: {
+            id: fileRow.id,
+            title: fileRow.title,
+            kind: fileRow.kind,
+            updatedAt: fileRow.updated_at,
+          },
+        });
+      }
 
       const hook = await handleWebhook({
         req,
@@ -2664,6 +2705,223 @@ export function createHqServer(adapter = db, options = {}) {
             error: err instanceof Error ? err.message : "Cancel failed",
           });
         }
+      }
+
+      // ---------- Unified Org Governance, Needs You, Browser Broker, Public Share & Quotas ----------
+      if (req.method === "GET" && pathname === "/api/v1/governance") {
+        const [policy, grants, brainSync, needsYou] = await Promise.all([
+          orgGovernance.getPolicy(),
+          orgGovernance.listGrants(),
+          orgGovernance.listBrainSync(),
+          orgGovernance.listNeedsYou(fullSnapshot),
+        ]);
+        return sendJson(res, 200, {
+          policy,
+          grants,
+          brainSync,
+          needsYou,
+          mcpEndpoint: `${requestOrigin}/api/v1/mcp`,
+        });
+      }
+
+      if (req.method === "PUT" && pathname === "/api/v1/governance/policy") {
+        const body = await readJsonBody(req);
+        const policy = await orgGovernance.setTierPolicy(body.tier, body.mode);
+        return sendJson(res, 200, { ok: true, policy });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/governance/grants") {
+        const body = await readJsonBody(req);
+        const actor = fullSnapshot?.people?.find((p) => p.id === auth.userId);
+        const grant = await orgGovernance.createGrant({
+          scope: body.scope,
+          toolName: body.toolName,
+          grantedBy: actor?.name || auth.userId || "Teammate",
+        });
+        return sendJson(res, 200, { ok: true, grant });
+      }
+
+      if (
+        req.method === "DELETE" &&
+        pathname.startsWith("/api/v1/governance/grants/")
+      ) {
+        const grantId = decodeURIComponent(
+          pathname.slice("/api/v1/governance/grants/".length),
+        );
+        const grants = await orgGovernance.revokeGrant(grantId);
+        return sendJson(res, 200, { ok: true, grants });
+      }
+
+      if (req.method === "PUT" && pathname === "/api/v1/governance/brain-sync") {
+        const body = await readJsonBody(req);
+        const brainSync = await orgGovernance.setBrainSyncApp(
+          body.appId,
+          Boolean(body.enabled),
+          auth.userId || "system",
+        );
+        return sendJson(res, 200, { ok: true, brainSync });
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/governance/websites") {
+        const body = await readJsonBody(req);
+        const brainSync = await orgGovernance.addWebsiteSource({
+          url: body.url,
+          cadence: body.cadence || "6h",
+        });
+        return sendJson(res, 200, { ok: true, brainSync });
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/needs-you") {
+        const feed = await orgGovernance.listNeedsYou(fullSnapshot);
+        return sendJson(res, 200, feed);
+      }
+
+      if (req.method === "POST" && pathname === "/api/v1/needs-you") {
+        const body = await readJsonBody(req);
+        const item = await orgGovernance.createEscalation(body, fullSnapshot);
+        return sendJson(res, 200, { ok: true, item });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/needs-you/") &&
+        pathname.endsWith("/decide")
+      ) {
+        const id = decodeURIComponent(
+          pathname.slice("/api/v1/needs-you/".length, -"/decide".length),
+        );
+        const body = await readJsonBody(req);
+        const actor = fullSnapshot?.people?.find((p) => p.id === auth.userId);
+        const result = await orgGovernance.decideEscalation({
+          id,
+          decision: body.decision || "approve",
+          trustScope: Boolean(body.trustScope),
+          actorId: auth.userId || "system",
+          actorName: actor?.name || auth.userId || "Teammate",
+          workspace: fullSnapshot,
+        });
+        return sendJson(res, 200, result);
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/browser-sessions") {
+        return sendJson(res, 200, { sessions: browserBroker.listSessions() });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname === "/api/v1/browser-sessions/attach"
+      ) {
+        const body = await readJsonBody(req);
+        const session = browserBroker.attach(body);
+        return sendJson(res, 200, { ok: true, session });
+      }
+
+      if (
+        req.method === "POST" &&
+        pathname.startsWith("/api/v1/browser-sessions/") &&
+        pathname.endsWith("/control")
+      ) {
+        const pageId = decodeURIComponent(
+          pathname.slice(
+            "/api/v1/browser-sessions/".length,
+            -"/control".length,
+          ),
+        );
+        const body = await readJsonBody(req);
+        let session = null;
+        if (body.action === "takeover") {
+          session = browserBroker.takeover(pageId, auth.userId || "human");
+        } else if (body.action === "handback") {
+          session = browserBroker.handback(pageId);
+        } else if (body.action === "pause") {
+          session = browserBroker.setPaused(pageId, true);
+        } else if (body.action === "resume") {
+          session = browserBroker.setPaused(pageId, false);
+        } else if (body.action === "release") {
+          browserBroker.release(pageId);
+          return sendJson(res, 200, { ok: true, session: null });
+        }
+        return sendJson(res, 200, { ok: true, session });
+      }
+
+      if (
+        pathname.startsWith("/api/v1/files/") &&
+        pathname.endsWith("/public-share")
+      ) {
+        const fileId = decodeURIComponent(
+          pathname.slice("/api/v1/files/".length, -"/public-share".length),
+        );
+        if (req.method === "GET") {
+          const share = await orgGovernance.getPublicShare(fileId);
+          return sendJson(res, 200, {
+            share,
+            publicUrl: share.token
+              ? `${requestOrigin}/api/v1/public/pages/${share.token}`
+              : null,
+          });
+        }
+        if (req.method === "PUT") {
+          const body = await readJsonBody(req);
+          const share = await orgGovernance.setPublicShare({
+            fileId,
+            enabled: Boolean(body.enabled),
+            requireEmail: Boolean(body.requireEmail),
+            actorId: auth.userId || "system",
+          });
+          return sendJson(res, 200, {
+            ok: true,
+            share,
+            publicUrl: share.token
+              ? `${requestOrigin}/api/v1/public/pages/${share.token}`
+              : null,
+          });
+        }
+      }
+
+      if (req.method === "GET" && pathname === "/api/v1/ai/quotas") {
+        const nowMs = Date.now();
+        const fiveHoursAgo = new Date(nowMs - 5 * 3600_000).toISOString();
+        const weekAgo = new Date(nowMs - 7 * 24 * 3600_000).toISOString();
+        const usage5h = await adapter.queryAll(
+          `SELECT provider, SUM(input_tokens + output_tokens) AS tokens
+           FROM ai_usage_log WHERE created_at >= ? GROUP BY provider`,
+          [fiveHoursAgo],
+        );
+        const usageWeek = await adapter.queryAll(
+          `SELECT provider, SUM(input_tokens + output_tokens) AS tokens
+           FROM ai_usage_log WHERE created_at >= ? GROUP BY provider`,
+          [weekAgo],
+        );
+        const map5h = new Map(
+          usage5h.map((r) => [String(r.provider || "").toLowerCase(), Number(r.tokens || 0)]),
+        );
+        const mapWeek = new Map(
+          usageWeek.map((r) => [String(r.provider || "").toLowerCase(), Number(r.tokens || 0)]),
+        );
+        const caps = {
+          anthropic: { w5h: 500_000, wWeek: 4_000_000, label: "Claude subscription" },
+          openai: { w5h: 600_000, wWeek: 5_000_000, label: "ChatGPT subscription" },
+          google: { w5h: 1_000_000, wWeek: 8_000_000, label: "Gemini subscription" },
+        };
+        const quotas = Object.fromEntries(
+          Object.entries(caps).map(([provider, cap]) => {
+            const t5 = map5h.get(provider) || 0;
+            const tw = mapWeek.get(provider) || 0;
+            return [
+              provider,
+              {
+                provider,
+                planLabel: cap.label,
+                pct5h: Math.min(100, Math.round((t5 / cap.w5h) * 100)),
+                pctWeek: Math.min(100, Math.round((tw / cap.wWeek) * 100)),
+                tokens5h: t5,
+                tokensWeek: tw,
+                resetsInMinutes: 300 - (Math.floor(nowMs / 60_000) % 300),
+              },
+            ];
+          }),
+        );
+        return sendJson(res, 200, { quotas });
       }
 
       // ---------- Buzz 1.0 Agent Plugin Architecture & RBAC MCP Server ----------

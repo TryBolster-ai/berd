@@ -469,19 +469,17 @@ describe("the settings", () => {
       <SettingsPage detail={detailOf({ settings })} />,
     );
     await user.click(button("Agents & limits"));
-    expect(screen.getByLabelText("Talks and plans")).toHaveDisplayValue(
+    expect(screen.getByLabelText("Talks and plans")).toHaveTextContent(
       "HQ's pick (Crane One)",
     );
-    expect(screen.getByLabelText("Builds")).toHaveDisplayValue("Lift One");
+    expect(screen.getByLabelText("Builds")).toHaveTextContent("Lift One");
     expect(screen.getByText(/Lift Zero is no longer available/)).toBeVisible();
 
-    await user.selectOptions(
-      screen.getByLabelText("Talks and plans"),
-      "Lift One",
-    );
-    await user.selectOptions(
-      screen.getByLabelText("Builds"),
-      "HQ's pick (Crane One)",
+    await user.click(screen.getByLabelText("Talks and plans"));
+    await user.click(screen.getByRole("option", { name: /Lift One/ }));
+    await user.click(screen.getByLabelText("Builds"));
+    await user.click(
+      screen.getByRole("option", { name: /HQ's pick \(Crane One\)/ }),
     );
     expect(sent.map((s) => s.body)).toEqual([
       { settings: { agents: { plan: { provider: "lift", model: "lift-1" } } } },
