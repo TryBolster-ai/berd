@@ -11,7 +11,11 @@ export class StuffError extends Error {
 
 /* What a place can be of, as the first part of its id: "channel:bugs". What is private
    to some people is asked about by the name given here, see `seenBy`. The rest is there
-   for the whole company. */
+   for the whole company.
+
+   Whatever has a line of its own in the sidebar has to be here, see `useThings` in
+   src/features/bolster-hq/stuff/useThings.tsx. Databases were not, so they could not be
+   put in a folder: "That is no longer there". */
 const KINDS = new Map([
   ["folder", null],
   ["section", null],
@@ -22,6 +26,7 @@ const KINDS = new Map([
   ["product", null],
   ["page", null],
   ["dashboard", null],
+  ["database", "databases"],
   ["link", null],
 ]);
 /** Pages of HQ itself: all products and all files. They were headings that things could be

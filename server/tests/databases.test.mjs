@@ -172,6 +172,48 @@ test("a database is added with its password, which only that database gets to se
   assert.deepEqual(await hq.db.queryAll("SELECT * FROM vault_secrets"), []);
 });
 
+test("a database can be put in a folder, and only who may open it is told", async () => {
+  const add = async (visibility) =>
+    (
+      await call("POST", "", "ana", {
+        name: visibility,
+        engine: "sqlite",
+        config: { filePath: targetDbPath },
+        visibility,
+      })
+    ).body.database.id;
+  const stuff = (method, route, body, as = "ana") =>
+    hq.call(method, `/stuff${route}`, { as, body });
+  const told = async (as) =>
+    (await stuff("GET", "?in=files", undefined, as)).body.places
+      .map((p) => [p.id, p.parentId])
+      .filter(([id]) => id.startsWith("database:"))
+      .sort();
+
+  const folder = (
+    await stuff("POST", "/folders", { title: "Data", position: 1 })
+  ).body.place.id;
+  const [open, mine] = [await add("company"), await add("private")];
+  for (const id of [open, mine]) {
+    const moves = [{ id: `database:${id}`, parentId: folder, position: 1 }];
+    const { status, body } = await stuff("POST", "/places", { moves });
+    assert.equal(status, 200, body.error);
+  }
+  const both = [open, mine].map((id) => [`database:${id}`, folder]);
+  assert.deepEqual(await told("ana"), both.sort());
+  assert.deepEqual(await told("ben"), [[`database:${open}`, folder]]);
+
+  // Its place goes with it.
+  for (const id of [open, mine])
+    assert.equal((await call("DELETE", `/${id}`, "ana")).status, 200);
+  assert.deepEqual(
+    await hq.db.queryAll(
+      "SELECT id FROM stuff_places WHERE id LIKE 'database:%'",
+    ),
+    [],
+  );
+});
+
 /** Databases on the same tables as the server, with one part that can be made to fail. */
 function apart({ adapter = hq.db, vault = new VaultService(hq.db, tmpDir) }) {
   const parts = createDatabases({

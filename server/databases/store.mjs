@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { forgetPlaces } from "../stuff/forget.mjs";
 
 export const DB_ENGINES = ["mysql", "postgres", "sqlite", "dynamodb", "redis"];
 
@@ -180,7 +181,10 @@ export function createDatabaseStore(adapter) {
     },
 
     async remove(id) {
-      await adapter.exec("DELETE FROM hq_databases WHERE id = ?", [id]);
+      await adapter.transaction(async (tx) => {
+        await forgetPlaces(tx, [`database:${id}`]);
+        await tx.exec("DELETE FROM hq_databases WHERE id = ?", [id]);
+      });
     },
   };
 }

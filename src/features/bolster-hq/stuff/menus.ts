@@ -8,6 +8,8 @@ import {
   openWorkspaceTab,
   useWorkspaceBrowser,
 } from "../browser/useWorkspaceBrowser";
+import { removeDatabase } from "../databases/removeDatabase";
+import { useDatabases } from "../databases/useDatabases";
 import { hasFileServer } from "../files/api";
 import { ask } from "../files/drive/dialogs";
 import { newEntries } from "../files/drive/NewMenu";
@@ -312,6 +314,7 @@ export function placeEntries(
         }),
       },
     ),
+    ...databaseEntries(id),
     ...when(
       isFolder(id),
       ...(() => {
@@ -369,6 +372,21 @@ export function placeEntries(
       },
     ),
   ];
+}
+
+/** For the owner of a database. To others it says nothing, as on its page. */
+function databaseEntries(id: string): MenuEntry[] {
+  const db = useDatabases
+    .getState()
+    .databases.find((d) => `database:${d.id}` === id);
+  return when(db?.role === "owner", LINE, {
+    label: "Remove from HQ",
+    icon: "trash",
+    danger: true,
+    onSelect: afterMenu(() => {
+      if (db) void removeDatabase(db);
+    }),
+  });
 }
 
 export async function deleteFolder(tree: StuffTree, id: string, name: string) {

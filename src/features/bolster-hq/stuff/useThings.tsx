@@ -30,6 +30,8 @@ import type { SidebarItem } from "../types";
 import { useWorkflows } from "../workflows/useWorkflows";
 import type { Thing } from "./tree";
 
+/** What has a line of its own, without `children`, needs the first part of its id in `KINDS`
+    of server/stuff/index.mjs as well. Without that nobody can put it in a folder. */
 export interface ShownThing extends Thing {
   /** What it is, for a list of different things. */
   kind: string;

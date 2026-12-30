@@ -878,6 +878,7 @@ export function createHqServer(adapter = db, options = {}) {
         ),
       ),
       lists: among(workflows.lists.forUser),
+      databases: among((userId) => databases.store.listFor(userId)),
       files: files.lookup.seenBy,
       // By page, "mod/page". A draft is only for whoever writes it.
       mods: async (userId) => {

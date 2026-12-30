@@ -6,6 +6,7 @@ import { FaIcon } from "../components/FaIcon";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { Badge, Btn, Choose, Switch } from "../ui";
 import { DatabaseDialog } from "./DatabaseDialog";
+import { removeDatabase } from "./removeDatabase";
 import {
   DB_ENGINE_LABELS,
   type DbMember,
@@ -634,11 +635,7 @@ function AccessPane({ db }: { db: HqDatabase }) {
               untouched.
             </p>
           </div>
-          <Btn
-            severity="danger"
-            icon="trash"
-            action={() => databaseApi.remove(db.id)}
-          >
+          <Btn severity="danger" icon="trash" action={() => removeDatabase(db)}>
             Remove
           </Btn>
         </div>

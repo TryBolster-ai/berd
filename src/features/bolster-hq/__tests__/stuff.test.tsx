@@ -10,6 +10,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppsView } from "../apps/AppsView";
 import { WorkspaceSidebar } from "../components/sidebar/WorkspaceSidebar";
+import type { HqDatabase } from "../databases/types";
+import { databaseApi, useDatabases } from "../databases/useDatabases";
 import { byId, fileWith } from "../files/__tests__/driveFiles";
 import type { AlsoItem } from "../files/drive/AlsoItems";
 import { forgetUndo, undoLast } from "../files/drive/undo";
@@ -437,6 +439,59 @@ describe("Stuff in the sidebar", () => {
     startWith(MARKETING, place("channel:bugs", "folder:mk"));
     show();
     expect(lines()).toEqual(["Marketing", "bugs", "Plan"]);
+  });
+
+  it("removes a database for its owner, after saying which one it is", async () => {
+    const user = userEvent.setup();
+    const remove = vi.spyOn(databaseApi, "remove").mockResolvedValue();
+    const database = (id: string, more: Partial<HqDatabase>): HqDatabase => ({
+      id,
+      name: id,
+      engine: "mysql",
+      config: { host: "db.example.com" },
+      ownerId: "ana",
+      visibility: "company",
+      members: [],
+      savedQueries: [],
+      role: "owner",
+      hasSecrets: true,
+      createdAt: "",
+      updatedAt: "",
+      ...more,
+    });
+    useDatabases.setState({
+      databases: [
+        database("mine", { hasSecrets: false }),
+        database("theirs", { role: "editor" }),
+      ],
+    });
+    turnOn();
+    show();
+    await openMenu(user, "theirs");
+    expect(
+      screen.getByRole("menuitem", { name: "Put in a folder" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("menuitem", { name: "Remove from HQ" }),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+
+    const askTo = async (answer: string) => {
+      await openMenu(user, "mine");
+      await user.click(
+        screen.getByRole("menuitem", { name: "Remove from HQ" }),
+      );
+      expect(await screen.findByRole("dialog")).toHaveTextContent(
+        "MySQL at db.example.com, with no password saved.",
+      );
+      await choose(user, answer);
+    };
+    await askTo("Cancel");
+    expect(remove).not.toHaveBeenCalled();
+    await askTo("Remove");
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("mine"));
+    remove.mockRestore();
+    act(() => useDatabases.setState({ databases: [] }));
   });
 
   it("does not drag a line when someone presses on an entry of its menu", async () => {
