@@ -5,22 +5,12 @@ import {
 } from "./drivers.mjs";
 import { publicDatabase, roleForDatabase } from "./store.mjs";
 
-async function readSecrets(vault, db) {
-  if (!db.secretHandle) return {};
-  try {
-    const raw = await vault.getSecretValue(db.secretHandle);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
 /**
  * MCP tools that let any Bolster HQ agent inspect and query connected databases
  * (MySQL, PostgreSQL, DynamoDB, Redis, SQLite) while strictly enforcing the caller's
  * own private ACLs, read-only mode, and destructive-statement confirmations.
  */
-export function createDatabaseAgentTools({ store, vault }) {
+export function createDatabaseAgentTools({ store, secrets }) {
   async function resolveDb(identifier, userId) {
     const visible = await store.listFor(userId);
     const key = String(identifier || "").trim();
@@ -67,8 +57,9 @@ export function createDatabaseAgentTools({ store, vault }) {
       },
       async run(args = {}, ctx = {}) {
         const { db } = await resolveDb(args.databaseId, ctx.userId);
-        const secrets = await readSecrets(vault, db);
-        return runDatabaseOp(db, secrets, { type: "listTables" });
+        return runDatabaseOp(db, await secrets.read(db), {
+          type: "listTables",
+        });
       },
     },
     {
@@ -89,8 +80,7 @@ export function createDatabaseAgentTools({ store, vault }) {
       },
       async run(args = {}, ctx = {}) {
         const { db } = await resolveDb(args.databaseId, ctx.userId);
-        const secrets = await readSecrets(vault, db);
-        return runDatabaseOp(db, secrets, {
+        return runDatabaseOp(db, await secrets.read(db), {
           type: "browseTable",
           table: args.table,
           limit: args.limit ?? 50,
@@ -136,8 +126,10 @@ export function createDatabaseAgentTools({ store, vault }) {
             "Destructive statement detected (DROP, TRUNCATE, FLUSH, or unqualified DELETE/UPDATE). Ask the user to confirm before passing confirmed=true.",
           );
         }
-        const secrets = await readSecrets(vault, db);
-        return runDatabaseOp(db, secrets, { type: "query", script });
+        return runDatabaseOp(db, await secrets.read(db), {
+          type: "query",
+          script,
+        });
       },
     },
   ];

@@ -25,6 +25,8 @@ interface DatabasesState {
   loaded: boolean;
   tablesById: Record<string, DbTableInfo[]>;
   loadingTables: Record<string, boolean>;
+  /** Why the tables of a database could not be read, by its id, until they can be. */
+  tablesErrorById: Record<string, string | undefined>;
   activeId: string | null;
   activeTable: string | null;
   activeTab: "query" | "tables" | "settings";
@@ -39,6 +41,7 @@ export const useDatabases = create<DatabasesState>((set, get) => ({
   loaded: false,
   tablesById: {},
   loadingTables: {},
+  tablesErrorById: {},
   activeId: null,
   activeTable: null,
   activeTab: "query",
@@ -62,10 +65,19 @@ export const useDatabases = create<DatabasesState>((set, get) => ({
       set((s) => ({
         tablesById: { ...s.tablesById, [id]: res.tables },
         loadingTables: { ...s.loadingTables, [id]: false },
+        tablesErrorById: { ...s.tablesErrorById, [id]: undefined },
       }));
       return res.tables;
-    } catch {
-      set((s) => ({ loadingTables: { ...s.loadingTables, [id]: false } }));
+    } catch (err) {
+      /* Kept, because adding a database does not try it. A wrong password or a host that
+         HQ cannot reach used to look like a database with no tables. */
+      set((s) => ({
+        loadingTables: { ...s.loadingTables, [id]: false },
+        tablesErrorById: {
+          ...s.tablesErrorById,
+          [id]: err instanceof Error ? err.message : String(err),
+        },
+      }));
       return existing ?? [];
     }
   },
@@ -125,6 +137,9 @@ export const databaseApi = {
       patch,
     );
     await useDatabases.getState().refresh();
+    // What was read before is from the old connection, or is why that one failed.
+    if (patch.config || patch.secrets || patch.engine)
+      void useDatabases.getState().loadTables(id, true);
     return res.database;
   },
 

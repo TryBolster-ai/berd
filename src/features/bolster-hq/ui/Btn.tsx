@@ -53,9 +53,12 @@ const SEVERITY_STYLES: Record<BtnSeverity, CSSProperties> = {
     background: "var(--b-pitch)",
     color: "var(--b-white)",
   },
+  /* The colors of `.b-btn-bolster`, so that both kinds of button look the same. This had
+     a background that was never defined and black text, which nobody could read when HQ
+     is dark. */
   bolster: {
-    background: "var(--b-bolster)",
-    color: "#111111",
+    background: "var(--b-btn-bolster-bg)",
+    color: "var(--b-btn-bolster-fg)",
   },
   "primary-yellow": {
     background: "var(--b-yellow)",

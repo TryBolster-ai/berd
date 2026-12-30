@@ -3,33 +3,16 @@ import {
   isWriteScript,
   runDatabaseOp,
 } from "./drivers.mjs";
-import { DB_ENGINES, publicDatabase, roleForDatabase } from "./store.mjs";
+import {
+  DB_ENGINES,
+  newDatabaseId,
+  publicDatabase,
+  roleForDatabase,
+} from "./store.mjs";
 
 const reply = (status, body) => ({ status, body });
 
-async function readSecrets(vault, db) {
-  if (!db.secretHandle) return {};
-  try {
-    const raw = await vault.getSecretValue(db.secretHandle);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-async function saveSecrets(vault, dbId, secrets, personId) {
-  if (!secrets || Object.keys(secrets).length === 0) return null;
-  const handle = `vault://databases/${dbId}`;
-  await vault.setSecret({
-    handle,
-    provider: "database",
-    value: JSON.stringify(secrets),
-    updatedBy: personId,
-  });
-  return handle;
-}
-
-export function createDatabaseRoutes({ store, vault, readBody }) {
+export function createDatabaseRoutes({ store, secrets, readBody }) {
   return async function handleDatabaseRoute({ req, pathname, url, auth }) {
     if (!pathname.startsWith("/api/v1/databases")) return null;
     if (!auth?.userId) return reply(401, { error: "Sign in required" });
@@ -53,28 +36,27 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
       if (!DB_ENGINES.includes(engine)) {
         return reply(400, { error: `Unsupported engine: ${engine}` });
       }
-      const created = await store.create({
-        name,
-        engine,
-        config: body.config ?? {},
-        secretHandle: null,
-        ownerId: personId,
-        visibility: body.visibility === "company" ? "company" : "private",
-        members: Array.isArray(body.members) ? body.members : [],
-      });
-      if (body.secrets && Object.keys(body.secrets).length > 0) {
-        const handle = await saveSecrets(
-          vault,
-          created.id,
-          body.secrets,
-          personId,
-        );
-        const updated = await store.update(created.id, {
-          secretHandle: handle,
+      /* The password first, so that a database is in the list only when HQ can also
+         open it. It was the other way round, and each try that failed on the password
+         left one more entry behind that could never connect. */
+      const id = newDatabaseId();
+      const secretHandle = await secrets.save(id, body.secrets, personId);
+      try {
+        const created = await store.create({
+          id,
+          name,
+          engine,
+          config: body.config ?? {},
+          secretHandle,
+          ownerId: personId,
+          visibility: body.visibility === "company" ? "company" : "private",
+          members: Array.isArray(body.members) ? body.members : [],
         });
-        return reply(201, { database: publicDatabase(updated, personId) });
+        return reply(201, { database: publicDatabase(created, personId) });
+      } catch (err) {
+        await secrets.remove(secretHandle, personId);
+        throw err;
       }
-      return reply(201, { database: publicDatabase(created, personId) });
     }
 
     const match = sub.match(/^\/([^/]+)(?:\/(.*))?$/);
@@ -93,16 +75,7 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
         return reply(403, { error: "Only the owner can edit this database" });
       }
       const body = await readBody(req);
-      let secretHandle = db.secretHandle;
-      if (body.secrets && Object.keys(body.secrets).length > 0) {
-        const existing = await readSecrets(vault, db);
-        secretHandle = await saveSecrets(
-          vault,
-          db.id,
-          { ...existing, ...body.secrets },
-          personId,
-        );
-      }
+      const secretHandle = await secrets.change(db, body.secrets, personId);
       const updated = await store.update(db.id, {
         ...(body.name !== undefined
           ? { name: String(body.name).trim() || db.name }
@@ -128,9 +101,8 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
       if (role !== "owner") {
         return reply(403, { error: "Only the owner can delete this database" });
       }
-      if (db.secretHandle) {
-        await vault.deleteSecret(db.secretHandle, personId).catch(() => {});
-      }
+      // First, and not when it fails: nobody could remove the password after that.
+      await secrets.remove(db.secretHandle, personId);
       await store.remove(db.id);
       return reply(200, { ok: true });
     }
@@ -138,8 +110,9 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
     // POST /api/v1/databases/:id/test
     if (req.method === "POST" && tail === "test") {
       try {
-        const secrets = await readSecrets(vault, db);
-        const result = await runDatabaseOp(db, secrets, { type: "test" });
+        const result = await runDatabaseOp(db, await secrets.read(db), {
+          type: "test",
+        });
         return reply(200, result);
       } catch (err) {
         return reply(400, {
@@ -152,8 +125,9 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
     // GET /api/v1/databases/:id/tables
     if (req.method === "GET" && tail === "tables") {
       try {
-        const secrets = await readSecrets(vault, db);
-        const result = await runDatabaseOp(db, secrets, { type: "listTables" });
+        const result = await runDatabaseOp(db, await secrets.read(db), {
+          type: "listTables",
+        });
         return reply(200, result);
       } catch (err) {
         return reply(400, {
@@ -167,8 +141,7 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
     if (req.method === "GET" && tableMatch) {
       const table = decodeURIComponent(tableMatch[1]);
       try {
-        const secrets = await readSecrets(vault, db);
-        const result = await runDatabaseOp(db, secrets, {
+        const result = await runDatabaseOp(db, await secrets.read(db), {
           type: "browseTable",
           table,
           limit: url.searchParams.get("limit"),
@@ -205,8 +178,7 @@ export function createDatabaseRoutes({ store, vault, readBody }) {
         });
       }
       try {
-        const secrets = await readSecrets(vault, db);
-        const result = await runDatabaseOp(db, secrets, {
+        const result = await runDatabaseOp(db, await secrets.read(db), {
           type: "query",
           script,
         });

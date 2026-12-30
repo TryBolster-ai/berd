@@ -71,6 +71,9 @@
 
   --b-yellow: #fbff00;
   --b-yellow-50: #feffe6;
+  /* Bolster's yellow and what is written on it, the same in dark mode. */
+  --b-bolster: var(--b-yellow);
+  --b-bolster-ink: #1c1a1b;
 
   --b-white: #ffffff;
   --b-page: #f7f6f3;
@@ -91,6 +94,10 @@
   --b-orange: #f0ad4e;
   --b-orange-100: #fff3e2;
   --b-orange-900: #75490a;
+  --b-green-900: #357c34;
+  --b-red-900: var(--b-danger-ink);
+  --b-warn-bg: var(--b-orange-100);
+  --b-warn-ink: var(--b-orange-900);
 
   --b-zone-bg: rgba(245, 242, 237, 0.72);
   --b-grid-line: rgba(28, 26, 27, 0.045);
@@ -198,6 +205,7 @@
   --b-red-100: #491718;
   --b-orange-100: #553913;
   --b-orange-900: #f6ce95;
+  --b-green-900: #a4d9a3;
 
   --b-zone-bg: rgba(28, 26, 27, 0.72);
   --b-grid-line: rgba(255, 255, 255, 0.024);

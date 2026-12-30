@@ -23,6 +23,9 @@ export function DatabaseView() {
   const activeTab = useDatabases((s) => s.activeTab);
   const tablesById = useDatabases((s) => s.tablesById);
   const loadTables = useDatabases((s) => s.loadTables);
+  const connectionError = useDatabases((s) =>
+    s.activeId ? s.tablesErrorById[s.activeId] : undefined,
+  );
 
   const db = databases.find((d) => d.id === activeId) ?? null;
   const [editing, setEditing] = useState(false);
@@ -153,10 +156,36 @@ export function DatabaseView() {
         </div>
       </header>
 
+      {connectionError && (
+        <div
+          role="alert"
+          className="shrink-0 mx-4 mt-4 rounded-(--b-radius-card) px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
+          style={{
+            background:
+              "color-mix(in srgb, var(--b-danger-ink) 12%, transparent)",
+            color: "var(--b-danger-ink)",
+          }}
+        >
+          <span>HQ could not connect to this database: {connectionError}</span>
+          <Btn
+            severity="tertiary"
+            size="xs"
+            action={() => loadTables(db.id, true)}
+          >
+            Try again
+          </Btn>
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 overflow-hidden">
         {activeTab === "query" && <QueryPane db={db} tables={tables} />}
         {activeTab === "tables" && (
-          <TablesPane db={db} tables={tables} activeTable={activeTable} />
+          <TablesPane
+            db={db}
+            tables={tables}
+            activeTable={activeTable}
+            unread={Boolean(connectionError)}
+          />
         )}
         {activeTab === "settings" && <AccessPane db={db} />}
       </div>
@@ -304,10 +333,13 @@ function TablesPane({
   db,
   tables,
   activeTable,
+  unread,
 }: {
   db: HqDatabase;
   tables: { name: string; kind: string; rowCount: number | null }[];
   activeTable: string | null;
+  /** The tables could not be read, which is not the same as there being none. */
+  unread: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(
     activeTable ?? tables[0]?.name ?? null,
@@ -356,7 +388,7 @@ function TablesPane({
             )}
           </button>
         ))}
-        {tables.length === 0 && (
+        {tables.length === 0 && !unread && (
           <p className="p-3 text-xs" style={{ color: "var(--b-pitch-500)" }}>
             No tables found.
           </p>

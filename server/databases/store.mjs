@@ -82,6 +82,10 @@ export function publicDatabase(db, personId) {
   };
 }
 
+/** Made before the database is stored, because its password is kept under it first. */
+export const newDatabaseId = () =>
+  `db-${crypto.randomBytes(8).toString("hex")}`;
+
 export function createDatabaseStore(adapter) {
   return {
     async listFor(personId) {
@@ -102,6 +106,7 @@ export function createDatabaseStore(adapter) {
     },
 
     async create({
+      id,
       name,
       engine,
       config,
@@ -110,7 +115,6 @@ export function createDatabaseStore(adapter) {
       visibility = "private",
       members = [],
     }) {
-      const id = `db-${crypto.randomBytes(8).toString("hex")}`;
       const now = new Date().toISOString();
       await adapter.exec(
         `INSERT INTO hq_databases
