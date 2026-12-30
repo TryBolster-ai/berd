@@ -9,6 +9,8 @@ export type RealtimeEvent =
   | "workflow_changed"
   | "mod_changed"
   | "product_changed"
+  | "marketing_changed"
+  | "social_changed"
   | "stuff_changed"
   | "models_changed"
   | "apps_changed"
@@ -30,6 +32,8 @@ export const REALTIME_EVENTS: RealtimeEvent[] = [
   "workflow_changed",
   "mod_changed",
   "product_changed",
+  "marketing_changed",
+  "social_changed",
   "stuff_changed",
   "models_changed",
   "apps_changed",

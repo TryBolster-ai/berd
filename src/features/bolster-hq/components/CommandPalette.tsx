@@ -18,6 +18,8 @@ import {
   openSystems,
   useProducts,
 } from "../products/useProducts";
+import { openMarketing, useMarketing } from "../marketing/useMarketing";
+import { openSocial, useSocial } from "../social/useSocial";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
@@ -47,6 +49,8 @@ export function CommandPalette() {
   const agents = useBolsterHqStore((s) => s.agents);
   const tasks = useBolsterHqStore((s) => s.tasks);
   const productsHome = useProducts((s) => s.home);
+  const marketingHubs = useMarketing((s) => s.hubs);
+  const socialHubs = useSocial((s) => s.hubs);
   const localChanges = useLocalChangesSummary((s) => s.items);
   const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
 
@@ -122,6 +126,22 @@ export function CommandPalette() {
         meta: p.covers || "Product",
         icon: "product" as const,
         onSelect: () => openProduct(p.id),
+      })),
+      ...marketingHubs.map((m) => ({
+        id: `mkt-${m.id}`,
+        group: "Marketing",
+        label: m.name,
+        meta: `${m.connectedPlatforms.length} channels · ${m.blendedRoas}x ROAS · ${m.domain}`,
+        icon: "action" as const,
+        onSelect: () => openMarketing(m.id),
+      })),
+      ...socialHubs.map((s) => ({
+        id: `soc-${s.id}`,
+        group: "Social",
+        label: s.name,
+        meta: `${s.myPendingCount} ready to post · ${s.brandHandle} · ${s.domain}`,
+        icon: "action" as const,
+        onSelect: () => openSocial(s.id),
       })),
       {
         id: "nav-canvas",
@@ -279,6 +299,8 @@ export function CommandPalette() {
     currentUserId,
     flushOutbox,
     localChanges,
+    marketingHubs,
+    socialHubs,
     openChannel,
     openDm,
     openSettings,

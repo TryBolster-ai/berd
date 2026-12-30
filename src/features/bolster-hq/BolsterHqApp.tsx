@@ -59,6 +59,10 @@ import {
 } from "./store/localChangesSummary";
 import { connectDatabases, useDatabases } from "./databases/useDatabases";
 import { DatabaseDialog } from "./databases/DatabaseDialog";
+import { AddMarketingDialog } from "./marketing/AddMarketingDialog";
+import { connectMarketing, useMarketing } from "./marketing/useMarketing";
+import { AddSocialDialog } from "./social/AddSocialDialog";
+import { connectSocial, useSocial } from "./social/useSocial";
 import {
   connectProducts,
   openProduct,
@@ -84,6 +88,16 @@ const ProductsView = lazy(() =>
 const DatabaseView = lazy(() =>
   loadTwice(async () => ({
     default: (await import("./databases/DatabaseView")).DatabaseView,
+  })),
+);
+const MarketingView = lazy(() =>
+  loadTwice(async () => ({
+    default: (await import("./marketing/MarketingView")).MarketingView,
+  })),
+);
+const SocialView = lazy(() =>
+  loadTwice(async () => ({
+    default: (await import("./social/SocialView")).SocialView,
   })),
 );
 
@@ -312,6 +326,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectFiles = connectFiles();
     const disconnectProducts = connectProducts();
     const disconnectDatabases = connectDatabases();
+    const disconnectMarketing = connectMarketing();
+    const disconnectSocial = connectSocial();
     const disconnectStuff = connectStuff();
     const disconnectPreviews = connectPreviews();
     const disconnectGovernance = connectGovernance();
@@ -328,6 +344,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectFiles();
       disconnectProducts();
       disconnectDatabases();
+      disconnectMarketing();
+      disconnectSocial();
       disconnectStuff();
       disconnectPreviews();
       disconnectGovernance();
@@ -787,10 +805,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               <div className="flex-1 min-w-0 min-h-0">
                 {view === "canvas" && (
                   <ReplaceableView view="canvas">
-                    <HqCanvasView
-                      activeVoiceTarget={voice.activeTarget}
-                      onToggleVoice={(t) => void voice.toggle(t)}
-                    />
+                    <HqCanvasView />
                   </ReplaceableView>
                 )}
                 {view === "myday" && (
@@ -822,6 +837,16 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 {view === "database" && (
                   <OpensLater>
                     <DatabaseView />
+                  </OpensLater>
+                )}
+                {view === "marketing" && (
+                  <OpensLater>
+                    <MarketingView />
+                  </OpensLater>
+                )}
+                {view === "social" && (
+                  <OpensLater>
+                    <SocialView />
                   </OpensLater>
                 )}
                 {view === "apps" && <AppsView />}
@@ -864,6 +889,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           {!isCodingPage && <DualSidePanel />}
           {view !== "settings" && <CustomizePanel />}
           <DatabaseAddModalHost />
+          <MarketingAddModalHost />
+          <SocialAddModalHost />
         </div>
 
         <MobileTabBar />
@@ -893,6 +920,26 @@ function DatabaseAddModalHost() {
   return (
     <DatabaseDialog
       onClose={() => useDatabases.getState().setAddDialogOpen(false)}
+    />
+  );
+}
+
+function MarketingAddModalHost() {
+  const open = useMarketing((s) => s.addDialogOpen);
+  if (!open) return null;
+  return (
+    <AddMarketingDialog
+      onClose={() => useMarketing.getState().setAddDialogOpen(false)}
+    />
+  );
+}
+
+function SocialAddModalHost() {
+  const open = useSocial((s) => s.addDialogOpen);
+  if (!open) return null;
+  return (
+    <AddSocialDialog
+      onClose={() => useSocial.getState().setAddDialogOpen(false)}
     />
   );
 }

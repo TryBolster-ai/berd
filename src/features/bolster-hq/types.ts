@@ -9,6 +9,8 @@ export type HqViewId =
   | "mod"
   | "product"
   | "database"
+  | "marketing"
+  | "social"
   | "apps"
   | "browser"
   | "settings";

@@ -57,17 +57,18 @@ describe("Bolster HQ workspace", () => {
     expect(screen.queryByText("Opening Bolster HQ…")).not.toBeInTheDocument();
   });
 
-  it("renders HQ canvas with bottom voice transcription button and zero sparkle icon inside composer", () => {
+  it("renders HQ canvas org chart with crew hiring and no bottom canvas composer", () => {
     render(<BolsterHqApp />);
     expect(screen.getByText("Bolster HQ")).toBeInTheDocument();
+    expect(screen.getByText("Org chart")).toBeInTheDocument();
     expect(
-      screen.getByPlaceholderText(
+      screen.getByRole("button", { name: /Add agent or crew/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByPlaceholderText(
         "Message @coder, @sarah, or anyone on the canvas…",
       ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: "Start voice transcription" }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
   });
 
   it("queues channel messages offline in outbox and flushes automatically on reconnect", async () => {

@@ -2045,7 +2045,10 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
       const totalW = (row.length - 1) * colGap + 120;
       const startX = Math.max(48, Math.round((maxW - totalW) / 2));
       row.forEach((id, i) => {
-        pos.set(id, { x: Math.round(startX + i * colGap), y: 36 + depth * 178 });
+        pos.set(id, {
+          x: Math.round(startX + i * colGap),
+          y: 36 + depth * 178,
+        });
       });
     }
     set((state) => ({

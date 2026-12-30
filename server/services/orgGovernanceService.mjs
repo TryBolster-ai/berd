@@ -102,6 +102,12 @@ export class OrgGovernanceService {
   constructor({ db, broadcastEvent }) {
     this.db = db;
     this.broadcastEvent = broadcastEvent;
+    this.decisionListeners = new Set();
+  }
+
+  onDecision(listener) {
+    if (typeof listener === "function") this.decisionListeners.add(listener);
+    return () => this.decisionListeners.delete(listener);
   }
 
   // ---------- 4-Tier Approval Policy ----------
@@ -330,9 +336,28 @@ export class OrgGovernanceService {
       });
     }
 
+    let execution = null;
+    for (const listener of this.decisionListeners) {
+      try {
+        const res = await listener({
+          id: row.id,
+          status,
+          toolName: row.tool_name,
+          scope: row.scope,
+          title: row.title,
+          meta: row.meta,
+          actorId,
+          actorName,
+        });
+        if (res) execution = res;
+      } catch {
+        // Post-approval listener failures never break decision persistence
+      }
+    }
+
     const feed = await this.listNeedsYou(workspace);
-    this.broadcastEvent?.("needs_you_updated", { id: row.id, status });
-    return { ok: true, id: row.id, status, grant, ...feed };
+    this.broadcastEvent?.("needs_you_updated", { id: row.id, status, execution });
+    return { ok: true, id: row.id, status, grant, execution, ...feed };
   }
 
   // ---------- Brain-Synced Apps & Website Crawler ----------

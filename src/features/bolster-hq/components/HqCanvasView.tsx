@@ -1,7 +1,6 @@
 import { cn } from "@/shared/lib/cn";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import type { VoiceTarget } from "../hooks/useVoiceTranscription";
 import { resolveEscalationPath, wouldCreateCycle } from "../lib/orgChart";
 import {
   type AiUsageSummary,
@@ -15,12 +14,6 @@ import { Badge, Btn } from "../ui";
 import { AddCrewDialog } from "./AddCrewDialog";
 import { AgentDollSvg, HumanDollSvg } from "./DollArtwork";
 import { FaIcon } from "./FaIcon";
-import { VoiceMicButton } from "./VoiceMicButton";
-
-interface HqCanvasViewProps {
-  activeVoiceTarget: VoiceTarget | null;
-  onToggleVoice: (target: VoiceTarget) => void;
-}
 
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 2.2;
@@ -45,10 +38,7 @@ interface WireDragState {
  * wires between people and agents so unresolved decisions bubble upward into the nearest
  * person's Needs you queue (shown in the toggleable drawer, My day, and macOS Notch).
  */
-export function HqCanvasView({
-  activeVoiceTarget,
-  onToggleVoice,
-}: HqCanvasViewProps) {
+export function HqCanvasView() {
   const theme = useBolsterHqStore((s) => s.theme);
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const people = useBolsterHqStore((s) => s.people);
@@ -59,7 +49,6 @@ export function HqCanvasView({
   const canvasFilter = useBolsterHqStore((s) => s.canvasFilter);
   const canvasZoom = useBolsterHqStore((s) => s.canvasZoom);
   const selectedDollId = useBolsterHqStore((s) => s.selectedDollId);
-  const canvasComposerDraft = useBolsterHqStore((s) => s.canvasComposerDraft);
 
   const setCanvasFilter = useBolsterHqStore((s) => s.setCanvasFilter);
   const adjustCanvasZoom = useBolsterHqStore((s) => s.adjustCanvasZoom);
@@ -68,11 +57,6 @@ export function HqCanvasView({
   const setReportsTo = useBolsterHqStore((s) => s.setReportsTo);
   const autoArrangeOrg = useBolsterHqStore((s) => s.autoArrangeOrg);
   const moveCanvasWidget = useBolsterHqStore((s) => s.moveCanvasWidget);
-  const setCanvasComposerDraft = useBolsterHqStore(
-    (s) => s.setCanvasComposerDraft,
-  );
-  const tagOnCanvasComposer = useBolsterHqStore((s) => s.tagOnCanvasComposer);
-  const submitCanvasComposer = useBolsterHqStore((s) => s.submitCanvasComposer);
   const openDm = useBolsterHqStore((s) => s.openDm);
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const joinPersonView = useBolsterHqStore((s) => s.joinPersonView);
@@ -83,7 +67,6 @@ export function HqCanvasView({
   const decideEscalation = useGovernanceStore((s) => s.decideEscalation);
 
   const viewportRef = useRef<HTMLDivElement>(null);
-  const composerRef = useRef<HTMLInputElement>(null);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isPanning, setIsPanning] = useState(false);
   const [showWidgets, setShowWidgets] = useState(false);
@@ -406,6 +389,43 @@ export function HqCanvasView({
     toast.success(`Bubbled up to ${resolved.ownerName}'s Needs you`);
   };
 
+  // Connector dots stay hidden at rest to keep the gloopie canvas uncluttered;
+  // they appear on hover/selection, and when actively dragging a wire every valid
+  // non-cyclic target port across the canvas lights up so drop points are obvious.
+  const portClass = (
+    nodeId: string,
+    dir: "up" | "down",
+    isSelected: boolean,
+    isDropTarget: boolean,
+  ) => {
+    const base = cn(
+      "w-3 h-3 shrink-0 rounded-full z-20 cursor-crosshair hover:scale-125 transition-[opacity,transform] duration-150 focus-visible:opacity-100",
+      dir === "up" ? "-mb-1" : "-mt-1",
+    );
+    if (!wireDrag) {
+      return cn(
+        base,
+        isSelected ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+      );
+    }
+    const isOriginPort =
+      wireDrag.originId === nodeId && wireDrag.direction === dir;
+    const isValidTargetPort =
+      wireDrag.originId !== nodeId &&
+      wireDrag.direction !== dir &&
+      (wireDrag.direction === "up"
+        ? !wouldCreateCycle(people, agents, wireDrag.originId, nodeId)
+        : !wouldCreateCycle(people, agents, nodeId, wireDrag.originId));
+    if (isOriginPort || isValidTargetPort) {
+      return cn(
+        base,
+        "opacity-100 ring-2 ring-[var(--b-blueprint)]/35",
+        isDropTarget && "scale-125",
+      );
+    }
+    return cn(base, "opacity-0 pointer-events-none");
+  };
+
   const gridStep = Math.max(16, 32 * canvasZoom);
 
   return (
@@ -484,7 +504,15 @@ export function HqCanvasView({
               const mx = (x1 + x2) / 2;
               const my = (y1 + y2) / 2;
               return (
-                <g key={`${child.id}->${parent.id}`}>
+                <g key={`${child.id}->${parent.id}`} className="group/wire">
+                  {/* Wide invisible hit target so hovering anywhere on the wire reveals its unlink button */}
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={16}
+                    className="pointer-events-auto"
+                  />
                   <path
                     d={d}
                     fill="none"
@@ -511,7 +539,7 @@ export function HqCanvasView({
                     role="button"
                     tabIndex={0}
                     aria-label={`Unlink ${child.name.replace(/^@/, "")} from ${parent.name.replace(/^@/, "")}`}
-                    className="pointer-events-auto cursor-pointer opacity-60 hover:opacity-100"
+                    className="pointer-events-auto cursor-pointer opacity-0 group-hover/wire:opacity-100 focus-visible:opacity-100 transition-opacity duration-150"
                     transform={`translate(${mx}, ${my})`}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
@@ -712,7 +740,7 @@ export function HqCanvasView({
                     onPointerDown={(e) =>
                       startWireDrag(e, p.id, "person", "up", p.x, p.y)
                     }
-                    className="w-3.5 h-3.5 rounded-full -mb-1 z-20 cursor-crosshair opacity-75 group-hover:opacity-100 hover:scale-125 transition-transform"
+                    className={portClass(p.id, "up", isSelected, isDropTarget)}
                     style={{
                       background: "var(--b-white)",
                       border: "2px solid var(--b-blueprint)",
@@ -754,9 +782,9 @@ export function HqCanvasView({
                     <HumanDollSvg person={p} size={88} />
                     {needsCount > 0 && (
                       <span
-                        className="absolute top-0 right-0 px-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums"
+                        className="absolute top-0 right-0 w-5 h-5 inline-flex items-center justify-center rounded-full text-[11px] font-medium leading-none tabular-nums"
                         style={{
-                          background: "var(--b-blueprint)",
+                          background: "var(--b-blueprint-400)",
                           color: "#ffffff",
                         }}
                       >
@@ -766,16 +794,14 @@ export function HqCanvasView({
                   </div>
 
                   <div
-                    className="mt-0.5 px-2 py-0.5 rounded-(--b-radius) text-center max-w-full"
+                    className="mt-0.5 px-2.5 py-1 rounded-(--b-radius) text-center max-w-full"
                     style={{
                       background: "var(--b-white)",
-                      border: `1px solid ${
-                        isSelected
-                          ? "var(--b-pitch)"
-                          : inPath
-                            ? "var(--b-blueprint)"
-                            : "var(--b-line-card)"
-                      }`,
+                      boxShadow: isSelected
+                        ? "0 0 0 1.5px var(--b-pitch), var(--b-shadow-sm)"
+                        : inPath
+                          ? "0 0 0 1.5px var(--b-blueprint), var(--b-shadow-sm)"
+                          : "var(--b-shadow-sm)",
                     }}
                   >
                     <div
@@ -805,7 +831,12 @@ export function HqCanvasView({
                     onPointerDown={(e) =>
                       startWireDrag(e, p.id, "person", "down", p.x, p.y)
                     }
-                    className="w-3.5 h-3.5 rounded-full -mt-1 z-20 cursor-crosshair opacity-75 group-hover:opacity-100 hover:scale-125 transition-transform"
+                    className={portClass(
+                      p.id,
+                      "down",
+                      isSelected,
+                      isDropTarget,
+                    )}
                     style={{
                       background: "var(--b-white)",
                       border: "2px solid var(--b-blueprint)",
@@ -859,7 +890,7 @@ export function HqCanvasView({
                     onPointerDown={(e) =>
                       startWireDrag(e, a.id, "agent", "up", a.x, a.y)
                     }
-                    className="w-3.5 h-3.5 rounded-full -mb-1 z-20 cursor-crosshair opacity-75 group-hover:opacity-100 hover:scale-125 transition-transform"
+                    className={portClass(a.id, "up", isSelected, isDropTarget)}
                     style={{
                       background: "var(--b-white)",
                       border: "2px solid var(--b-blueprint)",
@@ -912,16 +943,14 @@ export function HqCanvasView({
                   </div>
 
                   <div
-                    className="mt-0.5 px-2 py-0.5 rounded-(--b-radius) text-center max-w-full"
+                    className="mt-0.5 px-2.5 py-1 rounded-(--b-radius) text-center max-w-full"
                     style={{
                       background: "var(--b-white)",
-                      border: `1px solid ${
-                        isSelected
-                          ? "var(--b-pitch)"
-                          : inPath
-                            ? "var(--b-blueprint)"
-                            : "var(--b-line-card)"
-                      }`,
+                      boxShadow: isSelected
+                        ? "0 0 0 1.5px var(--b-pitch), var(--b-shadow-sm)"
+                        : inPath
+                          ? "0 0 0 1.5px var(--b-blueprint), var(--b-shadow-sm)"
+                          : "var(--b-shadow-sm)",
                     }}
                   >
                     <div
@@ -946,7 +975,12 @@ export function HqCanvasView({
                     onPointerDown={(e) =>
                       startWireDrag(e, a.id, "agent", "down", a.x, a.y)
                     }
-                    className="w-3.5 h-3.5 rounded-full -mt-1 z-20 cursor-crosshair opacity-75 group-hover:opacity-100 hover:scale-125 transition-transform"
+                    className={portClass(
+                      a.id,
+                      "down",
+                      isSelected,
+                      isDropTarget,
+                    )}
                     style={{
                       background: "var(--b-white)",
                       border: "2px solid var(--b-blueprint)",
@@ -1159,20 +1193,10 @@ export function HqCanvasView({
                   <Btn
                     severity="bolster"
                     size="sm"
-                    className="flex-1"
+                    className="w-full"
                     onClick={() => openDm(`agent:${selectedAgent.id}`)}
                   >
-                    Direct message
-                  </Btn>
-                  <Btn
-                    severity="secondary"
-                    size="sm"
-                    onClick={() => {
-                      tagOnCanvasComposer(selectedAgent.handle);
-                      composerRef.current?.focus();
-                    }}
-                  >
-                    Tag {selectedAgent.handle}
+                    Direct message {selectedAgent.handle}
                   </Btn>
                 </>
               ) : null}
@@ -1271,52 +1295,6 @@ export function HqCanvasView({
             aria-label="Zoom in"
           >
             <FaIcon name="zoomIn" className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Bottom Home Composer */}
-      <div
-        className="px-4 py-3 flex justify-center shrink-0"
-        style={{
-          background: "var(--b-cement-100)",
-          borderTop: "1px solid var(--b-cement-300)",
-        }}
-      >
-        <div
-          className={cn(
-            "w-full max-w-2xl b-composer p-2 flex items-center gap-2",
-            activeVoiceTarget === "canvas" && "b-composer-listening",
-          )}
-        >
-          <input
-            ref={composerRef}
-            type="text"
-            value={canvasComposerDraft}
-            onChange={(e) => setCanvasComposerDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void submitCanvasComposer();
-            }}
-            placeholder={
-              activeVoiceTarget === "canvas"
-                ? "Listening… speak to transcribe"
-                : "Message @coder, @sarah, or anyone on the canvas…"
-            }
-            className="flex-1 text-xs py-1.5 pl-2.5 pr-1 bg-transparent outline-none [box-shadow:none]"
-            style={{ color: "var(--b-pitch)" }}
-          />
-          <VoiceMicButton
-            target="canvas"
-            activeTarget={activeVoiceTarget}
-            onToggle={onToggleVoice}
-          />
-          <button
-            type="button"
-            onClick={() => void submitCanvasComposer()}
-            className="b-btn b-btn-bolster"
-          >
-            <FaIcon name="send" className="w-3 h-3" />
-            <span>Send</span>
           </button>
         </div>
       </div>

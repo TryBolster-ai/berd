@@ -68,3 +68,19 @@ Every shared table/list in Bolster (Files/Drive, Jobs, Products, Estimates) foll
    - When 1+ rows are selected, a high-contrast **capsule toolbar** (`rounded-full`, elevated shadow) floats centered at the bottom of the list (`bottom-4 left-1/2 -translate-x-1/2`), never shifting the filter bar or list height.
 6. **Non-file items in folders:**
    - Folders in Stuff show non-file items (products, channels, pages, websites) directly as rows/tiles in the same list format rather than as separate chips above an empty state.
+
+---
+
+## Release 1010 floating master-detail split
+
+Used for item-queue and browse-and-act surfaces (**Messages**, **Files**, **Socials**, **Apps**) instead of full-bleed edge-to-edge split dividers:
+
+1. **Page gutter (`--b-page`):** both panes float as distinct elevated `.b-card` containers (`rounded-(--b-radius-card)`, `overflow-hidden`) separated by `gap-3.5` inside `p-3 sm:p-4` over `--b-page`.
+2. **Floating left list rail (`w-72` to `w-80`, `shrink-0`):**
+   - Compact top segmented filter pills (`To post` / `Posted`) or search input inside a sunken header.
+   - Scrollable selectable rows (`px-3 py-2.5`) with leading tinted icon/platform badge, primary time or title (`Today at 9:00 AM`), 1–2 line clamped snippet, and active selection highlight (`--b-nav-active-bg` / `--b-selected-bg`).
+   - Optional compact pinned footer inside the rail for private account/connection status (never stacked as a wall of cards above the list).
+3. **Floating right preview & action stage (`flex-1 min-w-0`):**
+   - Top bar with selected item metadata and the single primary action button (e.g., `Post with Bolton`) plus compact secondary actions (`Tweak`, `Skip`).
+   - Main body renders the native live preview (or inline co-browse / editor view) of the selected item so the user can verify and act in one click.
+4. **Responsive narrow (`< md` / `390px`):** stacks cleanly as master → detail (tap a row to open the preview card with a `← Back` control).

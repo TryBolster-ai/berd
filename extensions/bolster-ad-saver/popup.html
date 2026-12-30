@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Bolster HQ · Ad Saver</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; width: 320px; background: #141213; color: #f4f3f4; font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; padding: 14px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    h1 { margin: 0; font-size: 14px; font-weight: 500; }
+    .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: #242123; border: 1px solid #443f41; color: #9cb7ff; }
+    .card { margin-top: 10px; padding: 10px; border-radius: 10px; background: #242123; border: 1px solid #443f41; display: grid; gap: 8px; }
+    label { display: block; color: #9e979b; font-size: 11px; margin-bottom: 3px; }
+    input, textarea { width: 100%; background: #1c1a1b; color: #f4f3f4; border: 1px solid #443f41; border-radius: 6px; padding: 6px 8px; font: inherit; }
+    button { width: 100%; margin-top: 10px; padding: 9px 12px; border: 0; border-radius: 8px; background: #fbff00; color: #141213; font-weight: 600; font-size: 12px; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .status { margin-top: 8px; font-size: 11px; color: #9e979b; min-height: 16px; }
+    .ok { color: #4ade80; }
+    .err { color: #eb8c8c; }
+    details { margin-top: 10px; }
+    summary { cursor: pointer; color: #9e979b; font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <h1>Bolster Ad Saver</h1>
+    <span id="platform" class="pill">Meta</span>
+  </div>
+
+  <div class="card">
+    <div>
+      <label for="brand">Brand</label>
+      <input id="brand" placeholder="Competitor brand" />
+    </div>
+    <div>
+      <label for="hook">Opening hook</label>
+      <textarea id="hook" rows="2" placeholder="Ad copy / opening 3s hook"></textarea>
+    </div>
+    <div>
+      <label for="notes">Angle / note</label>
+      <input id="notes" placeholder="Why this ad works…" />
+    </div>
+  </div>
+
+  <button id="save">Save to Swipe File</button>
+  <div id="status" class="status"></div>
+
+  <details id="cfg-box">
+    <summary>HQ connection settings</summary>
+    <div class="card">
+      <div>
+        <label for="serverUrl">HQ server URL</label>
+        <input id="serverUrl" value="http://127.0.0.1:4152" />
+      </div>
+      <div>
+        <label for="token">Hub extension token</label>
+        <input id="token" type="password" placeholder="ext_..." />
+      </div>
+    </div>
+  </details>
+  <script src="popup.js"></script>
+</body>
+</html>

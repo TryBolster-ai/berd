@@ -1,4 +1,10 @@
 import { useMemo, useState } from "react";
+import { PLATFORM_BY_ID, type SocialPlatformId } from "../social/types";
+import {
+  openSocialPostWithBolton,
+  socialApi,
+  useSocial,
+} from "../social/useSocial";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import {
   type NeedsYouRecord,
@@ -7,7 +13,31 @@ import {
 import { Badge, Btn, Checkbox } from "../ui";
 import { FaIcon } from "./FaIcon";
 
-type FilterKind = "all" | "product" | "external" | "financial";
+type FilterKind = "all" | "social" | "product" | "external" | "financial";
+
+interface SocialLinkMeta {
+  hubId: string;
+  postId: string;
+  platform: SocialPlatformId;
+  isReply: boolean;
+}
+
+function parseSocialTool(
+  toolName: string,
+  appName: string,
+): SocialLinkMeta | null {
+  const m = toolName.match(/^social\.(post|reply):([^:]+):(.+)$/);
+  if (!m) return null;
+  const platform = (
+    appName in PLATFORM_BY_ID ? appName : "linkedin"
+  ) as SocialPlatformId;
+  return {
+    isReply: m[1] === "reply",
+    hubId: m[2],
+    postId: m[3],
+    platform,
+  };
+}
 
 function relativeAge(iso: string): string {
   const diffMin = Math.max(
@@ -35,6 +65,9 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
   const pending = useGovernanceStore((s) => s.pending);
   const handled = useGovernanceStore((s) => s.handled);
   const decideEscalation = useGovernanceStore((s) => s.decideEscalation);
+  const socialHubById = useSocial((s) => s.hubById);
+  const socialHubs = useSocial((s) => s.hubs);
+  const myQueue = useSocial((s) => s.myQueue);
 
   const [filter, setFilter] = useState<FilterKind>("all");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -43,14 +76,148 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
   const isPerson = people.some((p) => p.id === activePersonId);
 
   const scopedPending = useMemo(() => {
-    if (isPerson) {
-      return pending.filter(
-        (item) => !item.ownerId || item.ownerId === activePersonId,
-      );
+    const govItems = isPerson
+      ? pending.filter(
+          (item) => !item.ownerId || item.ownerId === activePersonId,
+        )
+      : pending.filter(
+          (item) => item.originAgentId === activePersonId.replace(/^@/, ""),
+        );
+
+    if (!isPerson) return govItems;
+
+    // Include assigned social posts/replies for activePersonId directly inside Needs you,
+    // deduplicating against governance escalations that already link to the same post.
+    const existingPostIds = new Set<string>();
+    for (const g of govItems) {
+      const parsed = parseSocialTool(g.toolName, g.appName);
+      if (parsed) existingPostIds.add(parsed.postId);
     }
-    const cleanHandle = activePersonId.replace(/^@/, "");
-    return pending.filter((item) => item.originAgentId === cleanHandle);
-  }, [pending, activePersonId, isPerson]);
+
+    const socialItems: NeedsYouRecord[] = [];
+    const seenPosts = new Set<string>();
+    const activeHub =
+      (socialHubs[0] ? socialHubById[socialHubs[0].id] : null) ??
+      Object.values(socialHubById)[0] ??
+      null;
+    const candidates = [
+      ...myQueue,
+      ...(activeHub
+        ? activeHub.posts.map((p) => ({
+            ...p,
+            hubId: activeHub.id,
+            hubName: activeHub.name,
+          }))
+        : []),
+    ];
+    const person = people.find((p) => p.id === activePersonId);
+
+    for (const post of candidates) {
+      if (post.personId !== activePersonId || post.status !== "assigned") {
+        continue;
+      }
+      if (existingPostIds.has(post.id) || seenPosts.has(post.id)) continue;
+      seenPosts.add(post.id);
+      const hubId = post.hubId || activeHub?.id || "";
+      if (!hubId) continue;
+      const isReply = post.taskKind === "reply";
+      const plat = PLATFORM_BY_ID[post.platform] ?? PLATFORM_BY_ID.linkedin;
+      socialItems.push({
+        id: `social-post:${post.id}`,
+        originAgentId: post.source || "@social-manager",
+        ownerId: activePersonId,
+        ownerName: person?.name || post.personName || activePersonId,
+        escalationPath: [
+          {
+            id: "social-manager",
+            kind: "agent",
+            name: post.source || "@social-manager",
+          },
+          {
+            id: activePersonId,
+            kind: "person",
+            name: person?.name || activePersonId,
+          },
+        ],
+        category: "social",
+        kind: isReply ? `${plat.code} reply` : `${plat.code} post`,
+        scope: post.hubName || "Social",
+        toolName: isReply
+          ? `social.reply:${hubId}:${post.id}`
+          : `social.post:${hubId}:${post.id}`,
+        appName: post.platform,
+        title: isReply
+          ? `Reply to ${post.targetAuthor || "thread"}: ${post.text.slice(0, 72)}`
+          : post.text.split("\n")[0].slice(0, 88),
+        meta: `${post.whenLabel}${post.firstComment ? " · +1st comment" : ""}`,
+        financial: false,
+        status: "pending",
+        createdAt: post.updatedAt || new Date().toISOString(),
+      });
+    }
+
+    return [...socialItems, ...govItems];
+  }, [
+    pending,
+    activePersonId,
+    isPerson,
+    myQueue,
+    socialHubById,
+    socialHubs,
+    people,
+  ]);
+
+  const combinedHandled = useMemo(() => {
+    const activeHub =
+      (socialHubs[0] ? socialHubById[socialHubs[0].id] : null) ??
+      Object.values(socialHubById)[0] ??
+      null;
+    if (!activeHub || !isPerson) return handled;
+    const seen = new Set(
+      handled
+        .map((h) => parseSocialTool(h.toolName, h.appName)?.postId)
+        .filter(Boolean),
+    );
+    const postedSocial: NeedsYouRecord[] = activeHub.posts
+      .filter(
+        (p) =>
+          p.personId === activePersonId &&
+          p.status === "posted" &&
+          !seen.has(p.id),
+      )
+      .slice(0, 3)
+      .map((p) => {
+        const plat = PLATFORM_BY_ID[p.platform] ?? PLATFORM_BY_ID.linkedin;
+        return {
+          id: `social-done:${p.id}`,
+          originAgentId: p.source || "@social-manager",
+          ownerId: activePersonId,
+          ownerName: p.personName,
+          escalationPath: [
+            { id: "bolton", kind: "agent", name: "Bolton" },
+            { id: activePersonId, kind: "person", name: p.personName },
+          ],
+          category: "social",
+          kind: `${plat.code} posted`,
+          scope: activeHub.name,
+          toolName: `social.post:${activeHub.id}:${p.id}`,
+          appName: p.platform,
+          title: p.text.split("\n")[0].slice(0, 88),
+          meta: p.whenLabel,
+          financial: false,
+          status: "approved",
+          decidedBy: "Posted via Bolton",
+          createdAt: p.postedAt || p.updatedAt,
+          decidedAt: p.postedAt || p.updatedAt,
+        };
+      });
+    return [...postedSocial, ...handled];
+  }, [handled, socialHubById, socialHubs, activePersonId, isPerson]);
+
+  const socialCount = useMemo(
+    () => scopedPending.filter((i) => i.category === "social").length,
+    [scopedPending],
+  );
 
   const filtered = useMemo(() => {
     if (filter === "all") return scopedPending;
@@ -85,7 +252,7 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
 
   const approveSelectedEligible = async () => {
     const eligible = filtered.filter(
-      (i) => selectedIds.has(i.id) && !i.financial,
+      (i) => selectedIds.has(i.id) && !i.financial && i.category !== "social",
     );
     for (const item of eligible) {
       await decideEscalation(item.id, "approve", false);
@@ -116,7 +283,7 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
             {workingAgents.length} working now
           </span>
           <span>·</span>
-          <span>{handled.length} handled today</span>
+          <span>{combinedHandled.length} handled today</span>
         </div>
         <button
           type="button"
@@ -142,6 +309,10 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
               {(
                 [
                   ["all", `Needs you (${scopedPending.length})`],
+                  [
+                    "social",
+                    socialCount > 0 ? `Social (${socialCount})` : "Social",
+                  ],
                   ["product", "Products"],
                   ["external", "External"],
                   ["financial", "Payments"],
@@ -208,6 +379,13 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
             ) : (
               filtered.map((item: NeedsYouRecord) => {
                 const isChecked = selectedIds.has(item.id);
+                const socialMeta =
+                  item.category === "social"
+                    ? parseSocialTool(item.toolName, item.appName)
+                    : null;
+                const platMeta = socialMeta
+                  ? PLATFORM_BY_ID[socialMeta.platform]
+                  : null;
                 return (
                   <div
                     key={item.id}
@@ -223,31 +401,43 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
                       onChange={() => toggleSelect(item.id)}
                       aria-label={`Select ${item.title}`}
                     />
-                    <div
-                      className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center shrink-0"
-                      style={
-                        item.financial
-                          ? {
-                              background: "var(--b-red-100)",
-                              color: "var(--b-danger-ink)",
-                            }
-                          : {
-                              background: "var(--b-blueprint-50)",
-                              color: "var(--b-blueprint)",
-                            }
-                      }
-                    >
-                      <FaIcon
-                        name={
+                    {platMeta ? (
+                      <div
+                        className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center shrink-0 text-[11px] font-medium"
+                        style={{
+                          background: platMeta.bg,
+                          color: platMeta.fg,
+                        }}
+                      >
+                        {platMeta.code}
+                      </div>
+                    ) : (
+                      <div
+                        className="w-8 h-8 rounded-(--b-radius) flex items-center justify-center shrink-0"
+                        style={
                           item.financial
-                            ? "lock"
-                            : item.category === "product"
-                              ? "code"
-                              : "send"
+                            ? {
+                                background: "var(--b-red-100)",
+                                color: "var(--b-danger-ink)",
+                              }
+                            : {
+                                background: "var(--b-blueprint-50)",
+                                color: "var(--b-blueprint)",
+                              }
                         }
-                        className="w-4 h-4"
-                      />
-                    </div>
+                      >
+                        <FaIcon
+                          name={
+                            item.financial
+                              ? "lock"
+                              : item.category === "product"
+                                ? "code"
+                                : "send"
+                          }
+                          className="w-4 h-4"
+                        />
+                      </div>
+                    )}
                     <div className="flex-1 min-w-[180px] space-y-0.5">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span
@@ -256,7 +446,15 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
                         >
                           {item.title}
                         </span>
-                        <Badge tone={item.financial ? "danger" : "plain"}>
+                        <Badge
+                          tone={
+                            item.financial
+                              ? "danger"
+                              : socialMeta?.isReply
+                                ? "warn"
+                                : "plain"
+                          }
+                        >
                           {item.kind}
                         </Badge>
                       </div>
@@ -279,27 +477,65 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
                       {relativeAge(item.createdAt)}
                     </span>
                     <div className="flex items-center justify-end gap-1.5 shrink-0">
-                      {!item.financial && (
-                        <Btn
-                          severity="secondary"
-                          size="xs"
-                          action={() =>
-                            decideEscalation(item.id, "approve", true)
-                          }
-                          title={`Approve and don't ask again in ${item.scope}`}
-                        >
-                          Trust {item.scope}
-                        </Btn>
+                      {socialMeta ? (
+                        <>
+                          <Btn
+                            severity="tertiary-borderless"
+                            size="xs"
+                            action={async () => {
+                              await socialApi.updatePost(
+                                socialMeta.hubId,
+                                socialMeta.postId,
+                                { status: "skipped" },
+                              );
+                              if (!item.id.startsWith("social-post:")) {
+                                await decideEscalation(item.id, "deny", false);
+                              }
+                            }}
+                          >
+                            Skip
+                          </Btn>
+                          <Btn
+                            severity="bolster"
+                            size="xs"
+                            icon="bolt"
+                            onClick={() =>
+                              openSocialPostWithBolton(
+                                socialMeta.hubId,
+                                socialMeta.postId,
+                              )
+                            }
+                          >
+                            {socialMeta.isReply
+                              ? "Reply with Bolton"
+                              : "Post with Bolton"}
+                          </Btn>
+                        </>
+                      ) : (
+                        <>
+                          {!item.financial && (
+                            <Btn
+                              severity="secondary"
+                              size="xs"
+                              action={() =>
+                                decideEscalation(item.id, "approve", true)
+                              }
+                              title={`Approve and don't ask again in ${item.scope}`}
+                            >
+                              Trust {item.scope}
+                            </Btn>
+                          )}
+                          <Btn
+                            severity={item.financial ? "secondary" : "info"}
+                            size="xs"
+                            action={() =>
+                              decideEscalation(item.id, "approve", false)
+                            }
+                          >
+                            Approve
+                          </Btn>
+                        </>
                       )}
-                      <Btn
-                        severity={item.financial ? "secondary" : "info"}
-                        size="xs"
-                        action={() =>
-                          decideEscalation(item.id, "approve", false)
-                        }
-                      >
-                        Approve
-                      </Btn>
                     </div>
                   </div>
                 );
@@ -420,17 +656,17 @@ export function NeedsYouPanel({ activePersonId }: { activePersonId: string }) {
                 className="text-xs tabular-nums"
                 style={{ color: "var(--b-pitch-500)" }}
               >
-                {handled.length}
+                {combinedHandled.length}
               </span>
             </button>
             {handledOpen && (
               <div className="space-y-2 pt-1 text-xs">
-                {handled.slice(0, 5).map((h) => (
+                {combinedHandled.slice(0, 6).map((h) => (
                   <div key={h.id} className="flex items-start gap-2">
                     <FaIcon
                       name="check"
                       className="w-3.5 h-3.5 mt-0.5 shrink-0"
-                      style={{ color: "var(--b-green-900, #1f8a5b)" }}
+                      style={{ color: "var(--b-success-ink)" }}
                     />
                     <div className="min-w-0 flex-1">
                       <div

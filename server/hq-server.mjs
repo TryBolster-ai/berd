@@ -86,6 +86,8 @@ import {
 import { handleFileRoute } from "./files/routes.mjs";
 import { keepIdle } from "./idleConnections.mjs";
 import { createDatabases } from "./databases/index.mjs";
+import { createMarketing } from "./marketing/index.mjs";
+import { createSocial } from "./social/index.mjs";
 import { createRequests } from "./requests/index.mjs";
 import { createHqWorkspaceAgentTools } from "./services/hqAgentTools.mjs";
 import { createOffice, officeSettings } from "./office.mjs";
@@ -170,7 +172,10 @@ function setCors(res) {
     "Access-Control-Allow-Methods",
     "GET, POST, PUT, PATCH, DELETE, OPTIONS",
   );
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, X-Bolster-Extension-Token, Stripe-Signature",
+  );
 }
 
 function sendJson(res, status, data) {
@@ -895,6 +900,27 @@ export function createHqServer(adapter = db, options = {}) {
     db: adapter,
     broadcastEvent: announce,
   });
+  const marketing = createMarketing({
+    adapter,
+    vault,
+    readBody: (r) => readJsonBody(r),
+    orgGovernance,
+    broadcast: broadcastScopedEvent,
+    dataDir: DATA_ROOT,
+    enableScheduler: true,
+  });
+  void marketing.ensureSchema().catch((err) => {
+    console.error("[marketing] schema init failed:", err);
+  });
+  const social = createSocial({
+    adapter,
+    readBody: (r) => readJsonBody(r),
+    orgGovernance,
+    broadcast: broadcastScopedEvent,
+  });
+  void social.ensureSchema().catch((err) => {
+    console.error("[social] schema init failed:", err);
+  });
   const browserBroker = new BrowserSessionBroker({
     broadcastEvent: announce,
   });
@@ -906,6 +932,8 @@ export function createHqServer(adapter = db, options = {}) {
       ...files.agentTools,
       ...products.agentTools,
       ...databases.agentTools,
+      ...marketing.agentTools,
+      ...social.agentTools,
       ...createHqWorkspaceAgentTools({ adapter, stuff }),
     ],
     db: adapter,
@@ -1402,6 +1430,18 @@ export function createHqServer(adapter = db, options = {}) {
         }
       }
 
+      if (
+        await marketing.handlePublicRoute({
+          req,
+          res,
+          pathname,
+          url,
+          requestOrigin,
+        })
+      ) {
+        return;
+      }
+
       const fullSnapshot = await adapter.loadWorkspaceSnapshot();
       const mayUseThread = (threadKey, userId) =>
         !fullSnapshot ||
@@ -1537,6 +1577,22 @@ export function createHqServer(adapter = db, options = {}) {
         auth,
       });
       if (dbReply) return sendJson(res, dbReply.status, dbReply.body);
+
+      const mktReply = await marketing.handleRoute({
+        req,
+        pathname,
+        url,
+        auth,
+      });
+      if (mktReply) return sendJson(res, mktReply.status, mktReply.body);
+
+      const socialReply = await social.handleRoute({
+        req,
+        pathname,
+        url,
+        auth,
+      });
+      if (socialReply) return sendJson(res, socialReply.status, socialReply.body);
 
       if (
         await requests.handleRoute({
