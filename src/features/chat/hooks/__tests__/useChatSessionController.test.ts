@@ -2411,17 +2411,20 @@ describe("useChatSessionController", () => {
     ).toBe(false);
   });
 
-  it("keeps a queued message when steer is not accepted", async () => {
+  it("puts a queued message back when steer is not accepted", async () => {
+    // Out of the queue first, so that it cannot be sent from there as well meanwhile.
     const dismiss = vi.fn();
+    const enqueue = vi.fn();
     mockUseChatSteerMessage.mockResolvedValue(false);
     mockUseMessageQueue.mockImplementation(() => ({
       queuedMessage: {
         text: "make an agent",
+        persona: { kind: "none" },
         sendOptions: {
           chips: [{ label: "agent-builder", type: "skill" }],
         },
       },
-      enqueue: vi.fn(),
+      enqueue,
       dismiss,
     }));
 
@@ -2435,7 +2438,15 @@ describe("useChatSessionController", () => {
     });
 
     expect(accepted).toBe(false);
-    expect(dismiss).not.toHaveBeenCalled();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(
+      "make an agent",
+      null,
+      undefined,
+      { chips: [{ label: "agent-builder", type: "skill" }] },
+      undefined,
+    );
   });
 
   it("steers a draft message while the agent is responding", async () => {
@@ -6668,12 +6679,15 @@ describe("useChatSessionController", () => {
         expect(dismiss).toHaveBeenCalledTimes(1);
       });
 
-      it("emits nothing when a queued-message steer is rejected, keeping the record for the instrumented drain", async () => {
-        const dismiss = vi.fn();
+      it("emits nothing when a queued-message steer is rejected, putting the record back for the instrumented drain", async () => {
+        const enqueue = vi.fn();
         mockUseMessageQueue.mockImplementation(() => ({
-          queuedMessage: { text: "queued follow-up" },
-          enqueue: vi.fn(),
-          dismiss,
+          queuedMessage: {
+            text: "queued follow-up",
+            persona: { kind: "none" },
+          },
+          enqueue,
+          dismiss: vi.fn(),
         }));
         mockUseChatSteerMessage.mockResolvedValueOnce(false);
         const { result } = renderHook(() =>
@@ -6688,7 +6702,7 @@ describe("useChatSessionController", () => {
         expect(accepted).toBe(false);
         expect(mockTrackChatSessionStarted).not.toHaveBeenCalled();
         expect(mockTrackChatMessageSent).not.toHaveBeenCalled();
-        expect(dismiss).not.toHaveBeenCalled();
+        expect(enqueue).toHaveBeenCalledTimes(1);
       });
     });
 

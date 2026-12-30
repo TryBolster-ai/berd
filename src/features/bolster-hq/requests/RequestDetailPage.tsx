@@ -614,7 +614,7 @@ export function RequestDetailPage({ requestId }: { requestId: string }) {
                         color: "var(--b-danger-ink)",
                       }}
                     >
-                      <span className="w-4 h-4 rounded-full bg-red-600 text-white grid place-items-center text-[10px] shrink-0 tabular-nums">
+                      <span className="w-4 h-4 rounded-full bg-(--b-red) text-white grid place-items-center text-[10px] shrink-0 tabular-nums">
                         {req.userFlow.steps.length + 1}
                       </span>
                       <span className="font-medium">

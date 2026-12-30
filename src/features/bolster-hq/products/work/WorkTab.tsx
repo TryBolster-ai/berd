@@ -253,19 +253,9 @@ export function WorkTab({ detail }: { detail: ProductDetail }) {
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Pill
-                    tone={
-                      bug.stopsWork
-                        ? "bad"
-                        : bug.first
-                          ? "warn"
-                          : "plain"
-                    }
+                    tone={bug.stopsWork ? "bad" : bug.first ? "warn" : "plain"}
                   >
-                    {bug.stopsWork
-                      ? "Critical"
-                      : bug.first
-                        ? "High"
-                        : "Normal"}
+                    {bug.stopsWork ? "Critical" : bug.first ? "High" : "Normal"}
                   </Pill>
                   <button
                     type="button"

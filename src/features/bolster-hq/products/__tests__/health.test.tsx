@@ -329,7 +329,9 @@ describe("Usage", () => {
 
   it("shows inline Setup card on Overview when the product is still being set up", () => {
     show("usage", detailOf({}, { stage: "setup" }));
-    expect(screen.getByRole("region", { name: "Product setup" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Product setup" }),
+    ).toBeInTheDocument();
   });
 
   it("hides Continue setup for non-deciders", () => {

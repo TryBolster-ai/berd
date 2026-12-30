@@ -158,7 +158,8 @@ describe("Bolster HQ workspace", () => {
     const user = userEvent.setup();
     render(<BolsterHqApp />);
 
-    await user.click(screen.getByRole("button", { name: /My day/i }));
+    // The one in the sidebar. The tabs for phones have a "My Day" too.
+    await user.click(screen.getByRole("button", { name: /My day/ }));
     const initialCount = useBolsterHqStore.getState().tasks.length;
 
     await user.click(screen.getByRole("button", { name: /Add task/i }));

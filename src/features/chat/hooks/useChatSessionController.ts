@@ -3027,7 +3027,8 @@ export function useChatSessionController({
           // Same telemetry anchor as dispatchSend: steerCore fires this only
           // once the backend acknowledges the steer (the provisional append is
           // rolled back otherwise), so a rejected steer emits nothing and the
-          // retained record can still emit when it later drains or re-steers.
+          // record that goes back into the queue can still emit when it later
+          // drains or re-steers.
           onUserMessageCommitted: () => {
             queuedMessage.sendOptions?.onUserMessageCommitted?.();
             fireChatSendTelemetry(undefined, queuedMessage.attachments);
