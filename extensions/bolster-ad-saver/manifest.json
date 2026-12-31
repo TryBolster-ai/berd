@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "Bolster HQ · 1-Click Ad Saver",
+  "version": "1.0.0",
+  "description": "Save live Meta, TikTok, YouTube, and X ads straight into your Bolster HQ Swipe File.",
+  "permissions": ["activeTab", "storage", "contextMenus", "scripting"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Save ad to Bolster HQ"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.facebook.com/*",
+        "https://business.facebook.com/*",
+        "https://www.instagram.com/*",
+        "https://ads.tiktok.com/*",
+        "https://www.tiktok.com/*",
+        "https://x.com/*",
+        "https://twitter.com/*",
+        "https://www.youtube.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

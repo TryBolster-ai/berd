@@ -24,12 +24,15 @@ export const MockupFrame = memo(function MockupFrame({
       sandbox=""
       srcDoc={mockupDocument(html, css)}
       title={`Mock-up, ${device}`}
-      loading="lazy"
-      inert
-      className="block border-0 origin-top-left pointer-events-none"
+      width={real.width}
+      height={real.height}
+      tabIndex={-1}
+      aria-hidden="true"
+      className="block border-0 origin-top-left pointer-events-none max-w-none"
       style={{
         width: real.width,
         height: real.height,
+        maxWidth: "none",
         transform: `scale(${width / real.width})`,
       }}
     />

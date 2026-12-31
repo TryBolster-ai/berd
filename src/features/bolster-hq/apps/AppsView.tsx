@@ -3,13 +3,19 @@ import { FaIcon } from "../components/FaIcon";
 import { useMay } from "../lib/permissions";
 import { useMods } from "../mods/useMods";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { useGovernanceStore } from "../store/useGovernanceStore";
 import { AddAppLauncher } from "./AddAppLauncher";
 import { AddLinkDialog } from "./AddLinkDialog";
 import { addAppsTo, useAddingTo } from "./addingTo";
 import { AppCard, ModCard } from "./AppCard";
 import { useAddToSidebar } from "./AppDialog";
 import { AppsUnread } from "./AppNeeds";
-import { APP_CATEGORIES, type AppCategory } from "./catalog";
+import {
+  APP_CATEGORIES,
+  type AppCategory,
+  BRAIN_SYNC_APP_IDS,
+  PERSONAL_SCOPED_APP_IDS,
+} from "./catalog";
 import { type MarketApp, useMarket } from "./market";
 import { closeAppsView, useApps } from "./useApps";
 
@@ -24,6 +30,9 @@ const TABS: Tab[] = ["All apps", "Featured", ...APP_CATEGORIES, "Mods"];
 export function AppsView() {
   const pageMode = useApps((s) => s.pageMode);
   const [tab, setTab] = useState<Tab>("All apps");
+  const [scopeFilter, setScopeFilter] = useState<
+    "all" | "personal" | "brain" | "connected"
+  >("all");
   const [query, setQuery] = useState("");
   const [adding, setAdding] = useState(false);
   const [addingStart, setAddingStart] = useState("");
@@ -32,6 +41,7 @@ export function AppsView() {
   const folder = useAddingTo((s) => s.folder);
   useEffect(() => () => addAppsTo(null), []);
   const openSettings = useBolsterHqStore((s) => s.openSettings);
+  const brainSyncApps = useGovernanceStore((s) => s.brainSyncApps);
   const mods = useMods((s) => s.mods).filter((m) => m.live);
   const apps = useMarket();
   const loaded = useApps((s) => s.loaded);
@@ -77,8 +87,18 @@ export function AppsView() {
   const place = wanted ? "All apps" : tab;
   const matches = (...texts: (string | null | undefined)[]) =>
     texts.join(" ").toLowerCase().includes(wanted);
+  const matchesScope = (a: MarketApp) => {
+    if (scopeFilter === "personal") return PERSONAL_SCOPED_APP_IDS.has(a.id);
+    if (scopeFilter === "brain") return BRAIN_SYNC_APP_IDS.has(a.id);
+    if (scopeFilter === "connected")
+      return Boolean(a.outside || a.item || brainSyncApps.includes(a.id));
+    return true;
+  };
   const shown = apps.filter(
-    (a) => isIn(a, place) && matches(a.name, a.detail, a.also, a.category),
+    (a) =>
+      isIn(a, place) &&
+      matchesScope(a) &&
+      matches(a.name, a.detail, a.also, a.category),
   );
   const modsShown =
     place === "All apps" || place === "Mods"
@@ -191,6 +211,54 @@ export function AppsView() {
           </aside>
 
           <div className="flex-1 min-w-0 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div
+                className="inline-flex items-center p-0.5 rounded-full gap-0.5"
+                style={{
+                  background: "var(--b-cement-100)",
+                  border: "1px solid var(--b-line-card)",
+                }}
+              >
+                {(
+                  [
+                    ["all", "All integrations"],
+                    ["connected", "Active & pinned"],
+                    ["personal", "Personal scope"],
+                    [
+                      "brain",
+                      `Brain sync (${brainSyncApps.length}/${BRAIN_SYNC_APP_IDS.size})`,
+                    ],
+                  ] as const
+                ).map(([key, label]) => {
+                  const active = scopeFilter === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setScopeFilter(key)}
+                      className="px-3 py-1 rounded-full text-xs font-medium transition"
+                      style={
+                        active
+                          ? {
+                              background: "var(--b-white)",
+                              color: "var(--b-pitch)",
+                              boxShadow: "var(--b-shadow-sm)",
+                            }
+                          : { color: "var(--b-pitch-600)" }
+                      }
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <span
+                className="text-xs tabular-nums"
+                style={{ color: "var(--b-pitch-500)" }}
+              >
+                {shown.length} of {apps.length} integrations
+              </span>
+            </div>
             <AppsUnread />
             <Section title="Works with HQ" show={connectable.length > 0}>
               {connectable.map((a) => (

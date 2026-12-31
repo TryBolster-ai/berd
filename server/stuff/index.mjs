@@ -24,6 +24,8 @@ const KINDS = new Map([
   ["list", "lists"],
   ["mod", "mods"],
   ["product", null],
+  ["marketing", null],
+  ["social", null],
   ["page", null],
   ["dashboard", null],
   ["database", "databases"],

@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   canUserAccessAgent,
   canUserAccessChannel,
@@ -164,6 +166,89 @@ const TOOL_CATALOG = [
     },
   },
   {
+    name: "brain_read_memory",
+    category: "brain",
+    alwaysLoaded: false,
+    description:
+      "Read a specific Company Brain document with updated date and commit provenance (strictly RBAC-scoped).",
+    inputSchema: {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "brain_forget",
+    category: "brain",
+    alwaysLoaded: false,
+    description:
+      "Remove an obsolete memory document from an authorized Company Brain repository.",
+    inputSchema: {
+      type: "object",
+      required: ["path"],
+      properties: {
+        path: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "save_page",
+    category: "brain",
+    alwaysLoaded: false,
+    description:
+      "Save or publish a structured markdown page into the Company Brain and return its citation metadata.",
+    inputSchema: {
+      type: "object",
+      required: ["title", "content"],
+      properties: {
+        title: { type: "string" },
+        content: { type: "string" },
+        folder: { type: "string" },
+        repoId: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "list_skills",
+    category: "brain",
+    alwaysLoaded: false,
+    description:
+      "List available SKILL.md playbooks in the workspace so external tools (Claude Code, Cursor, Codex) share the same instructions.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_skill",
+    category: "brain",
+    alwaysLoaded: false,
+    description: "Read the full SKILL.md content of a named workspace skill.",
+    inputSchema: {
+      type: "object",
+      required: ["name"],
+      properties: {
+        name: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "browser_attach",
+    category: "qa",
+    alwaysLoaded: false,
+    description:
+      "Attach a central or agent co-browsing lease to an HQ shared PageView so teammates can watch or click Take over.",
+    inputSchema: {
+      type: "object",
+      required: ["pageId"],
+      properties: {
+        pageId: { type: "string" },
+        url: { type: "string" },
+        step: { type: "string" },
+        source: { type: "string", enum: ["central", "agent"] },
+      },
+    },
+  },
+  {
     name: "list_vault_handles",
     category: "vault",
     alwaysLoaded: false,
@@ -190,8 +275,10 @@ export class BolsterMcpCatalog {
     brandService,
     designCanvas,
     browserQa,
+    browserBroker,
     oiKitRuntime,
     broadcastEvent,
+    skillsDirs = [],
     extraTools = [],
   }) {
     // Tools owned by other parts of the server. Each brings its own `run`.
@@ -203,8 +290,10 @@ export class BolsterMcpCatalog {
     this.brandService = brandService;
     this.designCanvas = designCanvas;
     this.browserQa = browserQa;
+    this.browserBroker = browserBroker || null;
     this.oiKitRuntime = oiKitRuntime;
     this.broadcastEvent = broadcastEvent;
+    this.skillsDirs = skillsDirs;
   }
 
   discoverTools({ query = "", category = "", limit = 6 } = {}) {
@@ -289,7 +378,143 @@ export class BolsterMcpCatalog {
         allowedRepoIds,
         limit: Number(args.limit || 5),
       });
-      return { hits, enforcedRepoIds: allowedRepoIds };
+      const docs = snap?.brainDocs || [];
+      const citations = hits.map((h) => {
+        const doc = docs.find((d) => d.path === h.path);
+        return {
+          path: h.path,
+          title: doc?.title || h.path,
+          updated: doc?.updated || "Recently synced",
+          repoId: h.repoId || doc?.repoId || "repo-brain-pub",
+        };
+      });
+      return { hits, citations, enforcedRepoIds: allowedRepoIds };
+    }
+
+    if (name === "brain_read_memory") {
+      const allowedRepoIds =
+        snap && userId && userId !== "system"
+          ? getAuthorizedBrainRepoIdsForUser(snap, userId)
+          : ["repo-brain-pub"];
+      const doc = (snap?.brainDocs || []).find(
+        (d) => d.path === String(args.path || ""),
+      );
+      if (!doc || !allowedRepoIds.includes(doc.repoId)) {
+        const err = new Error("Memory document not found or forbidden");
+        err.statusCode = 404;
+        throw err;
+      }
+      return {
+        path: doc.path,
+        title: doc.title,
+        updated: doc.updated,
+        repoId: doc.repoId,
+        summary: doc.summary,
+        decisions: doc.decisions || [],
+        actions: doc.actions || [],
+        gitCommit: doc.gitCommit || "local",
+      };
+    }
+
+    if (name === "brain_forget") {
+      const allowedRepoIds =
+        snap && userId && userId !== "system"
+          ? getAuthorizedBrainRepoIdsForUser(snap, userId)
+          : ["repo-brain-pub"];
+      const targetPath = String(args.path || "");
+      const doc = (snap?.brainDocs || []).find((d) => d.path === targetPath);
+      if (!doc || !allowedRepoIds.includes(doc.repoId)) {
+        const err = new Error("Memory document not found or forbidden");
+        err.statusCode = 404;
+        throw err;
+      }
+      await this.db.exec("DELETE FROM brain_docs WHERE path = ?", [targetPath]);
+      this.broadcastEvent?.("workspace_refresh", {});
+      return { ok: true, forgotten: targetPath };
+    }
+
+    if (name === "save_page") {
+      const allowedRepoIds =
+        snap && userId && userId !== "system"
+          ? getAuthorizedBrainRepoIdsForUser(snap, userId)
+          : ["repo-brain-pub"];
+      const repoId = args.repoId || allowedRepoIds[0] || "repo-brain-pub";
+      if (!allowedRepoIds.includes(repoId)) {
+        const err = new Error(`Forbidden: no write access to ${repoId}`);
+        err.statusCode = 403;
+        throw err;
+      }
+      const slug = String(args.title || "page")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 48);
+      const folder = String(args.folder || "pages").replace(/^\/+|\/+$/g, "");
+      const relPath = `${folder}/${slug || "page"}-${Date.now()}.md`;
+      const committed = await this.rememberToBrain(
+        {
+          repoId,
+          relPath,
+          title: String(args.title || "Untitled page"),
+          content: String(args.content || ""),
+          author: actorLabel,
+        },
+        userId,
+      );
+      this.broadcastEvent?.("brain_committed", committed);
+      return committed;
+    }
+
+    if (name === "list_skills" || name === "get_skill") {
+      const found = [];
+      for (const dir of this.skillsDirs) {
+        if (!dir || !fs.existsSync(dir)) continue;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue;
+          const skillFile = path.join(dir, entry.name, "SKILL.md");
+          if (fs.existsSync(skillFile)) {
+            const raw = fs.readFileSync(skillFile, "utf8");
+            const descMatch = /description:\s*(.+)/i.exec(raw);
+            found.push({
+              name: entry.name,
+              description: descMatch ? descMatch[1].trim() : "",
+              content: raw,
+            });
+          }
+        }
+      }
+      if (name === "list_skills") {
+        return {
+          skills: found.map(({ name: n, description }) => ({
+            name: n,
+            description,
+          })),
+        };
+      }
+      const skill = found.find(
+        (s) => s.name.toLowerCase() === String(args.name || "").toLowerCase(),
+      );
+      if (!skill) {
+        const err = new Error(`Skill "${args.name}" not found`);
+        err.statusCode = 404;
+        throw err;
+      }
+      return skill;
+    }
+
+    if (name === "browser_attach") {
+      if (!this.browserBroker) {
+        throw new Error("Browser session broker is not configured");
+      }
+      const session = this.browserBroker.attach({
+        pageId: args.pageId,
+        actorId: context.agentId || "central",
+        actorLabel,
+        source: args.source || "agent",
+        url: args.url || "",
+        step: args.step || "Inspecting page",
+      });
+      return { ok: true, session };
     }
 
     if (name === "brain_remember") {

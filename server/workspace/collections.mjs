@@ -82,11 +82,13 @@ export const COLLECTIONS = {
       y: number("pos_y", 120),
       online: flag("online"),
       permissions: permissionsField,
+      reportsTo: optional("reports_to"),
+      authority: optional("authority"),
     },
     lists: { permissions: "end" },
-    // Where someone stands on the canvas is all that others may change. An email
+    // Where someone stands on the canvas and their reporting line are shared. An email
     // decides who signs in as this person, so it is never open to change here.
-    editable: ["x", "y"],
+    editable: ["x", "y", "reportsTo", "authority"],
     removable: true,
     created: true,
     // One column holds both kinds of picture.
@@ -110,11 +112,15 @@ export const COLLECTIONS = {
       status: text("status", "idle"),
       unread: flag("unread"),
       task: text("task", "Ready"),
+      avatarId: optional("avatar_id"),
+      reportsTo: optional("reports_to"),
+      authority: optional("authority"),
       x: number("pos_x", 220),
       y: number("pos_y", 120),
     },
     lists: { memberIds: "end" },
     members: true,
+    removable: true,
   },
   canvasWidgets: {
     table: "canvas_widgets",
@@ -336,6 +342,9 @@ export const COLLECTIONS = {
       target: text("target"),
       status: text("status"),
       enabled: flag("enabled"),
+      skipQuietRuns: flag("skip_quiet_runs", true),
+      nonDestructive: flag("non_destructive", true),
+      lastDigestHash: optional("last_digest_hash"),
     },
   },
   dashboards: {

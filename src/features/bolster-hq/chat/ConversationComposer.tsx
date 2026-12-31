@@ -3,6 +3,7 @@ import { PageNeeds } from "../apps/AppNeeds";
 import { VoiceMicButton } from "../components/VoiceMicButton";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
 import { agentOfThread } from "../lib/directMessages";
+import { ComposerModelPill } from "../models/ModelPicker";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { Composer, type ComposerHandle } from "./Composer";
 import { readDraft, writeDraft, writeDraftBody } from "./drafts";
@@ -85,19 +86,24 @@ export function ConversationComposer({
         }
         listening={listening}
         tools={
-          <ToolButton
-            icon="checkSquare"
-            label="Create task from draft"
-            onClick={() => {
-              const title = plainText(splitFiles(readDraft(threadKey)).body);
-              if (!title) return;
-              const { addChannelTask, currentUserId } =
-                useBolsterHqStore.getState();
-              addChannelTask(channelId, title, currentUserId, "Today");
-              // A task holds no files, so they stay for the next message.
-              writeDraftBody(threadKey, "");
-            }}
-          />
+          <div className="flex items-center gap-1">
+            <ToolButton
+              icon="checkSquare"
+              label="Create task from draft"
+              onClick={() => {
+                const title = plainText(splitFiles(readDraft(threadKey)).body);
+                if (!title) return;
+                const { addChannelTask, currentUserId } =
+                  useBolsterHqStore.getState();
+                addChannelTask(channelId, title, currentUserId, "Today");
+                // A task holds no files, so they stay for the next message.
+                writeDraftBody(threadKey, "");
+              }}
+            />
+            <ComposerModelPill
+              agentId={agentOfThread(threadKey) ?? undefined}
+            />
+          </div>
         }
         voice={
           <VoiceMicButton

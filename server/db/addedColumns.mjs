@@ -53,6 +53,19 @@ const ADDED = [
   // "public" = no login required) keyed by an unguessable random token.
   ["hq_files", "public_link_mode", "TEXT"],
   ["hq_files", "public_link_token", "TEXT"],
+  // Org-chart reporting lines, authority scope & custom agent gloopie avatars.
+  ["users", "reports_to", "TEXT"],
+  ["users", "authority", "TEXT"],
+  ["agents", "reports_to", "TEXT"],
+  ["agents", "authority", "TEXT"],
+  ["agents", "avatar_id", "TEXT"],
+  // Quiet-run skipping & non-destructive guardrails for scheduled routines.
+  ["routines", "skip_quiet_runs", "INTEGER NOT NULL DEFAULT 1"],
+  ["routines", "non_destructive", "INTEGER NOT NULL DEFAULT 1"],
+  ["routines", "last_digest_hash", "TEXT"],
+  // Subagent step trails & dated Brain citations persisted on chat messages.
+  ["messages", "steps_json", "TEXT"],
+  ["messages", "citations_json", "TEXT"],
 ];
 
 /* What holds for those columns. It can only be said once they are there, so it cannot

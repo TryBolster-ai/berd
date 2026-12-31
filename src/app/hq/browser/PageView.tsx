@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AgentCoBrowseBanner } from "@/features/bolster-hq/browser/AgentCoBrowseOverlay";
 import { hostOf } from "./address";
 import { OpenOutside } from "./OpenOutside";
 import { PageLine } from "./PageLine";
@@ -33,6 +34,7 @@ export function PageView({ id }: { id: string }): ReactNode {
 function Lines({ page: { id, address, trouble } }: { page: Page }) {
   return (
     <>
+      <AgentCoBrowseBanner pageId={id} />
       {/* Google decides that by what kind of program asks, so HQ cannot change it. */}
       {hostOf(address) === "accounts.google.com" && (
         <PageLine action={<OpenOutside address={address} />}>

@@ -227,6 +227,29 @@ interface BolsterHqState extends PersistedHqData {
     x: number,
     y: number,
   ) => void;
+  /** Wires or clears an Org Chart reporting line (cycle-checked). */
+  setReportsTo: (
+    kind: "person" | "agent",
+    id: string,
+    reportsTo: string | null,
+  ) => void;
+  /** Adds a new agent directly onto the Org Chart under a manager. */
+  addOrgAgent: (params: {
+    handle: string;
+    name: string;
+    harness?: string;
+    task?: string;
+    avatarId?: string;
+    reportsTo: string | null;
+    x?: number;
+    y?: number;
+  }) => string;
+  /** Snaps all people and agents into neat tiered Org Chart rows. */
+  autoArrangeOrg: () => void;
+  updateRoutineGuardrails: (
+    id: string,
+    patch: { skipQuietRuns?: boolean; nonDestructive?: boolean },
+  ) => void;
   moveCanvasWidget: (id: string, x: number, y: number) => void;
   setCanvasComposerDraft: (val: string) => void;
   tagOnCanvasComposer: (handle: string) => void;
@@ -1892,6 +1915,159 @@ export const useBolsterHqStore = create<BolsterHqState>((set, get) => ({
             ),
           },
     );
+    schedulePersist(get);
+  },
+
+  setReportsTo: (kind, id, reportsTo) => {
+    const s = get();
+    if (reportsTo) {
+      // Prevent circular reporting lines
+      const byId = new Map<string, string | null>([
+        ...s.people.map((p) => [p.id, p.reportsTo ?? null] as const),
+        ...s.agents.map((a) => [a.id, a.reportsTo ?? null] as const),
+      ]);
+      let cur: string | null | undefined = reportsTo;
+      const seen = new Set<string>();
+      while (cur && !seen.has(cur)) {
+        if (cur === id) {
+          toast.error("Cannot create a circular reporting loop");
+          return;
+        }
+        seen.add(cur);
+        cur = byId.get(cur) ?? null;
+      }
+    }
+    set((state) =>
+      kind === "person"
+        ? {
+            people: state.people.map((p) =>
+              p.id === id ? { ...p, reportsTo } : p,
+            ),
+          }
+        : {
+            agents: state.agents.map((a) =>
+              a.id === id ? { ...a, reportsTo } : a,
+            ),
+          },
+    );
+    schedulePersist(get);
+  },
+
+  addOrgAgent: ({
+    handle,
+    name,
+    harness = "Goose",
+    task = "Ready on Org Chart",
+    avatarId,
+    reportsTo,
+    x,
+    y,
+  }) => {
+    const cleanHandle = handle.startsWith("@") ? handle : `@${handle}`;
+    const baseSlug = cleanHandle
+      .replace(/^@/, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-");
+    const existingIds = new Set(get().agents.map((a) => a.id));
+    const id = existingIds.has(baseSlug)
+      ? `${baseSlug}-${Math.random().toString(36).slice(2, 5)}`
+      : baseSlug;
+    const manager =
+      get().people.find((p) => p.id === reportsTo) ??
+      get().agents.find((a) => a.id === reportsTo);
+    const nextAgent: HqAgent = {
+      id,
+      handle: existingIds.has(baseSlug) ? `@${id}` : cleanHandle,
+      name,
+      harness,
+      private: false,
+      memberIds: get().people.map((p) => p.id),
+      status: "idle",
+      unread: false,
+      task,
+      avatarId,
+      reportsTo,
+      x: x ?? (manager ? manager.x + 24 : 260),
+      y: y ?? (manager ? manager.y + 172 : 340),
+    };
+    set((state) => ({
+      agents: [...state.agents, nextAgent],
+      selectedDollId: `agent:${id}`,
+    }));
+    schedulePersist(get);
+    return id;
+  },
+
+  autoArrangeOrg: () => {
+    const s = get();
+    const nodes = [
+      ...s.people.map((p) => ({
+        id: p.id,
+        reportsTo: p.reportsTo ?? null,
+      })),
+      ...s.agents.map((a) => ({
+        id: a.id,
+        reportsTo: a.reportsTo ?? null,
+      })),
+    ];
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const childrenOf = new Map<string, string[]>();
+    const roots: string[] = [];
+    for (const n of nodes) {
+      if (n.reportsTo && byId.has(n.reportsTo) && n.reportsTo !== n.id) {
+        const list = childrenOf.get(n.reportsTo) ?? [];
+        list.push(n.id);
+        childrenOf.set(n.reportsTo, list);
+      } else {
+        roots.push(n.id);
+      }
+    }
+    const levels = new Map<number, string[]>();
+    const visited = new Set<string>();
+    const walk = (id: string, depth: number) => {
+      if (visited.has(id)) return;
+      visited.add(id);
+      const row = levels.get(depth) ?? [];
+      row.push(id);
+      levels.set(depth, row);
+      for (const c of childrenOf.get(id) ?? []) walk(c, depth + 1);
+    };
+    for (const r of roots) walk(r, 0);
+    for (const n of nodes) if (!visited.has(n.id)) walk(n.id, 0);
+
+    const maxW = Math.max(
+      960,
+      ...[...levels.values()].map((r) => r.length * 176),
+    );
+    const pos = new Map<string, { x: number; y: number }>();
+    for (const [depth, row] of levels.entries()) {
+      const colGap = 168;
+      const totalW = (row.length - 1) * colGap + 120;
+      const startX = Math.max(48, Math.round((maxW - totalW) / 2));
+      row.forEach((id, i) => {
+        pos.set(id, {
+          x: Math.round(startX + i * colGap),
+          y: 36 + depth * 178,
+        });
+      });
+    }
+    set((state) => ({
+      people: state.people.map((p) => {
+        const next = pos.get(p.id);
+        return next ? { ...p, x: next.x, y: next.y } : p;
+      }),
+      agents: state.agents.map((a) => {
+        const next = pos.get(a.id);
+        return next ? { ...a, x: next.x, y: next.y } : a;
+      }),
+    }));
+    schedulePersist(get);
+  },
+
+  updateRoutineGuardrails: (id, patch) => {
+    set((s) => ({
+      routines: s.routines.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    }));
     schedulePersist(get);
   },
 

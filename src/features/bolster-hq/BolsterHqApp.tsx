@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { AppWindow } from "./apps/AppDialog";
 import { AppsView } from "./apps/AppsView";
 import { connectApps, openAppsMarketplace } from "./apps/useApps";
+import { BrowserCoBrowseModal } from "./browser/BrowserCoBrowseModal";
 import { useWorkspaceBrowser } from "./browser/useWorkspaceBrowser";
 import { WorkspaceBrowserStage } from "./browser/WorkspaceBrowserStage";
 import { CodingShortcutsDialog } from "./components/CodingShortcutsDialog";
@@ -26,6 +27,7 @@ import { HqCanvasView } from "./components/HqCanvasView";
 import { HqMark } from "./components/HqMark";
 import { MobileTabBar } from "./components/MobileTabBar";
 import { MyDayView } from "./components/MyDayView";
+import { NotchApprovalBar } from "./components/NotchApprovalBar";
 import { OpeningScreen } from "./components/OpeningScreen";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { SettingsView } from "./components/SettingsView";
@@ -57,6 +59,10 @@ import {
 } from "./store/localChangesSummary";
 import { connectDatabases, useDatabases } from "./databases/useDatabases";
 import { DatabaseDialog } from "./databases/DatabaseDialog";
+import { AddMarketingDialog } from "./marketing/AddMarketingDialog";
+import { connectMarketing, useMarketing } from "./marketing/useMarketing";
+import { AddSocialDialog } from "./social/AddSocialDialog";
+import { connectSocial, useSocial } from "./social/useSocial";
 import {
   connectProducts,
   openProduct,
@@ -64,6 +70,10 @@ import {
 } from "./products/useProducts";
 import { FilesWithStuff } from "./stuff/FilesWithStuff";
 import { connectStuff } from "./stuff/useStuff";
+import {
+  connectGovernance,
+  useGovernanceStore,
+} from "./store/useGovernanceStore";
 import { UpdateButton } from "./updates/UpdateButton";
 import { connectUpdates, screensCameUp } from "./updates/useUpdates";
 import { connectWorkflows } from "./workflows/useWorkflows";
@@ -78,6 +88,16 @@ const ProductsView = lazy(() =>
 const DatabaseView = lazy(() =>
   loadTwice(async () => ({
     default: (await import("./databases/DatabaseView")).DatabaseView,
+  })),
+);
+const MarketingView = lazy(() =>
+  loadTwice(async () => ({
+    default: (await import("./marketing/MarketingView")).MarketingView,
+  })),
+);
+const SocialView = lazy(() =>
+  loadTwice(async () => ({
+    default: (await import("./social/SocialView")).SocialView,
   })),
 );
 
@@ -224,6 +244,13 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     browserMode === "split" &&
     view !== "browser" &&
     !isCodingPage;
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
+  const myPendingCount = useGovernanceStore(
+    (s) =>
+      s.pending.filter((i) => !i.ownerId || i.ownerId === currentUserId).length,
+  );
+  const notchOpen = useGovernanceStore((s) => s.notchOpen);
+  const setNotchOpen = useGovernanceStore((s) => s.setNotchOpen);
   const shortcutsOpen = useLocalChangesSummary((s) => s.shortcutsOpen);
   const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
   const setCommandPaletteOpen = useBolsterHqStore(
@@ -299,8 +326,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectFiles = connectFiles();
     const disconnectProducts = connectProducts();
     const disconnectDatabases = connectDatabases();
+    const disconnectMarketing = connectMarketing();
+    const disconnectSocial = connectSocial();
     const disconnectStuff = connectStuff();
     const disconnectPreviews = connectPreviews();
+    const disconnectGovernance = connectGovernance();
     const onOnline = () => setNetworkOnline(true);
     const onOffline = () => setNetworkOnline(false);
     window.addEventListener("online", onOnline);
@@ -314,8 +344,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectFiles();
       disconnectProducts();
       disconnectDatabases();
+      disconnectMarketing();
+      disconnectSocial();
       disconnectStuff();
       disconnectPreviews();
+      disconnectGovernance();
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
@@ -348,6 +381,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       if (key === "k") {
         e.preventDefault();
         setCommandPaletteOpen(!useBolsterHqStore.getState().commandPaletteOpen);
+      } else if (e.shiftKey && e.code === "Space") {
+        e.preventDefault();
+        useGovernanceStore
+          .getState()
+          .setNotchOpen(!useGovernanceStore.getState().notchOpen);
       } else if (e.key === "/" && !e.shiftKey) {
         e.preventDefault();
         const { shortcutsOpen, setShortcutsOpen } =
@@ -494,9 +532,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               <span className="absolute inset-y-0 left-2.5 flex items-center pointer-events-none">
                 <FaIcon name="search" className="w-3.5 h-3.5" />
               </span>
-              <span className="truncate block">
-                Search files, channels, people, or @agent…
-              </span>
+              <span className="truncate block">Search or ask Bolton…</span>
               <span
                 className="absolute inset-y-0 right-2.5 flex items-center pointer-events-none text-xs"
                 style={{ fontFamily: "var(--b-font-mono)" }}
@@ -508,6 +544,30 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
 
           {/* Right Status Pills */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setNotchOpen(!notchOpen)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium tabular-nums transition"
+              style={
+                myPendingCount > 0
+                  ? {
+                      background: "rgba(251, 255, 0, 0.18)",
+                      color: "var(--b-yellow)",
+                      border: "1px solid rgba(251, 255, 0, 0.35)",
+                    }
+                  : {
+                      background: "var(--b-header-surface)",
+                      color: "var(--b-header-muted)",
+                    }
+              }
+              title="Open quick approvals & voice bar (⌘⇧Space)"
+            >
+              <span>
+                {myPendingCount > 0
+                  ? `${myPendingCount} need you`
+                  : "All caught up"}
+              </span>
+            </button>
             <UpdateButton />
             <ModSlot name="topbar.actions" />
             {(effectivelyOffline || waiting > 0) && (
@@ -745,10 +805,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
               <div className="flex-1 min-w-0 min-h-0">
                 {view === "canvas" && (
                   <ReplaceableView view="canvas">
-                    <HqCanvasView
-                      activeVoiceTarget={voice.activeTarget}
-                      onToggleVoice={(t) => void voice.toggle(t)}
-                    />
+                    <HqCanvasView />
                   </ReplaceableView>
                 )}
                 {view === "myday" && (
@@ -780,6 +837,16 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 {view === "database" && (
                   <OpensLater>
                     <DatabaseView />
+                  </OpensLater>
+                )}
+                {view === "marketing" && (
+                  <OpensLater>
+                    <MarketingView />
+                  </OpensLater>
+                )}
+                {view === "social" && (
+                  <OpensLater>
+                    <SocialView />
                   </OpensLater>
                 )}
                 {view === "apps" && <AppsView />}
@@ -822,6 +889,8 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
           {!isCodingPage && <DualSidePanel />}
           {view !== "settings" && <CustomizePanel />}
           <DatabaseAddModalHost />
+          <MarketingAddModalHost />
+          <SocialAddModalHost />
         </div>
 
         <MobileTabBar />
@@ -832,6 +901,11 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
         <FilesLayer />
         <AppWindow />
         <CommandPalette />
+        <BrowserCoBrowseModal />
+        <NotchApprovalBar
+          activeVoiceTarget={voice.activeTarget}
+          onToggleVoice={voice.toggle}
+        />
         {shortcutsOpen && (
           <CodingShortcutsDialog onClose={() => setShortcutsOpen(false)} />
         )}
@@ -846,6 +920,26 @@ function DatabaseAddModalHost() {
   return (
     <DatabaseDialog
       onClose={() => useDatabases.getState().setAddDialogOpen(false)}
+    />
+  );
+}
+
+function MarketingAddModalHost() {
+  const open = useMarketing((s) => s.addDialogOpen);
+  if (!open) return null;
+  return (
+    <AddMarketingDialog
+      onClose={() => useMarketing.getState().setAddDialogOpen(false)}
+    />
+  );
+}
+
+function SocialAddModalHost() {
+  const open = useSocial((s) => s.addDialogOpen);
+  if (!open) return null;
+  return (
+    <AddSocialDialog
+      onClose={() => useSocial.getState().setAddDialogOpen(false)}
     />
   );
 }

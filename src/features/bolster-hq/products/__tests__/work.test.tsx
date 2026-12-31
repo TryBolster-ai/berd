@@ -746,7 +746,8 @@ describe("how a change is made", () => {
     expect(screen.getByText(/Dock One is no longer available/)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: /^Deep/ }));
     expect(screen.getByText(/One agent wrote the plan/)).toBeVisible();
-    await user.selectOptions(screen.getByLabelText("Builds"), "Quay One");
+    await user.click(screen.getByLabelText("Builds"));
+    await user.click(screen.getByRole("option", { name: /Quay One/ }));
     await user.click(button("Make a new plan"));
     expect(sent()).toEqual([
       [
@@ -774,11 +775,15 @@ describe("how a change is made", () => {
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText(/After \$10 it stops and asks/)).toBeVisible();
     expect(dialog.getByText(/after \$40 it stops and asks/)).toBeVisible();
+    await user.click(dialog.getByLabelText("Checks"));
     expect(
-      within(dialog.getByLabelText("Checks"))
-        .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual(["As usual (Harbour One)", "Harbour One", "Quay One"]);
+      dialog.getAllByRole("option").map((o) => o.textContent),
+    ).toEqual([
+      expect.stringContaining("As usual (Harbour One)"),
+      expect.stringContaining("Harbour One"),
+      expect.stringContaining("Quay One"),
+    ]);
+    await user.keyboard("{Escape}");
     // Paused means that nothing is built. A plan builds nothing.
     expect(dialog.getByRole("button", { name: "Build it" })).toBeDisabled();
     expect(dialog.getByText(/This product is paused/)).toBeVisible();
@@ -889,9 +894,9 @@ describe("how a change is made", () => {
       />,
     );
     await user.click(button("Options"));
-    expect(screen.getByLabelText("Checks")).toHaveDisplayValue("As usual");
+    expect(screen.getByLabelText("Checks")).toHaveTextContent("As usual");
     expect(screen.getByText(/Dock One is no longer available/)).toBeVisible();
-    expect(screen.getByLabelText("Builds")).toHaveDisplayValue(
+    expect(screen.getByLabelText("Builds")).toHaveTextContent(
       "As usual (Harbour One)",
     );
   });

@@ -7,6 +7,7 @@ import { usePaletteFiles } from "../files/drive/paletteFiles";
 import { FileIcon } from "../files/FileIcon";
 import { type HqFile, titleOf } from "../files/types";
 import { afterMenu } from "../files/ui/Menu";
+import { dmThreadKey } from "../lib/directMessages";
 import {
   jumpToNextLocalChange,
   useLocalChangesSummary,
@@ -17,6 +18,8 @@ import {
   openSystems,
   useProducts,
 } from "../products/useProducts";
+import { openMarketing, useMarketing } from "../marketing/useMarketing";
+import { openSocial, useSocial } from "../social/useSocial";
 import {
   canUserSeeAgent,
   canUserSeeChannel,
@@ -46,11 +49,14 @@ export function CommandPalette() {
   const agents = useBolsterHqStore((s) => s.agents);
   const tasks = useBolsterHqStore((s) => s.tasks);
   const productsHome = useProducts((s) => s.home);
+  const marketingHubs = useMarketing((s) => s.hubs);
+  const socialHubs = useSocial((s) => s.hubs);
   const localChanges = useLocalChangesSummary((s) => s.items);
   const setShortcutsOpen = useLocalChangesSummary((s) => s.setShortcutsOpen);
 
   const openChannel = useBolsterHqStore((s) => s.openChannel);
   const openDm = useBolsterHqStore((s) => s.openDm);
+  const sendText = useBolsterHqStore((s) => s.sendText);
   const switchView = useBolsterHqStore((s) => s.switchView);
   const openSettings = useBolsterHqStore((s) => s.openSettings);
   const openFile = useBolsterHqStore((s) => s.openFile);
@@ -120,6 +126,22 @@ export function CommandPalette() {
         meta: p.covers || "Product",
         icon: "product" as const,
         onSelect: () => openProduct(p.id),
+      })),
+      ...marketingHubs.map((m) => ({
+        id: `mkt-${m.id}`,
+        group: "Marketing",
+        label: m.name,
+        meta: `${m.connectedPlatforms.length} channels · ${m.blendedRoas}x ROAS · ${m.domain}`,
+        icon: "action" as const,
+        onSelect: () => openMarketing(m.id),
+      })),
+      ...socialHubs.map((s) => ({
+        id: `soc-${s.id}`,
+        group: "Social",
+        label: s.name,
+        meta: `${s.myPendingCount} ready to post · ${s.brandHandle} · ${s.domain}`,
+        icon: "action" as const,
+        onSelect: () => openSocial(s.id),
       })),
       {
         id: "nav-canvas",
@@ -277,6 +299,8 @@ export function CommandPalette() {
     currentUserId,
     flushOutbox,
     localChanges,
+    marketingHubs,
+    socialHubs,
     openChannel,
     openDm,
     openSettings,
@@ -291,11 +315,21 @@ export function CommandPalette() {
     toggleTheme,
   ]);
 
+  const chiefAgent = useMemo(
+    () =>
+      agents.find((a) => a.id === "ceo") ??
+      agents.find((a) => a.id === "coo") ??
+      agents[0] ??
+      null,
+    [agents],
+  );
+
   /* The last files come first before anyone types, because that is what most people
-     open this for. After that, names of anything come before files that only have
-     the words in them, and those before a match in small print. */
+     open this for. After that, asking Chief of Staff sits at the top when typing a
+     natural-language prompt, followed by direct name matches and file matches. */
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const raw = query.trim();
+    const q = raw.toLowerCase();
     const found = files.map(
       ({ file, about }): PaletteItem => ({
         id: `file-${file.id}`,
@@ -308,14 +342,42 @@ export function CommandPalette() {
       }),
     );
     if (!q) return [...found, ...items].slice(0, 14);
+    const askChief: PaletteItem[] = chiefAgent
+      ? [
+          {
+            id: "act-ask-bolton",
+            group: "Chief of staff",
+            label: `Ask Bolton (${chiefAgent.handle}): ${raw}`,
+            meta: "Dispatches directly to Chief of staff and opens the thread",
+            icon: "agent",
+            onSelect: () => {
+              const dmKey = `agent:${chiefAgent.id}`;
+              openDm(dmKey);
+              void sendText(dmThreadKey(dmKey, currentUserId), raw);
+            },
+          },
+        ]
+      : [];
     const named = items.filter((i) => i.label.toLowerCase().includes(q));
     const others = items.filter(
       (i) =>
         !named.includes(i) &&
         (i.meta.toLowerCase().includes(q) || i.group.toLowerCase().includes(q)),
     );
-    return [...named.slice(0, 8), ...found, ...others].slice(0, 16);
-  }, [files, items, openFile, query]);
+    return [...askChief, ...named.slice(0, 8), ...found, ...others].slice(
+      0,
+      16,
+    );
+  }, [
+    chiefAgent,
+    currentUserId,
+    files,
+    items,
+    openDm,
+    openFile,
+    query,
+    sendText,
+  ]);
 
   if (!open) return null;
 
@@ -411,7 +473,7 @@ export function CommandPalette() {
                 setOpen(false);
               }
             }}
-            placeholder="Jump to a file, channel, person, @agent, task or command…"
+            placeholder="Search or ask Bolton…"
             // Nothing else here takes the keyboard, so no ring has to say that this does.
             className="flex-1 text-sm bg-transparent outline-none [box-shadow:none]"
             style={{ color: "var(--b-pitch)" }}

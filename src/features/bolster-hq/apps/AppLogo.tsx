@@ -25,7 +25,55 @@ const ICONS = new Map<string, FaIconName>([
   ["s3", "database"],
 ]);
 /** Has no website in the catalog, so it goes by the logo of the place it is set up in. */
-const BORROWED = new Map([["google-sign-in", "google-admin"]]);
+const BORROWED = new Map([
+  ["google-sign-in", "google-admin"],
+  ["jira-data-center", "jira"],
+  ["gitlab-self-managed", "gitlab"],
+]);
+
+/** Brand-coloured opaque tiles for newly added 83+ catalog integrations while falling
+    back gracefully when a live favicon is unavailable or offline. */
+const BRAND_TILES = new Map<string, { bg: string; fg: string; text: string }>([
+  ["luma", { bg: "#111111", fg: "#ffffff", text: "Lu" }],
+  ["x-twitter", { bg: "#0f1419", fg: "#ffffff", text: "X" }],
+  ["linkedin", { bg: "#0a66c2", fg: "#ffffff", text: "in" }],
+  ["twilio", { bg: "#f22f46", fg: "#ffffff", text: "Tw" }],
+  ["discourse", { bg: "#231f20", fg: "#fff9ae", text: "Di" }],
+  ["telegram", { bg: "#229ed9", fg: "#ffffff", text: "Tg" }],
+  ["coda", { bg: "#f46a54", fg: "#ffffff", text: "Co" }],
+  ["jotform", { bg: "#0a1551", fg: "#ff6100", text: "Jf" }],
+  ["incident-io", { bg: "#f25533", fg: "#ffffff", text: "in" }],
+  ["attio", { bg: "#1c1f23", fg: "#ffffff", text: "At" }],
+  ["gong", { bg: "#8039df", fg: "#ffffff", text: "Go" }],
+  ["fireflies", { bg: "#100c2a", fg: "#ff4f9a", text: "Ff" }],
+  ["granola", { bg: "#1d3d2f", fg: "#dff279", text: "Gr" }],
+  ["apollo", { bg: "#1a1a1a", fg: "#ebf212", text: "Ap" }],
+  ["copper", { bg: "#f80067", fg: "#ffffff", text: "Cu" }],
+  ["klaviyo", { bg: "#1c1c1c", fg: "#ffffff", text: "Kl" }],
+  ["sendgrid", { bg: "#1a82e2", fg: "#ffffff", text: "SG" }],
+  ["instantly", { bg: "#3b5bfd", fg: "#ffffff", text: "In" }],
+  ["brevo", { bg: "#0b996e", fg: "#ffffff", text: "Br" }],
+  ["braze", { bg: "#300266", fg: "#ff9349", text: "Bz" }],
+  ["customer-io", { bg: "#1e3a34", fg: "#b7e4c7", text: "Ci" }],
+  ["loops", { bg: "#18181b", fg: "#ffffff", text: "Lo" }],
+  ["kustomer", { bg: "#4e2a84", fg: "#ffffff", text: "Ku" }],
+  ["gorgias", { bg: "#1f2937", fg: "#60a5fa", text: "Go" }],
+  ["canny", { bg: "#525df9", fg: "#ffffff", text: "Ca" }],
+  ["pendo", { bg: "#ec2059", fg: "#ffffff", text: "Pe" }],
+  ["chargebee", { bg: "#ff6600", fg: "#ffffff", text: "Cb" }],
+  ["woocommerce", { bg: "#7f54b3", fg: "#ffffff", text: "Wc" }],
+  ["recharge", { bg: "#262861", fg: "#54e0c8", text: "Rc" }],
+  ["shopline", { bg: "#0052ff", fg: "#ffffff", text: "SL" }],
+  ["shopify", { bg: "#1f513f", fg: "#95bf47", text: "Sh" }],
+  ["paddle", { bg: "#161616", fg: "#fddd34", text: "Pa" }],
+  ["ashby", { bg: "#4f46e5", fg: "#ffffff", text: "As" }],
+  ["greenhouse", { bg: "#008561", fg: "#ffffff", text: "Gh" }],
+  ["hibob", { bg: "#d91656", fg: "#ffffff", text: "Hi" }],
+  ["lattice", { bg: "#0b4642", fg: "#6ee7b7", text: "La" }],
+  ["teamtailor", { bg: "#f43f8e", fg: "#ffffff", text: "Tt" }],
+  ["workable", { bg: "#00756a", fg: "#ffffff", text: "Wk" }],
+  ["lever", { bg: "#22242a", fg: "#38bdf8", text: "Lv" }],
+]);
 
 const NON_ROUTABLE_HOST =
   /^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\]|.*\.(local|localhost|example|test|invalid))$/i;
@@ -94,7 +142,10 @@ function faviconUrlsFor(url?: string): string[] {
 }
 
 export const hasLogo = (appId: string) =>
-  appId === "bolster" || LOGOS.has(appId);
+  appId === "bolster" ||
+  LOGOS.has(appId) ||
+  BORROWED.has(appId) ||
+  BRAND_TILES.has(appId);
 
 function lettersOf(name: string) {
   const words = name
@@ -121,6 +172,7 @@ export function AppLogo({
   const resolvedId = appId || catalogIdForUrl(url);
   const logo = LOGOS.get(BORROWED.get(resolvedId ?? "") ?? resolvedId ?? "");
   const icon = ICONS.get(resolvedId ?? "");
+  const brandTile = BRAND_TILES.get(resolvedId ?? "");
   const favicons =
     !logo && !icon && resolvedId !== "bolster" ? faviconUrlsFor(url) : [];
   const faviconKey = `${url ?? ""}|${resolvedId ?? ""}`;
@@ -169,11 +221,17 @@ export function AppLogo({
         width: size,
         height: size,
         fontSize: size * (icon ? 0.5 : 0.36),
-        background: "var(--b-cement-200)",
-        color: "var(--b-pitch)",
+        background: brandTile ? brandTile.bg : "var(--b-cement-200)",
+        color: brandTile ? brandTile.fg : "var(--b-pitch)",
       }}
     >
-      {icon ? <FaIcon name={icon} className="" /> : lettersOf(name)}
+      {icon ? (
+        <FaIcon name={icon} className="" />
+      ) : brandTile ? (
+        brandTile.text
+      ) : (
+        lettersOf(name)
+      )}
     </span>
   );
 }

@@ -10,6 +10,8 @@ import {
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
 import { openDatabase, useDatabases } from "../databases/useDatabases";
+import { openMarketing, useMarketing } from "../marketing/useMarketing";
+import { openSocial, useSocial } from "../social/useSocial";
 import { useModPages } from "../mods/ModHost";
 import { modItemId } from "../lib/sidebarLayout";
 import { YouCount } from "../products/parts";
@@ -82,6 +84,8 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
   const home = useProducts((s) => s.home);
   const databases = useDatabases((s) => s.databases);
   const tablesById = useDatabases((s) => s.tablesById);
+  const marketingHubs = useMarketing((s) => s.hubs);
+  const socialHubs = useSocial((s) => s.hubs);
   const localItems = useLocalChangesSummary((s) => s.items);
   const openProductId = useBolsterHqStore((s) => s.view === "product");
   const place = useProducts((s) => s.place);
@@ -198,6 +202,43 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
           },
         }),
       ),
+      ...marketingHubs.map(
+        (m): ShownThing => ({
+          id: `marketing:${m.id}`,
+          kind: "Marketing",
+          title: m.name,
+          loose: ofSection.products + 0.5,
+          icon: icon("bolt"),
+          end:
+            m.visibility === "private" ? (
+              <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-60" />
+            ) : m.blendedRoas > 0 ? (
+              <span
+                className="text-[11px] tabular-nums"
+                style={{ color: "var(--b-pitch-500)" }}
+              >
+                {m.blendedRoas}x
+              </span>
+            ) : undefined,
+          open: () => openMarketing(m.id),
+        }),
+      ),
+      ...socialHubs.map(
+        (soc): ShownThing => ({
+          id: `social:${soc.id}`,
+          kind: "Social",
+          title: soc.name,
+          loose: ofSection.products + 0.75,
+          icon: icon("send"),
+          end:
+            soc.visibility === "private" ? (
+              <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-60" />
+            ) : soc.myPendingCount > 0 ? (
+              <YouCount count={soc.myPendingCount} />
+            ) : undefined,
+          open: () => openSocial(soc.id),
+        }),
+      ),
       ...databases.map((db): ShownThing => {
         const tables = tablesById[db.id] ?? [];
         return {
@@ -228,6 +269,8 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
     ];
   }, [
     home,
+    marketingHubs,
+    socialHubs,
     databases,
     tablesById,
     localItems,
@@ -328,6 +371,8 @@ export function useOpenThings(): string[] {
   const place = useProducts((s) => s.place);
   const browserTab = useWorkspaceBrowser((s) => s.activeTab);
   const browserMode = useWorkspaceBrowser((s) => s.viewMode);
+  const activeMarketingId = useMarketing((s) => s.activeId);
+  const activeSocialId = useSocial((s) => s.activeId);
   const open = useBolsterHqStore((s) => {
     switch (s.view) {
       case "channel":
@@ -342,6 +387,10 @@ export function useOpenThings(): string[] {
           : "";
       case "product":
         return "product";
+      case "marketing":
+        return activeMarketingId ? `marketing:${activeMarketingId}` : "";
+      case "social":
+        return activeSocialId ? `social:${activeSocialId}` : "";
       case "browser":
         return "browser";
       default:

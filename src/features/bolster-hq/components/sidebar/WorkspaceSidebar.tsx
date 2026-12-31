@@ -24,9 +24,11 @@ import { ModSlot } from "../../mods/ModSlot";
 import { isTauriRuntime, openExternalUrl } from "../../platform/bridge";
 import { SidebarProducts } from "../../products/SidebarProducts";
 import { useBolsterHqStore } from "../../store/useBolsterHqStore";
+import { useGovernanceStore } from "../../store/useGovernanceStore";
 import { StuffSection } from "../../stuff/StuffSection";
 import type { SidebarItem } from "../../types";
 import { INPUT_CLASS, Labelled } from "../../workflows/fields";
+import { MiniAgentAvatar } from "../DollArtwork";
 import { FaIcon } from "../FaIcon";
 import { HqDialog } from "../HqDialog";
 import { InvitePeopleDialog } from "../InvitePeopleDialog";
@@ -293,6 +295,7 @@ export function WorkspaceSidebar() {
 
   return (
     <div className="flex-1 min-h-0 overflow-y-auto b-scroll p-2.5 space-y-4">
+      <ChiefOfStaffFrontDoor />
       <RightClickMenu
         entries={contextEntriesFor(chosenItem)}
         onOpen={held.onOpen}
@@ -470,12 +473,73 @@ function CanvasRow({ title }: { title: string }) {
   );
 }
 
+function ChiefOfStaffFrontDoor() {
+  const agents = useBolsterHqStore((s) => s.agents);
+  const view = useBolsterHqStore((s) => s.view);
+  const activeDmId = useBolsterHqStore((s) => s.activeDmId);
+  const openDm = useBolsterHqStore((s) => s.openDm);
+  const chief =
+    agents.find((a) => a.id === "ceo") ??
+    agents.find((a) => a.id === "coo") ??
+    null;
+  if (!chief) return null;
+  const active = view === "dm" && activeDmId === `agent:${chief.id}`;
+  return (
+    <button
+      type="button"
+      onClick={() => openDm(`agent:${chief.id}`)}
+      className="w-full text-left px-2.5 py-2 rounded-(--b-radius-control) transition flex items-center gap-2.5"
+      style={{
+        background: active ? "var(--b-selected-bg)" : "var(--b-white)",
+        boxShadow: "var(--b-shadow-sm)",
+        border: active
+          ? "1px solid var(--b-blueprint-100)"
+          : "1px solid var(--b-line-card)",
+      }}
+    >
+      <MiniAgentAvatar agent={chief} size={28} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span
+            className="text-xs font-medium truncate"
+            style={{ color: "var(--b-pitch)" }}
+          >
+            Bolton · {chief.name}
+          </span>
+          <span
+            className="w-1.5 h-1.5 rounded-full shrink-0"
+            style={{
+              background:
+                chief.status === "working"
+                  ? "var(--b-blueprint)"
+                  : "var(--b-green)",
+            }}
+          />
+        </span>
+        <span
+          className="block text-[11px] truncate"
+          style={{ color: "var(--b-pitch-500)" }}
+        >
+          {chief.task || "Ask anything or route work"}
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function MyDayRow({ title }: { title: string }) {
   const active = useBolsterHqStore((s) => s.view === "myday");
+  const currentUserId = useBolsterHqStore((s) => s.currentUserId);
   const open = useBolsterHqStore(
     (s) =>
       s.tasks.filter(
         (t) => t.assigneeId === s.currentUserId && t.status !== "done",
+      ).length,
+  );
+  const needsYou = useGovernanceStore(
+    (s) =>
+      s.pending.filter(
+        (item) => !item.ownerId || item.ownerId === currentUserId,
       ).length,
   );
   const switchView = useBolsterHqStore((s) => s.switchView);
@@ -485,7 +549,21 @@ function MyDayRow({ title }: { title: string }) {
       label={title}
       active={active}
       onClick={() => switchView("myday")}
-      end={<NavCount>{open}</NavCount>}
+      end={
+        needsYou > 0 ? (
+          <span
+            className="px-1.5 py-0.5 rounded-full text-[11px] font-medium tabular-nums"
+            style={{
+              background: "var(--b-bolster)",
+              color: "#111111",
+            }}
+          >
+            {needsYou} need you
+          </span>
+        ) : (
+          <NavCount>{open}</NavCount>
+        )
+      }
     />
   );
 }

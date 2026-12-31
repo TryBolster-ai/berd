@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { PageNeeds } from "../apps/AppNeeds";
 import { ConnectionSelect } from "../apps/ConnectionSelect";
 import { bestOf, useConnections } from "../apps/useApps";
 import { FaIcon } from "../components/FaIcon";
+import { callHqServer } from "../platform/bridge";
 import { onRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { Badge, Btn, Checkbox, Switch } from "../ui";
 import { describeWorkflow } from "./definition";
 import { ErrorText, errorMessage, INPUT_CLASS, Labelled } from "./fields";
 import { AddDialog, ListDialog } from "./ListDialog";
@@ -89,6 +92,7 @@ export function WorkflowsView({ channelId }: { channelId: string }) {
           onDelete={() => run(workflowApi.remove(w.id))}
         />
       ))}
+      <ScheduledRoutinesSection channelId={channelId} />
       {editing && (
         <WorkflowEditor
           workflow={editing === "new" ? null : editing}
@@ -318,5 +322,244 @@ function TrackerDialog({ channelId, onClose, onAdded }: AddDialogProps) {
         </>
       )}
     </AddDialog>
+  );
+}
+
+interface RoutineRunRow {
+  id: string;
+  routineId: string;
+  routineName?: string;
+  agent?: string;
+  status: string;
+  summary?: string;
+  createdAt: string;
+}
+
+/** Unified cron schedules + quiet-run guardrails inside Workflows so event flows
+    and scheduled routines live in one place without duplicating a second tab. */
+function ScheduledRoutinesSection({ channelId }: { channelId: string }) {
+  const routines = useBolsterHqStore((s) => s.routines);
+  const channels = useBolsterHqStore((s) => s.channels);
+  const controlPlaneUrl = useBolsterHqStore((s) => s.controlPlaneUrl);
+  const toggleRoutine = useBolsterHqStore((s) => s.toggleRoutine);
+  const runRoutineNow = useBolsterHqStore((s) => s.runRoutineNow);
+  const updateRoutineGuardrails = useBolsterHqStore(
+    (s) => s.updateRoutineGuardrails,
+  );
+  const [runs, setRuns] = useState<RoutineRunRow[]>([]);
+  const [hideQuiet, setHideQuiet] = useState(true);
+
+  const channelName = channels.find((c) => c.id === channelId)?.name ?? "";
+
+  const scopedRoutines = useMemo(() => {
+    const exact = routines.filter(
+      (r) =>
+        r.target === `#${channelName}` ||
+        r.target === channelId ||
+        r.target.toLowerCase().includes(channelName.toLowerCase()),
+    );
+    return exact.length > 0 ? exact : routines;
+  }, [channelId, channelName, routines]);
+
+  const loadRuns = useCallback(async () => {
+    try {
+      const res = await callHqServer<{ runs?: RoutineRunRow[] }>(
+        "GET",
+        "/api/v1/routines/runs",
+        undefined,
+        controlPlaneUrl,
+      );
+      if (Array.isArray(res?.runs)) setRuns(res.runs);
+    } catch {
+      // Offline / demo mode without server runs
+    }
+  }, [controlPlaneUrl]);
+
+  useEffect(() => {
+    void loadRuns();
+  }, [loadRuns]);
+
+  const visibleRuns = useMemo(
+    () => (hideQuiet ? runs.filter((r) => r.status !== "quiet") : runs),
+    [hideQuiet, runs],
+  );
+
+  return (
+    <section className="space-y-3 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3
+            className="text-base font-medium"
+            style={{ color: "var(--b-pitch)" }}
+          >
+            Scheduled routines & quiet-run guardrails
+          </h3>
+          <p className="text-xs" style={{ color: "var(--b-pitch-500)" }}>
+            Cron checks run silently when nothing changed and never execute
+            destructive mutations without approval.
+          </p>
+        </div>
+        <Checkbox
+          checked={hideQuiet}
+          onChange={setHideQuiet}
+          label="Hide quiet runs"
+        />
+      </div>
+
+      <div className="b-card overflow-hidden">
+        <div
+          className="grid grid-cols-[minmax(0,1.4fr)_120px_140px_140px_110px] gap-3 px-4 py-2 text-xs font-medium"
+          style={{
+            background: "var(--b-cement-100)",
+            color: "var(--b-pitch-600)",
+            borderBottom: "1px solid var(--b-line-card)",
+          }}
+        >
+          <span>Routine</span>
+          <span>Schedule</span>
+          <span>Skip quiet runs</span>
+          <span>Non-destructive</span>
+          <span className="text-right">Action</span>
+        </div>
+        <div className="divide-y divide-(--b-line-card)">
+          {scopedRoutines.map((r) => (
+            <div
+              key={r.id}
+              className="grid grid-cols-[minmax(0,1.4fr)_120px_140px_140px_110px] items-center gap-3 px-4 py-3 text-xs"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <Switch
+                    checked={r.enabled}
+                    onChange={() => toggleRoutine(r.id)}
+                    aria-label={`Enable ${r.name}`}
+                  />
+                  <span
+                    className="font-medium truncate"
+                    style={{ color: "var(--b-pitch)" }}
+                  >
+                    {r.name}
+                  </span>
+                </div>
+                <div
+                  className="mt-0.5 pl-10 truncate"
+                  style={{ color: "var(--b-pitch-500)" }}
+                >
+                  {r.agent} → {r.target} · {r.status}
+                </div>
+              </div>
+              <div className="tabular-nums">
+                <Badge tone="plain">{r.cron}</Badge>
+              </div>
+              <div>
+                <Switch
+                  checked={r.skipQuietRuns ?? true}
+                  onChange={(next) =>
+                    updateRoutineGuardrails(r.id, { skipQuietRuns: next })
+                  }
+                  label="Quiet"
+                />
+              </div>
+              <div>
+                <Switch
+                  checked={r.nonDestructive ?? true}
+                  onChange={(next) =>
+                    updateRoutineGuardrails(r.id, { nonDestructive: next })
+                  }
+                  label="Safe"
+                />
+              </div>
+              <div className="flex justify-end">
+                <Btn
+                  size="sm"
+                  severity="secondary"
+                  action={async () => {
+                    try {
+                      const res = await callHqServer<{
+                        run?: { status?: string; summary?: string };
+                      }>(
+                        "POST",
+                        `/api/v1/routines/${encodeURIComponent(r.id)}/run`,
+                        {},
+                        controlPlaneUrl,
+                      );
+                      if (res?.run?.status === "quiet") {
+                        toast.message(
+                          `${r.name}: no changes since last check (quiet run skipped)`,
+                        );
+                      } else {
+                        toast.success(`Ran ${r.name}`);
+                      }
+                      await loadRuns();
+                    } catch {
+                      runRoutineNow(r.id);
+                    }
+                  }}
+                >
+                  Run check
+                </Btn>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {visibleRuns.length > 0 && (
+        <div className="b-card p-3 space-y-2">
+          <div
+            className="text-xs font-medium"
+            style={{ color: "var(--b-pitch-600)" }}
+          >
+            Recent schedule runs
+          </div>
+          <div className="space-y-1.5">
+            {visibleRuns.slice(0, 6).map((run) => (
+              <div
+                key={run.id}
+                className="flex items-center justify-between gap-2 text-xs px-2.5 py-1.5 rounded-(--b-radius-control)"
+                style={{ background: "var(--b-cement-100)" }}
+              >
+                <div className="min-w-0 flex items-center gap-2">
+                  <Badge
+                    tone={
+                      run.status === "quiet"
+                        ? "plain"
+                        : run.status === "failed"
+                          ? "danger"
+                          : "success"
+                    }
+                  >
+                    {run.status === "quiet" ? "Quiet" : run.status}
+                  </Badge>
+                  <span
+                    className="font-medium truncate"
+                    style={{ color: "var(--b-pitch)" }}
+                  >
+                    {run.routineName ?? run.routineId}
+                  </span>
+                  {run.summary && (
+                    <span
+                      className="truncate"
+                      style={{ color: "var(--b-pitch-500)" }}
+                    >
+                      {run.summary}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className="shrink-0 tabular-nums"
+                  style={{ color: "var(--b-pitch-500)" }}
+                >
+                  {new Date(run.createdAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

@@ -9,6 +9,8 @@ export type HqViewId =
   | "mod"
   | "product"
   | "database"
+  | "marketing"
+  | "social"
   | "apps"
   | "browser"
   | "settings";
@@ -81,6 +83,10 @@ export interface HqPerson {
   x: number;
   y: number;
   online: boolean;
+  /** Org chart manager id (another person or agent id). Unresolved escalations bubble up this line. */
+  reportsTo?: string | null;
+  /** Human-readable approval scope shown on the Org Chart inspector. */
+  authority?: string;
   /** What they may do for the whole company. Their `role` is only a job title. */
   permissions?: HqPermission[];
 }
@@ -126,6 +132,10 @@ export interface HqAgent {
   unread: boolean;
   task: string;
   avatarId?: string;
+  /** Org chart manager id (a person or another agent). */
+  reportsTo?: string | null;
+  /** Human-readable authority note shown on the Org Chart inspector. */
+  authority?: string;
   x: number;
   y: number;
 }
@@ -151,6 +161,20 @@ export interface ThreadReply {
   isAgent: boolean;
   time: string;
   text: string;
+  /** Dated source citations when an agent answers from the Company Brain. */
+  citations?: Array<{
+    path: string;
+    title: string;
+    updated: string;
+    repoId?: string;
+  }>;
+  /** Collapsible subagent execution trail (per LAWS/CHAT.md). */
+  steps?: Array<{
+    agent: string;
+    task: string;
+    outside?: boolean;
+    duration?: string;
+  }>;
   deliveryStatus?: DeliveryStatus;
 }
 
@@ -182,6 +206,20 @@ export interface ChatMessage {
   muted?: boolean;
   reminder?: string;
   taskId?: string;
+  /** Dated source citations when an agent answers from the Company Brain. */
+  citations?: Array<{
+    path: string;
+    title: string;
+    updated: string;
+    repoId?: string;
+  }>;
+  /** Collapsible subagent execution trail (per LAWS/CHAT.md). */
+  steps?: Array<{
+    agent: string;
+    task: string;
+    outside?: boolean;
+    duration?: string;
+  }>;
   deliveryStatus?: DeliveryStatus;
 }
 
@@ -270,6 +308,10 @@ export interface RoutineItem {
   target: string;
   status: string;
   enabled: boolean;
+  /** Skip posting to the channel when nothing changed since the previous run. */
+  skipQuietRuns?: boolean;
+  /** Lock deletes and archives behind Needs you approvals. */
+  nonDestructive?: boolean;
 }
 
 export interface AdTestItem {

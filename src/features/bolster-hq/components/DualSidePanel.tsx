@@ -15,6 +15,7 @@ import {
   updateDesignFrameApi,
 } from "../platform/bridge";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
+import { useGovernanceStore } from "../store/useGovernanceStore";
 import type { SidePanelTab } from "../types";
 import { FaIcon } from "./FaIcon";
 import { ResizeHandle } from "./ResizeHandle";
@@ -735,6 +736,28 @@ export function DualSidePanel() {
                   className="b-btn b-btn-secondary"
                 >
                   Run &amp; post to channel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target =
+                      browserUrl.trim() ||
+                      "https://staging.bolster.app/checkout";
+                    const pageId = `qa-${activeChannelId || "shared"}`;
+                    void useGovernanceStore.getState().attachBrowserSession({
+                      pageId,
+                      actorId: "qa",
+                      actorLabel: "@qa",
+                      source: "agent",
+                      url: target,
+                      step: `Verifying ${target}`,
+                    });
+                    useGovernanceStore.getState().openBrowserModal(pageId);
+                  }}
+                  className="b-btn b-btn-info-soft"
+                >
+                  <FaIcon name="cursor" className="w-3.5 h-3.5" />
+                  Co-browse in modal
                 </button>
               </div>
 

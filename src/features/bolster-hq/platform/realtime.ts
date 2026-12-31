@@ -9,6 +9,8 @@ export type RealtimeEvent =
   | "workflow_changed"
   | "mod_changed"
   | "product_changed"
+  | "marketing_changed"
+  | "social_changed"
   | "stuff_changed"
   | "models_changed"
   | "apps_changed"
@@ -18,7 +20,10 @@ export type RealtimeEvent =
   | "file_presence"
   | "file_comments"
   | "file_chat"
-  | "file_notice";
+  | "file_notice"
+  | "needs_you_updated"
+  | "governance_updated"
+  | "browser_session_updated";
 
 export const REALTIME_EVENTS: RealtimeEvent[] = [
   "connected",
@@ -27,6 +32,8 @@ export const REALTIME_EVENTS: RealtimeEvent[] = [
   "workflow_changed",
   "mod_changed",
   "product_changed",
+  "marketing_changed",
+  "social_changed",
   "stuff_changed",
   "models_changed",
   "apps_changed",
@@ -37,6 +44,9 @@ export const REALTIME_EVENTS: RealtimeEvent[] = [
   "file_comments",
   "file_chat",
   "file_notice",
+  "needs_you_updated",
+  "governance_updated",
+  "browser_session_updated",
 ];
 
 type Listener = (data: Record<string, unknown>) => void;

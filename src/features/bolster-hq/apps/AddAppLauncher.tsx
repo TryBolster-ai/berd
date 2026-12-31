@@ -8,6 +8,8 @@ import {
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { HqMark } from "../components/HqMark";
 import { useDatabases } from "../databases/useDatabases";
+import { useMarketing } from "../marketing/useMarketing";
+import { useSocial } from "../social/useSocial";
 import { makeNew } from "../files/drive/actions";
 import { useOffice } from "../files/hasOffice";
 import type { NewFileKind } from "../files/types";
@@ -675,6 +677,38 @@ export function AddAppLauncher({
                   style={{ color: "var(--b-pitch-600)" }}
                 />
                 Product
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeAppsView();
+                  useMarketing.getState().setAddDialogOpen(true);
+                }}
+                className="b-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-(--b-cement-100)"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                <FaIcon
+                  name="bolt"
+                  className="w-3.5 h-3.5"
+                  style={{ color: "var(--b-pitch-600)" }}
+                />
+                Marketing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  closeAppsView();
+                  useSocial.getState().setAddDialogOpen(true);
+                }}
+                className="b-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium transition hover:bg-(--b-cement-100)"
+                style={{ color: "var(--b-pitch)" }}
+              >
+                <FaIcon
+                  name="send"
+                  className="w-3.5 h-3.5"
+                  style={{ color: "var(--b-pitch-600)" }}
+                />
+                Social
               </button>
               <button
                 type="button"

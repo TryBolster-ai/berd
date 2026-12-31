@@ -108,6 +108,16 @@ export function addEntries(
       onSelect: open("product"),
     }),
     ...when(mayArrange, {
+      label: "Marketing",
+      icon: "bolt",
+      onSelect: open("marketing"),
+    }),
+    ...when(mayArrange, {
+      label: "Social",
+      icon: "send",
+      onSelect: open("social"),
+    }),
+    ...when(mayArrange, {
       label: "Database",
       icon: "database",
       onSelect: open("database"),

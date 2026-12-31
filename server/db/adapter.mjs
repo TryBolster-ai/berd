@@ -36,6 +36,7 @@ const SCHEMA_FILES = [
   "workspace-schema.sql",
   "products-schema.sql",
   "stuff-schema.sql",
+  "unified-ux-schema.sql",
 ];
 
 function parseJson(raw, fallback) {
@@ -453,8 +454,8 @@ export class UnifiedDbAdapter {
 
   async addMessageRow(db, threadKey, m, sortOrder) {
     await db.exec(
-      `INSERT INTO messages (id, thread_key, author, badge, is_agent, time_label, body, card_json, reactions_json, replies_json, pinned, saved, edited, muted, reminder, task_id, delivery_status, sort_order, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO messages (id, thread_key, author, badge, is_agent, time_label, body, card_json, steps_json, citations_json, reactions_json, replies_json, pinned, saved, edited, muted, reminder, task_id, delivery_status, sort_order, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET delivery_status = excluded.delivery_status`,
       [
         m.id,
@@ -465,6 +466,8 @@ export class UnifiedDbAdapter {
         m.time || "Just now",
         m.text || "",
         m.card ? JSON.stringify(m.card) : null,
+        m.steps ? JSON.stringify(m.steps) : null,
+        m.citations ? JSON.stringify(m.citations) : null,
         JSON.stringify(m.reactions || []),
         JSON.stringify(m.replies || []),
         m.pinned ? 1 : 0,
@@ -639,6 +642,8 @@ export class UnifiedDbAdapter {
         time: r.time_label,
         text: r.body,
         card: parseJson(r.card_json, undefined),
+        steps: parseJson(r.steps_json, undefined),
+        citations: parseJson(r.citations_json, undefined),
         reactions: parseJson(r.reactions_json, []),
         replies: parseJson(r.replies_json, []).map((reply) => ({
           ...reply,

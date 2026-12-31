@@ -5,6 +5,7 @@ import {
   useBolsterHqStore,
 } from "../store/useBolsterHqStore";
 import { FaIcon } from "./FaIcon";
+import { NeedsYouPanel } from "./NeedsYouPanel";
 
 export function MyDayView() {
   const currentUserId = useBolsterHqStore((s) => s.currentUserId);
@@ -172,6 +173,9 @@ export function MyDayView() {
             )}
           </div>
         </div>
+
+        {/* Unified Needs You / Working Now / Handled Inbox (Org Chart Bubble-Up) */}
+        <NeedsYouPanel activePersonId={activePersonId} />
 
         {/* Two-Column Freeform Daily Notepad + Synced Task List */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

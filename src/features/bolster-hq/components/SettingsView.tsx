@@ -8,7 +8,11 @@ import { ModsSettings } from "../mods/ModsSettings";
 import { lazy, useState } from "react";
 import { toast } from "sonner";
 import { loadTwice } from "../lib/loadTwice";
-import { detectRuntimePlatform, triggerRoutineRun } from "../platform/bridge";
+import {
+  copyToClipboard,
+  detectRuntimePlatform,
+  triggerRoutineRun,
+} from "../platform/bridge";
 import { useProducts } from "../products/useProducts";
 import { OpensLater } from "./OpensLater";
 import { HARNESS_DIRECTORY } from "../seedData";
@@ -22,7 +26,10 @@ import type {
   RetentionOption,
 } from "../types";
 import { PageNeeds } from "../apps/AppNeeds";
+import { openAppsMarketplace } from "../apps/useApps";
 import { useMay } from "../lib/permissions";
+import { useGovernanceStore } from "../store/useGovernanceStore";
+import { Badge, Btn, Choose, Input } from "../ui";
 import { MemberPermissions } from "./settings/MemberPermissions";
 import { VaultPanel } from "./settings/VaultPanel";
 import { FaIcon } from "./FaIcon";
@@ -914,6 +921,7 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
                 </div>
               )}
             </div>
+            <BrainSourcesAndMcpPanel />
             <IngestionLivePanel />
           </>
         )}
@@ -1566,6 +1574,206 @@ export function SettingsView({ onSwitchToClassicBerd }: SettingsViewProps) {
 
         {/* 12. MODS */}
         {section === "mods" && <ModsSettings />}
+      </div>
+    </div>
+  );
+}
+
+const CRAWL_CADENCES = [
+  { value: "6h", label: "Every 6 hours" },
+  { value: "24h", label: "Daily" },
+  { value: "7d", label: "Weekly" },
+] as const;
+
+/** Policy-only Brain sources summary, Website crawler, and External MCP server setup.
+    Individual app Brain sync toggles live solely in Apps to avoid duplicate controls. */
+function BrainSourcesAndMcpPanel() {
+  const brainSyncApps = useGovernanceStore((s) => s.brainSyncApps);
+  const websites = useGovernanceStore((s) => s.websites);
+  const mcpEndpoint = useGovernanceStore((s) => s.mcpEndpoint);
+  const addWebsiteSource = useGovernanceStore((s) => s.addWebsiteSource);
+  const [siteUrl, setSiteUrl] = useState("");
+  const [cadence, setCadence] = useState<string>("6h");
+
+  const snippets = [
+    {
+      label: "Claude Code",
+      code: `claude mcp add bolster-hq --transport http ${mcpEndpoint}`,
+    },
+    {
+      label: "Cursor",
+      code: JSON.stringify(
+        {
+          mcpServers: {
+            "bolster-hq": { url: mcpEndpoint },
+          },
+        },
+        null,
+        2,
+      ),
+    },
+    {
+      label: "Codex",
+      code: `codex mcp add bolster-hq --url ${mcpEndpoint}`,
+    },
+  ];
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+      {/* Synced Apps summary + Website crawler */}
+      <div className="b-card p-5 space-y-4">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="b-h text-sm">Synced knowledge sources</div>
+            <p
+              className="text-xs mt-0.5"
+              style={{ color: "var(--b-pitch-500)" }}
+            >
+              Manage app connectors in Apps; add public documentation or company
+              websites to crawl below.
+            </p>
+          </div>
+          <Btn
+            size="sm"
+            severity="secondary"
+            onClick={() => openAppsMarketplace()}
+          >
+            Manage in Apps
+          </Btn>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {brainSyncApps.length === 0 ? (
+            <span style={{ color: "var(--b-pitch-500)" }}>
+              No apps synced to Brain yet.
+            </span>
+          ) : (
+            brainSyncApps.map((id) => (
+              <Badge key={id} tone="info" icon="brain">
+                {id}
+              </Badge>
+            ))
+          )}
+        </div>
+
+        <div
+          className="pt-3 space-y-2"
+          style={{ borderTop: "1px solid var(--b-line-card)" }}
+        >
+          <div className="font-medium" style={{ color: "var(--b-pitch)" }}>
+            Website crawler
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex-1 min-w-44">
+              <Input
+                value={siteUrl}
+                onChange={(e) => setSiteUrl(e.target.value)}
+                placeholder="https://bolsterbuilt.com/pricing"
+              />
+            </div>
+            <div className="w-36">
+              <Choose
+                options={CRAWL_CADENCES}
+                value={cadence}
+                onChange={(v) => setCadence(v ?? "6h")}
+                searchable={false}
+              />
+            </div>
+            <Btn
+              size="sm"
+              severity="bolster"
+              disabled={!siteUrl.trim()}
+              action={async () => {
+                await addWebsiteSource(siteUrl, cadence);
+                setSiteUrl("");
+              }}
+            >
+              Add site
+            </Btn>
+          </div>
+          {websites.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              {websites.map((w) => (
+                <div
+                  key={w.id}
+                  className="px-2.5 py-1.5 rounded-(--b-radius-control) flex items-center justify-between gap-2"
+                  style={{ background: "var(--b-cement-100)" }}
+                >
+                  <span
+                    className="truncate font-mono text-[11px]"
+                    style={{ color: "var(--b-pitch)" }}
+                  >
+                    {w.url}
+                  </span>
+                  <Badge tone="plain">
+                    {w.cadence} · {w.pageCount}p
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* External MCP server setup */}
+      <div className="b-card p-5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="b-h text-sm">External MCP server</div>
+            <p
+              className="text-xs mt-0.5"
+              style={{ color: "var(--b-pitch-500)" }}
+            >
+              Connect external agents (Claude Code, Cursor, Codex) to your
+              RBAC-scoped Company Brain, skills, and browser co-browse leases.
+            </p>
+          </div>
+          <Badge tone="info">HTTP MCP</Badge>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            readOnly
+            value={mcpEndpoint}
+            aria-label="External MCP endpoint URL"
+            className="b-input flex-1 px-2.5 py-1.5 text-xs"
+            style={{ fontFamily: "var(--b-font-mono)" }}
+          />
+          <Btn
+            size="sm"
+            severity="secondary"
+            onClick={() =>
+              void copyToClipboard(mcpEndpoint).then((ok) =>
+                ok
+                  ? toast.success("Copied MCP endpoint")
+                  : toast.error("Could not copy"),
+              )
+            }
+          >
+            Copy URL
+          </Btn>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {snippets.map((snip) => (
+            <Btn
+              key={snip.label}
+              size="sm"
+              severity="secondary"
+              onClick={() =>
+                void copyToClipboard(snip.code).then((ok) =>
+                  ok
+                    ? toast.success(`Copied ${snip.label} MCP snippet`)
+                    : toast.error("Could not copy snippet"),
+                )
+              }
+            >
+              <FaIcon name="copy" className="w-3 h-3" />
+              Copy {snip.label} config
+            </Btn>
+          ))}
+        </div>
       </div>
     </div>
   );

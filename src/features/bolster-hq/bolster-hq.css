@@ -70,6 +70,7 @@
   --b-pitch-50: #f5f4f2;
 
   --b-yellow: #fbff00;
+  --b-bolster: var(--b-yellow);
   --b-yellow-50: #feffe6;
   /* Bolster's yellow and what is written on it, the same in dark mode. */
   --b-bolster: var(--b-yellow);
@@ -86,6 +87,7 @@
 
   --b-blueprint: #084bff;
   --b-blueprint-600: #003fe9;
+  --b-blueprint-400: #2b6bff;
   --b-blueprint-100: #cee4ff;
   --b-blueprint-50: #ebf5ff;
 
@@ -135,6 +137,7 @@
   --b-focus: #3969ff;
   --b-focus-glow: rgba(8, 75, 255, 0.15);
   --b-danger-ink: #c32121;
+  --b-success-ink: #15803d;
   --b-check: #084bff;
   --b-canvas-glow: rgba(8, 75, 255, 0.03);
 
@@ -232,6 +235,7 @@
   --b-focus: #6b93ff;
   --b-focus-glow: rgba(107, 147, 255, 0.24);
   --b-danger-ink: #eb8c8c;
+  --b-success-ink: #4ade80;
   --b-canvas-glow: rgba(107, 147, 255, 0.048);
 
   --b-shadow-xs: none;

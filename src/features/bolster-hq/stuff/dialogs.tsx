@@ -7,6 +7,8 @@ import { HqDialog } from "../components/HqDialog";
 import { InvitePeopleDialog } from "../components/InvitePeopleDialog";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
 import { DatabaseDialog } from "../databases/DatabaseDialog";
+import { AddMarketingDialog } from "../marketing/AddMarketingDialog";
+import { AddSocialDialog } from "../social/AddSocialDialog";
 import { hasFileServer } from "../files/api";
 import { FileIcon } from "../files/FileIcon";
 import { canMoveTo } from "../files/drive/moves";
@@ -48,7 +50,14 @@ export type StuffDialog =
   | { kind: "place"; id: string; title: string }
   | { kind: "existing"; into: string | null }
   | {
-      kind: "channel" | "list" | "website" | "product" | "database";
+      kind:
+        | "channel"
+        | "list"
+        | "website"
+        | "product"
+        | "marketing"
+        | "social"
+        | "database";
       into: string | null;
     };
 
@@ -220,6 +229,24 @@ export function StuffDialogs({
           onClose={onClose}
           // A new one is not loose by itself until it has a product manager.
           onAdded={(id) => put(`product:${id}`, dialog.into)}
+        />
+      );
+    case "marketing":
+      return (
+        <AddMarketingDialog
+          onClose={onClose}
+          onAdded={(id) => {
+            if (dialog.into) put(`marketing:${id}`, dialog.into);
+          }}
+        />
+      );
+    case "social":
+      return (
+        <AddSocialDialog
+          onClose={onClose}
+          onAdded={(id) => {
+            if (dialog.into) put(`social:${id}`, dialog.into);
+          }}
         />
       );
     case "database":

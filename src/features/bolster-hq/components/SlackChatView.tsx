@@ -1,5 +1,7 @@
 import { dmThreadKey } from "../lib/directMessages";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { cn } from "@/shared/lib/cn";
+import { Badge } from "../ui";
 import type { VoiceTarget } from "../hooks/useVoiceTranscription";
 import {
   canUserSeeAgent,
@@ -905,7 +907,18 @@ export function SlackChatView({
                                 />
                               </div>
                             ) : (
-                              <MessageText text={msg.text} />
+                              <>
+                                <MessageText text={msg.text} />
+                                {msg.steps && msg.steps.length > 0 && (
+                                  <MessageStepsTrail steps={msg.steps} />
+                                )}
+                                {msg.citations && msg.citations.length > 0 && (
+                                  <MessageCitations
+                                    citations={msg.citations}
+                                    onOpenBrain={() => openSettings("brain")}
+                                  />
+                                )}
+                              </>
                             )}
 
                             {msg.card && (
@@ -1474,5 +1487,125 @@ function ChannelSlot({
     </ModSlot>
   ) : (
     children
+  );
+}
+
+/** Collapsible subagent execution trail showing each subagent's identity and delegated task
+    (per LAWS/CHAT.md), keeping channels scannable by default while preserving full auditability. */
+function MessageStepsTrail({
+  steps,
+}: {
+  steps: NonNullable<ChatMessage["steps"]>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const agentsInvolved = Array.from(new Set(steps.map((s) => s.agent)));
+  return (
+    <div
+      className="mt-2 max-w-xl rounded-(--b-radius-control) overflow-hidden"
+      style={{
+        background: "var(--b-cement-100)",
+        border: "1px solid var(--b-line-card)",
+      }}
+    >
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        className="w-full px-2.5 py-1.5 text-xs flex items-center gap-2 text-left transition hover:bg-(--b-cement-200)"
+      >
+        <span className="w-4 h-4 grid place-items-center shrink-0">
+          <FaIcon
+            name="chevronRight"
+            className={cn(
+              "w-2.5 h-2.5 transition-transform duration-200 motion-reduce:transition-none",
+              expanded ? "rotate-90" : "rotate-0",
+            )}
+            style={{ color: "var(--b-pitch-500)" }}
+          />
+        </span>
+        <FaIcon
+          name="layers"
+          className="w-3 h-3 shrink-0"
+          style={{ color: "var(--b-blueprint)" }}
+        />
+        <span className="font-medium" style={{ color: "var(--b-pitch)" }}>
+          {steps.length} subagent {steps.length === 1 ? "step" : "steps"}
+        </span>
+        <span
+          className="truncate text-[11px]"
+          style={{ color: "var(--b-pitch-500)" }}
+        >
+          {agentsInvolved.join(" · ")}
+        </span>
+      </button>
+      {expanded && (
+        <div
+          className="px-3 py-2 space-y-1.5"
+          style={{
+            background: "var(--b-white)",
+            borderTop: "1px solid var(--b-line-card)",
+          }}
+        >
+          {steps.map((step) => (
+            <div
+              key={`${step.agent}-${step.task}`}
+              className="flex items-start justify-between gap-2 text-xs"
+            >
+              <div className="min-w-0 flex items-center flex-wrap gap-1.5">
+                <span
+                  className="font-medium"
+                  style={{ color: "var(--b-blueprint)" }}
+                >
+                  {step.agent}
+                </span>
+                {step.outside && <Badge tone="warn">Outside agent</Badge>}
+                <span style={{ color: "var(--b-pitch-700)" }}>{step.task}</span>
+              </div>
+              {step.duration && (
+                <span
+                  className="text-[11px] shrink-0 tabular-nums"
+                  style={{ color: "var(--b-pitch-500)" }}
+                >
+                  {step.duration}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Inline dated Brain citation chips attached to agent answers so teammates can verify
+    source freshness at a glance and jump straight to the Company Brain. */
+function MessageCitations({
+  citations,
+  onOpenBrain,
+}: {
+  citations: NonNullable<ChatMessage["citations"]>;
+  onOpenBrain: () => void;
+}) {
+  return (
+    <div className="mt-2 flex items-center flex-wrap gap-1.5">
+      {citations.map((cite) => (
+        <button
+          key={`${cite.path}-${cite.updated}`}
+          type="button"
+          onClick={onOpenBrain}
+          title={`Source: ${cite.path} (${cite.updated})`}
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium transition hover:opacity-85"
+          style={{
+            background: "var(--b-blueprint-50)",
+            color: "var(--b-blueprint)",
+            border: "1px solid var(--b-blueprint-100)",
+          }}
+        >
+          <FaIcon name="fileText" className="w-2.5 h-2.5 shrink-0" />
+          <span className="truncate max-w-44">{cite.title}</span>
+          <span className="opacity-70 tabular-nums">· {cite.updated}</span>
+        </button>
+      ))}
+    </div>
   );
 }
