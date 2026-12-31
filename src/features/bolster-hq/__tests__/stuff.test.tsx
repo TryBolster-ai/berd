@@ -810,11 +810,13 @@ describe("folders of Files in Stuff", () => {
     expect(
       screen.getByText("What you add goes in the folder “finance”."),
     ).toBeVisible();
+    // Found by their words: with a role, the name of every button in the marketplace is
+    // worked out first, which took this test past the limit of five seconds.
     const add = async (title: string) => {
-      if (!screen.queryByRole("button", { name: "Add a website" })) {
-        await user.click(screen.getByRole("button", { name: "Integrations" }));
+      if (!screen.queryByText("Add a website")) {
+        await user.click(screen.getByText("Integrations"));
       }
-      await user.click(screen.getByRole("button", { name: "Add a website" }));
+      await user.click(screen.getByText("Add a website"));
       const dialog = await screen.findByRole("dialog");
       const [url, name] = within(dialog).getAllByRole("textbox");
       await user.clear(name);
