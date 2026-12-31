@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { forwardCapiConversion } from "./capi.mjs";
 import { createMediaStorage } from "./mediaStorage.mjs";
 import {
+  esc,
   renderCreatorPortalHtml,
   renderPartnerPortalHtml,
   renderPixelJs,
@@ -22,7 +23,9 @@ async function readRawRequestText(req, readBody) {
   if (typeof req.on === "function") {
     return await new Promise((resolve, reject) => {
       const chunks = [];
-      req.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+      req.on("data", (c) =>
+        chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)),
+      );
       req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
       req.on("error", reject);
     });
@@ -65,10 +68,14 @@ export async function processMarketingConversion({
     0,
     Number(body.revenueUsd ?? body.value ?? body.amount ?? 0),
   );
-  const utmSource = String(body.utmSource || body.utm_source || "").toLowerCase();
+  const utmSource = String(
+    body.utmSource || body.utm_source || "",
+  ).toLowerCase();
   const utmCampaign = String(body.utmCampaign || body.utm_campaign || "");
   const utmContent = String(body.utmContent || body.utm_content || "");
-  const refCode = String(body.refCode || body.ref || "").trim().toLowerCase();
+  const refCode = String(body.refCode || body.ref || "")
+    .trim()
+    .toLowerCase();
   const clickId = String(body.clickId || body.fbclid || body.gclid || "");
   const clickSource = String(
     body.clickSource ||
@@ -254,6 +261,7 @@ export function createMarketingPublicRoutes({
   readBody,
   mediaStorage,
   broadcast,
+  signedOnly = false,
 }) {
   return async function handlePublicRoute({
     req,
@@ -302,11 +310,13 @@ export function createMarketingPublicRoutes({
       pathname === "/api/v1/marketing/oauth/callback"
     ) {
       const state = url.searchParams.get("state") || "";
-      const code = url.searchParams.get("code") || url.searchParams.get("auth_code") || "";
+      const code =
+        url.searchParams.get("code") || url.searchParams.get("auth_code") || "";
       const errParam = url.searchParams.get("error") || "";
       if (errParam) {
         res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(`<p>OAuth denied: ${errParam}</p>`);
+        // It comes from the address, so anyone can write a link with a script in it.
+        res.end(`<p>OAuth denied: ${esc(errParam)}</p>`);
         return true;
       }
       const completed = await oauth.completeOAuth({
@@ -375,6 +385,7 @@ export function createMarketingPublicRoutes({
         rawBody: rawText,
         signatureHeader: req.headers?.["stripe-signature"] || "",
         secret: webhookSecret,
+        signedOnly,
       });
       if (!sigCheck.ok) {
         sendJsonPublic(res, 400, { error: sigCheck.error });
@@ -449,7 +460,9 @@ export function createMarketingPublicRoutes({
         sendJsonPublic(res, 404, { error: "Marketing hub not found" });
         return true;
       }
-      const refCode = String(body.refCode || body.ref || "").trim().toLowerCase();
+      const refCode = String(body.refCode || body.ref || "")
+        .trim()
+        .toLowerCase();
       const evt = await store.recordEvent(hub.id, {
         eventType: String(body.eventType || "pageview"),
         sessionId: body.sessionId || "",
@@ -517,6 +530,10 @@ export function createMarketingPublicRoutes({
         return true;
       }
       sendCorsHeaders(res);
+      /* People outside the company upload these, and a drawing (SVG) can hold a script.
+         Opened on its own it would run as HQ. Shown in a page it never does. */
+      res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+      res.setHeader("X-Content-Type-Options", "nosniff");
       const range = req.headers.range;
       if (range && range.startsWith("bytes=")) {
         const [startStr, endStr] = range.slice(6).split("-");
@@ -582,9 +599,7 @@ export function createMarketingPublicRoutes({
               : [body];
           const uploaded = [];
           for (const item of items.slice(0, 12)) {
-            uploaded.push(
-              await mediaStorage.saveMediaAsync(item, s3Override),
-            );
+            uploaded.push(await mediaStorage.saveMediaAsync(item, s3Override));
           }
           const now = new Date().toISOString();
           const creatives = hit.hub.creatives.map((c) =>

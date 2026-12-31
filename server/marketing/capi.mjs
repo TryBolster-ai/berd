@@ -7,7 +7,9 @@ import crypto from "node:crypto";
  */
 
 export function sha256Normalized(value) {
-  const clean = String(value || "").trim().toLowerCase();
+  const clean = String(value || "")
+    .trim()
+    .toLowerCase();
   if (!clean) return "";
   return crypto.createHash("sha256").update(clean).digest("hex");
 }
@@ -35,12 +37,7 @@ function isLiveCredential(token) {
  * Builds spec-compliant CAPI payload and dispatches outbound HTTP when live tokens
  * are configured in Vault (or returns a verified sandbox delivery envelope).
  */
-export async function forwardCapiConversion({
-  hub,
-  account,
-  event,
-  vault,
-}) {
+export async function forwardCapiConversion({ hub, account, event, vault }) {
   const eventId = event.id || `evt_${crypto.randomBytes(6).toString("hex")}`;
   const eventTime = Math.floor(Date.now() / 1000);
   const emailHash = event.emailHash || sha256Normalized(event.email);
@@ -80,7 +77,9 @@ export async function forwardCapiConversion({
             ...(emailHash ? { em: [emailHash] } : {}),
             ...(phoneHash ? { ph: [phoneHash] } : {}),
             ...(event.clickId ? { fbc: event.clickId } : {}),
-            ...(event.sessionId ? { external_id: [sha256Normalized(event.sessionId)] } : {}),
+            ...(event.sessionId
+              ? { external_id: [sha256Normalized(event.sessionId)] }
+              : {}),
           },
           custom_data: {
             currency: event.currency || "USD",
@@ -128,7 +127,8 @@ export async function forwardCapiConversion({
         {
           ...(event.clickId ? { gclid: event.clickId } : {}),
           conversionAction: account.pixelId,
-          conversionDateTime: new Date().toISOString().replace("T", " ").slice(0, 19) + "+00:00",
+          conversionDateTime:
+            new Date().toISOString().replace("T", " ").slice(0, 19) + "+00:00",
           conversionValue: Number(event.revenueUsd || 0),
           currencyCode: event.currency || "USD",
           orderId: event.orderId || eventId,
@@ -138,7 +138,8 @@ export async function forwardCapiConversion({
       partialFailure: true,
     };
   } else if (account.platform === "bing") {
-    endpoint = "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/OfflineConversions";
+    endpoint =
+      "https://campaign.api.bingads.microsoft.com/CampaignManagement/v13/OfflineConversions";
     headers = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${accessToken}`,

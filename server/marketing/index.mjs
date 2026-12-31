@@ -15,6 +15,8 @@ export function createMarketing({
   broadcast,
   dataDir,
   enableScheduler = false,
+  /** Whether Stripe has to sign what it sends. Only off on someone's own computer. */
+  signedOnly = false,
 }) {
   const store = createMarketingStore(adapter);
   const mediaStorage = createMediaStorage(dataDir);
@@ -37,6 +39,7 @@ export function createMarketing({
     readBody,
     mediaStorage,
     broadcast,
+    signedOnly,
   });
   const agentTools = createMarketingAgentTools({ store, vault });
   const scheduler = enableScheduler

@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
-import { canSeeSocialHub, SOCIAL_PLATFORMS, summarizeSocialHub } from "./store.mjs";
+import {
+  canSeeSocialHub,
+  SOCIAL_PLATFORMS,
+  summarizeSocialHub,
+} from "./store.mjs";
 
 /**
  * MCP tools exposed to `@social-researcher`, `@social-manager`, and `@bolton`
@@ -66,7 +70,9 @@ export function createSocialAgentTools({ store, broadcast }) {
           id: `f-${crypto.randomBytes(4).toString("hex")}`,
           name: String(args.name).trim(),
           lifecycle: args.lifecycle || "new",
-          platforms: Array.isArray(args.platforms) ? args.platforms : ["linkedin"],
+          platforms: Array.isArray(args.platforms)
+            ? args.platforms
+            : ["linkedin"],
           savesLift: "+75%",
           assetDefault: args.assetDefault === "shoot" ? "shoot" : "auto",
           structureDefault: "single",

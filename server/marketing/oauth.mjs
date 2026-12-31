@@ -44,7 +44,8 @@ const OAUTH_CONFIGS = {
   tiktok: {
     label: "TikTok Ads",
     authorizeUrl: "https://business-api.tiktok.com/portal/auth",
-    tokenUrl: "https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/",
+    tokenUrl:
+      "https://business-api.tiktok.com/open_api/v1.3/oauth2/access_token/",
     scope: "ad.read,ad.write,reporting.read",
     clientIdEnv: "TIKTOK_APP_ID",
     clientSecretEnv: "TIKTOK_APP_SECRET",

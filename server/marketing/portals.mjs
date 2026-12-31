@@ -5,7 +5,7 @@
  * 3. Zero-login External Affiliate / Referral Partner Portal
  */
 
-function esc(val) {
+export function esc(val) {
   return String(val ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -13,6 +13,9 @@ function esc(val) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+/** Text as a value in a script of a page. "</script>" in it would end the script. */
+const inScript = (text) => JSON.stringify(text).replace(/</g, "\\u003c");
 
 /** Lightweight (<2KB) first-party browser attribution pixel for customer domains. */
 export function renderPixelJs(hubId, origin) {
@@ -173,7 +176,7 @@ export function renderCreatorPortalHtml(hub, creative, origin) {
     if(arr.some(function(f){return f.size>48*1024*1024;})){st.textContent="Keep each file under 48 MB.";return;}
     st.textContent="Uploading "+arr.length+" file"+(arr.length===1?"":"s")+"…";
     Promise.all(arr.map(readFile)).then(function(files){
-      return fetch(${JSON.stringify(uploadUrl)},{
+      return fetch(${inScript(uploadUrl)},{
         method:"POST",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify({files:files})
@@ -252,7 +255,7 @@ export function renderPartnerPortalHtml(hub, partner) {
 </div>
 <script>
   document.getElementById("copy").onclick=function(){
-    navigator.clipboard&&navigator.clipboard.writeText(${JSON.stringify(refLink)});
+    navigator.clipboard&&navigator.clipboard.writeText(${inScript(refLink)});
     this.textContent="Copied";
     var b=this;setTimeout(function(){b.textContent="Copy link";},1500);
   };

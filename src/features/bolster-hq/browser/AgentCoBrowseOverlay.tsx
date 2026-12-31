@@ -44,7 +44,7 @@ export function AgentCoBrowseBanner({
           className="w-2 h-2 rounded-full shrink-0"
           style={{
             background: isHuman
-              ? "var(--b-green)"
+              ? "var(--b-success-ink)"
               : isPaused
                 ? "var(--b-orange-900)"
                 : "var(--b-blueprint)",

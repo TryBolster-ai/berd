@@ -776,9 +776,7 @@ describe("how a change is made", () => {
     expect(dialog.getByText(/After \$10 it stops and asks/)).toBeVisible();
     expect(dialog.getByText(/after \$40 it stops and asks/)).toBeVisible();
     await user.click(dialog.getByLabelText("Checks"));
-    expect(
-      dialog.getAllByRole("option").map((o) => o.textContent),
-    ).toEqual([
+    expect(dialog.getAllByRole("option").map((o) => o.textContent)).toEqual([
       expect.stringContaining("As usual (Harbour One)"),
       expect.stringContaining("Harbour One"),
       expect.stringContaining("Quay One"),

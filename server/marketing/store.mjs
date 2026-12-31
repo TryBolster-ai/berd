@@ -82,7 +82,8 @@ function parseJson(raw, fallback) {
 
 export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
   const now = new Date().toISOString();
-  const baseDomain = domain.replace(/^https?:\/\//, "").replace(/\/$/, "") || "bolsterbuilt.com";
+  const baseDomain =
+    domain.replace(/^https?:\/\//, "").replace(/\/$/, "") || "bolsterbuilt.com";
 
   const accounts = [
     {
@@ -330,10 +331,35 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
         },
       ],
       shots: [
-        { id: "s-1", timecode: "0:00–0:03", visual: "Truck cab hook shot + audio snap", notes: "Shoot 3 hook takes back-to-back", done: true },
-        { id: "s-2", timecode: "0:03–0:14", visual: "Over-the-shoulder iPad screen recording of live interactive quote", notes: "Show optional upgrades toggling price live", done: true },
-        { id: "s-3", timecode: "0:14–0:24", visual: "Homeowner e-sign confirmation notification + deposit paid", notes: "Zoom into Stripe deposit badge", done: true },
-        { id: "s-4", timecode: "0:24–0:30", visual: "Direct-to-camera CTA with logo end card", notes: "Keep energy conversational, no teleprompter stiffness", done: true },
+        {
+          id: "s-1",
+          timecode: "0:00–0:03",
+          visual: "Truck cab hook shot + audio snap",
+          notes: "Shoot 3 hook takes back-to-back",
+          done: true,
+        },
+        {
+          id: "s-2",
+          timecode: "0:03–0:14",
+          visual:
+            "Over-the-shoulder iPad screen recording of live interactive quote",
+          notes: "Show optional upgrades toggling price live",
+          done: true,
+        },
+        {
+          id: "s-3",
+          timecode: "0:14–0:24",
+          visual: "Homeowner e-sign confirmation notification + deposit paid",
+          notes: "Zoom into Stripe deposit badge",
+          done: true,
+        },
+        {
+          id: "s-4",
+          timecode: "0:24–0:30",
+          visual: "Direct-to-camera CTA with logo end card",
+          notes: "Keep energy conversational, no teleprompter stiffness",
+          done: true,
+        },
       ],
       metrics: {
         spendUsd: 4920,
@@ -368,7 +394,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
         {
           id: "h-2a",
           label: "Hook A · UI Reveal",
-          visual: "Clean zoom onto interactive checkbox adding $8,400 cabinetry upgrade",
+          visual:
+            "Clean zoom onto interactive checkbox adding $8,400 cabinetry upgrade",
           line: "Homeowners upgrade themselves 38% of the time when you let them click.",
           overlay: "+24% AVG JOB SIZE",
           hookRate: 21.8,
@@ -383,9 +410,27 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
         },
       ],
       shots: [
-        { id: "s-21", timecode: "0:00–0:03", visual: "Hook contrast split-screen", notes: "Test bolder motion graphic opening", done: true },
-        { id: "s-22", timecode: "0:03–0:18", visual: "Live option picker toggling Good / Better / Best", notes: "Highlight real-time total climbing", done: true },
-        { id: "s-23", timecode: "0:18–0:28", visual: "Revenue chart + contractor quote testimonial", notes: "Subtitle synced with kinetic highlight", done: true },
+        {
+          id: "s-21",
+          timecode: "0:00–0:03",
+          visual: "Hook contrast split-screen",
+          notes: "Test bolder motion graphic opening",
+          done: true,
+        },
+        {
+          id: "s-22",
+          timecode: "0:03–0:18",
+          visual: "Live option picker toggling Good / Better / Best",
+          notes: "Highlight real-time total climbing",
+          done: true,
+        },
+        {
+          id: "s-23",
+          timecode: "0:18–0:28",
+          visual: "Revenue chart + contractor quote testimonial",
+          notes: "Subtitle synced with kinetic highlight",
+          done: true,
+        },
       ],
       metrics: {
         spendUsd: 2860,
@@ -427,8 +472,20 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
         },
       ],
       shots: [
-        { id: "s-31", timecode: "0:00–0:03", visual: "Founder walking past whiteboard", notes: "Natural office audio + lav mic", done: true },
-        { id: "s-32", timecode: "0:03–0:20", visual: "3-step onboarding walkthrough overlay", notes: "Show 14-day guarantee badge", done: true },
+        {
+          id: "s-31",
+          timecode: "0:00–0:03",
+          visual: "Founder walking past whiteboard",
+          notes: "Natural office audio + lav mic",
+          done: true,
+        },
+        {
+          id: "s-32",
+          timecode: "0:03–0:20",
+          visual: "3-step onboarding walkthrough overlay",
+          notes: "Show 14-day guarantee badge",
+          done: true,
+        },
       ],
       metrics: {
         spendUsd: 3580,
@@ -583,7 +640,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
         {
           id: "h-7a",
           label: "Hook A · Phone ping",
-          visual: "Phone lighting up: 'Homeowner viewed Kitchen Estimate 4 times'",
+          visual:
+            "Phone lighting up: 'Homeowner viewed Kitchen Estimate 4 times'",
           line: "Ever wonder if a homeowner even opened your quote? Watch this.",
           overlay: "OPENED 4x · JUST NOW",
           hookRate: 0,
@@ -598,9 +656,27 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
         },
       ],
       shots: [
-        { id: "s-71", timecode: "0:00–0:03", visual: "Record both 3s hooks in bright outdoor light", notes: "Vertical 9:16 native framing", done: true },
-        { id: "s-72", timecode: "0:03–0:15", visual: "Splice proven AD-104 screen demo body", notes: "Reuse editor template v3", done: false },
-        { id: "s-73", timecode: "0:15–0:24", visual: "Live notification ping + callback win", notes: "Add crisp SFX on ping", done: false },
+        {
+          id: "s-71",
+          timecode: "0:00–0:03",
+          visual: "Record both 3s hooks in bright outdoor light",
+          notes: "Vertical 9:16 native framing",
+          done: true,
+        },
+        {
+          id: "s-72",
+          timecode: "0:03–0:15",
+          visual: "Splice proven AD-104 screen demo body",
+          notes: "Reuse editor template v3",
+          done: false,
+        },
+        {
+          id: "s-73",
+          timecode: "0:15–0:24",
+          visual: "Live notification ping + callback win",
+          notes: "Add crisp SFX on ping",
+          done: false,
+        },
       ],
       metrics: {
         spendUsd: 0,
@@ -664,10 +740,12 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
       platform: "meta",
       format: "UGC Video",
       daysActive: 74,
-      hookText: "POV: You finish a full residential estimate before pulling out of the driveway.",
+      hookText:
+        "POV: You finish a full residential estimate before pulling out of the driveway.",
       angle: "Speed-to-quote in the field",
       landingUrl: "https://jobtread.com/demo",
-      notes: "Running 74 days straight — strong signal of profitable evergreen hook. Beat it with our live homeowner option-upgrade demo.",
+      notes:
+        "Running 74 days straight — strong signal of profitable evergreen hook. Beat it with our live homeowner option-upgrade demo.",
       savedAt: now,
     },
     {
@@ -676,10 +754,12 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
       platform: "youtube",
       format: "Founder Talking Head",
       daysActive: 52,
-      hookText: "Why the top 5% of trade shops never hand out a single-price PDF.",
+      hookText:
+        "Why the top 5% of trade shops never hand out a single-price PDF.",
       angle: "Good / Better / Best pricing psychology",
       landingUrl: "https://servicetitan.com",
-      notes: "High authority tone; counter with interactive self-serve pricing without 6-month enterprise onboarding.",
+      notes:
+        "High authority tone; counter with interactive self-serve pricing without 6-month enterprise onboarding.",
       savedAt: now,
     },
     {
@@ -688,10 +768,12 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
       platform: "x",
       format: "Sponsored Post",
       daysActive: 39,
-      hookText: "We timed 20 contractors building a $50K bathroom quote. Here's where 4 hours vanished.",
+      hookText:
+        "We timed 20 contractors building a $50K bathroom quote. Here's where 4 hours vanished.",
       angle: "Data-backed teardown thread",
       landingUrl: "https://ramp.com",
-      notes: "Native chart card gets huge bookmark rate on X — great template for our next X test.",
+      notes:
+        "Native chart card gets huge bookmark rate on X — great template for our next X test.",
       savedAt: now,
     },
     {
@@ -700,7 +782,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
       platform: "tiktok",
       format: "UGC Video",
       daysActive: 61,
-      hookText: "3 apps every solo contractor deletes after their first $1M year.",
+      hookText:
+        "3 apps every solo contractor deletes after their first $1M year.",
       angle: "Tool consolidation",
       landingUrl: "https://housecallpro.com",
       notes: "Listicle hook gets >40% thumbstop on TikTok Spark Ads.",
@@ -712,7 +795,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
     {
       id: "obj-1",
       source: "Sales call · Gong",
-      quote: "I already have 400 line items in Excel — switching software sounds like a weekend nightmare.",
+      quote:
+        "I already have 400 line items in Excel — switching software sounds like a weekend nightmare.",
       bucket: "Onboarding friction",
       frequency: 19,
       briefCount: 1,
@@ -720,7 +804,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
     {
       id: "obj-2",
       source: "Support ticket",
-      quote: "My crew in the field won't use anything complicated on their phones.",
+      quote:
+        "My crew in the field won't use anything complicated on their phones.",
       bucket: "Field simplicity",
       frequency: 14,
       briefCount: 0,
@@ -728,7 +813,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
     {
       id: "obj-3",
       source: "Meta ad comment",
-      quote: "Homeowners just take my detailed quote and shop it to a cheaper guy.",
+      quote:
+        "Homeowners just take my detailed quote and shop it to a cheaper guy.",
       bucket: "Price shopping",
       frequency: 27,
       briefCount: 1,
@@ -736,7 +822,8 @@ export function buildStarterMarketingData(name, domain = "bolsterbuilt.com") {
     {
       id: "obj-4",
       source: "G2 review",
-      quote: "Change orders always fall through the cracks and eat our profit margin.",
+      quote:
+        "Change orders always fall through the cracks and eat our profit margin.",
       bucket: "Margin protection",
       frequency: 11,
       briefCount: 1,
@@ -1006,11 +1093,7 @@ function hydrateHubDetails(hub) {
   const creatives = (hub.creatives || []).map((c, idx) => ({
     ...c,
     media: c.media ?? null,
-    assets: Array.isArray(c.assets)
-      ? c.assets
-      : c.media
-        ? [c.media]
-        : [],
+    assets: Array.isArray(c.assets) ? c.assets : c.media ? [c.media] : [],
     shareToken: c.shareToken || stableToken("cr", `${hub.id}:${c.id}`),
     retention:
       Array.isArray(c.retention) && c.retention.length > 0
@@ -1129,7 +1212,10 @@ export function summarizeHub(hub) {
     0,
   );
   const totalRevenue =
-    (hub.campaigns || []).reduce((sum, c) => sum + Number(c.revenueUsd || 0), 0) +
+    (hub.campaigns || []).reduce(
+      (sum, c) => sum + Number(c.revenueUsd || 0),
+      0,
+    ) +
     (hub.partners || []).reduce((sum, p) => sum + Number(p.revenueUsd || 0), 0);
   const connectedPlatforms = (hub.accounts || [])
     .filter((a) => a.status === "connected")
@@ -1153,7 +1239,8 @@ export function summarizeHub(hub) {
     targetCacUsd: hub.targetCacUsd,
     totalSpendUsd: Math.round(totalSpend),
     totalRevenueUsd: Math.round(totalRevenue),
-    blendedRoas: totalSpend > 0 ? Number((totalRevenue / totalSpend).toFixed(2)) : 0,
+    blendedRoas:
+      totalSpend > 0 ? Number((totalRevenue / totalSpend).toFixed(2)) : 0,
     connectedPlatforms,
     activeCreatives,
     pendingPayouts,

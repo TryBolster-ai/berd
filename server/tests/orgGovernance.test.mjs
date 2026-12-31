@@ -18,14 +18,22 @@ async function makeTempDb() {
     sqlitePath: path.join(dir, "hq.db"),
   });
   await db.init();
-  return { db, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  return {
+    db,
+    cleanup: () => fs.rmSync(dir, { recursive: true, force: true }),
+  };
 }
 
 test("resolveEscalationPath walks agent->agent->person and survives cycles", () => {
   const workspace = {
     people: [
       { id: "alex", name: "Alex Chen", handle: "@alex", reportsTo: null },
-      { id: "samira", name: "Samira Patel", handle: "@samira", reportsTo: "alex" },
+      {
+        id: "samira",
+        name: "Samira Patel",
+        handle: "@samira",
+        reportsTo: "alex",
+      },
     ],
     agents: [
       { id: "bolton", name: "Bolton", handle: "@bolton", reportsTo: "alex" },
@@ -55,7 +63,10 @@ test("OrgGovernanceService enforces financial hard-lock and scoped grants", asyn
     const policy = await gov.getPolicy();
     assert.equal(policy.financial, "ask");
 
-    await assert.rejects(() => gov.setTierPolicy("financial", "auto"), /hard-locked/i);
+    await assert.rejects(
+      () => gov.setTierPolicy("financial", "auto"),
+      /hard-locked/i,
+    );
     const updated = await gov.setTierPolicy("external", "auto");
     assert.equal(updated.external, "auto");
     assert.equal(classifyToolRisk("stripe.refund"), "financial");
@@ -72,7 +83,9 @@ test("OrgGovernanceService enforces financial hard-lock and scoped grants", asyn
 
     const workspace = {
       people: [{ id: "alex", name: "Alex Chen", handle: "@alex" }],
-      agents: [{ id: "sales", name: "Sales", handle: "@sales", reportsTo: "alex" }],
+      agents: [
+        { id: "sales", name: "Sales", handle: "@sales", reportsTo: "alex" },
+      ],
     };
 
     const item = await gov.createEscalation(
@@ -141,7 +154,9 @@ test("RoutineEngine skips unchanged quiet runs without spamming channel", async 
     );
     const engine = new RoutineEngine({
       db,
-      modelGateway: { complete: async () => ({ live: true, text: "All clear." }) },
+      modelGateway: {
+        complete: async () => ({ live: true, text: "All clear." }),
+      },
       brainCommit: async () => ({ commit: "abc1234" }),
     });
 
@@ -151,7 +166,9 @@ test("RoutineEngine skips unchanged quiet runs without spamming channel", async 
     const second = await engine.runRoutine("rtn-1", { triggerSource: "cron" });
     assert.equal(second.status, "quiet");
 
-    const msgs = await db.queryAll("SELECT id FROM messages WHERE thread_key = 'finance'");
+    const msgs = await db.queryAll(
+      "SELECT id FROM messages WHERE thread_key = 'finance'",
+    );
     assert.equal(msgs.length, 1);
   } finally {
     await db.close();

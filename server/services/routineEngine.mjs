@@ -141,7 +141,12 @@ export class RoutineEngine {
       if (this.broadcastEvent) {
         this.broadcastEvent(
           "routine_completed",
-          { runId, routineId: routine.id, status: "quiet", summary: quietSummary },
+          {
+            runId,
+            routineId: routine.id,
+            status: "quiet",
+            summary: quietSummary,
+          },
           null,
         );
       }

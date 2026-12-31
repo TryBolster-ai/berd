@@ -512,7 +512,7 @@ function ChiefOfStaffFrontDoor() {
               background:
                 chief.status === "working"
                   ? "var(--b-blueprint)"
-                  : "var(--b-green)",
+                  : "var(--b-success-ink)",
             }}
           />
         </span>

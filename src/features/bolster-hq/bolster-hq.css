@@ -70,7 +70,6 @@
   --b-pitch-50: #f5f4f2;
 
   --b-yellow: #fbff00;
-  --b-bolster: var(--b-yellow);
   --b-yellow-50: #feffe6;
   /* Bolster's yellow and what is written on it, the same in dark mode. */
   --b-bolster: var(--b-yellow);

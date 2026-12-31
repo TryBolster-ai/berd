@@ -109,7 +109,11 @@ export function signS3PutRequest({
 }
 
 export function getS3Config(override = null) {
-  const bucket = (override?.bucket || process.env.MARKETING_S3_BUCKET || "").trim();
+  const bucket = (
+    override?.bucket ||
+    process.env.MARKETING_S3_BUCKET ||
+    ""
+  ).trim();
   const accessKeyId = (
     override?.accessKeyId ||
     process.env.MARKETING_S3_ACCESS_KEY_ID ||
@@ -170,11 +174,13 @@ export function createMediaStorage(dataDir) {
     if (buf.length > 50 * 1024 * 1024) {
       throw new Error("File exceeds 50 MB upload limit");
     }
-    const rawMime = String(mimeType || "").toLowerCase().split(";")[0].trim();
+    const rawMime = String(mimeType || "")
+      .toLowerCase()
+      .split(";")[0]
+      .trim();
     const origExt = path.extname(String(filename || "")).toLowerCase();
     const ext =
-      ALLOWED_EXT.get(rawMime) ||
-      (EXT_TO_MIME.has(origExt) ? origExt : null);
+      ALLOWED_EXT.get(rawMime) || (EXT_TO_MIME.has(origExt) ? origExt : null);
     if (!ext) {
       throw new Error(
         "Unsupported media type (use MP4, MOV, WebM, PNG, JPG, WebP, or SVG)",

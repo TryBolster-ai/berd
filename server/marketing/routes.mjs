@@ -63,7 +63,9 @@ export function evaluateHubRules(hub) {
           Number(cmp.attributedRoas || 0) >= Number(rule.threshold || 3.8)
         ) {
           fired++;
-          const nextBudget = Math.round(Number(cmp.dailyBudgetUsd || 100) * 1.2);
+          const nextBudget = Math.round(
+            Number(cmp.dailyBudgetUsd || 100) * 1.2,
+          );
           triggers.push({
             ruleId: rule.id,
             ruleName: rule.name,
@@ -322,7 +324,9 @@ export function createMarketingRoutes({
         });
       }
       const now = new Date().toISOString();
-      const existing = (hub.accounts || []).find((a) => a.platform === platform);
+      const existing = (hub.accounts || []).find(
+        (a) => a.platform === platform,
+      );
       const nextAccount = {
         id: existing?.id || `acc-${platform}`,
         platform,
@@ -334,10 +338,7 @@ export function createMarketingRoutes({
           body.accountId !== undefined
             ? String(body.accountId)
             : existing?.accountId || "",
-        status:
-          body.status === "disconnected"
-            ? "disconnected"
-            : "connected",
+        status: body.status === "disconnected" ? "disconnected" : "connected",
         capiEnabled:
           body.capiEnabled !== undefined
             ? Boolean(body.capiEnabled)
@@ -373,7 +374,10 @@ export function createMarketingRoutes({
         angle: String(body.angle || ""),
         owner: String(body.owner || "@marketing"),
         creator: String(body.creator || "Unassigned"),
-        ratios: Array.isArray(body.ratios) && body.ratios.length ? body.ratios : ["9:16", "4:5"],
+        ratios:
+          Array.isArray(body.ratios) && body.ratios.length
+            ? body.ratios
+            : ["9:16", "4:5"],
         platforms:
           Array.isArray(body.platforms) && body.platforms.length
             ? body.platforms
@@ -608,7 +612,9 @@ export function createMarketingRoutes({
             ? {
                 ...c,
                 stage: "live",
-                platforms: Array.from(new Set([...(c.platforms || []), ...platforms])),
+                platforms: Array.from(
+                  new Set([...(c.platforms || []), ...platforms]),
+                ),
                 updatedAt: now,
               }
             : c,
@@ -750,7 +756,8 @@ export function createMarketingRoutes({
           stage: "brief",
           format: sw.format || "UGC Video",
           productionMode: "ugc",
-          angle: sw.angle || `Inspired by ${sw.brand} (${sw.daysActive}d active)`,
+          angle:
+            sw.angle || `Inspired by ${sw.brand} (${sw.daysActive}d active)`,
           owner: "@marketing",
           creator: "Assign creator",
           ratios: ["9:16", "4:5"],
@@ -770,8 +777,20 @@ export function createMarketingRoutes({
             },
           ],
           shots: [
-            { id: "s-1", timecode: "0:00–0:03", visual: "Record 3 opening hook takes", notes: sw.notes || "", done: false },
-            { id: "s-2", timecode: "0:03–0:18", visual: "Product proof demo + social proof", notes: "", done: false },
+            {
+              id: "s-1",
+              timecode: "0:00–0:03",
+              visual: "Record 3 opening hook takes",
+              notes: sw.notes || "",
+              done: false,
+            },
+            {
+              id: "s-2",
+              timecode: "0:03–0:18",
+              visual: "Product proof demo + social proof",
+              notes: "",
+              done: false,
+            },
           ],
           metrics: {
             spendUsd: 0,
@@ -846,8 +865,20 @@ export function createMarketingRoutes({
           },
         ],
         shots: [
-          { id: "s-1", timecode: "0:00–0:03", visual: "Quote customer objection on screen", notes: "", done: false },
-          { id: "s-2", timecode: "0:03–0:20", visual: "Visual proof dismantling objection", notes: "", done: false },
+          {
+            id: "s-1",
+            timecode: "0:00–0:03",
+            visual: "Quote customer objection on screen",
+            notes: "",
+            done: false,
+          },
+          {
+            id: "s-2",
+            timecode: "0:03–0:20",
+            visual: "Visual proof dismantling objection",
+            notes: "",
+            done: false,
+          },
         ],
         metrics: {
           spendUsd: 0,
@@ -931,7 +962,10 @@ export function createMarketingRoutes({
                     }
                   : {}),
                 ...(body.commissionPct !== undefined
-                  ? { commissionPct: Number(body.commissionPct) || p.commissionPct }
+                  ? {
+                      commissionPct:
+                        Number(body.commissionPct) || p.commissionPct,
+                    }
                   : {}),
                 ...(body.status ? { status: String(body.status) } : {}),
               }
@@ -1134,7 +1168,11 @@ export function createMarketingRoutes({
         );
         const updated = await store.save(hubId, { creatives });
         notify(hubId);
-        return reply(201, { hub: updated, media: uploaded[0], assets: uploaded });
+        return reply(201, {
+          hub: updated,
+          media: uploaded[0],
+          assets: uploaded,
+        });
       } catch (err) {
         return reply(400, {
           error: err instanceof Error ? err.message : "Upload failed",
@@ -1384,8 +1422,9 @@ export function createMarketingRoutes({
       const body = await readBody(req).catch(() => ({}));
       const topPartner = (hub.partners || [])[0];
       const topCreative =
-        (hub.creatives || []).find((c) => c.stage === "winner" || c.stage === "live") ||
-        (hub.creatives || [])[0];
+        (hub.creatives || []).find(
+          (c) => c.stage === "winner" || c.stage === "live",
+        ) || (hub.creatives || [])[0];
       const out = await processMarketingConversion({
         store,
         hub,
@@ -1484,7 +1523,9 @@ export function createMarketingRoutes({
           });
         }
       } else if (kind === "ai") {
-        const provider = ["nano_banana", "veo", "heygen"].includes(body.provider)
+        const provider = ["nano_banana", "veo", "heygen"].includes(
+          body.provider,
+        )
           ? body.provider
           : "nano_banana";
         cfg.aiProviders = {

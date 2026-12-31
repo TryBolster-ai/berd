@@ -907,8 +907,9 @@ export function createHqServer(adapter = db, options = {}) {
     readBody: (r) => readJsonBody(r),
     orgGovernance,
     broadcast: broadcastScopedEvent,
-    dataDir: DATA_ROOT,
-    enableScheduler: true,
+    dataDir: dataRoot,
+    enableScheduler: !options.disableScheduler,
+    signedOnly: requireAuth,
   });
   void marketing.ensureSchema().catch((err) => {
     console.error("[marketing] schema init failed:", err);
@@ -1171,32 +1172,6 @@ export function createHqServer(adapter = db, options = {}) {
         const proto = xfProto || "http";
         return `${proto}://${host}`;
       })();
-
-      // Unauthenticated read-only public Page link resolution
-      if (
-        req.method === "GET" &&
-        pathname.startsWith("/api/v1/public/pages/")
-      ) {
-        const token = decodeURIComponent(
-          pathname.slice("/api/v1/public/pages/".length),
-        );
-        const share = await orgGovernance.resolvePublicShare(token);
-        if (!share) return sendJson(res, 404, { error: "Public page not found" });
-        const fileRow = await adapter.queryOne(
-          "SELECT id, title, kind, updated_at FROM hq_files WHERE id = ? AND trashed_at IS NULL",
-          [share.fileId],
-        );
-        if (!fileRow) return sendJson(res, 404, { error: "Page no longer exists" });
-        return sendJson(res, 200, {
-          share,
-          page: {
-            id: fileRow.id,
-            title: fileRow.title,
-            kind: fileRow.kind,
-            updatedAt: fileRow.updated_at,
-          },
-        });
-      }
 
       const hook = await handleWebhook({
         req,
@@ -1593,7 +1568,8 @@ export function createHqServer(adapter = db, options = {}) {
         url,
         auth,
       });
-      if (socialReply) return sendJson(res, socialReply.status, socialReply.body);
+      if (socialReply)
+        return sendJson(res, socialReply.status, socialReply.body);
 
       if (
         await requests.handleRoute({
@@ -2782,12 +2758,14 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       if (req.method === "PUT" && pathname === "/api/v1/governance/policy") {
+        await mustBeAdmin(auth.userId, "change what needs approval");
         const body = await readJsonBody(req);
         const policy = await orgGovernance.setTierPolicy(body.tier, body.mode);
         return sendJson(res, 200, { ok: true, policy });
       }
 
       if (req.method === "POST" && pathname === "/api/v1/governance/grants") {
+        await mustBeAdmin(auth.userId, "let agents act without approval");
         const body = await readJsonBody(req);
         const actor = fullSnapshot?.people?.find((p) => p.id === auth.userId);
         const grant = await orgGovernance.createGrant({
@@ -2802,6 +2780,7 @@ export function createHqServer(adapter = db, options = {}) {
         req.method === "DELETE" &&
         pathname.startsWith("/api/v1/governance/grants/")
       ) {
+        await mustBeAdmin(auth.userId, "change what needs approval");
         const grantId = decodeURIComponent(
           pathname.slice("/api/v1/governance/grants/".length),
         );
@@ -2809,7 +2788,11 @@ export function createHqServer(adapter = db, options = {}) {
         return sendJson(res, 200, { ok: true, grants });
       }
 
-      if (req.method === "PUT" && pathname === "/api/v1/governance/brain-sync") {
+      if (
+        req.method === "PUT" &&
+        pathname === "/api/v1/governance/brain-sync"
+      ) {
+        await mustBeAdmin(auth.userId, "choose what goes in the Brain");
         const body = await readJsonBody(req);
         const brainSync = await orgGovernance.setBrainSyncApp(
           body.appId,
@@ -2820,6 +2803,7 @@ export function createHqServer(adapter = db, options = {}) {
       }
 
       if (req.method === "POST" && pathname === "/api/v1/governance/websites") {
+        await mustBeAdmin(auth.userId, "choose what goes in the Brain");
         const body = await readJsonBody(req);
         const brainSync = await orgGovernance.addWebsiteSource({
           url: body.url,
@@ -2847,6 +2831,14 @@ export function createHqServer(adapter = db, options = {}) {
         const id = decodeURIComponent(
           pathname.slice("/api/v1/needs-you/".length, -"/decide".length),
         );
+        /* Whoever it is for decides, or an admin. About money only an admin does:
+           people can change who reports to whom on the canvas, and with that who an
+           item is for. Anyone signed in used to be able to approve anything. */
+        const asked = await orgGovernance.findNeedsYou(id, fullSnapshot);
+        if (asked?.financial)
+          await mustBeAdmin(auth.userId, "approve payments");
+        else if (asked && asked.ownerId !== auth.userId)
+          await mustBeAdmin(auth.userId, "decide this for someone else");
         const body = await readJsonBody(req);
         const actor = fullSnapshot?.people?.find((p) => p.id === auth.userId);
         const result = await orgGovernance.decideEscalation({
@@ -2901,40 +2893,6 @@ export function createHqServer(adapter = db, options = {}) {
         return sendJson(res, 200, { ok: true, session });
       }
 
-      if (
-        pathname.startsWith("/api/v1/files/") &&
-        pathname.endsWith("/public-share")
-      ) {
-        const fileId = decodeURIComponent(
-          pathname.slice("/api/v1/files/".length, -"/public-share".length),
-        );
-        if (req.method === "GET") {
-          const share = await orgGovernance.getPublicShare(fileId);
-          return sendJson(res, 200, {
-            share,
-            publicUrl: share.token
-              ? `${requestOrigin}/api/v1/public/pages/${share.token}`
-              : null,
-          });
-        }
-        if (req.method === "PUT") {
-          const body = await readJsonBody(req);
-          const share = await orgGovernance.setPublicShare({
-            fileId,
-            enabled: Boolean(body.enabled),
-            requireEmail: Boolean(body.requireEmail),
-            actorId: auth.userId || "system",
-          });
-          return sendJson(res, 200, {
-            ok: true,
-            share,
-            publicUrl: share.token
-              ? `${requestOrigin}/api/v1/public/pages/${share.token}`
-              : null,
-          });
-        }
-      }
-
       if (req.method === "GET" && pathname === "/api/v1/ai/quotas") {
         const nowMs = Date.now();
         const fiveHoursAgo = new Date(nowMs - 5 * 3600_000).toISOString();
@@ -2950,15 +2908,33 @@ export function createHqServer(adapter = db, options = {}) {
           [weekAgo],
         );
         const map5h = new Map(
-          usage5h.map((r) => [String(r.provider || "").toLowerCase(), Number(r.tokens || 0)]),
+          usage5h.map((r) => [
+            String(r.provider || "").toLowerCase(),
+            Number(r.tokens || 0),
+          ]),
         );
         const mapWeek = new Map(
-          usageWeek.map((r) => [String(r.provider || "").toLowerCase(), Number(r.tokens || 0)]),
+          usageWeek.map((r) => [
+            String(r.provider || "").toLowerCase(),
+            Number(r.tokens || 0),
+          ]),
         );
         const caps = {
-          anthropic: { w5h: 500_000, wWeek: 4_000_000, label: "Claude subscription" },
-          openai: { w5h: 600_000, wWeek: 5_000_000, label: "ChatGPT subscription" },
-          google: { w5h: 1_000_000, wWeek: 8_000_000, label: "Gemini subscription" },
+          anthropic: {
+            w5h: 500_000,
+            wWeek: 4_000_000,
+            label: "Claude subscription",
+          },
+          openai: {
+            w5h: 600_000,
+            wWeek: 5_000_000,
+            label: "ChatGPT subscription",
+          },
+          google: {
+            w5h: 1_000_000,
+            wWeek: 8_000_000,
+            label: "Gemini subscription",
+          },
         };
         const quotas = Object.fromEntries(
           Object.entries(caps).map(([provider, cap]) => {

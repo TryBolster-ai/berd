@@ -67,7 +67,9 @@ test("Private per-user socials stay strictly redacted from manager roster", asyn
     assert.equal(accRes.status, 200);
     assert.ok(
       accRes.body.profile.accounts.some(
-        (a) => a.platform === "instagram" && a.handle === "@sarah_secret_personal_ig",
+        (a) =>
+          a.platform === "instagram" &&
+          a.handle === "@sarah_secret_personal_ig",
       ),
     );
 
@@ -85,13 +87,21 @@ test("Private per-user socials stay strictly redacted from manager roster", asyn
     assert.ok(listRes.body.hubs.length >= 1);
     const hubId = listRes.body.hubs[0].id;
 
-    const hubRes = await call("GET", `/api/v1/social/${hubId}`, undefined, "elena");
+    const hubRes = await call(
+      "GET",
+      `/api/v1/social/${hubId}`,
+      undefined,
+      "elena",
+    );
     assert.equal(hubRes.status, 200);
     const rosterJson = JSON.stringify(hubRes.body.roster);
 
     // Privacy invariant: private employee handles and raw voice rules NEVER appear in roster
     assert.equal(rosterJson.includes("@sarah_secret_personal_ig"), false);
-    assert.equal(rosterJson.includes("Never mention my secret pet project"), false);
+    assert.equal(
+      rosterJson.includes("Never mention my secret pet project"),
+      false,
+    );
     const sarahRow = hubRes.body.roster.find((r) => r.id === "sarah");
     assert.ok(sarahRow);
     assert.ok(sarahRow.connectedPlatforms.includes("instagram"));
@@ -196,7 +206,9 @@ test("Assigned posts escalate to target employee's Needs you and publish resolve
     assert.equal(postRes.body.escalation.ownerId, "sarah");
     assert.equal(postRes.body.escalation.category, "social");
 
-    const people = await db.queryAll("SELECT id, name, handle, reports_to FROM users");
+    const people = await db.queryAll(
+      "SELECT id, name, handle, reports_to FROM users",
+    );
     const ws = {
       people: people.map((p) => ({
         id: p.id,
@@ -226,13 +238,18 @@ test("Assigned posts escalate to target employee's Needs you and publish resolve
       after.pending.some((i) => i.id === postRes.body.escalation.id),
       false,
     );
-    assert.ok(
-      after.handled.some((i) => i.id === postRes.body.escalation.id),
-    );
+    assert.ok(after.handled.some((i) => i.id === postRes.body.escalation.id));
 
     // Anti-pod overlap warning exists on starter seed & fix-overlap clears it
-    const hubCheck = await call("GET", `/api/v1/social/${hubId}`, undefined, "elena");
-    const overlap = hubCheck.body.hub.posts.find((p) => p.id === "sp-elena-overlap");
+    const hubCheck = await call(
+      "GET",
+      `/api/v1/social/${hubId}`,
+      undefined,
+      "elena",
+    );
+    const overlap = hubCheck.body.hub.posts.find(
+      (p) => p.id === "sp-elena-overlap",
+    );
     assert.ok(overlap?.similarityWarning);
 
     const fixed = await call(
@@ -243,7 +260,8 @@ test("Assigned posts escalate to target employee's Needs you and publish resolve
     );
     assert.equal(fixed.status, 200);
     assert.equal(
-      fixed.body.hub.posts.find((p) => p.id === "sp-elena-overlap").similarityWarning,
+      fixed.body.hub.posts.find((p) => p.id === "sp-elena-overlap")
+        .similarityWarning,
       null,
     );
 
@@ -251,7 +269,10 @@ test("Assigned posts escalate to target employee's Needs you and publish resolve
     const rep = await call(
       "POST",
       `/api/v1/social/${hubId}/repurpose`,
-      { kind: "PR", input: "PR #512: instant e-sign deposits inside iPad estimates" },
+      {
+        kind: "PR",
+        input: "PR #512: instant e-sign deposits inside iPad estimates",
+      },
       "elena",
     );
     assert.equal(rep.status, 201);
@@ -286,10 +307,26 @@ test("Assigned posts escalate to target employee's Needs you and publish resolve
       },
       "elena",
     );
-    assert.ok(dupB.body.hub.posts.find((p) => p.id === dupA.body.post.id)?.similarityWarning);
-    assert.ok(dupB.body.hub.posts.find((p) => p.id === dupB.body.post.id)?.similarityWarning);
-    await call("POST", `/api/v1/social/${hubId}/posts/${dupA.body.post.id}/fix-overlap`, {}, "elena");
-    const cleared = await call("POST", `/api/v1/social/${hubId}/posts/${dupB.body.post.id}/fix-overlap`, {}, "elena");
+    assert.ok(
+      dupB.body.hub.posts.find((p) => p.id === dupA.body.post.id)
+        ?.similarityWarning,
+    );
+    assert.ok(
+      dupB.body.hub.posts.find((p) => p.id === dupB.body.post.id)
+        ?.similarityWarning,
+    );
+    await call(
+      "POST",
+      `/api/v1/social/${hubId}/posts/${dupA.body.post.id}/fix-overlap`,
+      {},
+      "elena",
+    );
+    const cleared = await call(
+      "POST",
+      `/api/v1/social/${hubId}/posts/${dupB.body.post.id}/fix-overlap`,
+      {},
+      "elena",
+    );
     assert.equal(
       cleared.body.hub.posts.filter((p) => Boolean(p.similarityWarning)).length,
       0,

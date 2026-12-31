@@ -197,7 +197,18 @@ const SEED_QUOTAS: Record<string, SubscriptionQuotaRecord> = {
   },
 };
 
-function rehydrateRouting(items: NeedsYouRecord[]): NeedsYouRecord[] {
+/** The invented items above are only for the demo workspace, whose people they name.
+    Real companies saw them as well while nothing waited for them, such as a refund to
+    approve, given to whoever leads the company. */
+function withoutDemoItems(items: NeedsYouRecord[]): NeedsYouRecord[] {
+  const isDemo = useBolsterHqStore
+    .getState()
+    .people.some((p) => p.id === SEED_NEEDS_YOU[0].ownerId);
+  return isDemo ? items : items.filter((i) => !i.id.startsWith("seed-"));
+}
+
+function rehydrateRouting(all: NeedsYouRecord[]): NeedsYouRecord[] {
+  const items = withoutDemoItems(all);
   const { people, agents } = useBolsterHqStore.getState();
   if (!people.length) return items;
   return items.map((item) => {
@@ -304,7 +315,7 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
       const handled =
         gov.needsYou.handled.length > 0 || gov.needsYou.pending.length > 0
           ? gov.needsYou.handled
-          : get().handled;
+          : withoutDemoItems(get().handled);
 
       const sessionMap: Record<string, BrowserDriverSession> = {};
       for (const s of sessionsRes.sessions ?? []) {
@@ -434,7 +445,7 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
   },
 
   decideEscalation: async (id, decision, trustScope = false) => {
-    const prevPending = get().pending;
+    const { pending: prevPending, handled, grants } = get();
     const target = prevPending.find((p) => p.id === id);
     if (!target) return;
 
@@ -500,8 +511,13 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
             ]
           : s.grants,
       }));
-    } catch {
-      // Keep optimistic state if offline, otherwise let user retry
+    } catch (err) {
+      /* It waits for them again. The server lets only some people decide, and what it
+         refused used to stay under "Handled" as approved while nothing happened. */
+      set({ pending: prevPending, handled, grants });
+      toast.error(
+        err instanceof Error ? err.message : "HQ could not save your decision",
+      );
     }
   },
 
@@ -518,8 +534,12 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
         { appId, enabled },
         baseUrl(),
       );
-    } catch {
-      // Keep optimistic toggle when running offline/local
+    } catch (err) {
+      // Only an admin may. It used to stay on, though nothing was saved.
+      set({ brainSyncApps: prev });
+      toast.error(
+        err instanceof Error ? err.message : "HQ could not save that",
+      );
     }
   },
 
@@ -548,6 +568,9 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
       }
       toast.success(`Added ${clean} to Brain crawl`);
     } catch (err) {
+      set((s) => ({
+        websites: s.websites.filter((w) => w.id !== optimistic.id),
+      }));
       toast.error(err instanceof Error ? err.message : "Could not add website");
     }
   },
@@ -652,6 +675,7 @@ export function connectGovernance() {
     if (state.people !== prev.people || state.agents !== prev.agents) {
       useGovernanceStore.setState((s) => ({
         pending: rehydrateRouting(s.pending),
+        handled: withoutDemoItems(s.handled),
       }));
     }
   });

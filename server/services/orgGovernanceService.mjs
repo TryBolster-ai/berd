@@ -60,8 +60,7 @@ export function resolveEscalationPath(workspace, originId) {
   }
 
   // Fallback to the top-level root person (CEO / first human with no manager)
-  const rootPerson =
-    people.find((p) => !p.reportsTo) || people[0] || null;
+  const rootPerson = people.find((p) => !p.reportsTo) || people[0] || null;
   if (rootPerson) {
     path.push({ id: rootPerson.id, kind: "person", name: rootPerson.name });
     return { path, ownerId: rootPerson.id, ownerName: rootPerson.name };
@@ -86,9 +85,7 @@ export function classifyToolRisk(toolName = "") {
   ) {
     return "external";
   }
-  if (
-    /create|update|write|remember|save|edit|assign|label|move/.test(name)
-  ) {
+  if (/create|update|write|remember|save|edit|assign|label|move/.test(name)) {
     return "internal";
   }
   return "read";
@@ -112,7 +109,9 @@ export class OrgGovernanceService {
 
   // ---------- 4-Tier Approval Policy ----------
   async getPolicy() {
-    const rows = await this.db.queryAll("SELECT tier, mode FROM approval_policy");
+    const rows = await this.db.queryAll(
+      "SELECT tier, mode FROM approval_policy",
+    );
     const policy = { ...DEFAULT_POLICY };
     for (const row of rows) {
       if (RISK_TIERS.includes(row.tier)) {
@@ -252,6 +251,17 @@ export class OrgGovernanceService {
     return { pending, handled: handled.slice(0, 30) };
   }
 
+  /** Who has to decide something and whether it is about money. Null when unknown. */
+  async findNeedsYou(id, workspace) {
+    const row = await this.db.queryOne(
+      "SELECT origin_agent_id, financial FROM needs_you_items WHERE id = ?",
+      [String(id || "")],
+    );
+    if (!row) return null;
+    const { ownerId } = resolveEscalationPath(workspace, row.origin_agent_id);
+    return { ownerId, financial: Boolean(row.financial) };
+  }
+
   async createEscalation(input, workspace) {
     const id = `ny_${crypto.randomBytes(5).toString("hex")}`;
     const now = new Date().toISOString();
@@ -264,7 +274,8 @@ export class OrgGovernanceService {
     const scope = String(input.scope || "#general").trim();
 
     // If a non-financial scoped grant already covers this room + tool, resolve immediately!
-    const autoTrusted = !financial && (await this.hasActiveGrant(scope, toolName));
+    const autoTrusted =
+      !financial && (await this.hasActiveGrant(scope, toolName));
 
     await this.db.exec(
       `INSERT INTO needs_you_items
@@ -295,7 +306,9 @@ export class OrgGovernanceService {
       ownerId: resolved.ownerId,
       ownerName: resolved.ownerName,
       escalationPath: resolved.path,
-      category: String(input.category || (financial ? "financial" : "external")),
+      category: String(
+        input.category || (financial ? "financial" : "external"),
+      ),
       kind: String(input.kind || (financial ? "Payment" : "Approval gate")),
       scope,
       toolName,
@@ -310,7 +323,14 @@ export class OrgGovernanceService {
     return created;
   }
 
-  async decideEscalation({ id, decision = "approve", trustScope = false, actorId, actorName, workspace }) {
+  async decideEscalation({
+    id,
+    decision = "approve",
+    trustScope = false,
+    actorId,
+    actorName,
+    workspace,
+  }) {
     const row = await this.db.queryOne(
       "SELECT * FROM needs_you_items WHERE id = ?",
       [String(id || "")],
@@ -318,6 +338,12 @@ export class OrgGovernanceService {
     if (!row) {
       const err = new Error("Escalation item not found");
       err.statusCode = 404;
+      throw err;
+    }
+    // Approving again would do again what was approved, such as paying someone.
+    if (row.status !== "pending") {
+      const err = new Error("This was already decided");
+      err.statusCode = 409;
       throw err;
     }
     const status = decision === "deny" ? "denied" : "approved";
@@ -356,7 +382,11 @@ export class OrgGovernanceService {
     }
 
     const feed = await this.listNeedsYou(workspace);
-    this.broadcastEvent?.("needs_you_updated", { id: row.id, status, execution });
+    this.broadcastEvent?.("needs_you_updated", {
+      id: row.id,
+      status,
+      execution,
+    });
     return { ok: true, id: row.id, status, grant, execution, ...feed };
   }
 
@@ -368,7 +398,9 @@ export class OrgGovernanceService {
     const sites = await this.db.queryAll(
       "SELECT id, url, cadence, page_count, last_synced_at FROM brain_website_sources ORDER BY url ASC",
     );
-    const enabledApps = appRows.filter((r) => Boolean(r.enabled)).map((r) => r.app_id);
+    const enabledApps = appRows
+      .filter((r) => Boolean(r.enabled))
+      .map((r) => r.app_id);
     return {
       enabledApps,
       websites: sites.map((s) => ({
@@ -419,7 +451,8 @@ export class OrgGovernanceService {
       "SELECT * FROM public_page_shares WHERE file_id = ?",
       [String(fileId || "")],
     );
-    if (!row) return { fileId, enabled: false, requireEmail: false, token: null };
+    if (!row)
+      return { fileId, enabled: false, requireEmail: false, token: null };
     return {
       fileId: row.file_id,
       enabled: Boolean(row.enabled),
@@ -441,7 +474,14 @@ export class OrgGovernanceService {
       `INSERT INTO public_page_shares (token, file_id, enabled, require_email, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(file_id) DO UPDATE SET enabled = excluded.enabled, require_email = excluded.require_email`,
-      [token, String(fileId), enabled ? 1 : 0, requireEmail ? 1 : 0, actorId || "system", now],
+      [
+        token,
+        String(fileId),
+        enabled ? 1 : 0,
+        requireEmail ? 1 : 0,
+        actorId || "system",
+        now,
+      ],
     );
     return this.getPublicShare(fileId);
   }

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { web } from "../files/webCard.mjs";
 
 /**
  * Pluggable Live Ad Network Push & Pull Adapters:
@@ -24,7 +25,9 @@ function looksLikeLiveToken(token) {
   if (!token || typeof token !== "string") return false;
   const trimmed = token.trim();
   if (trimmed.length < 16) return false;
-  if (/^(demo|test|mock|sandbox|placeholder|oauth_tok_|sk-test)/i.test(trimmed)) {
+  if (
+    /^(demo|test|mock|sandbox|placeholder|oauth_tok_|sk-test)/i.test(trimmed)
+  ) {
     return false;
   }
   return true;
@@ -58,7 +61,10 @@ async function pullLiveInsights(account, token) {
         : `act_${account.accountId}`;
       const url = `https://graph.facebook.com/v21.0/${encodeURIComponent(act)}/insights?fields=campaign_id,campaign_name,spend,impressions,clicks,actions,action_values&level=campaign&date_preset=last_30d`;
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
         signal: controller.signal,
       });
       if (!res.ok) return { ok: false, status: res.status };
@@ -106,7 +112,10 @@ async function pullLiveInsights(account, token) {
     if (account.platform === "x") {
       const url = `https://ads-api.x.com/12/stats/accounts/${encodeURIComponent(account.accountId)}?entity=CAMPAIGN&granularity=TOTAL&metric_groups=ENGAGEMENT,BILLING`;
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+        },
         signal: controller.signal,
       });
       if (!res.ok) return { ok: false, status: res.status };
@@ -115,7 +124,8 @@ async function pullLiveInsights(account, token) {
     }
 
     if (account.platform === "bing") {
-      const url = "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit";
+      const url =
+        "https://reporting.api.bingads.microsoft.com/Reporting/v13/GenerateReport/Submit";
       const res = await fetch(url, {
         method: "POST",
         headers: {
@@ -211,7 +221,8 @@ export async function pushCampaignToNetwork({
             objective_type: "CONVERSIONS",
             budget_mode: "BUDGET_MODE_DAY",
             budget: Number(campaign.dailyBudgetUsd || 100),
-            operation_status: campaign.status === "active" ? "ENABLE" : "DISABLE",
+            operation_status:
+              campaign.status === "active" ? "ENABLE" : "DISABLE",
           }),
           signal: controller.signal,
         },
@@ -265,7 +276,11 @@ async function syncSinglePlatform(account, hub, vault) {
   }
 
   const emqScore = account.capiEnabled
-    ? Number(Math.min(9.7, Math.max(8.4, (account.emqScore || 8.8) + 0.1)).toFixed(1))
+    ? Number(
+        Math.min(9.7, Math.max(8.4, (account.emqScore || 8.8) + 0.1)).toFixed(
+          1,
+        ),
+      )
     : Number(Math.min(7.2, Math.max(5.8, account.emqScore || 6.4)).toFixed(1));
 
   return {
@@ -316,16 +331,25 @@ export async function syncHubAccounts(hub, vault, targetAccountId = null) {
     if (!syncedPlatforms.has(cmp.platform) || cmp.status !== "active") {
       return cmp;
     }
-    const addSpend = Math.max(8, Math.round((cmp.dailyBudgetUsd || 100) * 0.04));
-    const addRev = Math.round(addSpend * Math.max(2.2, cmp.attributedRoas || 3.4));
+    const addSpend = Math.max(
+      8,
+      Math.round((cmp.dailyBudgetUsd || 100) * 0.04),
+    );
+    const addRev = Math.round(
+      addSpend * Math.max(2.2, cmp.attributedRoas || 3.4),
+    );
     const spendUsd = Math.round((cmp.spendUsd || 0) + addSpend);
     const revenueUsd = Math.round((cmp.revenueUsd || 0) + addRev);
     const conversions = (cmp.conversions || 0) + (addRev >= 350 ? 1 : 0);
     const attributedRoas =
-      spendUsd > 0 ? Number((revenueUsd / spendUsd).toFixed(2)) : cmp.attributedRoas;
+      spendUsd > 0
+        ? Number((revenueUsd / spendUsd).toFixed(2))
+        : cmp.attributedRoas;
     const platformRoas = Number((attributedRoas * 1.12).toFixed(2));
     const cpaUsd =
-      conversions > 0 ? Number((spendUsd / conversions).toFixed(2)) : cmp.cpaUsd;
+      conversions > 0
+        ? Number((spendUsd / conversions).toFixed(2))
+        : cmp.cpaUsd;
 
     const adSets = Array.isArray(cmp.adSets)
       ? cmp.adSets.map((as, idx) =>
@@ -516,45 +540,11 @@ export async function inspectSwipeUrl(rawUrl) {
     .replace(/[-_]+/g, " ")
     .replace(/\b\w/g, (m) => m.toUpperCase());
 
-  let title = "";
-  let description = "";
-  let thumbnail = "";
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3500);
-  try {
-    const res = await fetch(parsed.toString(), {
-      method: "GET",
-      headers: {
-        "User-Agent": "BolsterHQ-AdResearch/1.0",
-        Accept: "text/html,application/xhtml+xml",
-      },
-      signal: controller.signal,
-    });
-    if (res.ok) {
-      const html = (await res.text()).slice(0, 80_000);
-      const pickMeta = (prop) => {
-        const rx = new RegExp(
-          `<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']+)["']`,
-          "i",
-        );
-        const rxRev = new RegExp(
-          `<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${prop}["']`,
-          "i",
-        );
-        return (html.match(rx)?.[1] || html.match(rxRev)?.[1] || "").trim();
-      };
-      title =
-        pickMeta("og:title") ||
-        (html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || "").trim();
-      description = pickMeta("og:description") || pickMeta("description");
-      thumbnail = pickMeta("og:image");
-    }
-  } catch {
-    // Graceful fallback when URL blocks bots or environment is offline
-  } finally {
-    clearTimeout(timer);
-  }
+  /* Through the same reader as links in Files. It refuses addresses inside the company's
+     own network, which this could reach with a plain request. A site that blocks it
+     still gives an entry, only without its title and picture. */
+  const card = await web.card(parsed.href).catch(() => null);
+  const { title = "", description = "", image: thumbnail = "" } = card ?? {};
 
   return {
     ok: true,

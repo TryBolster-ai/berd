@@ -81,7 +81,11 @@ export function annotateSimilarityWarnings(posts) {
     (p) => p.taskKind !== "reply" && p.status !== "skipped",
   );
   return (posts || []).map((post) => {
-    if (post.taskKind === "reply" || post.status === "posted" || post.status === "skipped") {
+    if (
+      post.taskKind === "reply" ||
+      post.status === "posted" ||
+      post.status === "skipped"
+    ) {
       return { ...post, similarityWarning: null };
     }
     let warning = null;
@@ -111,9 +115,18 @@ export function learnVoiceRuleFromEdit(prevText, nextText) {
     return "Avoid exclamation marks — keep tone understated";
   }
 
-  const buzzwords = ["revolutionary", "game-changer", "disruptive", "synergy", "unlock"];
+  const buzzwords = [
+    "revolutionary",
+    "game-changer",
+    "disruptive",
+    "synergy",
+    "unlock",
+  ];
   for (const bw of buzzwords) {
-    if (before.toLowerCase().includes(bw) && !after.toLowerCase().includes(bw)) {
+    if (
+      before.toLowerCase().includes(bw) &&
+      !after.toLowerCase().includes(bw)
+    ) {
       return `Never use buzzword “${bw}”`;
     }
   }
@@ -121,14 +134,18 @@ export function learnVoiceRuleFromEdit(prevText, nextText) {
   if (after.length < before.length * 0.82) {
     return "Prefer tighter, shorter sentences";
   }
-  if (/\d+%|\$\d+|\d+ms|\d+s\b/i.test(after) && !/\d+%|\$\d+|\d+ms|\d+s\b/i.test(before)) {
+  if (
+    /\d+%|\$\d+|\d+ms|\d+s\b/i.test(after) &&
+    !/\d+%|\$\d+|\d+ms|\d+s\b/i.test(before)
+  ) {
     return "Lead with concrete numbers and timings";
   }
   return "Learned phrasing preference from recent edit";
 }
 
 export function buildStarterSocialData(domain = "bolsterbuilt.com") {
-  const cleanDomain = domain.replace(/^https?:\/\//, "").replace(/\/$/, "") || "bolsterbuilt.com";
+  const cleanDomain =
+    domain.replace(/^https?:\/\//, "").replace(/\/$/, "") || "bolsterbuilt.com";
   const now = new Date().toISOString();
 
   const formats = [
@@ -203,28 +220,32 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
   const hooks = [
     {
       id: "h1",
-      pattern: "We asked 40 contractors what broke their week — 37 said the same thing:",
+      pattern:
+        "We asked 40 contractors what broke their week — 37 said the same thing:",
       tag: "Data",
       lift: "4.1x",
       platforms: ["linkedin", "x"],
     },
     {
       id: "h2",
-      pattern: "Unpopular take: faster APIs didn’t lift checkout — clickable upgrades did.",
+      pattern:
+        "Unpopular take: faster APIs didn’t lift checkout — clickable upgrades did.",
       tag: "Contrarian",
       lift: "3.6x",
       platforms: ["x", "linkedin"],
     },
     {
       id: "h3",
-      pattern: "Watch a $48k kitchen quote go from walk-through to paid deposit in 58s.",
+      pattern:
+        "Watch a $48k kitchen quote go from walk-through to paid deposit in 58s.",
       tag: "Proof",
       lift: "4.4x",
       platforms: ["tiktok", "linkedin", "instagram"],
     },
     {
       id: "h4",
-      pattern: "Homeowners upgrade themselves 38% of the time when you let them click.",
+      pattern:
+        "Homeowners upgrade themselves 38% of the time when you let them click.",
       tag: "Myth bust",
       lift: "3.9x",
       platforms: ["linkedin", "x", "threads"],
@@ -237,7 +258,8 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       title: "Sunday quoting burnout",
       heat: "Hot",
       productTie: "60s interactive quotes",
-      angle: "Contractors lose bids because building spreadsheet quotes takes 4 days.",
+      angle:
+        "Contractors lose bids because building spreadsheet quotes takes 4 days.",
       source: "Sales calls",
     },
     {
@@ -245,7 +267,8 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       title: "Self-serve homeowner upgrades",
       heat: "Rising",
       productTie: "Clickable upgrades (+24%)",
-      angle: "Homeowners toggle cabinetry & tile options live without awkward upsells.",
+      angle:
+        "Homeowners toggle cabinetry & tile options live without awkward upsells.",
       source: "Ad AD-109",
     },
     {
@@ -253,7 +276,8 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       title: "Instant deposit vs checks",
       heat: "Hot",
       productTie: "E-sign + Stripe deposit",
-      angle: "Collecting deposits inside the quote link before leaving the driveway kills ghosting.",
+      angle:
+        "Collecting deposits inside the quote link before leaving the driveway kills ghosting.",
       source: "PR #412",
     },
     {
@@ -261,7 +285,8 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       title: "Jobsite offline reliability",
       heat: "Rising",
       productTie: "<16ms offline iPad",
-      angle: "Field software fails when LTE drops — offline-first edits protect trust on site.",
+      angle:
+        "Field software fails when LTE drops — offline-first edits protect trust on site.",
       source: "Changelog",
     },
   ];
@@ -275,7 +300,8 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       outlierViews: "38.4k",
       mult: "18x",
       extractedFormat: "Annotated jobsite cost card",
-      extractedHook: "Everyone quotes kitchens wrong — here’s the $6,400 item they miss:",
+      extractedHook:
+        "Everyone quotes kitchens wrong — here’s the $6,400 item they miss:",
       extracted: false,
     },
     {
@@ -303,12 +329,42 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
   ];
 
   const brandAccounts = [
-    { platform: "linkedin", handle: "company/bolsterbuilt", connected: true, vaultScoped: true },
-    { platform: "x", handle: "@BolsterBuilt", connected: true, vaultScoped: true },
-    { platform: "instagram", handle: "@bolsterbuilt", connected: true, vaultScoped: true },
-    { platform: "tiktok", handle: "@bolsterbuilt", connected: true, vaultScoped: true },
-    { platform: "youtube", handle: "@BolsterBuilt", connected: true, vaultScoped: true },
-    { platform: "threads", handle: "@bolsterbuilt", connected: false, vaultScoped: true },
+    {
+      platform: "linkedin",
+      handle: "company/bolsterbuilt",
+      connected: true,
+      vaultScoped: true,
+    },
+    {
+      platform: "x",
+      handle: "@BolsterBuilt",
+      connected: true,
+      vaultScoped: true,
+    },
+    {
+      platform: "instagram",
+      handle: "@bolsterbuilt",
+      connected: true,
+      vaultScoped: true,
+    },
+    {
+      platform: "tiktok",
+      handle: "@bolsterbuilt",
+      connected: true,
+      vaultScoped: true,
+    },
+    {
+      platform: "youtube",
+      handle: "@BolsterBuilt",
+      connected: true,
+      vaultScoped: true,
+    },
+    {
+      platform: "threads",
+      handle: "@bolsterbuilt",
+      connected: false,
+      vaultScoped: true,
+    },
   ];
 
   const posts = annotateSimilarityWarnings([
@@ -330,9 +386,18 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       hookId: "h1",
       firstComment: `https://${cleanDomain}/demo?ref=sarah`,
       slides: [
-        { title: "Why contractors lose bids Sunday night", body: "4 days waiting on a static PDF kills momentum." },
-        { title: "The 58-second interactive quote", body: "Homeowner taps upgrades live on their phone." },
-        { title: "Embedded e-sign + Stripe deposit", body: "Oakridge closed a $48k kitchen in the driveway." },
+        {
+          title: "Why contractors lose bids Sunday night",
+          body: "4 days waiting on a static PDF kills momentum.",
+        },
+        {
+          title: "The 58-second interactive quote",
+          body: "Homeowner taps upgrades live on their phone.",
+        },
+        {
+          title: "Embedded e-sign + Stripe deposit",
+          body: "Oakridge closed a $48k kitchen in the driveway.",
+        },
         { title: "See an interactive quote", body: "Link in first comment." },
       ],
       asset: { mode: "auto", kind: "PDF Carousel · 4 slides" },
@@ -354,7 +419,8 @@ export function buildStarterSocialData(domain = "bolsterbuilt.com") {
       structure: "single",
       targetAuthor: "@MattBuildShow",
       targetUrl: "https://www.linkedin.com/feed/",
-      targetContext: "“Still shocked how many remodelers wait 5 days to send a kitchen quote…”",
+      targetContext:
+        "“Still shocked how many remodelers wait 5 days to send a kitchen quote…”",
       text: "Spot on — saw the same across 40 GCs. Cutting turnaround under 2 minutes with live upgrades moved close rate way more than discounting.",
       updatedAt: now,
     },
@@ -681,7 +747,9 @@ export function summarizeSocialHub(hub, forUserId = null) {
   const myPending = forUserId
     ? pendingAll.filter((p) => p.personId === forUserId).length
     : pendingAll.length;
-  const postedCount = (hub.posts || []).filter((p) => p.status === "posted").length;
+  const postedCount = (hub.posts || []).filter(
+    (p) => p.status === "posted",
+  ).length;
   const risingFormats = (hub.formats || []).filter(
     (f) => f.lifecycle === "new" || f.lifecycle === "rising",
   ).length;
@@ -868,7 +936,10 @@ export function createSocialStore(adapter) {
         accounts: patch.accounts ?? base.accounts,
         voiceSummary: patch.voiceSummary ?? base.voiceSummary,
         voiceRules: (patch.voiceRules ?? base.voiceRules).slice(0, 16),
-        weeklyCap: Math.max(1, Math.min(14, Number(patch.weeklyCap ?? base.weeklyCap))),
+        weeklyCap: Math.max(
+          1,
+          Math.min(14, Number(patch.weeklyCap ?? base.weeklyCap)),
+        ),
       };
       const now = new Date().toISOString();
       if (existing) {
@@ -902,7 +973,9 @@ export function createSocialStore(adapter) {
     /** Privacy-safe roster summary for managers: readiness booleans + counts ONLY (zero credentials/handles/rules text). */
     async buildRedactedRoster(hub, people = []) {
       const roster = [];
-      const brandPosts = (hub.posts || []).filter((p) => p.personId === "brand");
+      const brandPosts = (hub.posts || []).filter(
+        (p) => p.personId === "brand",
+      );
       roster.push({
         id: "brand",
         kind: "brand",
@@ -916,17 +989,38 @@ export function createSocialStore(adapter) {
         voiceRuleCount: 5,
         weeklyCap: 10,
         weeklyUsed: brandPosts.filter((p) => p.status !== "skipped").length,
-        saves: brandPosts.reduce((s, p) => s + Number(p.metrics?.saves || 0), 0),
-        leads: brandPosts.reduce((s, p) => s + Number(p.metrics?.leads || 0), 0),
+        saves: brandPosts.reduce(
+          (s, p) => s + Number(p.metrics?.saves || 0),
+          0,
+        ),
+        leads: brandPosts.reduce(
+          (s, p) => s + Number(p.metrics?.leads || 0),
+          0,
+        ),
       });
 
       const list = people.length
         ? people
         : [
             { id: "priya", name: "Priya Patel", role: "CEO", initials: "PP" },
-            { id: "sarah", name: "Sarah Chen", role: "Lead engineer", initials: "SC" },
-            { id: "elena", name: "Elena Brooks", role: "Growth", initials: "EB" },
-            { id: "marcus", name: "Marcus Reed", role: "Field ops", initials: "MR" },
+            {
+              id: "sarah",
+              name: "Sarah Chen",
+              role: "Lead engineer",
+              initials: "SC",
+            },
+            {
+              id: "elena",
+              name: "Elena Brooks",
+              role: "Growth",
+              initials: "EB",
+            },
+            {
+              id: "marcus",
+              name: "Marcus Reed",
+              role: "Field ops",
+              initials: "MR",
+            },
             { id: "devon", name: "Devon Park", role: "Sales", initials: "DP" },
           ];
 
@@ -955,8 +1049,14 @@ export function createSocialStore(adapter) {
           voiceRuleCount: (prof.voiceRules || []).length,
           weeklyCap: prof.weeklyCap,
           weeklyUsed: userPosts.filter((x) => x.status !== "skipped").length,
-          saves: userPosts.reduce((s, x) => s + Number(x.metrics?.saves || 0), 0),
-          leads: userPosts.reduce((s, x) => s + Number(x.metrics?.leads || 0), 0),
+          saves: userPosts.reduce(
+            (s, x) => s + Number(x.metrics?.saves || 0),
+            0,
+          ),
+          leads: userPosts.reduce(
+            (s, x) => s + Number(x.metrics?.leads || 0),
+            0,
+          ),
         });
       }
       return roster;

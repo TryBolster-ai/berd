@@ -136,7 +136,9 @@ export function createSocialRoutes({
                       ? body.connected
                       : a.connected,
                   handle:
-                    typeof body.handle === "string" ? body.handle.trim() : a.handle,
+                    typeof body.handle === "string"
+                      ? body.handle.trim()
+                      : a.handle,
                 }
               : a,
           )
@@ -158,7 +160,9 @@ export function createSocialRoutes({
       const cur = await store.getPrivateProfile(personId);
       let voiceRules = cur.voiceRules || [];
       if (Array.isArray(body.voiceRules)) {
-        voiceRules = body.voiceRules.map((r) => String(r).trim()).filter(Boolean);
+        voiceRules = body.voiceRules
+          .map((r) => String(r).trim())
+          .filter(Boolean);
       } else if (body.addRule) {
         const clean = String(body.addRule).trim();
         if (clean && !voiceRules.includes(clean)) {
@@ -305,7 +309,8 @@ export function createSocialRoutes({
         return {
           ...f,
           lifecycle: nextLifecycle,
-          savesLift: avgSaves >= 50 ? `+${Math.min(99, avgSaves)}%` : f.savesLift,
+          savesLift:
+            avgSaves >= 50 ? `+${Math.min(99, avgSaves)}%` : f.savesLift,
         };
       });
       const updated = await store.save(hubId, { formats });
@@ -439,7 +444,9 @@ export function createSocialRoutes({
         thread: Array.isArray(body.thread) ? body.thread : undefined,
         asset: body.asset ?? null,
         targetAuthor: body.targetAuthor ? String(body.targetAuthor) : undefined,
-        targetContext: body.targetContext ? String(body.targetContext) : undefined,
+        targetContext: body.targetContext
+          ? String(body.targetContext)
+          : undefined,
         targetUrl: body.targetUrl ? String(body.targetUrl) : undefined,
         text,
         updatedAt: new Date().toISOString(),
@@ -485,8 +492,14 @@ export function createSocialRoutes({
           firstComment: `https://${hub.domain}/demo?ref=priya`,
           slides: [
             { title: "What just shipped", body: excerpt },
-            { title: "Why it matters", body: "Cuts turnaround from days to under a minute." },
-            { title: "Customer result", body: "Higher close rates and +24% average ticket." },
+            {
+              title: "Why it matters",
+              body: "Cuts turnaround from days to under a minute.",
+            },
+            {
+              title: "Customer result",
+              body: "Higher close rates and +24% average ticket.",
+            },
             { title: "Try it live", body: "Link in first comment." },
           ],
           asset: { mode: "auto", kind: "PDF Carousel · 4 slides" },
@@ -554,7 +567,9 @@ export function createSocialRoutes({
     }
 
     /* --- Post-level mutations: Edit (with Voice Memory learning), Publish, Fix Overlap --- */
-    const postMatch = tail.match(/^posts\/([^/]+)(?:\/(publish|fix-overlap))?$/);
+    const postMatch = tail.match(
+      /^posts\/([^/]+)(?:\/(publish|fix-overlap))?$/,
+    );
     if (postMatch) {
       const pid = decodeURIComponent(postMatch[1]);
       const action = postMatch[2] || "";
@@ -581,7 +596,10 @@ export function createSocialRoutes({
           await resolveNeedsYou(target.escalationId, "approve", personId);
         }
         notify(hubId);
-        const roster = await store.buildRedactedRoster(updated, await loadPeople());
+        const roster = await store.buildRedactedRoster(
+          updated,
+          await loadPeople(),
+        );
         return reply(200, { hub: updated, roster });
       }
 

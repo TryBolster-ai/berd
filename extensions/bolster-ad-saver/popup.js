@@ -58,16 +58,19 @@ $("save").addEventListener("click", async () => {
     hookText: $("hook").value.trim() || "Saved ad",
     angle: $("notes").value.trim() || "Saved via Chrome extension",
   };
-  chrome.runtime.sendMessage({ type: "BOLSTER_SAVE_AD", ad: payload }, (res) => {
-    btn.disabled = false;
-    if (res?.ok) {
-      st.className = "status ok";
-      st.textContent = "Saved to Bolster HQ Swipe File.";
-    } else {
-      st.className = "status err";
-      st.textContent = res?.error || "Could not save ad";
-    }
-  });
+  chrome.runtime.sendMessage(
+    { type: "BOLSTER_SAVE_AD", ad: payload },
+    (res) => {
+      btn.disabled = false;
+      if (res?.ok) {
+        st.className = "status ok";
+        st.textContent = "Saved to Bolster HQ Swipe File.";
+      } else {
+        st.className = "status err";
+        st.textContent = res?.error || "Could not save ad";
+      }
+    },
+  );
 });
 
 void init();

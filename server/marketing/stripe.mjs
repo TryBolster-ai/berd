@@ -15,7 +15,12 @@ export function verifyStripeWebhookSignature({
   signatureHeader,
   secret,
   toleranceSec = 300,
+  signedOnly = false,
 }) {
+  /* Without a secret nobody can tell who sent it. Everyone can reach this address, and
+     what comes in counts as revenue that partners are paid for. */
+  if (!secret && signedOnly)
+    return { ok: false, error: "Stripe's signing secret is not set up in HQ" };
   if (!secret) return { ok: true, mode: "unsigned_sandbox" };
   if (!signatureHeader || typeof signatureHeader !== "string") {
     return { ok: false, error: "Missing Stripe-Signature header" };
@@ -77,7 +82,10 @@ export function parseStripeAttributionEvent(stripeEvent) {
   );
   const revenueUsd = Number((amountCents / 100).toFixed(2));
   const email = String(
-    obj.customer_email || obj.customer_details?.email || obj.receipt_email || "",
+    obj.customer_email ||
+      obj.customer_details?.email ||
+      obj.receipt_email ||
+      "",
   );
 
   return {
@@ -94,7 +102,12 @@ export function parseStripeAttributionEvent(stripeEvent) {
     utmCampaign: String(meta.utm_campaign || ""),
     utmContent: String(meta.utm_content || ""),
     clickId: String(
-      meta.fbclid || meta.gclid || meta.ttclid || meta.msclkid || meta.click_id || "",
+      meta.fbclid ||
+        meta.gclid ||
+        meta.ttclid ||
+        meta.msclkid ||
+        meta.click_id ||
+        "",
     ),
     clickSource: String(
       meta.click_source ||
@@ -187,7 +200,8 @@ export async function executeStripeConnectPayout({
       return {
         ok: false,
         mode: "live",
-        error: json.error?.message || `Stripe transfer failed (HTTP ${res.status})`,
+        error:
+          json.error?.message || `Stripe transfer failed (HTTP ${res.status})`,
       };
     }
     return {
@@ -203,7 +217,8 @@ export async function executeStripeConnectPayout({
     return {
       ok: false,
       mode: "live",
-      error: err instanceof Error ? err.message : "Stripe transfer request failed",
+      error:
+        err instanceof Error ? err.message : "Stripe transfer request failed",
     };
   } finally {
     clearTimeout(timer);

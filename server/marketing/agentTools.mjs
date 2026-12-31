@@ -158,7 +158,11 @@ export function createMarketingAgentTools({ store, vault }) {
       async run(args = {}, ctx = {}) {
         const hub = await resolveHub(args.hubId, ctx.userId);
         if (!hub) return { error: "Marketing hub not found" };
-        const synced = await syncHubAccounts(hub, vault, args.accountId || null);
+        const synced = await syncHubAccounts(
+          hub,
+          vault,
+          args.accountId || null,
+        );
         await store.save(hub.id, {
           accounts: synced.accounts,
           campaigns: synced.campaigns,

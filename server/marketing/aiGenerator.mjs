@@ -101,7 +101,11 @@ export async function generateCreativeMediaAsset({
   const apiKey = await readProviderKey(vault, hub.id, provider);
 
   // 1. Live Nano Banana (Gemini Flash Image) when GEMINI_API_KEY is present
-  if (provider === "nano_banana" && apiKey && process.env.ENABLE_LIVE_AI_MEDIA === "1") {
+  if (
+    provider === "nano_banana" &&
+    apiKey &&
+    process.env.ENABLE_LIVE_AI_MEDIA === "1"
+  ) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 20_000);
     try {
@@ -147,7 +151,11 @@ export async function generateCreativeMediaAsset({
   }
 
   // 2. Live Veo 2/3 async video render when GEMINI_API_KEY is present
-  if (provider === "veo" && apiKey && process.env.ENABLE_LIVE_AI_MEDIA === "1") {
+  if (
+    provider === "veo" &&
+    apiKey &&
+    process.env.ENABLE_LIVE_AI_MEDIA === "1"
+  ) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
@@ -165,7 +173,12 @@ export async function generateCreativeMediaAsset({
       );
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.name) {
-        const previewB64 = buildBrandPreviewSvg({ hub, creative, provider, ratio });
+        const previewB64 = buildBrandPreviewSvg({
+          hub,
+          creative,
+          provider,
+          ratio,
+        });
         const asset = await mediaStorage.saveMediaAsync(
           {
             filename: `${creative.code.toLowerCase()}_veo_${ratio.replace(":", "x")}.svg`,
@@ -192,7 +205,11 @@ export async function generateCreativeMediaAsset({
   }
 
   // 3. Live HeyGen AI UGC Spokesperson video when HEYGEN_API_KEY is present
-  if (provider === "heygen" && apiKey && process.env.ENABLE_LIVE_AI_MEDIA === "1") {
+  if (
+    provider === "heygen" &&
+    apiKey &&
+    process.env.ENABLE_LIVE_AI_MEDIA === "1"
+  ) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12_000);
     try {
@@ -221,7 +238,12 @@ export async function generateCreativeMediaAsset({
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok && json.data?.video_id) {
-        const previewB64 = buildBrandPreviewSvg({ hub, creative, provider, ratio });
+        const previewB64 = buildBrandPreviewSvg({
+          hub,
+          creative,
+          provider,
+          ratio,
+        });
         const asset = await mediaStorage.saveMediaAsync(
           {
             filename: `${creative.code.toLowerCase()}_heygen_${ratio.replace(":", "x")}.svg`,

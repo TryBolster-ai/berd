@@ -190,7 +190,10 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
 
     // 1. Frame-accurate timecode comment + resolve
     const cmRes = await marketing.handleRoute({
-      req: { method: "POST", body: { sec: 4, text: "Swap caption font", author: "Elena" } },
+      req: {
+        method: "POST",
+        body: { sec: 4, text: "Swap caption font", author: "Elena" },
+      },
       pathname: `/api/v1/marketing/${hubId}/creatives/cr-1/comments`,
       auth: { userId: "elena" },
     });
@@ -211,7 +214,11 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
     const bulkRes = await marketing.handleRoute({
       req: {
         method: "POST",
-        body: { platforms: ["meta", "tiktok"], ratios: ["9:16", "4:5"], dailyBudgetUsd: 350 },
+        body: {
+          platforms: ["meta", "tiktok"],
+          ratios: ["9:16", "4:5"],
+          dailyBudgetUsd: 350,
+        },
       },
       pathname: `/api/v1/marketing/${hubId}/creatives/cr-1/bulk-launch`,
       auth: { userId: "elena" },
@@ -228,7 +235,9 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
       req: { method: "GET", headers: {} },
       res: portalRes,
       pathname: `/api/v1/marketing/public/creative/${creatorToken}`,
-      url: new URL(`http://127.0.0.1:4152/api/v1/marketing/public/creative/${creatorToken}`),
+      url: new URL(
+        `http://127.0.0.1:4152/api/v1/marketing/public/creative/${creatorToken}`,
+      ),
       requestOrigin: "http://127.0.0.1:4152",
     });
     assert.equal(handledHtml, true);
@@ -236,17 +245,25 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
     assert.equal(htmlOut.status, 200);
     assert.ok(htmlOut.body.toString("utf8").includes(hub.creatives[0].code));
 
-    const fakePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]).toString("base64");
+    const fakePng = Buffer.from([
+      137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4,
+    ]).toString("base64");
     const upRes = makeMockRes();
     await marketing.handlePublicRoute({
       req: {
         method: "POST",
         headers: {},
-        body: { filename: "take1.png", mimeType: "image/png", dataBase64: fakePng },
+        body: {
+          filename: "take1.png",
+          mimeType: "image/png",
+          dataBase64: fakePng,
+        },
       },
       res: upRes,
       pathname: `/api/v1/marketing/public/creative/${creatorToken}/upload`,
-      url: new URL(`http://127.0.0.1:4152/api/v1/marketing/public/creative/${creatorToken}/upload`),
+      url: new URL(
+        `http://127.0.0.1:4152/api/v1/marketing/public/creative/${creatorToken}/upload`,
+      ),
       requestOrigin: "http://127.0.0.1:4152",
     });
     const upOut = await upRes.result();
@@ -261,7 +278,9 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
       req: { method: "GET", headers: {} },
       res: pixRes,
       pathname: "/api/v1/marketing/pixel.js",
-      url: new URL(`http://127.0.0.1:4152/api/v1/marketing/pixel.js?hub=${hubId}`),
+      url: new URL(
+        `http://127.0.0.1:4152/api/v1/marketing/pixel.js?hub=${hubId}`,
+      ),
       requestOrigin: "http://127.0.0.1:4152",
     });
     const pixOut = await pixRes.result();
@@ -276,7 +295,12 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
       req: {
         method: "POST",
         headers: {},
-        body: { hubId, eventType: "click", refCode: partnerCode, clickId: "fb.1.123" },
+        body: {
+          hubId,
+          eventType: "click",
+          refCode: partnerCode,
+          clickId: "fb.1.123",
+        },
       },
       res: colRes,
       pathname: "/api/v1/marketing/collect",
@@ -333,7 +357,9 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
       req: { method: "GET", headers: {} },
       res: ptRes,
       pathname: `/api/v1/marketing/public/partner/${hub.partners[0].portalToken}`,
-      url: new URL(`http://127.0.0.1:4152/api/v1/marketing/public/partner/${hub.partners[0].portalToken}`),
+      url: new URL(
+        `http://127.0.0.1:4152/api/v1/marketing/public/partner/${hub.partners[0].portalToken}`,
+      ),
       requestOrigin: "http://127.0.0.1:4152",
     });
     const ptOut = await ptRes.result();
@@ -350,7 +376,10 @@ test("Marketing 9.5/10 engines: media upload, timecode comments, AI gen, bulk la
 
     // 7. Batch 500-ad/mo creative triage (bulk clone_v2 + approve)
     const batchRes = await marketing.handleRoute({
-      req: { method: "POST", body: { ids: ["cr-1", "cr-2"], action: "clone_v2" } },
+      req: {
+        method: "POST",
+        body: { ids: ["cr-1", "cr-2"], action: "clone_v2" },
+      },
       pathname: `/api/v1/marketing/${hubId}/creatives/bulk`,
       auth: { userId: "elena" },
     });
@@ -393,7 +422,10 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
 
     // 1. Live OAuth 2.0 start (with PKCE for X) + callback -> encrypted Vault storage
     const startRes = await marketing.handleRoute({
-      req: { method: "POST", body: { platform: "x", callbackOrigin: "http://127.0.0.1:4152" } },
+      req: {
+        method: "POST",
+        body: { platform: "x", callbackOrigin: "http://127.0.0.1:4152" },
+      },
       pathname: `/api/v1/marketing/${hubId}/oauth/start`,
       auth: { userId: "elena" },
     });
@@ -405,7 +437,9 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
       req: { method: "GET", headers: {} },
       res: cbRes,
       pathname: "/api/v1/marketing/oauth/callback",
-      url: new URL(`http://127.0.0.1:4152/api/v1/marketing/oauth/callback?state=${startRes.body.state}&code=sandbox_demo_code`),
+      url: new URL(
+        `http://127.0.0.1:4152/api/v1/marketing/oauth/callback?state=${startRes.body.state}&code=sandbox_demo_code`,
+      ),
       requestOrigin: "http://127.0.0.1:4152",
     });
     assert.equal((await cbRes.result()).status, 200);
@@ -414,7 +448,14 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
     // 2. Stripe HMAC-SHA256 `invoice.paid` webhook attribution + duplicate replay protection
     const whSecret = "whsec_test_bolster_999";
     await marketing.handleRoute({
-      req: { method: "POST", body: { kind: "stripe", webhookSecret: whSecret, secretKey: "sk_test_123" } },
+      req: {
+        method: "POST",
+        body: {
+          kind: "stripe",
+          webhookSecret: whSecret,
+          secretKey: "sk_test_123",
+        },
+      },
       pathname: `/api/v1/marketing/${hubId}/integrations/credentials`,
       auth: { userId: "elena" },
     });
@@ -430,17 +471,29 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
           amount_paid: 50000, // $500
           currency: "usd",
           customer_email: "buyer@remodel.co",
-          metadata: { hub_id: hubId, ref_code: partnerCode, utm_source: "meta", fbclid: "fb.1.777" },
+          metadata: {
+            hub_id: hubId,
+            ref_code: partnerCode,
+            utm_source: "meta",
+            fbclid: "fb.1.777",
+          },
         },
       },
     });
     const ts = Math.floor(Date.now() / 1000);
-    const sig = crypto.createHmac("sha256", whSecret).update(`${ts}.${stripeBody}`).digest("hex");
+    const sig = crypto
+      .createHmac("sha256", whSecret)
+      .update(`${ts}.${stripeBody}`)
+      .digest("hex");
 
     // Reject bad signature
     const badWh = makeMockRes();
     await marketing.handlePublicRoute({
-      req: { method: "POST", headers: { "stripe-signature": `t=${ts},v1=deadbeef` }, rawBody: stripeBody },
+      req: {
+        method: "POST",
+        headers: { "stripe-signature": `t=${ts},v1=deadbeef` },
+        rawBody: stripeBody,
+      },
       res: badWh,
       pathname: "/api/v1/marketing/webhooks/stripe",
       url: new URL("http://127.0.0.1:4152/api/v1/marketing/webhooks/stripe"),
@@ -451,7 +504,11 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
     // Accept verified HMAC signature
     const okWh = makeMockRes();
     await marketing.handlePublicRoute({
-      req: { method: "POST", headers: { "stripe-signature": `t=${ts},v1=${sig}` }, rawBody: stripeBody },
+      req: {
+        method: "POST",
+        headers: { "stripe-signature": `t=${ts},v1=${sig}` },
+        rawBody: stripeBody,
+      },
       res: okWh,
       pathname: "/api/v1/marketing/webhooks/stripe",
       url: new URL("http://127.0.0.1:4152/api/v1/marketing/webhooks/stripe"),
@@ -464,20 +521,30 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
     // Deduplicate replay
     const dupWh = makeMockRes();
     await marketing.handlePublicRoute({
-      req: { method: "POST", headers: { "stripe-signature": `t=${ts},v1=${sig}` }, rawBody: stripeBody },
+      req: {
+        method: "POST",
+        headers: { "stripe-signature": `t=${ts},v1=${sig}` },
+        rawBody: stripeBody,
+      },
       res: dupWh,
       pathname: "/api/v1/marketing/webhooks/stripe",
       url: new URL("http://127.0.0.1:4152/api/v1/marketing/webhooks/stripe"),
       requestOrigin: "http://127.0.0.1:4152",
     });
-    assert.equal(JSON.parse((await dupWh.result()).body.toString()).duplicate, true);
+    assert.equal(
+      JSON.parse((await dupWh.result()).body.toString()).duplicate,
+      true,
+    );
 
     const afterWhHub = await marketing.store.get(hubId);
     assert.equal(afterWhHub.partners[0].revenueUsd, beforePartnerRev + 500);
 
     // 3. Stripe Connect automated payout execution when approved in `Needs you`
     await marketing.handleRoute({
-      req: { method: "PATCH", body: { stripeConnectAccountId: "acct_1QBuildShow" } },
+      req: {
+        method: "PATCH",
+        body: { stripeConnectAccountId: "acct_1QBuildShow" },
+      },
       pathname: `/api/v1/marketing/${hubId}/partners/pt-1`,
       auth: { userId: "elena" },
     });
@@ -496,8 +563,22 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
       actorId: "priya",
       actorName: "Priya Patel",
       workspace: {
-        people: [{ id: "priya", name: "Priya Patel", handle: "@priya", reportsTo: null }],
-        agents: [{ id: "finance", name: "Finance", handle: "@finance", reportsTo: "priya" }],
+        people: [
+          {
+            id: "priya",
+            name: "Priya Patel",
+            handle: "@priya",
+            reportsTo: null,
+          },
+        ],
+        agents: [
+          {
+            id: "finance",
+            name: "Finance",
+            handle: "@finance",
+            reportsTo: "priya",
+          },
+        ],
       },
     });
     assert.equal(decided.status, "approved");
@@ -520,9 +601,15 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
       contentType: "video/mp4",
       bodyBuffer: Buffer.from("fake-mp4"),
     });
-    assert.ok(signed.headers.Authorization.startsWith("AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/"));
+    assert.ok(
+      signed.headers.Authorization.startsWith(
+        "AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/",
+      ),
+    );
 
-    const fakePng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]).toString("base64");
+    const fakePng = Buffer.from([
+      137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4,
+    ]).toString("base64");
     const batchDrop = makeMockRes();
     await marketing.handlePublicRoute({
       req: {
@@ -530,14 +617,26 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
         headers: {},
         body: {
           files: [
-            { filename: "hook-a.png", mimeType: "image/png", role: "hook", dataBase64: fakePng },
-            { filename: "body-demo.png", mimeType: "image/png", role: "body", dataBase64: fakePng },
+            {
+              filename: "hook-a.png",
+              mimeType: "image/png",
+              role: "hook",
+              dataBase64: fakePng,
+            },
+            {
+              filename: "body-demo.png",
+              mimeType: "image/png",
+              role: "body",
+              dataBase64: fakePng,
+            },
           ],
         },
       },
       res: batchDrop,
       pathname: `/api/v1/marketing/public/creative/${initialHub.creatives[0].shareToken}/upload`,
-      url: new URL(`http://127.0.0.1:4152/api/v1/marketing/public/creative/${initialHub.creatives[0].shareToken}/upload`),
+      url: new URL(
+        `http://127.0.0.1:4152/api/v1/marketing/public/creative/${initialHub.creatives[0].shareToken}/upload`,
+      ),
       requestOrigin: "http://127.0.0.1:4152",
     });
     const dropJson = JSON.parse((await batchDrop.result()).body.toString());
@@ -556,7 +655,11 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
     // 5. Chrome Extension 1-click Ad Save (reject invalid token, save with hub token)
     const badExt = makeMockRes();
     await marketing.handlePublicRoute({
-      req: { method: "POST", headers: { "x-bolster-extension-token": "wrong" }, body: { brand: "X" } },
+      req: {
+        method: "POST",
+        headers: { "x-bolster-extension-token": "wrong" },
+        body: { brand: "X" },
+      },
       res: badExt,
       pathname: "/api/v1/marketing/extension/save",
       url: new URL("http://127.0.0.1:4152/api/v1/marketing/extension/save"),
@@ -568,8 +671,16 @@ test("Marketing 10/10 engines: OAuth, Stripe HMAC webhook + Connect auto-payout,
     await marketing.handlePublicRoute({
       req: {
         method: "POST",
-        headers: { "x-bolster-extension-token": initialHub.commissionConfig.extensionToken },
-        body: { brand: "Jobber", platform: "meta", hookText: "Stop chasing unpaid invoices", url: "https://facebook.com/ads/library/?id=123" },
+        headers: {
+          "x-bolster-extension-token":
+            initialHub.commissionConfig.extensionToken,
+        },
+        body: {
+          brand: "Jobber",
+          platform: "meta",
+          hookText: "Stop chasing unpaid invoices",
+          url: "https://facebook.com/ads/library/?id=123",
+        },
       },
       res: okExt,
       pathname: "/api/v1/marketing/extension/save",
