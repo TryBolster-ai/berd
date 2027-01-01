@@ -1156,8 +1156,12 @@ describe("HomeView", () => {
     renderHomeViewWithTopBarActions();
     await screen.findByText("widget canvas");
 
+    // The top bar gets its buttons after the canvas is there, on a slow computer later.
+    const cleanUp = await screen.findByRole("button", {
+      name: "Clean up pins",
+    });
     expect(screen.queryByText("Clean up")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Clean up pins" }));
+    await user.click(cleanUp);
 
     expect(useHomeWidgetStore.getState().instances).toMatchObject([
       { id: "00000000-0000-0000-0000-000000000001", x: 384, y: 0, z: 2 },
