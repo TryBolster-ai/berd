@@ -39,7 +39,11 @@ export async function handleWebhook({ req, pathname, origin, workflows }) {
     if (!(err instanceof WorkflowError) || err.statusCode !== 404) throw err;
   }
   if (!events) return { status: 401, body: { error: "Not accepted" } };
-  for (const event of events) await workflows.engine.dispatch(event);
+  // Both may see an event again: when one fails, the sender is told, and sends it once more.
+  for (const event of events) {
+    await workflows.received(event);
+    await workflows.engine.dispatch(event);
+  }
   return { status: 202, body: { ok: true } };
 }
 

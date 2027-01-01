@@ -13,7 +13,8 @@ const TICK_MS = 30_000;
  *
  * `askAgent({ agentId, prompt, userId })`, `broadcast(event, data, canSee)` and
  * `appsChanged()`, for a tool that stops or starts to work, are passed in, so nothing in
- * this folder depends on the rest of the server.
+ * this folder depends on the rest of the server. Nor does it know who else wants to hear
+ * what connected tools send: `received(event)` gets each event besides the workflows.
  */
 export function createWorkflows({
   db,
@@ -21,6 +22,7 @@ export function createWorkflows({
   askAgent,
   broadcast,
   appsChanged,
+  received = async () => {},
 }) {
   const access = createAccess(db);
   const services = {};
@@ -50,6 +52,7 @@ export function createWorkflows({
   let timer = null;
   return {
     ...workflows,
+    received,
     agentTools: workflowAgentTools(workflows),
     apps: workflowApps({ registry, connections }),
     /** Only what people post starts a workflow; a workflow's own posts do not. */

@@ -495,6 +495,8 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
         pending: NeedsYouRecord[];
         handled: NeedsYouRecord[];
         grant?: ScopedGrantRecord | null;
+        /** What HQ did right after it was approved, such as paying a partner. */
+        execution?: { done?: string; error?: string } | null;
       }>(
         "POST",
         `/api/v1/needs-you/${encodeURIComponent(id)}/decide`,
@@ -511,6 +513,9 @@ export const useGovernanceStore = create<GovernanceState>((set, get) => ({
             ]
           : s.grants,
       }));
+      // The decision stands either way, so it must not look as if it was done.
+      if (res.execution?.error) toast.error(res.execution.error);
+      else if (res.execution?.done) toast.success(res.execution.done);
     } catch (err) {
       /* It waits for them again. The server lets only some people decide, and what it
          refused used to stay under "Handled" as approved while nothing happened. */
@@ -652,6 +657,10 @@ export function connectGovernance() {
   void useGovernanceStore.getState().refresh();
   void useGovernanceStore.getState().refreshQuotas();
 
+  // What happened while the connection was gone was missed.
+  const offConnected = onRealtime("connected", () => {
+    void useGovernanceStore.getState().refresh();
+  });
   const offNeeds = onRealtime("needs_you_updated", () => {
     void useGovernanceStore.getState().refresh();
   });
@@ -681,6 +690,7 @@ export function connectGovernance() {
   });
 
   return () => {
+    offConnected();
     offNeeds();
     offGov();
     offBrowser();

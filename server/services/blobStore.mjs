@@ -510,6 +510,21 @@ export class BlobStoreService {
     return row ? Number(row.size_bytes) : null;
   }
 
+  /** What it is, without its bytes. Null when there is none with that id. */
+  async about(id) {
+    const row = await this.db.queryOne(
+      "SELECT mime_type, size_bytes, category FROM blob_objects WHERE id = ?",
+      [blobIdOf(id)],
+    );
+    return (
+      row && {
+        mimeType: row.mime_type,
+        size: Number(row.size_bytes),
+        category: row.category,
+      }
+    );
+  }
+
   /** The bytes from `from` to `to`, both included, without reading the rest. */
   async getPart(id, from, to) {
     const row = await this.db.queryOne(

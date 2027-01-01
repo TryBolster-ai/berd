@@ -1,9 +1,5 @@
-/**
- * Public-facing marketing assets served directly by Bolster HQ:
- * 1. First-party tracking pixel JS (`pixel.js`) capturing UTMs, click IDs & `?ref=`
- * 2. Zero-login External UGC Creator Brief & Raw Video Upload Portal
- * 3. Zero-login External Affiliate / Referral Partner Portal
- */
+/* What Marketing shows to people without an account in HQ: the tag for the company's
+   website, the brief for a creator, and the page of a partner. */
 
 export function esc(val) {
   return String(val ?? "")
@@ -17,53 +13,47 @@ export function esc(val) {
 /** Text as a value in a script of a page. "</script>" in it would end the script. */
 const inScript = (text) => JSON.stringify(text).replace(/</g, "\\u003c");
 
-/** Lightweight (<2KB) first-party browser attribution pixel for customer domains. */
-export function renderPixelJs(hubId, origin) {
-  const safeHub = JSON.stringify(String(hubId || ""));
-  const safeOrigin = JSON.stringify(String(origin || "").replace(/\/$/, ""));
+/**
+ * The tag for the company's website. It remembers in the browser which ad or partner link
+ * somebody came by, for as long as the hub counts it, and tells HQ about clicks and what
+ * the website reports.
+ *
+ * The last link counts, whole: what an earlier one said is not mixed into it. Only coming
+ * by a link is a click. Every page that somebody read afterwards used to be one too, for
+ * the partner as well.
+ */
+export function renderPixelJs(hub, origin) {
   return `(function(){
-  var HUB=${safeHub},API=${safeOrigin}+"/api/v1/marketing";
-  var KEY="bolster_attr_"+HUB;
-  function qs(){var o={},p=new URLSearchParams(location.search);p.forEach(function(v,k){o[k]=v;});return o;}
-  function sid(){var k="bolster_sid";var s=localStorage.getItem(k);if(!s){s="s_"+Math.random().toString(36).slice(2)+Date.now().toString(36);localStorage.setItem(k,s);}return s;}
-  var q=qs(),prev={};
-  try{prev=JSON.parse(localStorage.getItem(KEY)||"{}");}catch(e){}
-  var clickId=q.fbclid||q.gclid||q.ttclid||q.msclkid||q.twclid||prev.clickId||"";
-  var clickSource=q.fbclid?"meta":q.gclid?"google":q.ttclid?"tiktok":q.msclkid?"bing":q.twclid?"x":(prev.clickSource||"");
-  var attr={
-    sessionId:sid(),
-    utmSource:q.utm_source||prev.utmSource||"",
-    utmMedium:q.utm_medium||prev.utmMedium||"",
-    utmCampaign:q.utm_campaign||prev.utmCampaign||"",
-    utmContent:q.utm_content||prev.utmContent||"",
-    refCode:q.ref||q.via||prev.refCode||"",
-    clickId:clickId,
-    clickSource:clickSource,
-    landingUrl:prev.landingUrl||location.href
-  };
-  try{localStorage.setItem(KEY,JSON.stringify(attr));}catch(e){}
+  var HUB=${inScript(hub.id)},API=${inScript(`${origin.replace(/\/$/, "")}/api/v1/marketing`)};
+  var KEY="bolster_attr_"+HUB,KEEP=${Number(hub.commissionConfig.cookieWindowDays) || 60}*864e5;
+  function read(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+  function keep(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+  function sid(){var s=read("bolster_sid");if(!s){s="s_"+(window.crypto&&crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36));keep("bolster_sid",s);}return s;}
+  var q=new URLSearchParams(location.search),clicks={fbclid:"meta",gclid:"google",ttclid:"tiktok",msclkid:"bing",twclid:"x",li_fat_id:"linkedin"};
+  var fresh={utmSource:q.get("utm_source")||"",utmCampaign:q.get("utm_campaign")||"",utmContent:q.get("utm_content")||"",refCode:q.get("ref")||q.get("via")||"",clickId:"",clickSource:""};
+  for(var k in clicks){if(q.get(k)){fresh.clickId=q.get(k);fresh.clickSource=clicks[k];break;}}
+  var isClick=!!(fresh.utmSource||fresh.refCode||fresh.clickId),attr={};
+  if(isClick){attr=fresh;attr.at=Date.now();keep(KEY,JSON.stringify(attr));}
+  else{try{attr=JSON.parse(read(KEY)||"{}");}catch(e){}if(!(Date.now()-attr.at<KEEP))attr={};}
+  attr.sessionId=sid();
   function send(path,body){
-    var url=API+path,payload=JSON.stringify(Object.assign({hubId:HUB},attr,body||{}));
-    if(navigator.sendBeacon){navigator.sendBeacon(url,new Blob([payload],{type:"application/json"}));}
-    else{fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:payload,keepalive:true}).catch(function(){});}
+    var text=JSON.stringify(Object.assign({hubId:HUB,pageUrl:location.href},attr,body));
+    /* As plain text: a browser asks before it sends JSON to another site, and a beacon does not wait for the answer. */
+    if(!(navigator.sendBeacon&&navigator.sendBeacon(API+path,text)))fetch(API+path,{method:"POST",body:text,keepalive:true,mode:"no-cors"}).catch(function(){});
   }
-  send("/collect",{eventType:(q.ref||clickId||q.utm_source)?"click":"pageview",pageUrl:location.href});
+  send("/collect",{eventType:isClick?"click":"pageview"});
   window.bolsterPixel={
-    attribution:function(){return attr;},
-    track:function(eventType,data){
-      if(eventType==="purchase"||eventType==="conversion"||eventType==="lead"){
-        send("/conversions",Object.assign({eventType:eventType},data||{}));
-      } else {
-        send("/collect",Object.assign({eventType:eventType},data||{}));
-      }
-    }
+    visitor:function(){return attr.sessionId;},
+    attribution:function(){return Object.assign({},attr);},
+    track:function(eventType,data){send("/collect",Object.assign({},data,{eventType:eventType}));}
   };
 })();`;
 }
 
-/** Zero-login UGC Creator Brief + Drag-and-Drop Raw Video Upload Portal. */
-export function renderCreatorPortalHtml(hub, creative, origin) {
-  const uploadUrl = `${origin.replace(/\/$/, "")}/api/v1/marketing/public/creative/${encodeURIComponent(creative.shareToken)}/upload`;
+/** The brief of a cut for a creator outside the company, who sends the footage back on the
+    same page. Whoever has the link can. */
+export function renderCreatorPortalHtml(hub, creative) {
+  const uploadUrl = `/api/v1/marketing/public/creative/${encodeURIComponent(creative.shareToken)}/upload`;
   const hooksHtml = (creative.hooks || [])
     .map(
       (h, i) => `
@@ -113,7 +103,7 @@ export function renderCreatorPortalHtml(hub, creative, origin) {
   .shot{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
   .shot:last-child{border-bottom:0}
   .tc{font-family:ui-monospace,monospace;font-size:12px;color:var(--blue);min-width:78px}
-  .drop{border:1.5px dashed var(--line);border-radius:10px;padding:24px;text-align:center;cursor:pointer;transition:.15s;background:var(--sub)}
+  .drop{display:block;border:1.5px dashed var(--line);border-radius:10px;padding:24px;text-align:center;cursor:pointer;transition:.15s;background:var(--sub)}
   .drop:hover,.drop.over{border-color:var(--blue)}
   .btn{margin-top:12px;display:inline-flex;align-items:center;justify-content:center;padding:9px 16px;border-radius:8px;border:0;font-weight:500;font-size:13px;background:var(--brand);color:var(--brand-ink);cursor:pointer}
   #status{margin-top:10px;font-size:12px}
@@ -131,30 +121,30 @@ export function renderCreatorPortalHtml(hub, creative, origin) {
   </div>
 
   <div class="card">
-    <h2>Opening 0–3s hooks (film back-to-back)</h2>
-    ${hooksHtml || '<div class="muted">No hook lines added yet.</div>'}
+    <h2>Hooks: the first three seconds. Film each of them</h2>
+    ${hooksHtml || '<div class="muted">No hooks yet.</div>'}
   </div>
 
   <div class="card">
     <h2>Shot list</h2>
-    ${shotsHtml || '<div class="muted">No shots added yet.</div>'}
+    ${shotsHtml || '<div class="muted">No shots yet.</div>'}
   </div>
 
   <div class="card">
-    <h2>Batch upload raw takes or final cuts</h2>
+    <h2>Send your footage</h2>
     <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
-      <label class="muted" for="role">Slot:</label>
+      <label class="muted" for="role">This is</label>
       <select id="role" style="background:var(--sub);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px">
-        <option value="hook">Opening hook take (0–3s)</option>
-        <option value="body">Main body / demo take</option>
-        <option value="cut" selected>Edited ad cut</option>
-        <option value="static">Static graphic variant</option>
+        <option value="hook">A hook</option>
+        <option value="body">The main part</option>
+        <option value="cut" selected>A finished cut</option>
+        <option value="static">A picture</option>
       </select>
     </div>
     <label class="drop" id="drop">
-      <input type="file" id="file" accept="video/*,image/*" multiple style="display:none" />
-      <div style="font-weight:500">Drop multiple MP4 / MOV / PNG files or click to browse</div>
-      <div class="muted" style="margin-top:4px">Batch uploads straight into ${esc(creative.code)} in Bolster HQ</div>
+      <input type="file" id="file" accept="video/mp4,video/quicktime,video/webm,image/png,image/jpeg,image/webp,image/gif" multiple style="display:none" />
+      <div style="font-weight:500">Drop videos and pictures here</div>
+      <div class="muted" style="margin-top:4px">Up to 200 MB each. They go straight to ${esc(hub.name)}</div>
       <div class="btn">Choose files</div>
     </label>
     <div id="status" class="muted"></div>
@@ -162,34 +152,23 @@ export function renderCreatorPortalHtml(hub, creative, origin) {
 </div>
 <script>
   var drop=document.getElementById("drop"),inp=document.getElementById("file"),st=document.getElementById("status"),roleEl=document.getElementById("role");
-  function readFile(file){
-    return new Promise(function(resolve,reject){
-      var r=new FileReader();
-      r.onload=function(){resolve({filename:file.name,mimeType:file.type||"video/mp4",role:roleEl.value,dataBase64:String(r.result||"").split(",")[1]||""});};
-      r.onerror=reject;
-      r.readAsDataURL(file);
-    });
+  var MOST=200*1024*1024;
+  function sendOne(file){
+    return fetch(${inScript(uploadUrl)}+"?name="+encodeURIComponent(file.name)+"&role="+roleEl.value,{method:"POST",headers:{"Content-Type":file.type},body:file})
+      .then(function(res){return res.json();}).then(function(d){if(!d.ok)throw new Error(d.error||"Upload failed");});
   }
+  /* One after the other, so that a dropped line costs one file and not all. */
   function uploadList(fileList){
-    var arr=Array.prototype.slice.call(fileList||[]);
-    if(!arr.length)return;
-    if(arr.some(function(f){return f.size>48*1024*1024;})){st.textContent="Keep each file under 48 MB.";return;}
-    st.textContent="Uploading "+arr.length+" file"+(arr.length===1?"":"s")+"…";
-    Promise.all(arr.map(readFile)).then(function(files){
-      return fetch(${inScript(uploadUrl)},{
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({files:files})
-      });
-    }).then(function(res){return res.json();}).then(function(d){
-      if(d.ok){
-        var count=(d.assets&&d.assets.length)||1;
-        st.style.color="var(--ok)";
-        st.textContent="Uploaded "+count+" file"+(count===1?"":"s")+" — synced to Bolster HQ.";
-      } else {
-        st.textContent=d.error||"Upload failed";
-      }
-    }).catch(function(){st.textContent="Network error uploading files.";});
+    var files=Array.prototype.slice.call(fileList||[]),done=0;
+    if(!files.length)return;
+    if(files.some(function(f){return f.size>MOST;})){st.textContent="Keep each file under 200 MB.";return;}
+    st.style.color="";
+    function next(){
+      if(done===files.length){st.style.color="var(--ok)";st.textContent=done===1?"Sent. Thank you!":"All "+done+" files are sent. Thank you!";return;}
+      st.textContent="Sending "+(done+1)+" of "+files.length+"…";
+      return sendOne(files[done]).then(function(){done++;return next();});
+    }
+    next().catch(function(e){st.textContent=files[done].name+" was not sent. "+(e.message||"Check your connection and try again.");});
   }
   inp.onchange=function(){uploadList(inp.files);};
   drop.ondragover=function(e){e.preventDefault();drop.classList.add("over");};
@@ -200,10 +179,19 @@ export function renderCreatorPortalHtml(hub, creative, origin) {
 </html>`;
 }
 
-/** Zero-login External Affiliate / Referral Partner Portal. */
+const payoutState = (pending, fmt) =>
+  !pending
+    ? "Payouts are sent after somebody approved them"
+    : `${fmt(pending.amountUsd)} ${pending.approved ? "is approved and will be paid" : "waits for approval"}`;
+
+/** What a partner did and is owed, for the partner. Whoever has the link sees it. */
 export function renderPartnerPortalHtml(hub, partner) {
   const refLink = `https://${hub.domain}/?ref=${encodeURIComponent(partner.code)}`;
-  const fmt = (n) => `$${Math.round(Number(n) || 0).toLocaleString("en-US")}`;
+  const fmt = (n) =>
+    new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency: hub.currency,
+    }).format(Number(n) || 0);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -230,7 +218,7 @@ export function renderPartnerPortalHtml(hub, partner) {
 <body>
 <div class="wrap">
   <div class="card">
-    <div class="muted">${esc(hub.name)} · ${esc(partner.tier)}</div>
+    <div class="muted">${[hub.name, partner.tier].filter(Boolean).map(esc).join(" · ")}</div>
     <h1>${esc(partner.name)}</h1>
     <div class="link-box" style="margin-top:14px">
       <code id="ref">${esc(refLink)}</code>
@@ -239,25 +227,21 @@ export function renderPartnerPortalHtml(hub, partner) {
   </div>
   <div class="grid">
     <div class="kpi"><div class="k-lbl">Clicks</div><div class="k-val">${Number(partner.clicks || 0).toLocaleString()}</div></div>
-    <div class="kpi"><div class="k-lbl">Conversions</div><div class="k-val">${Number(partner.conversions || 0).toLocaleString()}</div></div>
-    <div class="kpi"><div class="k-lbl">Attributed revenue</div><div class="k-val">${fmt(partner.revenueUsd)}</div></div>
-    <div class="kpi"><div class="k-lbl">Unpaid commission</div><div class="k-val" style="color:var(--ok)">${fmt(partner.unpaidCommissionUsd)}</div></div>
+    <div class="kpi"><div class="k-lbl">Payments</div><div class="k-val">${Number(partner.conversions || 0).toLocaleString()}</div></div>
+    <div class="kpi"><div class="k-lbl">Sold through you</div><div class="k-val">${fmt(partner.revenueUsd)}</div></div>
+    <div class="kpi"><div class="k-lbl">Not paid to you yet</div><div class="k-val" style="color:var(--ok)">${fmt(partner.unpaidCommissionUsd)}</div></div>
   </div>
   <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <div>
-        <div style="font-weight:500">Payout status</div>
-        <div class="muted">${partner.status === "payout_queued" ? "Queued for finance approval" : "Active — paid monthly after approval"} · Total paid ${fmt(partner.paidCommissionUsd)}</div>
-      </div>
-      <span class="muted">${Number(hub.commissionConfig?.cookieWindowDays || 60)}-day attribution window</span>
-    </div>
+    <div style="font-weight:500">${payoutState(partner.pendingPayout, fmt)}</div>
+    <div class="muted">${fmt(partner.paidCommissionUsd)} paid to you so far. Somebody who buys within ${Number(hub.commissionConfig.cookieWindowDays)} days of your link counts.</div>
   </div>
 </div>
 <script>
   document.getElementById("copy").onclick=function(){
-    navigator.clipboard&&navigator.clipboard.writeText(${inScript(refLink)});
-    this.textContent="Copied";
-    var b=this;setTimeout(function(){b.textContent="Copy link";},1500);
+    var b=this;
+    navigator.clipboard.writeText(${inScript(refLink)}).then(function(){
+      b.textContent="Copied";setTimeout(function(){b.textContent="Copy link";},1500);
+    });
   };
 </script>
 </body>

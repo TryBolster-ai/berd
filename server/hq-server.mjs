@@ -499,8 +499,17 @@ export function createHqServer(adapter = db, options = {}) {
   /* For services that post on their own. Messages and tasks go only to people who
      can open the channel, and only events that are fine for everyone pass besides
      those. No page listens for the rest, and several carried private goals, file
-     names and answers to every signed-in person. */
-  const FOR_EVERYONE = ["user_upserted", "brand_updated"];
+     names and answers to every signed-in person.
+
+     Of what waits for somebody and of the rules about it, pages are only told that it
+     changed, and read again what they may see. Both used to be left out here, so what an
+     agent or a colleague asked for came up only after a reload. */
+  const FOR_EVERYONE = [
+    "user_upserted",
+    "brand_updated",
+    "browser_session_updated",
+  ];
+  const ONLY_THAT = ["needs_you_updated", "governance_updated"];
   const announce = async (event, data) => {
     const channelId =
       event === "message_created"
@@ -511,6 +520,7 @@ export function createHqServer(adapter = db, options = {}) {
     if (!channelId) {
       if (event === "task_upserted" || FOR_EVERYONE.includes(event))
         broadcastScopedEvent(event, data);
+      else if (ONLY_THAT.includes(event)) broadcastScopedEvent(event, {});
       return;
     }
     const channel = await adapter.getChannel(channelId);
@@ -750,6 +760,7 @@ export function createHqServer(adapter = db, options = {}) {
         fullSnapshot: await adapter.loadWorkspaceSnapshot(),
       }),
     appsChanged: () => apps.changed(),
+    received: (event) => marketing.received(event),
   });
   const desktopUpdater = createDesktopUpdater({
     connections: workflows.connections,
@@ -903,13 +914,14 @@ export function createHqServer(adapter = db, options = {}) {
   });
   const marketing = createMarketing({
     adapter,
-    vault,
+    connections: workflows.connections,
+    may: mayDo,
+    complete: (request) => modelGateway.complete(request),
+    blobs: blobStore,
+    withBytes,
     readBody: (r) => readJsonBody(r),
     orgGovernance,
     broadcast: broadcastScopedEvent,
-    dataDir: dataRoot,
-    enableScheduler: !options.disableScheduler,
-    signedOnly: requireAuth,
   });
   void marketing.ensureSchema().catch((err) => {
     console.error("[marketing] schema init failed:", err);
@@ -958,6 +970,7 @@ export function createHqServer(adapter = db, options = {}) {
     routineEngine.start();
     modelCatalog.start();
     chatReview.start();
+    marketing.scheduler.start();
     void files.start().catch((err) => console.error("[files]", err.message));
     void Promise.all([workflows.start(), mods.start()]).catch((err) =>
       console.error("[workflows]", err.message),
@@ -1412,7 +1425,7 @@ export function createHqServer(adapter = db, options = {}) {
           res,
           pathname,
           url,
-          requestOrigin,
+          origin: requestOrigin,
         })
       ) {
         return;
@@ -1429,7 +1442,7 @@ export function createHqServer(adapter = db, options = {}) {
          gone, only whoever uploaded the file can open or delete it. */
       const mayUseBlob = (blob, userId) =>
         // What is in Files has its own permissions, which only its routes know.
-        blob.category !== "file" &&
+        !["file", "marketing"].includes(blob.category) &&
         (!blob.channelId ||
           mayUseThread(blob.channelId, userId) ||
           (Boolean(userId) &&
@@ -3016,6 +3029,7 @@ export function createHqServer(adapter = db, options = {}) {
     routineEngine.stop();
     modelCatalog.stop();
     void chatReview.stop();
+    marketing.scheduler.stop();
     workflows.stop();
     mods.stop();
     products.stop();
@@ -3024,6 +3038,7 @@ export function createHqServer(adapter = db, options = {}) {
   server.files = files;
   server.chatReview = chatReview;
   server.workflows = workflows;
+  server.marketing = marketing;
   server.mods = mods;
   server.products = products;
   server.modelCatalog = modelCatalog;

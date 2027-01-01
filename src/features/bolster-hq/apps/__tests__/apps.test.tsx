@@ -106,6 +106,8 @@ describe("the marketplace", () => {
       "anthropic",
       "openai",
       "google",
+      "meta-ads",
+      "google-ads",
       "bolster",
     ]);
     expect(companies.filter((a) => !hasLogo(a.logo ?? ""))).toEqual([]);
@@ -308,6 +310,7 @@ describe("what a page needs", () => {
       "Agents",
       "Writing in Files",
       "Routines",
+      "Hooks in Marketing",
       "Customize",
     ]);
     expect(neededBy("bolster").map((n) => n.page)).toEqual(["Product health"]);

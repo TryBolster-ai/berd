@@ -131,7 +131,7 @@ export function CommandPalette() {
         id: `mkt-${m.id}`,
         group: "Marketing",
         label: m.name,
-        meta: `${m.connectedPlatforms.length} channels · ${m.blendedRoas}x ROAS · ${m.domain}`,
+        meta: m.domain || "Ads and partners",
         icon: "action" as const,
         onSelect: () => openMarketing(m.id),
       })),

@@ -29,6 +29,7 @@ const CATALOG_IDS: Record<string, string> = {
   anthropic: "claude-console",
   openai: "openai-platform",
   google: "google-gemini",
+  "meta-ads": "meta-business",
 };
 /** Which logo an app goes by. The same on its card and where a page asks for it. */
 export const logoOf = (appId: string) => CATALOG_IDS[appId] ?? appId;

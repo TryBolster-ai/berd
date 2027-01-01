@@ -7,6 +7,8 @@ export interface CheckboxProps {
   indeterminate?: boolean;
   onChange: (checked: boolean) => void;
   label?: ReactNode;
+  /** What it is for, where nothing beside it says so. */
+  "aria-label"?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -17,6 +19,7 @@ export function Checkbox({
   indeterminate = false,
   onChange,
   label,
+  "aria-label": ariaLabel,
   disabled = false,
   className,
 }: CheckboxProps) {
@@ -32,6 +35,7 @@ export function Checkbox({
     >
       <input
         type="checkbox"
+        aria-label={ariaLabel}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}

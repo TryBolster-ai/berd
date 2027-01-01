@@ -1,10 +1,10 @@
 import {
   callHqServer,
-  getStoredAuthToken,
   HqServerError,
   requestHqServer,
   resolveControlPlaneBaseUrl,
 } from "../platform/bridge";
+import { type SendOptions, sendBytes } from "../platform/sendBytes";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import { dated } from "./freshness";
 import { passing } from "./passing";
@@ -289,49 +289,20 @@ const refusal = async (res: Response) =>
     res.status,
   );
 
-interface SendOptions {
-  /** From 0 to 1. */
-  onProgress?: (part: number) => void;
-  signal?: AbortSignal;
-}
-
-/** Sends the bytes of a file. Not with fetch, which cannot say how far it is. */
-function send(
+/** Sends the bytes of a file. */
+async function send(
   method: "POST" | "PUT",
   path: string,
   data: Blob | ArrayBuffer | Uint8Array<ArrayBuffer>,
-  { onProgress, signal }: SendOptions = {},
+  options?: SendOptions,
 ): Promise<HqFile> {
-  return new Promise((resolve, reject) => {
-    const req = new XMLHttpRequest();
-    req.open(
-      method,
-      `${resolveControlPlaneBaseUrl(serverUrl())}${ROOT}${path}`,
-    );
-    const token = getStoredAuthToken();
-    if (token) req.setRequestHeader("Authorization", `Bearer ${token}`);
-    req.responseType = "json";
-    req.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress?.(e.loaded / e.total);
-    };
-    req.onload = () => {
-      const file: HqFile | undefined = req.response?.file;
-      if (req.status < 300 && file) {
-        passing.tell({ file, data });
-        return resolve(file);
-      }
-      reject(
-        new HqServerError(
-          req.response?.error || "The HQ server could not do that",
-          req.status,
-        ),
-      );
-    };
-    req.onerror = () => reject(new Error("The HQ server could not be reached"));
-    req.onabort = () => reject(new DOMException("Stopped", "AbortError"));
-    signal?.addEventListener("abort", () => req.abort(), { once: true });
-    if (signal?.aborted)
-      return reject(new DOMException("Stopped", "AbortError"));
-    req.send(data);
-  });
+  const { file } = await sendBytes<{ file: HqFile }>(
+    method,
+    `${ROOT}${path}`,
+    data,
+    serverUrl(),
+    options,
+  );
+  passing.tell({ file, data });
+  return file;
 }

@@ -212,13 +212,6 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
           end:
             m.visibility === "private" ? (
               <FaIcon name="lock" className="w-3 h-3 shrink-0 opacity-60" />
-            ) : m.blendedRoas > 0 ? (
-              <span
-                className="text-[11px] tabular-nums"
-                style={{ color: "var(--b-pitch-500)" }}
-              >
-                {m.blendedRoas}x
-              </span>
             ) : undefined,
           open: () => openMarketing(m.id),
         }),

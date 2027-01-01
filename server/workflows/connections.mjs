@@ -63,19 +63,22 @@ export function createConnections({
   /** Remembers what the tool made of the secret this time. Only a change is told:
       pages used to go on showing "Connected" after a token had ended, and telling at
       every request would have all of them load again and again. */
-  const noteAnswer = (id, status) => {
-    if (status === 401 && !refused.has(id)) {
+  const noteAnswer = (id, { ok, isRefusal }) => {
+    if (isRefusal && !refused.has(id)) {
       refused.add(id);
       onChange();
-    } else if (status >= 200 && status < 300 && refused.delete(id)) onChange();
+    } else if (ok && refused.delete(id)) onChange();
   };
 
   /** What was typed for the two secrets, or nothing for one that this tool does not
       have. Only the first is ever sent. An HTTP header may need a space in it. */
-  const readSecrets = (spec, { secret, webhookSecret }) => ({
-    token: spec.secret ? cleanKey(secret, { spaces: true }) : "",
-    hookSecret: spec.webhookSecret ? String(webhookSecret ?? "").trim() : "",
-  });
+  const readSecrets = (spec, { secret, webhookSecret }) => {
+    const typed = spec.secret ? cleanKey(secret, { spaces: true }) : "";
+    return {
+      token: typed && spec.secret.read ? spec.secret.read(typed) : typed,
+      hookSecret: spec.webhookSecret ? String(webhookSecret ?? "").trim() : "",
+    };
+  };
   const saveSecret = (id, connector, { label, config, token, actorId }) =>
     vault.setSecret({
       ...connector.connection.vault(config),
@@ -100,12 +103,19 @@ export function createConnections({
     await vault.deleteSecret(webhookHandle(id), actorId);
   };
 
-  /** What a tool answered. A failure becomes an error that names it. */
-  const answerOf = (name, res) => {
+  /** What a tool answered. A failure becomes an error that names it. Most tools
+      say 401 when they do not take the secret. `refused` is for one that means something
+      else by it, or says it in another way. */
+  const answerOf = (name, res, refused = (_body, status) => status === 401) => {
     if (res.ok) return res.body;
+    const { message, error } = res.body ?? {};
+    // Google Ads has its real reason inside, and a general sentence outside.
     const reason =
-      res.body?.message ??
-      res.body?.error ??
+      message ??
+      error?.details?.[0]?.errors?.[0]?.message ??
+      error?.message ??
+      res.body?.error_description ??
+      error ??
       (res.location ? `it sends you to ${res.location}` : "");
     // `answered` tells "not there" from "not allowed" without reading words. The
     // vault follows no redirect, so `location` is for a caller that may.
@@ -113,23 +123,76 @@ export function createConnections({
       new WorkflowError(
         `${name} answered ${res.status}${reason ? `: ${String(reason).slice(0, 300)}` : ""}`,
       ),
-      { answered: res.status, location: res.location },
+      {
+        answered: res.status,
+        location: res.location,
+        isRefusal: refused(res.body, res.status),
+      },
     );
+  };
+
+  /** Passes by the secret they were given for, until shortly before they end. Only in
+      memory: another one is asked for in a moment. */
+  const passes = new Map();
+  /**
+   * The vault entry to ask a tool with. Most take the secret itself. Google Ads takes only
+   * a pass for an hour that it gives for the secret, and a connector says how to get one.
+   * The secret stays here then, and the request for the pass is in the vault's log too.
+   */
+  const entryFor = async (entry, { name, connection: spec }, options) => {
+    if (!spec.pass) return entry;
+    const key = crypto.createHash("sha256").update(entry.secret).digest("hex");
+    const have = passes.get(key);
+    if (have?.until > Date.now()) return { ...entry, secret: have.secret };
+    passes.delete(key);
+    const { secret, seconds } = await spec.pass.get(
+      entry.secret,
+      async (request) =>
+        answerOf(
+          name,
+          await vault.requestWith(
+            {
+              ...entry,
+              allowedDomains: [spec.pass.host],
+              injectMode: "none",
+            },
+            { ...request, ...options },
+          ),
+          spec.pass.refused,
+        ),
+    );
+    passes.set(key, { secret, until: Date.now() + (seconds - 120) * 1000 });
+    return { ...entry, secret };
   };
 
   /** The request function a connector's action gets. Failures become errors. */
   const requester = (connection, actorId) => {
+    const connector = registry.get(connection.connectorId);
     return async ({ method, url, headers, body }) => {
-      const res = await vault.proxyRequest({
-        handle: secretHandle(connection.id),
-        method,
-        url,
-        headers,
-        body,
-        actorId,
-      });
-      noteAnswer(connection.id, res.status);
-      return answerOf(connection.name, res);
+      const handle = secretHandle(connection.id);
+      try {
+        const saved = connector.connection.pass
+          ? await vault.getDecryptedSecretInternal(handle)
+          : null;
+        if (connector.connection.pass && !saved) throw gone();
+        const request = { method, url, headers, body, actorId };
+        const res = saved
+          ? await vault.requestWith(
+              await entryFor(saved, connector, { actorId }),
+              request,
+            )
+          : await vault.proxyRequest({ handle, ...request });
+        const answer = answerOf(
+          connection.name,
+          res,
+          connector.connection.refused,
+        );
+        noteAnswer(connection.id, { ok: true });
+        return answer;
+      } catch (err) {
+        noteAnswer(connection.id, err);
+        throw err;
+      }
     };
   };
 
@@ -154,12 +217,16 @@ export function createConnections({
     const ask = async (request) =>
       answerOf(
         connector.name,
-        await vault.requestWith(entry, { ...request, actorId, signal }),
+        await vault.requestWith(
+          await entryFor(entry, connector, { actorId, signal }),
+          { ...request, actorId, signal },
+        ),
+        connector.connection.refused,
       );
     try {
       await connector.check(ask);
     } catch (err) {
-      if (err.answered === 401)
+      if (err.isRefusal)
         throw new WorkflowError(
           `${connector.name} did not accept that ${inSentence(connector.connection.secret.label)}`,
         );
@@ -281,11 +348,15 @@ export function createConnections({
     /** Where a tool sends its webhooks. Only for an admin: it is all that somebody needs
         to start a workflow with a tool that cannot sign.
 
-        Null when it cannot be read any more, such as after a database was restored next
-        to another vault key. The other connections are still listed then. */
+        Empty for a tool that sends HQ nothing, such as an ad network: an address was shown
+        for it too, and nothing would have come of using it. Null when it cannot be read any
+        more, such as after a database was restored next to another vault key. The other
+        connections are still listed then. */
     async webhookPath({ id, connectorId }) {
+      const { webhook } = registry.get(connectorId);
+      if (!webhook) return "";
       const path = `/api/v1/hooks/${id}`;
-      if (!registry.get(connectorId).webhook?.unsigned) return path;
+      if (!webhook.unsigned) return path;
       const token = await webhookSecretOf(id).catch((err) => {
         if (isDatabaseTrouble(err)) throw err;
         return null;

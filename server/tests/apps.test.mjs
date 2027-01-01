@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { startServer } from "./helpers.mjs";
+import { GOOGLE_KEY } from "./marketingWorld.mjs";
 
 /** Stands in for every app: which keys it takes, and what it was asked. */
 const outside = { refuses: new Set(), down: false, asked: [] };
@@ -84,8 +85,8 @@ test("every app is described, connected and disconnected the same way", async ()
   assert.deepEqual(
     apps.map((a) => a.id),
     [
-      ...["github", "hubspot", "http", "anthropic", "openai", "google"],
-      ...["bolster", "google-sign-in", "s3"],
+      ...["github", "hubspot", "stripe", "meta-ads", "google-ads", "http"],
+      ...["anthropic", "openai", "google", "bolster", "google-sign-in", "s3"],
     ],
   );
   for (const each of apps) {
@@ -103,7 +104,8 @@ test("every app is described, connected and disconnected the same way", async ()
 
     const made = await ok("POST", `/${id}/connections`, {
       name: "Ours",
-      secret: `key-of-${id}`,
+      // Google Ads takes a whole file, and looks whether it is one.
+      secret: id === "google-ads" ? GOOGLE_KEY : `key-of-${id}`,
     });
     const [connection, ...others] = (await app(id)).connections;
     assert.deepEqual(others, []);
@@ -111,7 +113,8 @@ test("every app is described, connected and disconnected the same way", async ()
     assert.equal(connection.createdBy, "ana");
     assert.ok(connection.createdAt);
     // A secret that HQ makes is told once. One that was typed is never repeated.
-    assert.ok(!JSON.stringify(await app(id)).includes(`key-of-${id}`));
+    const told = JSON.stringify(await app(id));
+    assert.ok(!told.includes(`key-of-${id}`) && !told.includes("PRIVATE KEY"));
     if (made.secret)
       assert.ok(!JSON.stringify(await app(id)).includes(made.secret));
 

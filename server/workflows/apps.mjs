@@ -36,7 +36,7 @@ export function workflowApps({ registry, connections }) {
               const path = await connections.webhookPath(connection);
               const problem = connections.isRefused(id)
                 ? `${connector.name} no longer accepts its ${inSentence(secret.label)}. Put in a new one.`
-                : !path &&
+                : path === null &&
                   "HQ cannot read its webhook address any more. Connect it again for a new one.";
               return {
                 id,

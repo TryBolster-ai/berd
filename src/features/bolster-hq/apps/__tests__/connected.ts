@@ -48,6 +48,24 @@ export const OUTSIDE: OutsideApp[] = [
       connections: [],
     }),
   ),
+  ...[
+    ["meta-ads", "Meta Ads"],
+    ["google-ads", "Google Ads"],
+  ].map(
+    ([id, name]): OutsideApp => ({
+      id,
+      name,
+      description: "What ads cost and bring in",
+      form: {
+        fields: [],
+        secret: { label: "Key", required: true },
+        webhookSecret: null,
+      },
+      many: true,
+      settings: null,
+      connections: [],
+    }),
+  ),
   {
     id: "bolster",
     name: "Bolster",

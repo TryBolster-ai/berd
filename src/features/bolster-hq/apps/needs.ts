@@ -35,6 +35,8 @@ const ai = (why: string): Need => ({
  * people too and go on without one, so asking above each of them would be in the way of
  * everybody who never asks an agent anything.
  *
+ * Marketing says it while no ad account is linked, and its ads can be made without one.
+ *
  * Only what a page cannot work without is a need. What makes it better, such as GitHub
  * for a workflow that posts messages, is not, or every page would begin with a list.
  */
@@ -91,6 +93,21 @@ export const PAGES = {
   routines: {
     name: "Routines",
     needs: [ai("Agents do what a routine asks with it.")],
+  },
+  // Not Stripe: until it is connected, sales are what the ad networks and the website say.
+  marketing: {
+    name: "Marketing",
+    needs: [
+      {
+        apps: ["meta-ads", "google-ads"],
+        name: "an ad network",
+        why: "HQ reads there what your ads cost and bring in.",
+      },
+    ],
+  },
+  marketingHooks: {
+    name: "Hooks in Marketing",
+    needs: [ai("It writes hooks for your ads.")],
   },
   customize: {
     name: "Customize",

@@ -363,7 +363,10 @@ function ToolPicker({
     connectionId: string | null;
   }) => void;
 }) {
-  const connectors = useWorkflows((s) => s.connectors);
+  // Some apps only start workflows, such as Stripe, and some are for other pages only.
+  const connectors = useWorkflows((s) => s.connectors).filter(
+    (c) => c[kind].length > 0,
+  );
   const apps = useApps((s) => s.apps);
   const connector = connectors.find((c) => c.id === connectorId);
   const connectionsOf = (id: string) =>

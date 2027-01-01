@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emitRealtime } from "../platform/realtime";
 import { useBolsterHqStore } from "../store/useBolsterHqStore";
 import {
   connectGovernance,
@@ -25,7 +26,10 @@ const item = {
   createdAt: "2026-12-31T10:00:00.000Z",
 };
 
-const server = vi.hoisted(() => ({ refuse: false }));
+const server = vi.hoisted(() => ({
+  refuse: false,
+  pending: [] as unknown[],
+}));
 vi.mock("../platform/bridge", async (original) => ({
   ...(await original<typeof import("../platform/bridge")>()),
   callHqServer: async (method: string, path: string) => {
@@ -36,7 +40,7 @@ vi.mock("../platform/bridge", async (original) => ({
         policy: {},
         grants: [],
         brainSync: { enabledApps: [], websites: [] },
-        needsYou: { pending: [], handled: [] },
+        needsYou: { pending: server.pending, handled: [] },
         mcpEndpoint: "",
       };
     return {};
@@ -47,6 +51,7 @@ const start = useGovernanceStore.getState();
 let stop = () => {};
 beforeEach(async () => {
   server.refuse = false;
+  server.pending = [];
   await useBolsterHqStore.getState().resetWorkspaceData();
   useGovernanceStore.setState(start, true);
 });
@@ -68,6 +73,23 @@ describe("Needs you", () => {
     });
     await useGovernanceStore.getState().refresh();
     expect(useGovernanceStore.getState().pending).toEqual([]);
+  });
+
+  it("comes up on its own, also what was asked while the connection was gone", async () => {
+    const [someone] = useBolsterHqStore.getState().people;
+    useBolsterHqStore.setState({
+      people: [{ ...someone, id: "mo", name: "Mo", reportsTo: null }],
+    });
+    stop = connectGovernance();
+    for (const event of ["needs_you_updated", "connected"] as const) {
+      server.pending = [];
+      await useGovernanceStore.getState().refresh();
+      server.pending = [item];
+      emitRealtime(event, "{}");
+      await vi.waitFor(() =>
+        expect(useGovernanceStore.getState().pending).toEqual([item]),
+      );
+    }
   });
 
   it("puts back what the server does not let someone approve", async () => {
