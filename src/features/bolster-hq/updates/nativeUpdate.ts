@@ -57,8 +57,3 @@ export async function checkNativeUpdate(): Promise<NativeUpdateHandle | null> {
     return null;
   }
 }
-
-export async function relaunchNativeApp(): Promise<void> {
-  const { relaunch } = await import("@tauri-apps/plugin-process");
-  await relaunch();
-}

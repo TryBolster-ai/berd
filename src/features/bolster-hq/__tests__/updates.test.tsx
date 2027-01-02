@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { useBolsterHqStore as HqStore } from "../store/useBolsterHqStore";
@@ -8,7 +8,12 @@ const said = vi.hoisted(() =>
   Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 );
 vi.mock("sonner", () => ({ toast: said }));
-const app = vi.hoisted(() => ({ invoke: vi.fn(), relaunch: vi.fn() }));
+const app = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  relaunch: vi.fn(),
+  newer: vi.fn(),
+}));
+vi.mock("@tauri-apps/plugin-updater", () => ({ check: app.newer }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: app.invoke }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: app.relaunch }));
 
@@ -34,6 +39,7 @@ const open = async (
   state: Partial<ReturnType<typeof HqStore.getState>> = {},
 ) => {
   disconnect();
+  cleanup();
   vi.resetModules();
   updates = await import("../updates/useUpdates");
   // Loaded at the click, which takes longer here than any wait below.
@@ -85,6 +91,7 @@ beforeEach(() => {
       },
     };
   });
+  app.newer.mockReset().mockResolvedValue(null);
   for (const f of [app.relaunch, reload, said, said.success, said.error])
     f.mockReset();
   localStorage.clear();
@@ -373,6 +380,55 @@ describe("an update of the desktop app", () => {
         expect.anything(),
       ),
     );
+  });
+
+  describe("that is a newer app", () => {
+    const get = vi.fn();
+    beforeEach(() => {
+      get.mockReset().mockResolvedValue(undefined);
+      app.newer.mockResolvedValue({
+        available: true,
+        version: "0.7.9",
+        downloadAndInstall: get,
+      });
+      server.release = { id: "old", committedAt: 1000, signed: true };
+    });
+
+    it("brings its newest screens too, with the same click", async () => {
+      await open();
+      await userEvent.click(await button());
+      await waitFor(() => expect(app.relaunch).toHaveBeenCalledOnce());
+      expect(get).toHaveBeenCalledOnce();
+
+      // The new app, with the screens it was built with.
+      app.newer.mockResolvedValue(null);
+      server.release = { id: "new", committedAt: 2000, signed: true };
+      await open();
+      await waitFor(() => expect(app.relaunch).toHaveBeenCalledTimes(2));
+      expect(app.invoke).toHaveBeenCalledWith("install_hq_release");
+
+      // Only then. Later ones wait for a click again.
+      mark("new", 2000);
+      server.release = { id: "newer", committedAt: 3000, signed: true };
+      server.files.set("release-files.json", '{"id":"newer"}');
+      await open();
+      expect(await button()).toHaveTextContent("Update available");
+      await settle();
+      expect(app.relaunch).toHaveBeenCalledTimes(2);
+    });
+
+    it("can be tried again after it failed", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      get.mockRejectedValueOnce(new Error("no connection"));
+      await open();
+      await userEvent.click(await button());
+      await waitFor(async () =>
+        expect(await button()).toHaveTextContent("Update failed. Try again"),
+      );
+      await userEvent.click(await button());
+      await waitFor(() => expect(app.relaunch).toHaveBeenCalledOnce());
+      expect(get).toHaveBeenCalledTimes(2);
+    });
   });
 
   it("says when the app went back to what it had", async () => {
