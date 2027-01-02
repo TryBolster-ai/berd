@@ -258,13 +258,20 @@ test("stopping the agent leaves the file alone and the chat ready", async () => 
   const waiting = new Promise((resolve) => {
     go = resolve;
   });
+  let asked;
+  const wasAsked = new Promise((resolve) => {
+    asked = resolve;
+  });
   model.answers = [
     async () => {
+      asked();
       await waiting;
       return "<reply>Done</reply><rewrite>Two</rewrite>";
     },
   ];
   await done("POST", `/${page.id}/agent`, "ana", { message: "Write two" });
+  // Stopped earlier, it never asks the model, and "Hi" gets this answer instead.
+  await wasAsked;
   await done("POST", `/${page.id}/agent/stop`, "ana");
   const { messages, working } = await done("GET", `/${page.id}/agent`, "ana");
   assert.equal(working, false);
