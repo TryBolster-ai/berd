@@ -211,12 +211,15 @@ export function HqCanvasView() {
     [pendingEscalations, currentUserId],
   );
 
-  // Click-and-drag empty infinite canvas to pan freely
+  // Click-and-drag empty infinite canvas to pan freely. Not from anything that can be
+  // pressed: a drag takes the pointer for the canvas, and the click never gets there. The ×
+  // on a line is no real button, because it is drawn in an SVG, and did nothing for that
+  // reason.
   const startCanvasPan = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.button !== 1) return;
     if (
       (e.target as HTMLElement).closest(
-        "[data-canvas-item], [data-org-port], button, input",
+        "[data-canvas-item], [data-org-port], button, [role='button'], input",
       )
     ) {
       return;
@@ -274,7 +277,7 @@ export function HqCanvasView() {
     };
     const handleUp = () => {
       el.removeEventListener("pointermove", handleMove);
-      el.removeEventListener("pointerup", handleMove);
+      el.removeEventListener("pointerup", handleUp);
       el.removeEventListener("pointercancel", handleUp);
       if (!moved && onClickSelect) onClickSelect();
     };
@@ -503,6 +506,16 @@ export function HqCanvasView() {
                 idx >= 0 && highlightedPathIds[idx + 1] === parent.id;
               const mx = (x1 + x2) / 2;
               const my = (y1 + y2) / 2;
+              const unlink = () => {
+                setReportsTo(child.kind, child.id, null);
+                toast.message(`Unlinked ${child.name} from ${parent.name}`, {
+                  action: {
+                    label: "Undo",
+                    onClick: () =>
+                      setReportsTo(child.kind, child.id, parent.id),
+                  },
+                });
+              };
               return (
                 <g key={`${child.id}->${parent.id}`} className="group/wire">
                   {/* Wide invisible hit target so hovering anywhere on the wire reveals its unlink button */}
@@ -542,22 +555,11 @@ export function HqCanvasView() {
                     className="pointer-events-auto cursor-pointer opacity-0 group-hover/wire:opacity-100 focus-visible:opacity-100 transition-opacity duration-150"
                     transform={`translate(${mx}, ${my})`}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setReportsTo(child.kind, child.id, null);
-                        toast.message(
-                          `Unlinked ${child.name} from ${parent.name}`,
-                        );
-                      }
+                      if (e.key !== "Enter" && e.key !== " ") return;
+                      e.preventDefault();
+                      unlink();
                     }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setReportsTo(child.kind, child.id, null);
-                      toast.message(
-                        `Unlinked ${child.name} from ${parent.name}`,
-                      );
-                    }}
+                    onClick={unlink}
                   >
                     <title>
                       Click to unlink {child.name.replace(/^@/, "")} from{" "}
