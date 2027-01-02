@@ -284,6 +284,13 @@ log "Building Goose from $goose_repo at $pinned_commit."
 cargo_args=(build --locked)
 [[ "$build_profile" == "release" ]] && cargo_args+=(--release)
 cargo_args+=(-p "$goose_package" --bin "$goose_bin")
+# Part of llama.cpp uses the OpenSSL that it finds, to download models, which Goose does
+# itself. On a Mac that is Homebrew's: version 4 breaks the build, and with an older one Goose
+# would not start on a Mac without Homebrew. So it finds none. Its build passes on what
+# starts with CMAKE_.
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  export CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE
+fi
 (cd "$goose_repo" && cargo "${cargo_args[@]}")
 [[ -x "$bin_path" ]] || { echo "Expected Goose binary at $bin_path, but it was not built." >&2; exit 1; }
 write_stamp "$pinned_ref" "$(git -C "$goose_repo" rev-parse HEAD)"

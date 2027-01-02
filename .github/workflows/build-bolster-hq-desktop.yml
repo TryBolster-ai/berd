@@ -78,7 +78,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           set -euo pipefail
-          just setup
+          # Builds Goose as well. `just setup` came first and built it once more, for
+          # development, which nothing here used.
           just bundle
 
       - name: Package & sign .app.tar.gz + latest.json

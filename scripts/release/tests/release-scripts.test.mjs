@@ -124,6 +124,18 @@ describe("managed Goose build profile", () => {
     );
   });
 
+  it("keeps Homebrew's OpenSSL out of Goose on a Mac", async () => {
+    const script = await readFile(
+      join(repo, "scripts/ensure-local-goose.sh"),
+      "utf8",
+    );
+    const off = script.indexOf(
+      "export CMAKE_DISABLE_FIND_PACKAGE_OpenSSL=TRUE",
+    );
+    expect(off).toBeGreaterThan(0);
+    expect(off).toBeLessThan(script.indexOf('(cd "$goose_repo" && cargo "'));
+  });
+
   it("requests release Goose in every Unix packaging lane", async () => {
     const [justfile, macos, workflow, docker] = await Promise.all([
       readFile(join(repo, "justfile"), "utf8"),
