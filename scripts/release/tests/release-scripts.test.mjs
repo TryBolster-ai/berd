@@ -527,6 +527,19 @@ describe("local macOS bundle version propagation", () => {
   });
 });
 
+describe("local macOS bundle icon", () => {
+  it("brings its compiled icon, which Tauri cannot make in a build", async () => {
+    const { bundle } = JSON.parse(
+      await readFile(join(repo, "src-tauri/tauri.macos.conf.json"), "utf8"),
+    );
+    expect(bundle.icon).toContain("icons/Assets.car");
+    // Tauri would compile this one, and the build would end there. See `just mac-icon`.
+    expect(bundle.icon.filter((icon) => icon.endsWith(".icon"))).toEqual([]);
+    const compiled = await readFile(join(repo, "src-tauri/icons/Assets.car"));
+    expect(compiled.subarray(0, 8).toString()).toBe("BOMStore");
+  });
+});
+
 describe("local macOS bundle feature-gate propagation", () => {
   it("resolves gates through the shared mapper in both release and debug recipes", async () => {
     const justfile = await readFile(join(repo, "justfile"), "utf8");

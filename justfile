@@ -419,9 +419,9 @@ _bundle-unix:
 
     if [[ "$(uname -s)" = "Darwin" ]]; then
       APP_PATH="$TAURI_CARGO_TARGET_DIR/release/bundle/macos/Bolster HQ.app"
-      # Its icon is icons/berd.icon, which tauri.macos.conf.json names, so that the app has it
+      # Its icon is in icons/Assets.car, which tauri.macos.conf.json names, so the app has it
       # however it is built. It was added here, and an app that was built without this recipe
-      # had a black logo on black in the Dock of a dark Mac.
+      # had a black logo on black in the Dock of a dark Mac. See mac-icon.
       # Local Tauri builds are ad-hoc signed before resources are sealed. Re-sign
       # after app bundling so the local DMG contains a verifiable app bundle.
       codesign --force --deep --sign - "$APP_PATH"
@@ -433,6 +433,30 @@ _bundle-unix:
       esac
       VOL_NAME="Bolster HQ" ./scripts/package-macos-dmg.sh "$APP_PATH" "$DMG_DIR/bolster-hq_${BERD_APP_VERSION}_${DMG_ARCH}.dmg"
     fi
+
+# Compile the Mac icon after a change to src-tauri/icons/berd.icon, and commit Assets.car.
+#
+# The result is in git because a build cannot make it: Tauri starts Apple's actool without an
+# input, and actool then says "Bad file descriptor", makes nothing and breaks the build.
+[macos]
+mac-icon:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    OUT="$(mktemp -d)"
+    trap 'rm -rf "$OUT"' EXIT
+    xcrun actool src-tauri/icons/berd.icon \
+      --compile "$OUT" \
+      --output-partial-info-plist "$OUT/icon.plist" \
+      --app-icon berd \
+      --include-all-app-icons \
+      --enable-on-demand-resources NO \
+      --development-region en \
+      --target-device mac \
+      --minimum-deployment-target 14.0 \
+      --platform macosx </dev/null
+    # It ends well when it made nothing, too.
+    test -s "$OUT/Assets.car"
+    cp "$OUT/Assets.car" src-tauri/icons/Assets.car
 
 # Build macOS app and DMG bundles.
 [macos]
