@@ -1,3 +1,4 @@
+import { renameScript } from "../databases/scripts/useScripts";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AddLinkDialog } from "../apps/AddLinkDialog";
@@ -45,6 +46,7 @@ export type StuffDialog =
   | { kind: "folder"; into: string | null }
   | { kind: "rename"; id: string; title: string }
   | { kind: "renameLink"; linkId: string; title: string }
+  | { kind: "renameScript"; scriptId: string; title: string }
   | { kind: "inviteLink"; linkId: string; title: string }
   | { kind: "inviteFolder"; id: string; title: string }
   | { kind: "place"; id: string; title: string }
@@ -117,6 +119,16 @@ export function StuffDialogs({
         />
       );
     }
+    case "renameScript":
+      return (
+        <NameDialog
+          title="Rename script"
+          name={dialog.title}
+          help="Only you see it."
+          onClose={onClose}
+          onName={(name) => void renameScript(dialog.scriptId, name)}
+        />
+      );
     case "inviteLink": {
       const target = items.find((i) => i.id === dialog.linkId);
       if (!target) return null;
@@ -298,6 +310,9 @@ async function addFolder(
 function NameDialog({
   title,
   around,
+  help = around
+    ? `Whoever can open “${titleOf(around)}” sees it.`
+    : "Everyone in the company sees it.",
   name: before = "",
   onName,
   onClose,
@@ -305,6 +320,8 @@ function NameDialog({
   title: string;
   /** The folder of Files that the folder is in, which decides who sees its name. */
   around?: HqFile;
+  /** Who sees the name. */
+  help?: string;
   name?: string;
   onName: (name: string) => void;
   onClose: () => void;
@@ -335,14 +352,7 @@ function NameDialog({
         </>
       }
     >
-      <Labelled
-        label="Name"
-        help={
-          around
-            ? `Whoever can open “${titleOf(around)}” sees it.`
-            : "Everyone in the company sees it."
-        }
-      >
+      <Labelled label="Name" help={help}>
         <input
           value={name}
           maxLength={60}

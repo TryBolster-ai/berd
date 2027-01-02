@@ -464,6 +464,17 @@
   background: transparent;
   transition: background-color 120ms ease;
 }
+.b-resize-handle[aria-orientation="horizontal"] {
+  width: auto;
+  height: 6px;
+  margin: -3px 0;
+  cursor: row-resize;
+}
+.b-resize-handle[aria-orientation="horizontal"]::after {
+  inset: 2px 0 auto;
+  width: auto;
+  height: 2px;
+}
 .b-resize-handle:focus-visible {
   outline: none;
   box-shadow: none;

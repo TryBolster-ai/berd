@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createDatabases } from "../databases/index.mjs";
-import { isDestructiveScript, isWriteScript } from "../databases/drivers.mjs";
+import { isDestructiveScript, isWriteScript } from "../databases/checks.mjs";
 import { VAULT_OWNERS, VaultService } from "../services/vaultService.mjs";
 import { startServer } from "./helpers.mjs";
 

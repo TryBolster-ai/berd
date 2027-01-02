@@ -27,6 +27,7 @@ import {
   addEntries,
   deleteFolder,
   placeEntries,
+  scriptEntries,
   type StuffMenu,
 } from "./menus";
 import { StuffRow } from "./StuffRow";
@@ -46,6 +47,7 @@ import {
 } from "./tree";
 import { useArranging } from "./useArranging";
 import { isOpenIn, setOpen, stuffActions } from "./useStuff";
+import { deleteScript, SCRIPT } from "../databases/scripts/useScripts";
 import { type ShownThing, useOpenThings } from "./useThings";
 
 /** The lines of "Stuff". The keyboard, the menus and dragging work as they do for the
@@ -100,6 +102,12 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
           openFileDialog({ kind: "rename", fileId: file.id });
       } else if (mayArrange && isFolder(id)) {
         openDialog({ kind: "rename", id, title: name });
+      } else if (id.startsWith(SCRIPT)) {
+        openDialog({
+          kind: "renameScript",
+          scriptId: id.slice(SCRIPT.length),
+          title: name,
+        });
       } else if (mayArrange && id.startsWith("link:")) {
         openDialog({
           kind: "renameLink",
@@ -110,6 +118,8 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
     },
     remove: ({ id, title: name, file }) => {
       if (file) void trashFiles([file]);
+      else if (id.startsWith(SCRIPT))
+        void deleteScript(id.slice(SCRIPT.length));
       else if (!mayArrange) return;
       else if (isFolder(id)) void deleteFolder(tree, id, name);
       else if (id.startsWith("link:")) {
@@ -121,6 +131,9 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
     },
   });
 
+  /** For a line that is not a file. */
+  const ownEntries = (row: Row<ShownThing>) =>
+    row.nested ? scriptEntries(row.id, openDialog) : placeEntries(row, menu);
   /** The line that was right-clicked. */
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const holding = useHeldMenu();
@@ -128,7 +141,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
     const line = (e.target as Element).closest<HTMLElement>("[data-line]");
     setMenuFor(line?.dataset.line ?? null);
     const row = rows.find((r) => r.key === line?.dataset.line);
-    if (!row || (!row.file && (!mayArrange || row.nested))) e.preventDefault();
+    if (!row || (!row.file && ownEntries(row).length === 0)) e.preventDefault();
   };
   const chosen = rows.find((r) => r.key === menuFor);
   const more = (file: HqFile) =>
@@ -145,8 +158,8 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
               more: more(chosen.file),
               ownMove: mayArrange,
             })
-          : chosen && !chosen.nested
-            ? placeEntries(chosen, menu)
+          : chosen
+            ? ownEntries(chosen)
             : []
       }
       onOpen={holding.onOpen}
@@ -220,7 +233,7 @@ export function StuffTree(menu: StuffMenu & { tree: Tree<ShownThing> }) {
                     active={row.id === activeId}
                     dragged={held?.id === row.id}
                     over={at}
-                    entries={row.nested ? [] : placeEntries(row, menu)}
+                    entries={ownEntries(row)}
                     onToggle={() => toggle(row, !row.open)}
                     onOpen={() => openRow(row)}
                     onPointerDown={(e) => {

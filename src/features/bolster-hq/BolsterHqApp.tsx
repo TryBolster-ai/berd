@@ -57,6 +57,7 @@ import {
   jumpToNextLocalChange,
   useLocalChangesSummary,
 } from "./store/localChangesSummary";
+import { connectScripts } from "./databases/scripts/useScripts";
 import { connectDatabases, useDatabases } from "./databases/useDatabases";
 import { DatabaseDialog } from "./databases/DatabaseDialog";
 import { AddMarketingDialog } from "./marketing/AddMarketingDialog";
@@ -326,6 +327,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
     const disconnectFiles = connectFiles();
     const disconnectProducts = connectProducts();
     const disconnectDatabases = connectDatabases();
+    const disconnectScripts = connectScripts();
     const disconnectMarketing = connectMarketing();
     const disconnectSocial = connectSocial();
     const disconnectStuff = connectStuff();
@@ -344,6 +346,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
       disconnectFiles();
       disconnectProducts();
       disconnectDatabases();
+      disconnectScripts();
       disconnectMarketing();
       disconnectSocial();
       disconnectStuff();
@@ -781,7 +784,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
             <ResizeHandle
               className="hidden md:block"
               direction="left"
-              getStartWidth={() => sidebarWidth}
+              getSize={() => sidebarWidth}
               onResize={setSidebarWidth}
               onReset={() => setSidebarWidth(240)}
               label="Width of the sidebar"
@@ -862,7 +865,7 @@ function BolsterHqShell({ onSwitchToClassicBerd }: BolsterHqAppProps) {
                 <>
                   <ResizeHandle
                     direction="right"
-                    getStartWidth={() => browserSplitWidth}
+                    getSize={() => browserSplitWidth}
                     onResize={setBrowserSplitWidth}
                     onReset={() => setBrowserSplitWidth(560)}
                     label="Width of the split browser"

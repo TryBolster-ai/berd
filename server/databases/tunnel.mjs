@@ -42,6 +42,8 @@ export async function openSshTunnel({
             ? { password: sshPassword }
             : {}),
         readyTimeout: 15_000,
+        // A statement can take minutes, and sends nothing until it is done.
+        keepaliveInterval: 15_000,
       });
   });
 

@@ -9,6 +9,8 @@ import {
 } from "../browser/useWorkspaceBrowser";
 import { FaIcon, type FaIconName } from "../components/FaIcon";
 import { useMyChannels } from "../components/sidebar/SidebarChannels";
+import { RunIcon } from "../databases/scripts/RunState";
+import { SCRIPT, useScripts } from "../databases/scripts/useScripts";
 import { openDatabase, useDatabases } from "../databases/useDatabases";
 import { openMarketing, useMarketing } from "../marketing/useMarketing";
 import { openSocial, useSocial } from "../social/useSocial";
@@ -84,6 +86,7 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
   const home = useProducts((s) => s.home);
   const databases = useDatabases((s) => s.databases);
   const tablesById = useDatabases((s) => s.tablesById);
+  const scripts = useScripts((s) => s.scripts);
   const marketingHubs = useMarketing((s) => s.hubs);
   const socialHubs = useSocial((s) => s.hubs);
   const localItems = useLocalChangesSummary((s) => s.items);
@@ -248,15 +251,32 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
             void useDatabases.getState().loadTables(db.id);
             openDatabase(db.id);
           },
-          children: tables.map(
-            (t): ShownThing => ({
-              id: `dbtable:${db.id}:${t.name}`,
-              kind: "Table",
-              title: t.name,
-              icon: icon("table"),
-              open: () => openDatabase(db.id, t.name),
-            }),
-          ),
+          // Someone's own scripts come first. There can be hundreds of tables.
+          children: [
+            ...scripts
+              .filter((s) => s.databaseId === db.id)
+              .map(
+                (s): ShownThing => ({
+                  id: `${SCRIPT}${s.id}`,
+                  kind: "Script",
+                  title: s.name,
+                  icon: icon("code"),
+                  end: s.lastRun && s.lastRun.status !== "done" && (
+                    <RunIcon state={s.lastRun.status} className="w-3 h-3" />
+                  ),
+                  open: () => openDatabase(db.id, { scriptId: s.id }),
+                }),
+              ),
+            ...tables.map(
+              (t): ShownThing => ({
+                id: `dbtable:${db.id}:${t.name}`,
+                kind: "Table",
+                title: t.name,
+                icon: icon("table"),
+                open: () => openDatabase(db.id, { table: t.name }),
+              }),
+            ),
+          ],
         };
       }),
     ];
@@ -266,6 +286,7 @@ export function useThings(items: SidebarItem[]): ShownThing[] {
     socialHubs,
     databases,
     tablesById,
+    scripts,
     localItems,
     shownId,
     channels,
@@ -366,6 +387,14 @@ export function useOpenThings(): string[] {
   const browserMode = useWorkspaceBrowser((s) => s.viewMode);
   const activeMarketingId = useMarketing((s) => s.activeId);
   const activeSocialId = useSocial((s) => s.activeId);
+  const inDatabase = useDatabases((s) =>
+    s.activeTab === "script"
+      ? `${SCRIPT}${s.activeScriptId}`
+      : s.activeTab === "tables" && s.activeTable
+        ? `dbtable:${s.activeId}:${s.activeTable}`
+        : null,
+  );
+  const databaseId = useDatabases((s) => s.activeId);
   const open = useBolsterHqStore((s) => {
     switch (s.view) {
       case "channel":
@@ -386,6 +415,8 @@ export function useOpenThings(): string[] {
         return activeSocialId ? `social:${activeSocialId}` : "";
       case "browser":
         return "browser";
+      case "database":
+        return "database";
       default:
         return "";
     }
@@ -399,6 +430,12 @@ export function useOpenThings(): string[] {
       ? [`link:${browserTab.sidebarItemId}`]
       : [];
   }
+  if (open === "database")
+    return [
+      ...(inDatabase ? [inDatabase] : []),
+      `database:${databaseId}`,
+      ...splitLink,
+    ];
   if (open !== "product") {
     return [...open.split(" ").filter(Boolean), ...splitLink];
   }

@@ -9,6 +9,13 @@ import {
   useWorkspaceBrowser,
 } from "../browser/useWorkspaceBrowser";
 import { removeDatabase } from "../databases/removeDatabase";
+import {
+  addScript,
+  deleteScript,
+  isRunning,
+  SCRIPT,
+  scriptOf,
+} from "../databases/scripts/useScripts";
 import { useDatabases } from "../databases/useDatabases";
 import { hasFileServer } from "../files/api";
 import { ask } from "../files/drive/dialogs";
@@ -384,19 +391,58 @@ export function placeEntries(
   ];
 }
 
-/** For the owner of a database. To others it says nothing, as on its page. */
+/** What can be done with a script from its line under its database. A table there has
+    nothing to offer. */
+export function scriptEntries(
+  id: string,
+  openDialog: StuffMenu["openDialog"],
+): MenuEntry[] {
+  const script = id.startsWith(SCRIPT)
+    ? scriptOf(id.slice(SCRIPT.length))
+    : undefined;
+  if (!script) return [];
+  return [
+    {
+      label: "Rename",
+      icon: "pencil",
+      onSelect: afterMenu(() =>
+        openDialog({
+          kind: "renameScript",
+          scriptId: script.id,
+          title: script.name,
+        }),
+      ),
+    },
+    {
+      label: "Delete script",
+      icon: "trash",
+      danger: true,
+      disabled: isRunning(script),
+      onSelect: afterMenu(() => void deleteScript(script.id)),
+    },
+  ];
+}
+
+/** Everyone who sees a database can have scripts for it. Only its owner removes it. */
 function databaseEntries(id: string): MenuEntry[] {
   const db = useDatabases
     .getState()
     .databases.find((d) => `database:${d.id}` === id);
-  return when(db?.role === "owner", LINE, {
-    label: "Remove from HQ",
-    icon: "trash",
-    danger: true,
-    onSelect: afterMenu(() => {
-      if (db) void removeDatabase(db);
+  if (!db) return [];
+  return [
+    LINE,
+    {
+      label: "New script",
+      icon: "code",
+      onSelect: () => void addScript(db.id),
+    },
+    ...when(db.role === "owner", {
+      label: "Remove from HQ",
+      icon: "trash",
+      danger: true,
+      onSelect: afterMenu(() => void removeDatabase(db)),
     }),
-  });
+  ];
 }
 
 export async function deleteFolder(tree: StuffTree, id: string, name: string) {

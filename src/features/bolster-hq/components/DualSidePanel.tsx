@@ -176,7 +176,7 @@ export function DualSidePanel() {
       <ResizeHandle
         className="hidden lg:block"
         direction="right"
-        getStartWidth={() => sidePanelWidth}
+        getSize={() => sidePanelWidth}
         onResize={setSidePanelWidth}
         onReset={() => setSidePanelWidth(500)}
         label="Width of the panel"

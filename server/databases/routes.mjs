@@ -1,8 +1,7 @@
-import {
-  isDestructiveScript,
-  isWriteScript,
-  runDatabaseOp,
-} from "./drivers.mjs";
+import { splitStatements } from "../shared/databases/statements.mjs";
+import { refusal } from "./checks.mjs";
+import { runDatabaseOp } from "./drivers.mjs";
+import { runForLastTable } from "./run.mjs";
 import {
   DB_ENGINES,
   newDatabaseId,
@@ -11,8 +10,85 @@ import {
 } from "./store.mjs";
 
 const reply = (status, body) => ({ status, body });
+const refused = ({ status, ...body }) => reply(status, body);
 
-export function createDatabaseRoutes({ store, secrets, readBody }) {
+const NAME_LENGTH = 80;
+const cleanName = (name) => String(name).trim().slice(0, NAME_LENGTH);
+
+export function createDatabaseRoutes({
+  store,
+  scripts,
+  runs,
+  secrets,
+  readBody,
+}) {
+  /** `/databases/:id/scripts…`, all of it only for whoever made the script. */
+  async function handleScripts({ req, db, role, personId, tail }) {
+    const [scriptId, action, ...more] = tail.split("/").slice(1);
+    if (more.length > 0) return null;
+    const { method } = req;
+
+    if (!scriptId) {
+      if (method !== "POST") return null;
+      const { id, createdAt, name, body } = await readBody(req);
+      const script = await scripts.create({
+        // Only what HQ itself gave a script before, to bring it back.
+        id: /^script-[0-9a-f]{16}$/.test(id ?? "") ? id : undefined,
+        createdAt: /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(createdAt ?? "")
+          ? createdAt
+          : undefined,
+        databaseId: db.id,
+        personId,
+        name: cleanName(name ?? ""),
+        body: String(body ?? ""),
+      });
+      // The id is somebody else's.
+      if (!script) return reply(409, { error: "This script is already there" });
+      return reply(201, { script });
+    }
+
+    const script = await scripts.get(scriptId, personId);
+    if (script?.databaseId !== db.id)
+      return reply(404, { error: "This script is no longer there" });
+
+    if (action === "run" && method === "POST") {
+      const { confirmed, body } = await readBody(req);
+      // What is on the screen is what runs, also when it was not saved yet.
+      if (typeof body === "string" && body !== script.body) {
+        await scripts.update(script.id, { body });
+        script.body = body;
+      }
+      const statements = splitStatements(db.engine, script.body);
+      const no = refusal({ db, role, statements, confirmed });
+      if (no) return refused(no);
+      const lines = await runs.begin({ db, script, personId, statements });
+      return lines
+        ? { status: 200, lines }
+        : reply(409, { error: "This script is already running" });
+    }
+    if (action) return null;
+
+    if (method === "GET") return reply(200, { script });
+    if (method === "PATCH") {
+      const { name, body } = await readBody(req);
+      await scripts.update(script.id, {
+        name: name === undefined ? undefined : cleanName(name) || script.name,
+        body: body === undefined ? undefined : String(body),
+      });
+      return reply(200, { ok: true });
+    }
+    if (method === "DELETE") {
+      if (script.lastRun?.status === "running")
+        return reply(409, {
+          error: "This script is running. Delete it when it is done.",
+        });
+      await scripts.remove(script.id);
+      // With its text, which the page does not have when it was never opened there.
+      return reply(200, { script });
+    }
+    return null;
+  }
+
   return async function handleDatabaseRoute({ req, pathname, url, auth }) {
     if (!pathname.startsWith("/api/v1/databases")) return null;
     if (!auth?.userId) return reply(401, { error: "Sign in required" });
@@ -57,6 +133,15 @@ export function createDatabaseRoutes({ store, secrets, readBody }) {
         await secrets.remove(secretHandle, personId);
         throw err;
       }
+    }
+
+    // GET /api/v1/databases/scripts: one's own, of every database one may still open
+    if (req.method === "GET" && sub === "/scripts") {
+      const open = new Set((await store.listFor(personId)).map((db) => db.id));
+      const mine = await scripts.list(personId);
+      return reply(200, {
+        scripts: mine.filter((s) => open.has(s.databaseId)),
+      });
     }
 
     const match = sub.match(/^\/([^/]+)(?:\/(.*))?$/);
@@ -157,32 +242,24 @@ export function createDatabaseRoutes({ store, secrets, readBody }) {
       }
     }
 
-    // POST /api/v1/databases/:id/query
+    if (tail === "scripts" || tail.startsWith("scripts/"))
+      return handleScripts({ req, db, role, personId, tail });
+
+    // GET /api/v1/databases/:id/runs: one's own latest ones
+    if (req.method === "GET" && tail === "runs")
+      return reply(200, { runs: await scripts.runs(db.id, personId) });
+
+    // POST /api/v1/databases/:id/query, from apps that do not have scripts yet
     if (req.method === "POST" && tail === "query") {
-      const body = await readBody(req);
-      const script = String(body.script || "").trim();
-      if (!script) return reply(400, { error: "Query script is required" });
-      const write = isWriteScript(db.engine, script);
-      if (write && (db.config?.readOnly || role === "viewer")) {
-        return reply(403, {
-          error: db.config?.readOnly
-            ? "This database connection is in read-only mode"
-            : "You have view-only access to this database",
-        });
-      }
-      if (isDestructiveScript(db.engine, script) && !body.confirmed) {
-        return reply(409, {
-          requiresConfirmation: true,
-          error:
-            "This script contains a destructive statement (DROP, TRUNCATE, FLUSH, or unqualified DELETE/UPDATE). Confirm before running.",
-        });
-      }
+      const { script, confirmed } = await readBody(req);
+      const statements = splitStatements(db.engine, script);
+      const no = refusal({ db, role, statements, confirmed });
+      if (no) return refused(no);
       try {
-        const result = await runDatabaseOp(db, await secrets.read(db), {
-          type: "query",
-          script,
-        });
-        return reply(200, result);
+        return reply(
+          200,
+          await runForLastTable(db, await secrets.read(db), statements),
+        );
       } catch (err) {
         return reply(400, {
           error: err instanceof Error ? err.message : String(err),

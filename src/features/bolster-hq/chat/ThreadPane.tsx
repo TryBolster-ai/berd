@@ -45,7 +45,7 @@ export function ThreadPane({
       <ResizeHandle
         className="hidden sm:block"
         direction="right"
-        getStartWidth={() => threadWidth}
+        getSize={() => threadWidth}
         onResize={setThreadWidth}
         onReset={() => setThreadWidth(340)}
         label="Width of the thread"

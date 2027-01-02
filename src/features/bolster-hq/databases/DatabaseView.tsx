@@ -1,22 +1,20 @@
-import { sql } from "@codemirror/lang-sql";
-import { oneDark } from "@codemirror/theme-one-dark";
-import { basicSetup, EditorView } from "codemirror";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FaIcon } from "../components/FaIcon";
-import { useBolsterHqStore } from "../store/useBolsterHqStore";
-import { Badge, Btn, Choose, Switch } from "../ui";
+import { Badge, Btn } from "../ui";
+import { AccessPane } from "./AccessPane";
 import { DatabaseDialog } from "./DatabaseDialog";
-import { removeDatabase } from "./removeDatabase";
-import {
-  DB_ENGINE_LABELS,
-  type DbMember,
-  type DbQueryResult,
-  type HqDatabase,
-} from "./types";
+import { OverviewPane } from "./OverviewPane";
+import { ScriptPane } from "./scripts/ScriptPane";
+import { ScriptTabs } from "./scripts/ScriptTabs";
+import { addScript, useScripts } from "./scripts/useScripts";
+import { TablesPane } from "./TablesPane";
+import { DB_ENGINE_LABELS, type DbTableInfo } from "./types";
 import { databaseApi, useDatabases } from "./useDatabases";
 
-/** Native Bolster HQ Database Studio: browse tables, run SQL/Redis/DynamoDB scripts with
-    live schema autocomplete, and manage per-person private access. */
+const NO_TABLES: readonly DbTableInfo[] = [];
+
+/** The page of a database: what there is, its tables, who may see it, and a tab for each
+    script that this person has for it. */
 export function DatabaseView() {
   const databases = useDatabases((s) => s.databases);
   const activeId = useDatabases((s) => s.activeId);
@@ -26,6 +24,13 @@ export function DatabaseView() {
   const loadTables = useDatabases((s) => s.loadTables);
   const connectionError = useDatabases((s) =>
     s.activeId ? s.tablesErrorById[s.activeId] : undefined,
+  );
+
+  const activeScriptId = useDatabases((s) => s.activeScriptId);
+  const allScripts = useScripts((s) => s.scripts);
+  const scripts = useMemo(
+    () => allScripts.filter((s) => s.databaseId === activeId),
+    [allScripts, activeId],
   );
 
   const db = databases.find((d) => d.id === activeId) ?? null;
@@ -64,7 +69,13 @@ export function DatabaseView() {
     );
   }
 
-  const tables = tablesById[db.id] ?? [];
+  const tables = tablesById[db.id] ?? NO_TABLES;
+  const script =
+    activeTab === "script"
+      ? scripts.find((s) => s.id === activeScriptId)
+      : undefined;
+  // It was deleted on another computer.
+  const tab = activeTab === "script" && !script ? "overview" : activeTab;
 
   const testConnection = async () => {
     setTestMsg(null);
@@ -107,6 +118,16 @@ export function DatabaseView() {
         </div>
 
         <div className="flex items-center gap-2">
+          {testMsg && (
+            <span
+              role="status"
+              className="max-w-80 truncate text-xs tabular-nums"
+              title={testMsg}
+              style={{ color: "var(--b-pitch-600)" }}
+            >
+              {testMsg}
+            </span>
+          )}
           <Btn severity="tertiary" icon="plug" action={testConnection}>
             Test
           </Btn>
@@ -121,10 +142,13 @@ export function DatabaseView() {
           )}
         </div>
 
-        <div className="w-full flex items-center gap-1 pt-1">
+        <nav
+          aria-label={db.name}
+          className="w-full flex items-center gap-1 pt-1 overflow-x-auto b-no-scrollbar"
+        >
           {(
             [
-              ["query", "Query & scripts"],
+              ["overview", "Overview"],
               ["tables", `Tables (${tables.length})`],
               ["settings", "Access & sharing"],
             ] as const
@@ -132,10 +156,11 @@ export function DatabaseView() {
             <button
               key={id}
               type="button"
+              aria-current={tab === id ? "page" : undefined}
               onClick={() => useDatabases.setState({ activeTab: id })}
-              className="px-2.5 py-1 rounded-(--b-radius-control) text-xs font-medium transition"
+              className="shrink-0 h-7 px-2.5 rounded-(--b-radius-control) text-xs font-medium b-hover-btn"
               style={
-                activeTab === id
+                tab === id
                   ? {
                       background: "var(--b-cement-200)",
                       color: "var(--b-pitch)",
@@ -146,15 +171,22 @@ export function DatabaseView() {
               {label}
             </button>
           ))}
-          {testMsg && (
-            <span
-              className="ml-auto text-xs tabular-nums"
-              style={{ color: "var(--b-pitch-600)" }}
-            >
-              {testMsg}
-            </span>
-          )}
-        </div>
+          <span
+            aria-hidden
+            className="shrink-0 w-px h-4 mx-1"
+            style={{ background: "var(--b-line-card)" }}
+          />
+          <ScriptTabs scripts={scripts} activeId={script?.id ?? null} />
+          <Btn
+            severity="tertiary-borderless"
+            size="xs"
+            icon="plus"
+            title="New script for this database"
+            action={() => addScript(db.id)}
+          >
+            Script
+          </Btn>
+        </nav>
       </header>
 
       {connectionError && (
@@ -179,8 +211,15 @@ export function DatabaseView() {
       )}
 
       <div className="flex-1 min-h-0 overflow-hidden">
-        {activeTab === "query" && <QueryPane db={db} tables={tables} />}
-        {activeTab === "tables" && (
+        {script && <ScriptPane db={db} script={script} tables={tables} />}
+        {tab === "overview" && (
+          <OverviewPane
+            db={db}
+            scripts={scripts}
+            tables={connectionError ? null : tables}
+          />
+        )}
+        {tab === "tables" && (
           <TablesPane
             db={db}
             tables={tables}
@@ -188,457 +227,11 @@ export function DatabaseView() {
             unread={Boolean(connectionError)}
           />
         )}
-        {activeTab === "settings" && <AccessPane db={db} />}
+        {tab === "settings" && <AccessPane db={db} />}
       </div>
 
       {editing && (
         <DatabaseDialog existing={db} onClose={() => setEditing(false)} />
-      )}
-    </div>
-  );
-}
-
-function QueryPane({
-  db,
-  tables,
-}: {
-  db: HqDatabase;
-  tables: { name: string }[];
-}) {
-  const defaultScript =
-    db.engine === "redis"
-      ? "INFO keyspace\nDBSIZE"
-      : db.engine === "dynamodb"
-        ? JSON.stringify(
-            { action: "scan", table: tables[0]?.name ?? "my_table", limit: 25 },
-            null,
-            2,
-          )
-        : `SELECT * FROM ${tables[0]?.name ?? "users"} LIMIT 50;`;
-
-  const [script, setScript] = useState(defaultScript);
-  const [result, setResult] = useState<DbQueryResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [needsConfirm, setNeedsConfirm] = useState(false);
-  const editorHostRef = useRef<HTMLDivElement>(null);
-  const viewRef = useRef<EditorView | null>(null);
-  const runRef = useRef<(confirmed?: boolean) => Promise<void>>(async () => {});
-
-  const run = async (confirmed = false) => {
-    setError(null);
-    setNeedsConfirm(false);
-    try {
-      const res = await databaseApi.runQuery(db.id, script, confirmed);
-      setResult(res);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/destructive statement/i.test(msg)) setNeedsConfirm(true);
-      setError(msg);
-    }
-  };
-  runRef.current = run;
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: recreate CodeMirror only when switching databases
-  useEffect(() => {
-    const host = editorHostRef.current;
-    if (!host) return;
-    const schema: Record<string, string[]> = {};
-    for (const t of tables) schema[t.name] = [];
-    const view = new EditorView({
-      doc: script,
-      extensions: [
-        basicSetup,
-        oneDark,
-        sql({ schema }),
-        EditorView.updateListener.of(
-          (u: {
-            docChanged: boolean;
-            state: { doc: { toString(): string } };
-          }) => {
-            if (u.docChanged) setScript(u.state.doc.toString());
-          },
-        ),
-      ],
-      parent: host,
-    });
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-        event.preventDefault();
-        void runRef.current(false);
-      }
-    };
-    host.addEventListener("keydown", onKeyDown);
-    viewRef.current = view;
-    return () => {
-      host.removeEventListener("keydown", onKeyDown);
-      view.destroy();
-      viewRef.current = null;
-    };
-  }, [db.id]);
-
-  return (
-    <div className="h-full flex flex-col min-h-0 p-4 gap-3">
-      <div className="b-card overflow-hidden flex flex-col shrink-0">
-        <div
-          className="h-10 px-3 flex items-center justify-between gap-2"
-          style={{ borderBottom: "1px solid var(--b-line-card)" }}
-        >
-          <span
-            className="text-xs font-medium"
-            style={{ color: "var(--b-pitch-600)" }}
-          >
-            {db.engine === "redis"
-              ? "Redis commands (one per line)"
-              : db.engine === "dynamodb"
-                ? "DynamoDB JSON command or PartiQL"
-                : "SQL script (⌘+Enter to run)"}
-          </span>
-          <Btn
-            severity="bolster"
-            size="xs"
-            icon="play"
-            action={() => run(false)}
-          >
-            Run script
-          </Btn>
-        </div>
-        <div ref={editorHostRef} className="max-h-56 overflow-y-auto text-sm" />
-      </div>
-
-      {error && (
-        <div
-          className="rounded-(--b-radius-card) px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
-          style={{
-            background:
-              "color-mix(in srgb, var(--b-danger-ink) 12%, transparent)",
-            color: "var(--b-danger-ink)",
-          }}
-        >
-          <span>{error}</span>
-          {needsConfirm && (
-            <Btn severity="danger" size="xs" action={() => run(true)}>
-              Confirm & run anyway
-            </Btn>
-          )}
-        </div>
-      )}
-
-      <div className="flex-1 min-h-0 b-card overflow-hidden flex flex-col">
-        <ResultTable result={result} />
-      </div>
-    </div>
-  );
-}
-
-function TablesPane({
-  db,
-  tables,
-  activeTable,
-  unread,
-}: {
-  db: HqDatabase;
-  tables: { name: string; kind: string; rowCount: number | null }[];
-  activeTable: string | null;
-  /** The tables could not be read, which is not the same as there being none. */
-  unread: boolean;
-}) {
-  const [selected, setSelected] = useState<string | null>(
-    activeTable ?? tables[0]?.name ?? null,
-  );
-  const [result, setResult] = useState<DbQueryResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (activeTable) setSelected(activeTable);
-  }, [activeTable]);
-
-  useEffect(() => {
-    if (!selected) return;
-    setError(null);
-    void databaseApi
-      .browseTable(db.id, selected, { limit: 100 })
-      .then(setResult)
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : String(err)),
-      );
-  }, [db.id, selected]);
-
-  return (
-    <div className="h-full flex min-h-0 p-4 gap-3">
-      <div className="w-56 shrink-0 b-card overflow-y-auto b-scroll p-2 space-y-0.5">
-        {tables.map((t) => (
-          <button
-            key={t.name}
-            type="button"
-            onClick={() => setSelected(t.name)}
-            className="w-full px-2.5 py-1.5 rounded-(--b-radius-control) text-xs text-left flex items-center justify-between gap-2 b-hover-btn"
-            style={
-              selected === t.name
-                ? {
-                    background: "var(--b-nav-active-bg)",
-                    color: "var(--b-nav-active-fg)",
-                  }
-                : { color: "var(--b-pitch)" }
-            }
-          >
-            <span className="truncate font-medium">{t.name}</span>
-            {t.rowCount !== null && (
-              <span className="text-[11px] opacity-60 tabular-nums">
-                {t.rowCount}
-              </span>
-            )}
-          </button>
-        ))}
-        {tables.length === 0 && !unread && (
-          <p className="p-3 text-xs" style={{ color: "var(--b-pitch-500)" }}>
-            No tables found.
-          </p>
-        )}
-      </div>
-      <div className="flex-1 min-w-0 b-card overflow-hidden flex flex-col">
-        {error ? (
-          <p className="p-4 text-xs" style={{ color: "var(--b-danger-ink)" }}>
-            {error}
-          </p>
-        ) : (
-          <ResultTable result={result} title={selected ?? undefined} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ResultTable({
-  result,
-  title,
-}: {
-  result: DbQueryResult | null;
-  title?: string;
-}) {
-  if (!result) {
-    return (
-      <div
-        className="flex-1 grid place-items-center text-xs p-6"
-        style={{ color: "var(--b-pitch-500)" }}
-      >
-        Run a script or select a table to see rows here.
-      </div>
-    );
-  }
-  return (
-    <>
-      <div
-        className="shrink-0 h-10 px-3 flex items-center justify-between text-xs tabular-nums"
-        style={{
-          background: "var(--b-cement-100)",
-          borderBottom: "1px solid var(--b-line-card)",
-          color: "var(--b-pitch-600)",
-        }}
-      >
-        <span className="font-medium" style={{ color: "var(--b-pitch)" }}>
-          {title ? `${title} · ` : ""}
-          {result.rowCount} rows
-          {result.affectedRows ? ` · ${result.affectedRows} affected` : ""}
-        </span>
-        <span>{result.durationMs}ms</span>
-      </div>
-      <div className="flex-1 overflow-auto b-scroll">
-        <table className="w-full text-xs border-collapse">
-          <thead>
-            <tr
-              style={{
-                background: "var(--b-cement-100)",
-                borderBottom: "1px solid var(--b-line-card)",
-              }}
-            >
-              {result.columns.map((col) => (
-                <th
-                  key={col}
-                  className="text-left font-medium px-3 py-2 whitespace-nowrap"
-                  style={{ color: "var(--b-pitch-600)" }}
-                >
-                  {col}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {result.rows.map((row, idx) => (
-              <tr
-                // biome-ignore lint/suspicious/noArrayIndexKey: query result rows have no stable key
-                key={idx}
-                className="b-hover-btn"
-                style={{ borderBottom: "1px solid var(--b-line-card)" }}
-              >
-                {result.columns.map((col) => {
-                  const val = row[col];
-                  const text =
-                    val === null || val === undefined
-                      ? "NULL"
-                      : typeof val === "object"
-                        ? JSON.stringify(val)
-                        : String(val);
-                  return (
-                    <td
-                      key={col}
-                      className="px-3 py-2 max-w-xs truncate tabular-nums"
-                      style={{
-                        color:
-                          val === null || val === undefined
-                            ? "var(--b-pitch-400)"
-                            : "var(--b-pitch)",
-                      }}
-                      title={text}
-                    >
-                      {text}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
-}
-
-function AccessPane({ db }: { db: HqDatabase }) {
-  const people = useBolsterHqStore((s) => s.people);
-  const [pickedPerson, setPickedPerson] = useState<string | null>(null);
-  const [pickedRole, setPickedRole] = useState<"viewer" | "editor">("viewer");
-  const isOwner = db.role === "owner";
-
-  const available = people
-    .filter(
-      (p) =>
-        p.id !== db.ownerId && !db.members.some((m) => m.personId === p.id),
-    )
-    .map((p) => ({ value: p.id, label: p.name }));
-
-  const addMember = async () => {
-    if (!pickedPerson) return;
-    const next: DbMember[] = [
-      ...db.members,
-      { personId: pickedPerson, role: pickedRole },
-    ];
-    await databaseApi.update(db.id, { members: next });
-    setPickedPerson(null);
-  };
-
-  const removeMember = async (personId: string) => {
-    await databaseApi.update(db.id, {
-      members: db.members.filter((m) => m.personId !== personId),
-    });
-  };
-
-  return (
-    <div className="p-5 max-w-2xl space-y-5 overflow-y-auto h-full">
-      <div className="b-card p-4 space-y-3">
-        <Switch
-          checked={db.visibility === "private"}
-          disabled={!isOwner}
-          onChange={(priv) =>
-            void databaseApi.update(db.id, {
-              visibility: priv ? "private" : "company",
-            })
-          }
-          label="Private database (invite only)"
-          description="Only the owner and people listed below can see this database in Stuff or run queries."
-        />
-      </div>
-
-      {isOwner && (
-        <div className="b-card p-4 space-y-3">
-          <h2
-            className="text-sm font-medium"
-            style={{ color: "var(--b-pitch)" }}
-          >
-            People with access
-          </h2>
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="flex-1 min-w-44">
-              <Choose
-                label="Person"
-                placeholder="Add someone…"
-                value={pickedPerson}
-                options={available}
-                onChange={setPickedPerson}
-              />
-            </div>
-            <div className="w-36">
-              <Choose
-                label="Access"
-                searchable={false}
-                value={pickedRole}
-                options={[
-                  { value: "viewer", label: "Viewer (read-only)" },
-                  { value: "editor", label: "Editor (scripts)" },
-                ]}
-                onChange={(v) => v && setPickedRole(v)}
-              />
-            </div>
-            <Btn severity="bolster" disabled={!pickedPerson} action={addMember}>
-              Add
-            </Btn>
-          </div>
-
-          <ul className="divide-y divide-(--b-line-card) pt-2">
-            {db.members.map((m) => {
-              const person = people.find((p) => p.id === m.personId);
-              return (
-                <li
-                  key={m.personId}
-                  className="py-2 flex items-center justify-between gap-2 text-sm"
-                >
-                  <span style={{ color: "var(--b-pitch)" }}>
-                    {person?.name ?? m.personId}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <Badge tone={m.role === "editor" ? "info" : "plain"}>
-                      {m.role === "editor" ? "Editor" : "Viewer"}
-                    </Badge>
-                    <Btn
-                      severity="tertiary-borderless"
-                      size="xs"
-                      icon="trash"
-                      aria-label={`Remove ${person?.name ?? m.personId}`}
-                      action={() => removeMember(m.personId)}
-                    />
-                  </div>
-                </li>
-              );
-            })}
-            {db.members.length === 0 && (
-              <li
-                className="py-2 text-xs"
-                style={{ color: "var(--b-pitch-500)" }}
-              >
-                Only you have access right now.
-              </li>
-            )}
-          </ul>
-        </div>
-      )}
-
-      {isOwner && (
-        <div className="b-card p-4 flex items-center justify-between">
-          <div>
-            <p
-              className="text-sm font-medium"
-              style={{ color: "var(--b-pitch)" }}
-            >
-              Remove connection
-            </p>
-            <p className="text-xs" style={{ color: "var(--b-pitch-500)" }}>
-              Removes this connection from Bolster HQ. Your actual database is
-              untouched.
-            </p>
-          </div>
-          <Btn severity="danger" icon="trash" action={() => removeDatabase(db)}>
-            Remove
-          </Btn>
-        </div>
       )}
     </div>
   );

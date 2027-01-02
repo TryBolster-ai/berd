@@ -22,7 +22,7 @@ export async function removeDatabase({
     title: `Remove “${name}” from HQ?`,
     text: [
       `${DB_ENGINE_LABELS[engine]}${at ? ` at ${at}` : ""}, ${hasSecrets ? "with a saved password" : "with no password saved"}.`,
-      "It goes for everyone, and its saved queries with it. The database itself stays as it is.",
+      "It goes for everyone, and the scripts that each of them has for it. The database itself stays as it is.",
     ],
     confirm: "Remove",
     danger: true,

@@ -4,13 +4,13 @@ import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { ResizeHandle } from "../components/ResizeHandle";
 
-function Edge({ direction }: { direction: "left" | "right" }) {
+function Edge({ direction }: { direction: "left" | "right" | "up" }) {
   const [width, setWidth] = useState(300);
   return (
     <ResizeHandle
       label="Edge"
       direction={direction}
-      getStartWidth={() => width}
+      getSize={() => width}
       onResize={setWidth}
       onReset={() => setWidth(300)}
     />
@@ -40,5 +40,15 @@ describe("the edge between two parts of the window", () => {
       "aria-valuenow",
       "276",
     );
+  });
+
+  it("stands between two parts above each other as well", async () => {
+    const user = userEvent.setup();
+    render(<Edge direction="up" />);
+    const edge = screen.getByRole("separator");
+    expect(edge).toHaveAttribute("aria-orientation", "horizontal");
+    await user.tab();
+    await user.keyboard("{ArrowUp}{ArrowUp}{ArrowDown}{ArrowLeft}");
+    expect(edge).toHaveAttribute("aria-valuetext", "324 pixels tall");
   });
 });

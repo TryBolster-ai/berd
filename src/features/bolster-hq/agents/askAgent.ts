@@ -1,4 +1,5 @@
 import { requestHqServer } from "../platform/bridge";
+import { linesOf } from "../platform/lines";
 import type { ChatMessage, ThreadReply } from "../types";
 import type { Asked } from "./whoAnswers";
 
@@ -65,7 +66,7 @@ export async function askAgent(
     throw new NoAnswer(error || "The HQ server could not do that");
   }
   let text = "";
-  for await (const line of linesOf(res.body)) {
+  for await (const line of linesOf<Line>(res.body)) {
     if ("error" in line) throw new NoAnswer(line.error, line.needsAi);
     if ("done" in line) return line.answered ? (line as Posted) : null;
     if ("again" in line) text = "";
@@ -76,23 +77,4 @@ export async function askAgent(
   throw new NoAnswer(
     "The connection to HQ broke. The answer may still come, so wait a moment before you try again.",
   );
-}
-
-async function* linesOf(body: ReadableStream<Uint8Array>) {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let rest = "";
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) return;
-      const lines = (rest + decoder.decode(value, { stream: true })).split(
-        "\n",
-      );
-      rest = lines.pop() ?? "";
-      for (const line of lines) if (line) yield JSON.parse(line) as Line;
-    }
-  } catch {
-    // It broke off, which whoever reads finds out by the end that is missing.
-  }
 }

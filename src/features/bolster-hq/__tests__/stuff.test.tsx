@@ -452,7 +452,6 @@ describe("Stuff in the sidebar", () => {
       ownerId: "ana",
       visibility: "company",
       members: [],
-      savedQueries: [],
       role: "owner",
       hasSecrets: true,
       createdAt: "",

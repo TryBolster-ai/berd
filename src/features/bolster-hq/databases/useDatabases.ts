@@ -6,13 +6,16 @@ import type {
   DbConfig,
   DbEngine,
   DbMember,
-  DbQueryResult,
-  DbSavedQuery,
+  DbResult,
   DbTableInfo,
   HqDatabase,
 } from "./types";
 
-const call = <T>(method: string, path: string, body?: unknown) =>
+export const callDatabases = <T>(
+  method: string,
+  path: string,
+  body?: unknown,
+) =>
   callHqServer<T>(
     method,
     `/api/v1/databases${path}`,
@@ -29,7 +32,9 @@ interface DatabasesState {
   tablesErrorById: Record<string, string | undefined>;
   activeId: string | null;
   activeTable: string | null;
-  activeTab: "query" | "tables" | "settings";
+  activeTab: "overview" | "tables" | "settings" | "script";
+  /** The one that shows while the tab is `script`. */
+  activeScriptId: string | null;
   addDialogOpen: boolean;
   refresh: () => Promise<void>;
   loadTables: (id: string, force?: boolean) => Promise<DbTableInfo[]>;
@@ -44,11 +49,12 @@ export const useDatabases = create<DatabasesState>((set, get) => ({
   tablesErrorById: {},
   activeId: null,
   activeTable: null,
-  activeTab: "query",
+  activeTab: "overview",
+  activeScriptId: null,
   addDialogOpen: false,
 
   refresh: async () => {
-    const res = await call<{ databases: HqDatabase[] }>("GET", "");
+    const res = await callDatabases<{ databases: HqDatabase[] }>("GET", "");
     set({ databases: res.databases, loaded: true });
   },
 
@@ -58,7 +64,7 @@ export const useDatabases = create<DatabasesState>((set, get) => ({
     if (get().loadingTables[id]) return existing ?? [];
     set((s) => ({ loadingTables: { ...s.loadingTables, [id]: true } }));
     try {
-      const res = await call<{ tables: DbTableInfo[] }>(
+      const res = await callDatabases<{ tables: DbTableInfo[] }>(
         "GET",
         `/${encodeURIComponent(id)}/tables`,
       );
@@ -85,11 +91,16 @@ export const useDatabases = create<DatabasesState>((set, get) => ({
   setAddDialogOpen: (addDialogOpen) => set({ addDialogOpen }),
 }));
 
-export function openDatabase(id: string, table?: string) {
+/** Shows a database: one of its tables, one of someone's scripts for it, or what there is. */
+export function openDatabase(
+  id: string,
+  { table, scriptId }: { table?: string; scriptId?: string } = {},
+) {
   useDatabases.setState({
     activeId: id,
     activeTable: table ?? null,
-    activeTab: table ? "tables" : "query",
+    activeScriptId: scriptId ?? null,
+    activeTab: scriptId ? "script" : table ? "tables" : "overview",
   });
   useBolsterHqStore.getState().switchView("database");
 }
@@ -114,7 +125,11 @@ export const databaseApi = {
     visibility?: "private" | "company";
     members?: DbMember[];
   }) => {
-    const res = await call<{ database: HqDatabase }>("POST", "", input);
+    const res = await callDatabases<{ database: HqDatabase }>(
+      "POST",
+      "",
+      input,
+    );
     await useDatabases.getState().refresh();
     return res.database;
   },
@@ -128,10 +143,9 @@ export const databaseApi = {
       secrets?: Record<string, string>;
       visibility?: "private" | "company";
       members?: DbMember[];
-      savedQueries?: DbSavedQuery[];
     },
   ) => {
-    const res = await call<{ database: HqDatabase }>(
+    const res = await callDatabases<{ database: HqDatabase }>(
       "PATCH",
       `/${encodeURIComponent(id)}`,
       patch,
@@ -144,7 +158,10 @@ export const databaseApi = {
   },
 
   remove: async (id: string) => {
-    await call<{ ok: boolean }>("DELETE", `/${encodeURIComponent(id)}`);
+    await callDatabases<{ ok: boolean }>(
+      "DELETE",
+      `/${encodeURIComponent(id)}`,
+    );
     if (useDatabases.getState().activeId === id) {
       useDatabases.setState({ activeId: null, activeTable: null });
     }
@@ -152,7 +169,7 @@ export const databaseApi = {
   },
 
   test: (id: string) =>
-    call<{
+    callDatabases<{
       ok: boolean;
       version?: string;
       durationMs?: number;
@@ -175,15 +192,9 @@ export const databaseApi = {
     if (opts.orderBy) qs.set("orderBy", opts.orderBy);
     if (opts.orderDir) qs.set("orderDir", opts.orderDir);
     const suffix = qs.toString() ? `?${qs.toString()}` : "";
-    return call<DbQueryResult>(
+    return callDatabases<DbResult>(
       "GET",
       `/${encodeURIComponent(id)}/tables/${encodeURIComponent(table)}${suffix}`,
     );
   },
-
-  runQuery: (id: string, script: string, confirmed = false) =>
-    call<DbQueryResult>("POST", `/${encodeURIComponent(id)}/query`, {
-      script,
-      confirmed,
-    }),
 };

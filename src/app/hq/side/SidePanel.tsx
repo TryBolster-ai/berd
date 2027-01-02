@@ -79,7 +79,7 @@ function Open(props: SidePanelProps) {
       {!isOver && (
         <ResizeHandle
           direction="right"
-          getStartWidth={() => width}
+          getSize={() => width}
           onResize={wish}
           onReset={() => wish(null)}
           label="Width of the panel"

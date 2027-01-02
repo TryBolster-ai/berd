@@ -1565,6 +1565,10 @@ export function createHqServer(adapter = db, options = {}) {
         url,
         auth,
       });
+      if (dbReply?.lines) {
+        await dbReply.lines(startLines(res));
+        return res.end();
+      }
       if (dbReply) return sendJson(res, dbReply.status, dbReply.body);
 
       const mktReply = await marketing.handleRoute({
@@ -3037,6 +3041,7 @@ export function createHqServer(adapter = db, options = {}) {
   keepIdle(server);
   server.files = files;
   server.chatReview = chatReview;
+  server.databases = databases;
   server.workflows = workflows;
   server.marketing = marketing;
   server.mods = mods;
@@ -3066,12 +3071,13 @@ if (
       });
       // A deploy ends the old server this way. What was found in a conversation gets
       // its page and its people are told, and pages put what was typed in the last
-      // seconds in their history and the brain first.
+      // seconds in their history and the brain first. Database scripts stop after the
+      // statement they are at, all in the same time, because it can be a long one.
       process.once("SIGTERM", () => {
-        void server.chatReview
-          .stop()
-          .then(() => server.files.stop())
-          .finally(() => process.exit(0));
+        void Promise.allSettled([
+          server.databases.stop(),
+          server.chatReview.stop().then(() => server.files.stop()),
+        ]).finally(() => process.exit(0));
       });
     })
     .catch((err) => {

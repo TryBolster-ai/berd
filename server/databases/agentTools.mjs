@@ -1,8 +1,7 @@
-import {
-  isDestructiveScript,
-  isWriteScript,
-  runDatabaseOp,
-} from "./drivers.mjs";
+import { splitStatements } from "../shared/databases/statements.mjs";
+import { refusal } from "./checks.mjs";
+import { runDatabaseOp } from "./drivers.mjs";
+import { runForLastTable } from "./run.mjs";
 import { publicDatabase, roleForDatabase } from "./store.mjs";
 
 /**
@@ -109,27 +108,14 @@ export function createDatabaseAgentTools({ store, secrets }) {
       },
       async run(args = {}, ctx = {}) {
         const { db, role } = await resolveDb(args.databaseId, ctx.userId);
-        const script = String(args.script || "").trim();
-        if (!script) throw new Error("Query script is required.");
-        if (
-          isWriteScript(db.engine, script) &&
-          (db.config?.readOnly || role === "viewer")
-        ) {
-          throw new Error(
-            db.config?.readOnly
-              ? "This database is in read-only mode."
-              : "You have view-only access to this database.",
-          );
-        }
-        if (isDestructiveScript(db.engine, script) && !args.confirmed) {
+        const statements = splitStatements(db.engine, args.script);
+        const no = refusal({ db, role, statements, confirmed: args.confirmed });
+        if (no?.requiresConfirmation)
           throw new Error(
             "Destructive statement detected (DROP, TRUNCATE, FLUSH, or unqualified DELETE/UPDATE). Ask the user to confirm before passing confirmed=true.",
           );
-        }
-        return runDatabaseOp(db, await secrets.read(db), {
-          type: "query",
-          script,
-        });
+        if (no) throw new Error(no.error);
+        return runForLastTable(db, await secrets.read(db), statements);
       },
     },
   ];

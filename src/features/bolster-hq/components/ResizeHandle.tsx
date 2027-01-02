@@ -5,22 +5,24 @@ import { useState } from "react";
 const STEP = 24;
 
 interface ResizeHandleProps {
-  getStartWidth: () => number;
-  onResize: (nextWidth: number) => void;
+  /** How wide it is now, or how tall with `up`. */
+  getSize: () => number;
+  onResize: (next: number) => void;
   onReset: () => void;
-  direction?: "left" | "right";
+  direction?: "left" | "right" | "up";
   className?: string;
-  /** What it makes wider, for people who hear it. The title only says what a mouse does. */
+  /** What it makes larger, for people who hear it. The title only says what a mouse does. */
   label: string;
   title?: string;
 }
 
 /** The edge between two parts of the window. It is dragged, or reached with Tab and moved with
     the arrow keys. Enter does what a double click does. It used to need a mouse. Whoever
-    uses it decides how narrow and how wide it gets.
-    @param direction `left` when it stands at the right end of what it makes wider */
+    uses it decides how small and how large it gets.
+    @param direction `left` when it stands at the right end of what it makes wider, `right`
+      at the left end, and `up` on top of what it makes taller */
 export function ResizeHandle({
-  getStartWidth,
+  getSize,
   onResize,
   onReset,
   direction = "left",
@@ -29,19 +31,19 @@ export function ResizeHandle({
   title = "Drag to resize (double-click to reset)",
 }: ResizeHandleProps) {
   const [dragging, setDragging] = useState(false);
+  const isUp = direction === "up";
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     setDragging(true);
-    const startX = e.clientX;
-    const startWidth = getStartWidth();
+    const start = isUp ? e.clientY : e.clientX;
+    const before = getSize();
 
     const onMove = (ev: PointerEvent) => {
-      const dx = ev.clientX - startX;
-      const next = direction === "left" ? startWidth + dx : startWidth - dx;
-      onResize(next);
+      const by = (isUp ? ev.clientY : ev.clientX) - start;
+      onResize(direction === "left" ? before + by : before - by);
     };
     const onUp = () => {
       setDragging(false);
@@ -57,20 +59,24 @@ export function ResizeHandle({
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     const { key } = e;
-    if (key !== "ArrowLeft" && key !== "ArrowRight" && key !== "Enter") return;
+    const [less, more] = isUp
+      ? ["ArrowDown", "ArrowUp"]
+      : direction === "left"
+        ? ["ArrowLeft", "ArrowRight"]
+        : ["ArrowRight", "ArrowLeft"];
+    if (key !== less && key !== more && key !== "Enter") return;
     e.preventDefault();
     if (key === "Enter") return onReset();
-    const isWider = (key === "ArrowRight") === (direction === "left");
-    onResize(getStartWidth() + (isWider ? STEP : -STEP));
+    onResize(getSize() + (key === more ? STEP : -STEP));
   };
 
-  const width = Math.round(getStartWidth());
+  const size = Math.round(getSize());
   return (
     <hr
-      aria-orientation="vertical"
+      aria-orientation={isUp ? "horizontal" : "vertical"}
       aria-label={label}
-      aria-valuenow={width}
-      aria-valuetext={`${width} pixels wide`}
+      aria-valuenow={size}
+      aria-valuetext={`${size} pixels ${isUp ? "tall" : "wide"}`}
       tabIndex={0}
       onKeyDown={handleKeyDown}
       data-dragging={dragging}

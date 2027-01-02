@@ -24,12 +24,12 @@ beforeEach(() => {
       if (password !== "right") throw new Error("Access denied");
       return { tables: [{ name: "projects", kind: "table", rowCount: 2 }] };
     }
+    if (path.endsWith("/runs")) return { runs: [] };
     if (method !== "GET")
       added = {
         id: "db-1",
         config: {},
         members: [],
-        savedQueries: [],
         role: "owner",
         hasSecrets: true,
         ...body,

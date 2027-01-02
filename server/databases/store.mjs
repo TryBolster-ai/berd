@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { forgetPlaces } from "../stuff/forget.mjs";
+import { ensureScriptsSchema, forgetScripts } from "./scripts.mjs";
 
 export const DB_ENGINES = ["mysql", "postgres", "sqlite", "dynamodb", "redis"];
 
@@ -21,6 +22,7 @@ export async function ensureDatabasesSchema(adapter) {
       updated_at TEXT NOT NULL
     )
   `);
+  await ensureScriptsSchema(adapter);
 }
 
 function toDatabase(row) {
@@ -183,6 +185,7 @@ export function createDatabaseStore(adapter) {
     async remove(id) {
       await adapter.transaction(async (tx) => {
         await forgetPlaces(tx, [`database:${id}`]);
+        await forgetScripts(tx, id);
         await tx.exec("DELETE FROM hq_databases WHERE id = ?", [id]);
       });
     },
