@@ -42,18 +42,6 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Building Bolster HQ $VERSION"
 
-      - name: Stamp version in tauri.conf.json
-        run: |
-          node -e '
-            const fs = require("fs");
-            const p = "src-tauri/tauri.conf.json";
-            const c = JSON.parse(fs.readFileSync(p, "utf8"));
-            c.version = process.env.VERSION;
-            fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
-          '
-        env:
-          VERSION: ${{ steps.ver.outputs.version }}
-
       - name: Install dependencies & build SDK
         run: |
           pnpm install --frozen-lockfile
@@ -72,8 +60,13 @@ jobs:
 
       - name: Stage sidecars and build macOS app + DMG
         env:
-          BERD_APP_VERSION: ${{ steps.ver.outputs.version }}
-          VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
+          # The only name that `just bundle` takes a version from. It was given under others, so
+          # the app called itself the 0.6.5 of package.json and would have been offered the
+          # same update for ever.
+          BERD_APP_VERSION_OVERRIDE: ${{ steps.ver.outputs.version }}
+          # The TypeScript check in it needs more than Node gives itself on this machine, as
+          # in ci.yml.
+          NODE_OPTIONS: --max-old-space-size=4096
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.HQ_UPDATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
@@ -92,7 +85,10 @@ jobs:
           set -euo pipefail
           TARGET_DIR="$(bash ./scripts/resolve-tauri-cargo-target-dir.sh bundle)"
           APP_PATH="$TARGET_DIR/release/bundle/macos/Bolster HQ.app"
-          DMG_SRC="$(ls -1 "$TARGET_DIR/release/bundle/dmg/"*.dmg | head -n 1)"
+          DMG_SRC="$TARGET_DIR/release/bundle/dmg/bolster-hq_${VERSION}_aarch64.dmg"
+          # An app that gives another version than latest.json is updated again and again.
+          BUILT="$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Contents/Info.plist")"
+          [[ "$BUILT" == "$VERSION" ]] || { echo "The app says $BUILT, not $VERSION" >&2; exit 1; }
           OUT_DIR="release-ota"
           mkdir -p "$OUT_DIR"
 

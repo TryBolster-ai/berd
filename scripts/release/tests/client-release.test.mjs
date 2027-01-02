@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import {
+  asOldAs,
   committedAtOf,
   describe as describeBuild,
   RELEASE,
@@ -44,6 +45,14 @@ beforeEach(() => {
   writeFileSync(file("assets/a.js"), "a();");
 });
 afterEach(() => rmSync(dist, { recursive: true }));
+
+test("an app without the licensed font takes the release of its own commit, which has it", () => {
+  expect(asOldAs(dist, 5)).toBe(4);
+  mkdirSync(file("assets/fonts/cera-pro"), { recursive: true });
+  for (const weight of ["Light", "Regular", "Regular-Italic", "Medium"])
+    writeFileSync(file(`assets/fonts/cera-pro/Cera-Pro-${weight}.woff2`), "");
+  expect(asOldAs(dist, 5)).toBe(5);
+});
 
 test("the list of what the app offers is current", () => {
   // Run `node scripts/release/client/shell-offers.mjs` when this fails.

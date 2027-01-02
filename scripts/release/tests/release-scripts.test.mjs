@@ -136,6 +136,18 @@ describe("managed Goose build profile", () => {
     expect(off).toBeLessThan(script.indexOf('(cd "$goose_repo" && cargo "'));
   });
 
+  it("builds the app of HQ under the version that its update names", async () => {
+    const workflow = await readFile(
+      join(repo, ".github/workflows/build-bolster-hq-desktop.yml"),
+      "utf8",
+    );
+    const { steps } = parseYaml(workflow).jobs["build-macos"];
+    const bundle = steps.find((step) => step.run?.includes("just bundle"));
+    const pack = steps.find((step) => step.run?.includes("signer sign"));
+    expect(bundle.env.BERD_APP_VERSION_OVERRIDE).toBe(pack.env.VERSION);
+    expect(pack.run).toContain('[[ "$BUILT" == "$VERSION" ]]');
+  });
+
   it("requests release Goose in every Unix packaging lane", async () => {
     const [justfile, macos, workflow, docker] = await Promise.all([
       readFile(join(repo, "justfile"), "utf8"),

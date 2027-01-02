@@ -13,6 +13,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { isBranded } from "../../brand/assets.mjs";
 
 const ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -69,6 +70,15 @@ export function committedAtOf(given, root = ROOT) {
 }
 
 /**
+ * The Mac app that GitHub builds is public, so it cannot have Bolster's licensed font and
+ * icons. HQ's own release of the same commit does. An app only takes a release that is newer
+ * than its own screens, and would have shown the free font and icons until the next one. So
+ * screens without them count as a moment older than the release of their commit.
+ */
+export const asOldAs = (dist, committedAt) =>
+  isBranded(dist) ? committedAt : committedAt - 1;
+
+/**
  * @param needs what these screens may use of the app, see shell-offers.mjs
  * @param committedAt which of two releases is the newer one
  */
@@ -123,7 +133,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     throw new Error("src-tauri/shell-offers.json is gone");
   const { id, count } = await describe(dist, {
     needs: JSON.parse(await readFile(offers, "utf8")),
-    committedAt: committedAtOf(process.env.HQ_COMMITTED_AT),
+    committedAt: asOldAs(dist, committedAtOf(process.env.HQ_COMMITTED_AT)),
   });
   console.log(`Release ${id}, ${count} files`);
 }

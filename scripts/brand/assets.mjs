@@ -29,7 +29,8 @@ const FONTS = [
 ];
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
-const FONT_FOLDER = "public/assets/fonts/cera-pro";
+const FONTS_IN_BUILD = "assets/fonts/cera-pro";
+const FONT_FOLDER = `public/${FONTS_IN_BUILD}`;
 const ICON_NAMES = "src/features/bolster-hq/brand-icons.json";
 const ICONS = "src/features/bolster-hq/brand-icons.generated.json";
 
@@ -50,6 +51,10 @@ export function missingIcons(repo = REPO) {
     )
     .map(([key]) => key);
 }
+
+/** Whether a finished build has the licensed font, and so the icons, which come with it. */
+export const isBranded = (dist) =>
+  FONTS.every((file) => existsSync(join(dist, FONTS_IN_BUILD, file)));
 
 export function stageBrandAssets({ source = brandSource(), repo = REPO } = {}) {
   const fontTarget = join(repo, FONT_FOLDER);
