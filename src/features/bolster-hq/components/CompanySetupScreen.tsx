@@ -238,7 +238,7 @@ export function CompanySetupScreen() {
               >
                 <GloopieVideo
                   gloopieId={avatarId}
-                  className="w-32 h-32 object-contain drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]"
+                  className="w-32 h-32 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]"
                 />
                 <div className="w-full space-y-1.5">
                   <div

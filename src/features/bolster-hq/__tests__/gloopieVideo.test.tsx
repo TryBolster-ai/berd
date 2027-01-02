@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import {
   HUMAN_GLOOPIE_OPTIONS,
@@ -27,4 +27,24 @@ it.each(everyone)("%s is see-through in the Mac app too", (gloopieId) => {
   ]);
   for (const { src } of sources)
     expect(existsSync(`public${new URL(src).pathname}`), src).toBe(true);
+});
+
+it("stands still without a play button until the video really plays", () => {
+  const shown = (el: Element | null) => !el?.classList.contains("opacity-0");
+  const { container, rerender } = render(
+    <GloopieVideo gloopieId="gloopies-sam" label="Sam" />,
+  );
+  const picture = screen.getByRole("img", { name: "Sam" });
+  const video = () => container.querySelector("video") as HTMLVideoElement;
+  // A Mac in Low Power Mode never gets further than this.
+  expect([shown(picture), shown(video())]).toEqual([true, false]);
+
+  fireEvent.playing(video());
+  expect([shown(picture), shown(video())]).toEqual([false, true]);
+  fireEvent.pause(video());
+  expect([shown(picture), shown(video())]).toEqual([true, false]);
+
+  fireEvent.playing(video());
+  rerender(<GloopieVideo gloopieId="gloopies-theo" label="Theo" />);
+  expect([shown(picture), shown(video())]).toEqual([true, false]);
 });

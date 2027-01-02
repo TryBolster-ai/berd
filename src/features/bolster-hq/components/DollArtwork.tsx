@@ -82,7 +82,7 @@ function AnimatedGloopie({
       <GloopieVideo
         gloopieId={gloopieId}
         label={alt}
-        className="relative w-full h-full object-contain pointer-events-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.38)]"
+        className="w-full h-full pointer-events-none drop-shadow-[0_6px_10px_rgba(0,0,0,0.38)]"
       />
     </div>
   );
